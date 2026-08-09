@@ -40,8 +40,14 @@ HANDLE CreatePipeInstance(bool first) {
         &attributes);
     LocalFree(descriptor);
     if (pipe == INVALID_HANDLE_VALUE) {
-        MACISHTYPE_ERROR() << "pipe server: create failed, error "
-                           << GetLastError();
+        if (first && GetLastError() == ERROR_ACCESS_DENIED) {
+            // FILE_FLAG_FIRST_PIPE_INSTANCE: a concurrent instance owns the
+            // name — routine when several TIPs revive the backend at once.
+            MACISHTYPE_INFO() << "pipe server: another instance owns the pipe";
+        } else {
+            MACISHTYPE_ERROR() << "pipe server: create failed, error "
+                               << GetLastError();
+        }
     }
     return pipe;
 }

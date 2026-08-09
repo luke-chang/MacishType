@@ -12,7 +12,7 @@
 #include "Trace.h"
 
 LONG g_moduleRefCount = 0;
-static HMODULE g_module = nullptr;
+HMODULE g_module = nullptr;
 
 namespace {
 

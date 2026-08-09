@@ -5,11 +5,22 @@
 #include "../Common/StringConvert.h"
 #include "Trace.h"
 
+extern HMODULE g_module; // DllMain.cpp
+
 namespace MacishType::Windows {
 
 namespace {
 
 constexpr auto c_BreakerCooldown = std::chrono::seconds(5);
+
+// One spawn attempt per cooldown, so a backend that dies on startup is not
+// respawned on every keystroke.
+constexpr ULONGLONG c_SpawnCooldownMs = 5000;
+
+// Bounded wait for a just-spawned backend's pipe; this blocks the input
+// thread, so keep it short.
+constexpr ULONGLONG c_SpawnWaitMs = 300;
+constexpr DWORD c_SpawnPollMs = 30;
 
 } // namespace
 
@@ -69,12 +80,10 @@ std::optional<std::string> PipeClient::Transact(const std::string &request) {
     return std::string(_reply.get(), replyBytes);
 }
 
-bool PipeClient::EnsureConnected() {
-    if (_pipe != INVALID_HANDLE_VALUE) {
-        return true;
-    }
+bool PipeClient::OpenPipe() {
     std::wstring name = PipeName();
     if (name.empty()) {
+        SetLastError(ERROR_INVALID_NAME);
         return false;
     }
     _pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
@@ -87,6 +96,62 @@ bool PipeClient::EnsureConnected() {
     if (!SetNamedPipeHandleState(_pipe, &mode, nullptr, nullptr)) {
         Disconnect();
         return false;
+    }
+    return true;
+}
+
+// The host exe ships beside this DLL; revive it when its pipe is absent.
+// AppContainer processes cannot spawn — they stay degraded until a normal
+// process's TIP revives the backend. Concurrent spawns are settled by the
+// pipe's FILE_FLAG_FIRST_PIPE_INSTANCE (losers exit).
+bool PipeClient::SpawnHost() {
+    ULONGLONG now = GetTickCount64();
+    if (_lastSpawnTick != 0 && now - _lastSpawnTick < c_SpawnCooldownMs) {
+        return false;
+    }
+    _lastSpawnTick = now;
+    wchar_t modulePath[MAX_PATH] = L"";
+    GetModuleFileNameW(g_module, modulePath, MAX_PATH);
+    std::wstring exe(modulePath);
+    size_t slash = exe.find_last_of(L'\\');
+    if (slash == std::wstring::npos) {
+        return false;
+    }
+    exe.resize(slash + 1);
+    exe += L"MacishTypeHost.exe";
+    // CreateProcess may rewrite the command-line buffer.
+    std::wstring commandLine = L"\"" + exe + L"\"";
+    STARTUPINFOW startup = {sizeof(startup)};
+    PROCESS_INFORMATION process = {};
+    if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr,
+                        FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup,
+                        &process)) {
+        Trace(L"host spawn failed, error %lu", GetLastError());
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    Trace(L"spawned %s", exe.c_str());
+    return true;
+}
+
+bool PipeClient::EnsureConnected() {
+    if (_pipe != INVALID_HANDLE_VALUE) {
+        return true;
+    }
+    if (!OpenPipe()) {
+        // An absent pipe means no backend in this logon session: revive it
+        // and give the triggering key a bounded chance to still land.
+        if (GetLastError() != ERROR_FILE_NOT_FOUND || !SpawnHost()) {
+            return false;
+        }
+        ULONGLONG start = GetTickCount64();
+        while (!OpenPipe()) {
+            if (GetTickCount64() - start >= c_SpawnWaitMs) {
+                return false;
+            }
+            Sleep(c_SpawnPollMs);
+        }
     }
     std::string hello = R"({"method":"hello","protocol":)" +
                         std::to_string(c_ProtocolVersion) + R"(,"pid":)" +

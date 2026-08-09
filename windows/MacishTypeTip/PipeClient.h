@@ -28,6 +28,8 @@ public:
 
 private:
     bool EnsureConnected();
+    bool OpenPipe();
+    bool SpawnHost();
     void Disconnect();
     std::optional<std::string> Transact(const std::string &request);
 
@@ -36,6 +38,7 @@ private:
     HANDLE _transactEvent = nullptr;
     // The reply buffer, held while connected.
     std::unique_ptr<char[]> _reply;
+    ULONGLONG _lastSpawnTick = 0;
     int _consecutiveFailures = 0;
     // Breaker-open window: calls fail fast until it elapses, then one
     // half-open probe decides.
