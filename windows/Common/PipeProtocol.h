@@ -4,9 +4,9 @@
 //
 // Transport: a per-user duplex named pipe in message mode (one message =
 // one UTF-8 JSON object), strict request -> response per connection. The
-// pipe name carries the protocol version and the user's SID; the DACL
-// grants access to the user and to ALL APPLICATION PACKAGES so
-// AppContainer hosts reach it.
+// pipe name carries the protocol version, the logon session id, and the
+// user's SID; the DACL grants access to the user and to ALL APPLICATION
+// PACKAGES so AppContainer hosts reach it.
 //
 // Requests:
 //   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
@@ -252,14 +252,18 @@ inline const std::wstring &CurrentUserSid() {
 }
 
 // An AppContainer token's TokenUser is still the human user, so the name
-// resolves identically inside and outside a sandbox.
+// resolves identically inside and outside a sandbox. The logon session id
+// keeps concurrent sessions of one user (console + RDP) on separate
+// backends: the backend owns per-session state and, eventually, UI.
 inline std::wstring PipeName() {
     const std::wstring &sid = CurrentUserSid();
     if (sid.empty()) {
         return {};
     }
+    DWORD sessionId = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &sessionId);
     return L"\\\\.\\pipe\\macishtype-" + std::to_wstring(c_ProtocolVersion) +
-           L"-" + sid;
+           L"-" + std::to_wstring(sessionId) + L"-" + sid;
 }
 
 inline std::wstring PipeSecurityDescriptor() {
