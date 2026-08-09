@@ -1,0 +1,16 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/Common/">
+    <File Path="Common/DataDirectory.h" />
+    <File Path="Common/JsonReader.h" />
+    <File Path="Common/JsonWriter.h" />
+    <File Path="Common/PipeProtocol.h" />
+    <File Path="Common/StringConvert.h" />
+    <File Path="Common/Version.h" />
+    <File Path="Common/WebKeyEvent.h" />
+  </Folder>
+  <Project Path="MacishTypeHost/MacishTypeHost.vcxproj" Id="8bf7b3b8-5282-4f8f-9c6b-c603f110020f" />
+</Solution>

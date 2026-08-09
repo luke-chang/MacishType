@@ -1,0 +1,7 @@
+build/
+
+# Visual Studio user caches, per-user settings, and per-user browsing
+# organization.
+.vs/
+*.vcxproj.user
+*.vcxproj.filters
