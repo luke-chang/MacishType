@@ -3,13 +3,13 @@
 #include <msctf.h>
 #include <windows.h>
 
-#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "../Common/JsonReader.h"
+#include "../Common/PipeProtocol.h"
 #include "../Common/WebKeyEvent.h"
-#include "CandidateWindow.h"
 #include "PipeClient.h"
 
 namespace MacishType::Windows {
@@ -17,9 +17,11 @@ namespace MacishType::Windows {
 // The MacishType text service. Thin by design: every keystroke is
 // translated to the web event shape and answered by the backend in one
 // synchronous pipe call from OnTestKeyDown; OnKeyDown applies the cached
-// reply inside an edit session. When the backend is unreachable the TIP
-// degrades to passthrough. Composition termination by the app rewrites
-// the text to the backend's staged prefix through the write cookie.
+// reply inside an edit session. Candidate rendering lives in the backend:
+// the TIP measures the anchor and forwards the candidates op, and a
+// message-only window receives the backend's doorbell for mouse-initiated
+// ops (pulled via pullRender, applied in an async edit session). When the
+// backend is unreachable the TIP degrades to passthrough.
 class TextService : public ITfTextInputProcessorEx,
                     public ITfThreadMgrEventSink,
                     public ITfKeyEventSink,
@@ -70,6 +72,10 @@ public:
     STDMETHODIMP GetDisplayAttributeInfo(REFGUID guid,
                                          ITfDisplayAttributeInfo **info) override;
 
+    // The backend rang the doorbell (message-only window, TSF thread):
+    // pull the queued ops and apply them.
+    void OnRenderPending();
+
 private:
     ~TextService();
 
@@ -87,20 +93,35 @@ private:
     void EnsureSessionActive();
 
     void ApplyRender(ITfContext *context, const JsonValue &reply);
-    void SetCompositionText(ITfContext *context, const std::wstring &text);
-    void CommitText(ITfContext *context, const std::wstring &text);
-    void EndCompositionEmpty(ITfContext *context);
+    // Applies ops under one edit cookie; candidates ops become forward
+    // requests (measured anchor included) collected into `forwards` and
+    // sent after the ops landed.
+    void ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
+                        const std::vector<RenderOp> &ops,
+                        std::vector<std::string> *forwards);
+    // Absorbs _pulledRender under the given cookie (both the key path's
+    // sync session and the pull path's async session drain first —
+    // whichever wins the document lock applies the mouse ops).
+    void DrainPulled(ITfContext *context, TfEditCookie cookie,
+                     std::vector<std::string> *forwards);
+    void RequestApplyPulled(ITfContext *context);
+
+    void SetCompositionText(ITfContext *context, TfEditCookie cookie,
+                            const std::wstring &text);
+    void CommitText(ITfContext *context, TfEditCookie cookie,
+                    const std::wstring &text);
+    void EndCompositionEmpty(TfEditCookie cookie);
     // Ends and drops the live composition; callers hold the write cookie.
     void EndComposition(TfEditCookie cookie);
-    void HideCandidates();
     void ApplyDisplayAttribute(ITfContext *context, TfEditCookie cookie,
                                ITfRange *range, bool apply);
 
-    // The composition's screen extent for anchoring the candidate panel:
-    // GetTextExt, falling back to the caret, falling back to the last
-    // anchor that worked.
-    RECT CompositionAnchor(ITfContext *context);
-    void OnCandidateClicked(int index);
+    // The line rectangle of the anchorAt position (UTF-16 units into the
+    // composition) in physical screen pixels: GetTextExt over a one-unit
+    // range, falling back to the caret, falling back to the last anchor
+    // that worked.
+    RECT MeasureAnchor(ITfContext *context, TfEditCookie cookie,
+                       int anchorAt);
     void TrackContext(ITfContext *context);
 
     LONG _refCount = 1;
@@ -109,14 +130,15 @@ private:
     DWORD _threadMgrSinkCookie = TF_INVALID_COOKIE;
     TfGuidAtom _displayAttributeAtom = TF_INVALID_GUIDATOM;
     ITfComposition *_composition = nullptr;
-    // The context the last key event targeted; candidate clicks apply
-    // their render here.
+    // The context the last key event targeted; pulled ops apply here.
     ITfContext *_currentContext = nullptr;
+    // Doorbell receiver; its handle travels to the backend in activate.
+    HWND _messageWindow = nullptr;
 
     PipeClient _pipe;
     bool _sessionActive = false;
     std::optional<KeyVerdict> _pendingVerdict;
-    std::unique_ptr<CandidateWindow> _candidateWindow;
+    std::vector<RenderOp> _pulledRender;
     RECT _lastAnchor = {};
 };
 

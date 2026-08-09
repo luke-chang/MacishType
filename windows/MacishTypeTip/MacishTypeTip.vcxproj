@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -139,7 +139,6 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="CandidateWindow.cpp" />
     <ClCompile Include="DisplayAttribute.cpp" />
     <ClCompile Include="DllMain.cpp" />
     <ClCompile Include="PipeClient.cpp" />
@@ -147,7 +146,6 @@
     <ClCompile Include="WebKeymap.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="CandidateWindow.h" />
     <ClInclude Include="DisplayAttribute.h" />
     <ClInclude Include="Guids.h" />
     <ClInclude Include="PipeClient.h" />

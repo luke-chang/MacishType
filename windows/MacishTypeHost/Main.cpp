@@ -13,11 +13,13 @@
 #include "../Common/JsonWriter.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/Version.h"
+#include "CandidateWindow.h"
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
 #include "Log.h"
 #include "PipeServer.h"
+#include "UIThread.h"
 
 namespace {
 
@@ -37,8 +39,21 @@ std::string KeyReplyJson(const EngineSession::KeyReply &reply) {
 // One engine, one implicit session per the protocol design (the pipe
 // serializes everything onto the loop thread).
 struct BackendState {
+    explicit BackendState(EventLoop *loop) : window(loop, &uiThread) {}
+
     ExampleEngine engine;
+    // Declared before the window: reverse destruction keeps the UI thread
+    // alive to run the window's posted teardown.
+    UIThread uiThread;
+    CandidateWindow window;
     std::optional<EngineSession> session;
+    // Render ops produced outside a keyEvent call stack (mouse paths);
+    // drained by pullRender, or prepended into the next handled keyEvent
+    // reply.
+    std::vector<RenderOp> pendingRender;
+    HWND callbackHwnd = nullptr;
+    DWORD activePid = 0;
+    uint32_t renderIdCounter = 0;
 };
 
 std::string Dispatch(BackendState &state, const std::string &request) {
@@ -46,7 +61,7 @@ std::string Dispatch(BackendState &state, const std::string &request) {
     if (!ParseJson(request, &parsed) || !parsed.IsObject()) {
         return R"({"ok":false,"error":"bad-json"})";
     }
-    std::string method = parsed.StringField("method");
+    const std::string &method = parsed.StringField("method");
 
     if (method == "hello") {
         if (parsed.IntField("protocol") != c_ProtocolVersion) {
@@ -58,14 +73,40 @@ std::string Dispatch(BackendState &state, const std::string &request) {
                R"("})";
     }
     if (method == "activate") {
-        state.session.emplace(&state.engine);
+        // A new focus owner: whatever the previous one left behind must
+        // not leak into it.
+        state.pendingRender.clear();
+        state.window.Hide();
+        state.callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
+        state.activePid = parsed.Uint32Field("pid");
+        state.session.emplace(
+            &state.engine, &state.window,
+            [&state](std::vector<RenderOp> ops) {
+                for (RenderOp &op : ops) {
+                    state.pendingRender.push_back(std::move(op));
+                }
+                if (state.callbackHwnd != nullptr) {
+                    PostMessageW(state.callbackHwnd, DoorbellMessage(), 0,
+                                 0);
+                }
+            },
+            [&state]() { return ++state.renderIdCounter; });
         std::string json = R"({"ok":true,"engine":")";
         AppendJsonEscaped(json, state.engine.Id());
         json += R"("})";
         return json;
     }
     if (method == "deactivate") {
-        state.session.reset();
+        // Only the registered TIP tears its session down: a stale
+        // deactivate must not unhook a fresh activate, nor take from it
+        // the session, the queued ops and the window it still owns.
+        if (HwndFromWire(parsed.Uint32Field("callback")) ==
+            state.callbackHwnd) {
+            state.session.reset();
+            state.pendingRender.clear();
+            state.callbackHwnd = nullptr;
+            state.activePid = 0;
+        }
         return R"({"ok":true})";
     }
     if (method == "keyEvent") {
@@ -76,15 +117,35 @@ std::string Dispatch(BackendState &state, const std::string &request) {
         if (eventValue == nullptr || !eventValue->IsObject()) {
             return R"({"handled":false,"render":[]})";
         }
-        return KeyReplyJson(
-            state.session->HandleKey(ParseWebKeyEvent(*eventValue)));
-    }
-    if (method == "confirm") {
-        if (!state.session) {
-            return R"({"handled":false,"render":[]})";
+        EngineSession::KeyReply reply =
+            state.session->HandleKey(ParseWebKeyEvent(*eventValue));
+        // Undelivered mouse ops ride the next reply the TIP will apply;
+        // an unhandled reply is discarded by the TIP, so those keep
+        // waiting for the doorbell's pullRender instead.
+        if (reply.handled && !state.pendingRender.empty()) {
+            reply.render.insert(
+                reply.render.begin(),
+                std::make_move_iterator(state.pendingRender.begin()),
+                std::make_move_iterator(state.pendingRender.end()));
+            state.pendingRender.clear();
         }
-        return KeyReplyJson(
-            state.session->ConfirmIndex(parsed.IntField("index")));
+        return KeyReplyJson(reply);
+    }
+    if (method == "candidates") {
+        uint32_t renderId = parsed.Uint32Field("renderId");
+        if (parsed.BoolField("visible")) {
+            state.window.ShowAt(renderId, ParseAnchorRect(parsed));
+        } else {
+            state.window.HideAt(renderId);
+        }
+        return R"({"ok":true})";
+    }
+    if (method == "pullRender") {
+        std::string json = R"({"ok":true,"render":)";
+        AppendRenderOpsJson(json, state.pendingRender);
+        state.pendingRender.clear();
+        json += "}";
+        return json;
     }
     if (method == "focusOut") {
         std::string json = R"({"ok":true,"staged":")";
@@ -96,6 +157,9 @@ std::string Dispatch(BackendState &state, const std::string &request) {
     }
     if (method == "reload") {
         state.session.reset();
+        state.pendingRender.clear();
+        state.callbackHwnd = nullptr;
+        state.activePid = 0;
         return R"({"ok":true})";
     }
     return R"({"ok":false,"error":"unknown-method"})";
@@ -114,11 +178,22 @@ int wmain() {
                       << " starting";
 
     EventLoop loop;
-    BackendState state;
+    BackendState state(&loop);
 
-    PipeServer server(&loop, [&](const std::string &request) {
-        return Dispatch(state, request);
-    });
+    PipeServer server(
+        &loop,
+        [&](const std::string &request) { return Dispatch(state, request); },
+        [&state](DWORD pid) {
+            // The active app went away (crash included): no doorbell can
+            // reach it, and its window must not linger on screen.
+            if (pid == 0 || pid != state.activePid) {
+                return;
+            }
+            state.activePid = 0;
+            state.callbackHwnd = nullptr;
+            state.pendingRender.clear();
+            state.window.Hide();
+        });
     if (!server.Start()) {
         return 1;
     }

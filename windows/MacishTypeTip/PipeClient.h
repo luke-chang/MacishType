@@ -24,8 +24,6 @@ public:
     // passes the key through.
     std::optional<std::string> Call(const std::string &request);
 
-    bool Connected() const { return _pipe != INVALID_HANDLE_VALUE; }
-
 private:
     bool EnsureConnected();
     bool OpenPipe();

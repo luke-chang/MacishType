@@ -1,8 +1,8 @@
 #include "TextService.h"
 
+#include <algorithm>
 #include <functional>
 
-#include "../Common/PipeProtocol.h"
 #include "../Common/StringConvert.h"
 #include "DisplayAttribute.h"
 #include "Guids.h"
@@ -10,13 +10,15 @@
 #include "WebKeymap.h"
 
 extern LONG g_moduleRefCount; // DllMain.cpp
+extern HMODULE g_module;      // DllMain.cpp
 
 namespace MacishType::Windows {
 
 namespace {
 
 // Wraps a lambda as an ITfEditSession; edits from key handlers run
-// synchronously (TF_ES_SYNC is legal there).
+// synchronously (TF_ES_SYNC is legal there), pulled ops run
+// TF_ES_ASYNCDONTCARE with the body holding its data by value.
 class EditSession : public ITfEditSession {
 public:
     explicit EditSession(std::function<void(TfEditCookie)> body)
@@ -78,6 +80,24 @@ std::string KeyEventRequest(const WebKeyEvent &event) {
     return json;
 }
 
+// Converts from the app's coordinate space to physical pixels — the
+// protocol's anchor space. Identity for per-monitor-aware apps; corrects
+// the DWM-virtualized coordinates of unaware ones.
+void ToPhysical(HWND reference, RECT *rect) {
+    if (reference == nullptr) {
+        return;
+    }
+    POINT topLeft = {rect->left, rect->top};
+    POINT bottomRight = {rect->right, rect->bottom};
+    if (LogicalToPhysicalPointForPerMonitorDPI(reference, &topLeft) &&
+        LogicalToPhysicalPointForPerMonitorDPI(reference, &bottomRight)) {
+        rect->left = topLeft.x;
+        rect->top = topLeft.y;
+        rect->right = bottomRight.x;
+        rect->bottom = bottomRight.y;
+    }
+}
+
 // Moves the selection to a collapsed caret at the range's end; without
 // this the selection stays at the composition start.
 void CollapseSelectionToEnd(ITfContext *context, TfEditCookie cookie,
@@ -92,6 +112,67 @@ void CollapseSelectionToEnd(ITfContext *context, TfEditCookie cookie,
         context->SetSelection(cookie, 1, &selection);
         caret->Release();
     }
+}
+
+// Modifier-only presses never reach engines (contract parity: the
+// macOS/fcitx5 hosts filter them before the engine), so the RPC — and its
+// autorepeat while held — is skippable without behavior change.
+bool IsModifierOnlyKey(WPARAM wparam) {
+    switch (wparam) {
+    case VK_SHIFT:
+    case VK_LSHIFT:
+    case VK_RSHIFT:
+    case VK_CONTROL:
+    case VK_LCONTROL:
+    case VK_RCONTROL:
+    case VK_MENU:
+    case VK_LMENU:
+    case VK_RMENU:
+    case VK_LWIN:
+    case VK_RWIN:
+    case VK_CAPITAL:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Doorbell receiver: a message-only window on the TSF thread.
+constexpr wchar_t c_CallbackWindowClass[] = L"MacishTypeTipCallback";
+
+LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
+                                    LPARAM lparam) {
+    auto *service = reinterpret_cast<TextService *>(
+        GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (service != nullptr && message == DoorbellMessage()) {
+        service->OnRenderPending();
+        return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+
+HWND CreateCallbackWindow(TextService *service) {
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSW windowClass = {};
+        windowClass.lpfnWndProc = &CallbackWindowProc;
+        windowClass.hInstance = g_module;
+        windowClass.lpszClassName = c_CallbackWindowClass;
+        RegisterClassW(&windowClass);
+        registered = true;
+    }
+    HWND window =
+        CreateWindowExW(0, c_CallbackWindowClass, L"", 0, 0, 0, 0, 0,
+                        HWND_MESSAGE, nullptr, g_module, nullptr);
+    if (window != nullptr) {
+        SetWindowLongPtrW(window, GWLP_USERDATA,
+                          reinterpret_cast<LONG_PTR>(service));
+        // The host runs at medium integrity; without this an elevated
+        // app's UIPI silently filters the doorbell.
+        ChangeWindowMessageFilterEx(window, DoorbellMessage(), MSGFLT_ALLOW,
+                                    nullptr);
+    }
+    return window;
 }
 
 } // namespace
@@ -152,6 +233,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     _threadMgr = threadMgr;
     _threadMgr->AddRef();
     _clientId = clientId;
+    _messageWindow = CreateCallbackWindow(this);
 
     ITfSource *source = nullptr;
     if (SUCCEEDED(_threadMgr->QueryInterface(
@@ -182,11 +264,16 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
 
 STDMETHODIMP TextService::Deactivate() {
     Trace(L"Deactivate");
-    _candidateWindow.reset();
     TrackContext(nullptr);
     if (_sessionActive) {
-        _pipe.Call(R"({"method":"deactivate"})");
+        _pipe.Call(R"({"method":"deactivate","callback":)" +
+                   std::to_string(HwndToWire(_messageWindow)) + "}");
         _sessionActive = false;
+    }
+    if (_messageWindow != nullptr) {
+        SetWindowLongPtrW(_messageWindow, GWLP_USERDATA, 0);
+        DestroyWindow(_messageWindow);
+        _messageWindow = nullptr;
     }
     if (_threadMgr != nullptr) {
         ITfKeystrokeMgr *keystrokeMgr = nullptr;
@@ -241,7 +328,10 @@ void TextService::EnsureSessionActive() {
     if (_sessionActive) {
         return;
     }
-    auto reply = _pipe.Call(R"({"method":"activate"})");
+    auto reply = _pipe.Call(R"({"method":"activate","pid":)" +
+                            std::to_string(GetCurrentProcessId()) +
+                            R"(,"callback":)" +
+                            std::to_string(HwndToWire(_messageWindow)) + "}");
     JsonValue parsed;
     _sessionActive =
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
@@ -249,6 +339,9 @@ void TextService::EnsureSessionActive() {
 
 std::optional<TextService::KeyVerdict>
 TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
+    if (IsModifierOnlyKey(wparam)) {
+        return std::nullopt;
+    }
     EnsureSessionActive();
     if (!_sessionActive) {
         return std::nullopt;
@@ -343,98 +436,90 @@ void TextService::ApplyDisplayAttribute(ITfContext *context,
     property->Release();
 }
 
-void TextService::SetCompositionText(ITfContext *context,
+void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
                                      const std::wstring &text) {
-    WithWriteSession(context, _clientId, [this, context,
-                                          &text](TfEditCookie cookie) {
-        if (_composition == nullptr) {
-            ITfInsertAtSelection *insert = nullptr;
-            if (FAILED(context->QueryInterface(
-                    IID_ITfInsertAtSelection,
-                    reinterpret_cast<void **>(&insert)))) {
-                return;
-            }
-            ITfRange *range = nullptr;
-            HRESULT hr = insert->InsertTextAtSelection(
-                cookie, TF_IAS_QUERYONLY, nullptr, 0, &range);
-            insert->Release();
-            if (FAILED(hr) || range == nullptr) {
-                return;
-            }
-            ITfContextComposition *contextComposition = nullptr;
-            if (FAILED(context->QueryInterface(
-                    IID_ITfContextComposition,
-                    reinterpret_cast<void **>(&contextComposition)))) {
-                range->Release();
-                return;
-            }
-            hr = contextComposition->StartComposition(
-                cookie, range, static_cast<ITfCompositionSink *>(this),
-                &_composition);
-            contextComposition->Release();
-            range->Release();
-            if (FAILED(hr) || _composition == nullptr) {
-                _composition = nullptr;
-                Trace(L"StartComposition failed hr=0x%08x", hr);
-                return;
-            }
-        }
-        ITfRange *range = nullptr;
-        if (FAILED(_composition->GetRange(&range)) || range == nullptr) {
+    if (_composition == nullptr) {
+        ITfInsertAtSelection *insert = nullptr;
+        if (FAILED(context->QueryInterface(
+                IID_ITfInsertAtSelection,
+                reinterpret_cast<void **>(&insert)))) {
             return;
         }
+        ITfRange *range = nullptr;
+        HRESULT hr = insert->InsertTextAtSelection(cookie, TF_IAS_QUERYONLY,
+                                                   nullptr, 0, &range);
+        insert->Release();
+        if (FAILED(hr) || range == nullptr) {
+            return;
+        }
+        ITfContextComposition *contextComposition = nullptr;
+        if (FAILED(context->QueryInterface(
+                IID_ITfContextComposition,
+                reinterpret_cast<void **>(&contextComposition)))) {
+            range->Release();
+            return;
+        }
+        hr = contextComposition->StartComposition(
+            cookie, range, static_cast<ITfCompositionSink *>(this),
+            &_composition);
+        contextComposition->Release();
+        range->Release();
+        if (FAILED(hr) || _composition == nullptr) {
+            _composition = nullptr;
+            Trace(L"StartComposition failed hr=0x%08x", hr);
+            return;
+        }
+    }
+    ITfRange *range = nullptr;
+    if (FAILED(_composition->GetRange(&range)) || range == nullptr) {
+        return;
+    }
+    range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size()));
+    ApplyDisplayAttribute(context, cookie, range, true);
+    CollapseSelectionToEnd(context, cookie, range);
+    range->Release();
+}
+
+void TextService::CommitText(ITfContext *context, TfEditCookie cookie,
+                             const std::wstring &text) {
+    if (_composition == nullptr) {
+        // Commit from idle: insert at the selection.
+        ITfInsertAtSelection *insert = nullptr;
+        if (SUCCEEDED(context->QueryInterface(
+                IID_ITfInsertAtSelection,
+                reinterpret_cast<void **>(&insert)))) {
+            ITfRange *range = nullptr;
+            insert->InsertTextAtSelection(cookie, 0, text.c_str(),
+                                          static_cast<LONG>(text.size()),
+                                          &range);
+            if (range != nullptr) {
+                range->Release();
+            }
+            insert->Release();
+        }
+        return;
+    }
+    ITfRange *range = nullptr;
+    if (SUCCEEDED(_composition->GetRange(&range)) && range != nullptr) {
         range->SetText(cookie, 0, text.c_str(),
                        static_cast<LONG>(text.size()));
-        ApplyDisplayAttribute(context, cookie, range, true);
+        ApplyDisplayAttribute(context, cookie, range, false);
         CollapseSelectionToEnd(context, cookie, range);
         range->Release();
-    });
+    }
+    EndComposition(cookie);
 }
 
-void TextService::CommitText(ITfContext *context, const std::wstring &text) {
-    WithWriteSession(context, _clientId, [this, context,
-                                          &text](TfEditCookie cookie) {
-        if (_composition == nullptr) {
-            // Commit from idle: insert at the selection.
-            ITfInsertAtSelection *insert = nullptr;
-            if (SUCCEEDED(context->QueryInterface(
-                    IID_ITfInsertAtSelection,
-                    reinterpret_cast<void **>(&insert)))) {
-                ITfRange *range = nullptr;
-                insert->InsertTextAtSelection(cookie, 0, text.c_str(),
-                                              static_cast<LONG>(text.size()),
-                                              &range);
-                if (range != nullptr) {
-                    range->Release();
-                }
-                insert->Release();
-            }
-            return;
-        }
-        ITfRange *range = nullptr;
-        if (SUCCEEDED(_composition->GetRange(&range)) && range != nullptr) {
-            range->SetText(cookie, 0, text.c_str(),
-                           static_cast<LONG>(text.size()));
-            ApplyDisplayAttribute(context, cookie, range, false);
-            CollapseSelectionToEnd(context, cookie, range);
-            range->Release();
-        }
-        EndComposition(cookie);
-    });
-}
-
-void TextService::EndCompositionEmpty(ITfContext *context) {
-    WithWriteSession(context, _clientId, [this](TfEditCookie cookie) {
-        if (_composition == nullptr) {
-            return;
-        }
-        ITfRange *range = nullptr;
-        if (SUCCEEDED(_composition->GetRange(&range)) && range != nullptr) {
-            range->SetText(cookie, 0, L"", 0);
-            range->Release();
-        }
-        EndComposition(cookie);
-    });
+void TextService::EndCompositionEmpty(TfEditCookie cookie) {
+    if (_composition == nullptr) {
+        return;
+    }
+    ITfRange *range = nullptr;
+    if (SUCCEEDED(_composition->GetRange(&range)) && range != nullptr) {
+        range->SetText(cookie, 0, L"", 0);
+        range->Release();
+    }
+    EndComposition(cookie);
 }
 
 void TextService::EndComposition(TfEditCookie cookie) {
@@ -443,10 +528,45 @@ void TextService::EndComposition(TfEditCookie cookie) {
     _composition = nullptr;
 }
 
-void TextService::HideCandidates() {
-    if (_candidateWindow != nullptr) {
-        _candidateWindow->Hide();
+void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
+                                 const std::vector<RenderOp> &ops,
+                                 std::vector<std::string> *forwards) {
+    for (const RenderOp &op : ops) {
+        switch (op.kind) {
+        case RenderOp::Kind::Composition:
+            SetCompositionText(context, cookie, Widen(op.text));
+            break;
+        case RenderOp::Kind::Commit:
+            CommitText(context, cookie, Widen(op.text));
+            break;
+        case RenderOp::Kind::End:
+            EndCompositionEmpty(cookie);
+            break;
+        case RenderOp::Kind::Candidates: {
+            RECT anchor = {};
+            const RECT *anchorRect = nullptr;
+            if (op.visible) {
+                anchor = MeasureAnchor(context, cookie, op.anchorAt);
+                anchorRect = &anchor;
+            }
+            std::string request;
+            AppendCandidatesForwardJson(request, op.renderId, op.visible,
+                                        anchorRect);
+            forwards->push_back(std::move(request));
+            break;
+        }
+        }
     }
+}
+
+void TextService::DrainPulled(ITfContext *context, TfEditCookie cookie,
+                              std::vector<std::string> *forwards) {
+    if (_pulledRender.empty()) {
+        return;
+    }
+    std::vector<RenderOp> ops = std::move(_pulledRender);
+    _pulledRender.clear();
+    ApplyRenderOps(context, cookie, ops, forwards);
 }
 
 void TextService::ApplyRender(ITfContext *context, const JsonValue &reply) {
@@ -454,68 +574,123 @@ void TextService::ApplyRender(ITfContext *context, const JsonValue &reply) {
     if (render == nullptr) {
         return;
     }
-    for (const RenderOp &op : ParseRenderOps(*render)) {
-        switch (op.kind) {
-        case RenderOp::Kind::Composition:
-            SetCompositionText(context, Widen(op.text));
-            break;
-        case RenderOp::Kind::Commit:
-            // Commit/end imply the candidates go away.
-            CommitText(context, Widen(op.text));
-            HideCandidates();
-            break;
-        case RenderOp::Kind::End:
-            EndCompositionEmpty(context);
-            HideCandidates();
-            break;
-        case RenderOp::Kind::Candidates: {
-            if (!op.visible) {
-                HideCandidates();
-                break;
-            }
-            if (_candidateWindow == nullptr) {
-                _candidateWindow = std::make_unique<CandidateWindow>(
-                    [this](int index) { OnCandidateClicked(index); });
-            }
-            std::vector<CandidateWindow::Item> items;
-            for (const RenderOp::Item &raw : op.items) {
-                CandidateWindow::Item item;
-                item.text = Widen(raw.text);
-                item.label = Widen(raw.label);
-                item.annotation = Widen(raw.annotation);
-                items.push_back(std::move(item));
-            }
-            _candidateWindow->Show(items, op.highlight, op.hasPrev,
-                                   op.hasNext, CompositionAnchor(context));
-            break;
-        }
-        }
+    std::vector<RenderOp> ops = ParseRenderOps(*render);
+    if (ops.empty() && _pulledRender.empty()) {
+        return;
+    }
+    std::vector<std::string> forwards;
+    WithWriteSession(context, _clientId,
+                     [this, context, &ops, &forwards](TfEditCookie cookie) {
+                         DrainPulled(context, cookie, &forwards);
+                         ApplyRenderOps(context, cookie, ops, &forwards);
+                     });
+    for (const std::string &request : forwards) {
+        _pipe.Call(request);
     }
 }
 
-RECT TextService::CompositionAnchor(ITfContext *context) {
-    bool gotExtent = false;
-    RECT extent = {};
-    if (_composition != nullptr && context != nullptr) {
-        WithWriteSession(context, _clientId, [&](TfEditCookie cookie) {
-            ITfRange *range = nullptr;
-            if (FAILED(_composition->GetRange(&range)) || range == nullptr) {
-                return;
-            }
-            ITfContextView *view = nullptr;
-            if (SUCCEEDED(context->GetActiveView(&view)) && view != nullptr) {
-                BOOL clipped = FALSE;
-                if (SUCCEEDED(view->GetTextExt(cookie, range, &extent,
-                                               &clipped)) &&
-                    (extent.right > extent.left ||
-                     extent.bottom > extent.top)) {
-                    gotExtent = true;
-                }
-                view->Release();
-            }
-            range->Release();
-        });
+void TextService::OnRenderPending() {
+    auto reply = _pipe.Call(R"({"method":"pullRender"})");
+    JsonValue parsed;
+    if (!reply || !ParseJson(*reply, &parsed)) {
+        return;
     }
+    const JsonValue *render = parsed.Field("render");
+    if (render == nullptr) {
+        return;
+    }
+    std::vector<RenderOp> ops = ParseRenderOps(*render);
+    for (RenderOp &op : ops) {
+        _pulledRender.push_back(std::move(op));
+    }
+    if (_pulledRender.empty() || _currentContext == nullptr) {
+        return;
+    }
+    RequestApplyPulled(_currentContext);
+}
+
+void TextService::RequestApplyPulled(ITfContext *context) {
+    context->AddRef();
+    AddRef();
+    auto *session = new EditSession([this, context](TfEditCookie cookie) {
+        std::vector<std::string> forwards;
+        DrainPulled(context, cookie, &forwards);
+        for (const std::string &request : forwards) {
+            _pipe.Call(request);
+        }
+        context->Release();
+        Release();
+    });
+    HRESULT sessionResult = S_OK;
+    HRESULT hr = context->RequestEditSession(
+        _clientId, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
+        &sessionResult);
+    session->Release();
+    if (FAILED(hr)) {
+        Trace(L"pulled edit session failed hr=0x%08x", hr);
+        context->Release();
+        Release();
+    }
+}
+
+namespace {
+
+// The line rect of a one-code-unit range at anchorAt (collapsed ranges
+// measure unreliably in some apps; the shift clamps anchorAt naturally),
+// converted to physical pixels.
+bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
+                             TfEditCookie cookie, int anchorAt,
+                             RECT *extent) {
+    ITfRange *range = nullptr;
+    if (FAILED(composition->GetRange(&range)) || range == nullptr) {
+        return false;
+    }
+    wchar_t text[256] = L"";
+    ULONG length = 0;
+    range->GetText(cookie, 0, text, 255, &length);
+    if (length == 0) {
+        range->Release();
+        return false;
+    }
+    int clamped = std::clamp(anchorAt, 0, static_cast<int>(length) - 1);
+    ITfRange *anchor = nullptr;
+    HRESULT hr = range->Clone(&anchor);
+    range->Release();
+    if (FAILED(hr) || anchor == nullptr) {
+        return false;
+    }
+    anchor->Collapse(cookie, TF_ANCHOR_START);
+    LONG moved = 0;
+    anchor->ShiftEnd(cookie, clamped + 1, &moved, nullptr);
+    if (clamped > 0) {
+        anchor->ShiftStart(cookie, clamped, &moved, nullptr);
+    }
+    ITfContextView *view = nullptr;
+    if (FAILED(context->GetActiveView(&view)) || view == nullptr) {
+        anchor->Release();
+        return false;
+    }
+    BOOL clipped = FALSE;
+    bool got = SUCCEEDED(view->GetTextExt(cookie, anchor, extent, &clipped)) &&
+               (extent->right > extent->left || extent->bottom > extent->top);
+    if (got) {
+        HWND reference = nullptr;
+        view->GetWnd(&reference);
+        ToPhysical(reference, extent);
+    }
+    view->Release();
+    anchor->Release();
+    return got;
+}
+
+} // namespace
+
+RECT TextService::MeasureAnchor(ITfContext *context, TfEditCookie cookie,
+                                int anchorAt) {
+    RECT extent = {};
+    bool gotExtent = _composition != nullptr && context != nullptr &&
+                     CompositionAnchorExtent(_composition, context, cookie,
+                                             anchorAt, &extent);
     if (!gotExtent) {
         GUITHREADINFO info = {sizeof(info)};
         if (GetGUIThreadInfo(GetCurrentThreadId(), &info) &&
@@ -523,6 +698,7 @@ RECT TextService::CompositionAnchor(ITfContext *context) {
             extent = info.rcCaret;
             MapWindowPoints(info.hwndCaret, nullptr,
                             reinterpret_cast<POINT *>(&extent), 2);
+            ToPhysical(info.hwndCaret, &extent);
             gotExtent = true;
         }
     }
@@ -530,18 +706,6 @@ RECT TextService::CompositionAnchor(ITfContext *context) {
         _lastAnchor = extent;
     }
     return _lastAnchor;
-}
-
-void TextService::OnCandidateClicked(int index) {
-    if (_currentContext == nullptr) {
-        return;
-    }
-    auto reply = _pipe.Call(R"({"method":"confirm","index":)" +
-                            std::to_string(index) + "}");
-    JsonValue parsed;
-    if (reply && ParseJson(*reply, &parsed)) {
-        ApplyRender(_currentContext, parsed);
-    }
 }
 
 void TextService::TrackContext(ITfContext *context) {
@@ -569,7 +733,6 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
         }
     }
     Trace(L"composition terminated, staged length=%zu", staged.size());
-    HideCandidates();
     ITfRange *range = nullptr;
     if (composition != nullptr && SUCCEEDED(composition->GetRange(&range)) &&
         range != nullptr) {

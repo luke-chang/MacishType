@@ -18,8 +18,12 @@ class PipeServer {
 public:
     // Returns the UTF-8 JSON reply. Runs on the loop thread.
     using Handler = std::function<std::string(const std::string &request)>;
+    // Runs on the loop thread after a client connection ended; carries
+    // the departed client's pid (0 when unknown).
+    using DisconnectHandler = std::function<void(DWORD pid)>;
 
-    PipeServer(EventLoop *loop, Handler handler);
+    PipeServer(EventLoop *loop, Handler handler,
+               DisconnectHandler disconnected = {});
     ~PipeServer();
     PipeServer(const PipeServer &) = delete;
     PipeServer &operator=(const PipeServer &) = delete;
@@ -30,10 +34,11 @@ public:
 
 private:
     void AcceptLoop();
-    void ServeConnection(HANDLE pipe);
+    void ServeConnection(HANDLE pipe, DWORD clientPid);
 
     EventLoop *_loop;
     Handler _handler;
+    DisconnectHandler _disconnected;
     std::atomic<bool> _stopping{false};
     // The instance parked in ConnectNamedPipe, closed by Stop() to break
     // the wait.

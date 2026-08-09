@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -27,7 +29,7 @@ struct JsonValue {
     bool IsObject() const { return type == Type::Object; }
     bool IsArray() const { return type == Type::Array; }
 
-    const JsonValue *Field(const std::string &name) const {
+    const JsonValue *Field(std::string_view name) const {
         for (const auto &field : fields) {
             if (field.first == name) {
                 return &field.second;
@@ -35,22 +37,31 @@ struct JsonValue {
         }
         return nullptr;
     }
-    const std::string &StringField(const std::string &name) const {
+    const std::string &StringField(std::string_view name) const {
         static const std::string empty;
         const JsonValue *value = Field(name);
         return value != nullptr && value->type == Type::String ? value->text
                                                                : empty;
     }
-    bool BoolField(const std::string &name, bool fallback = false) const {
+    bool BoolField(std::string_view name, bool fallback = false) const {
         const JsonValue *value = Field(name);
         return value != nullptr && value->type == Type::Boolean
                    ? value->boolean
                    : fallback;
     }
-    int IntField(const std::string &name, int fallback = 0) const {
+    int IntField(std::string_view name, int fallback = 0) const {
         const JsonValue *value = Field(name);
         return value != nullptr && value->type == Type::Number
                    ? static_cast<int>(value->number)
+                   : fallback;
+    }
+    // For 32-bit-significant values (renderId, window handles) that can
+    // exceed INT_MAX; double->int would be undefined for those.
+    uint32_t Uint32Field(std::string_view name,
+                         uint32_t fallback = 0) const {
+        const JsonValue *value = Field(name);
+        return value != nullptr && value->type == Type::Number
+                   ? static_cast<uint32_t>(value->number)
                    : fallback;
     }
 };

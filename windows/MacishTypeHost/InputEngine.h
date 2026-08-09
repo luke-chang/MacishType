@@ -29,6 +29,9 @@ struct EngineAction {
     Kind kind;
     std::string text;
     std::vector<Candidate> candidates;
+    // UpdateCandidates options (contract vocabulary).
+    int anchorAt = 0;
+    int initialHighlight = 0;
     int index = -1;
     std::string direction;
     bool append = false;
@@ -76,7 +79,8 @@ struct CandidateWindowState {
 
 // The native engine interface: single-layer HandleKey returning a
 // declarative action list. Engines are singletons; the session serializes
-// Activate/Deactivate and owns candidate paging.
+// Activate/Deactivate, and the candidate window owns paging and
+// selection.
 class InputEngine {
 public:
     virtual ~InputEngine() = default;
@@ -90,13 +94,25 @@ public:
                                          const WebKeyEvent &event,
                                          const CandidateWindowState &window) = 0;
 
-    // The session confirmed `candidate` (index key, Enter, mouse click).
+    // The window confirmed `candidate` (index key, Enter, mouse click).
     // NotHandled = the session commits the candidate's text as-is.
     virtual EngineHandleResult
     CandidateConfirmed(const EngineContext &context,
                        const Candidate &candidate) {
         (void)context;
         (void)candidate;
+        return EngineHandleResult::NotHandled();
+    }
+
+    // The window's selection moved (navigation, hover). NotHandled = no
+    // reaction; a handled result's actions render like any other.
+    virtual EngineHandleResult
+    CandidateSelectionChanged(const EngineContext &context,
+                              const Candidate &candidate,
+                              int absoluteIndex) {
+        (void)context;
+        (void)candidate;
+        (void)absoluteIndex;
         return EngineHandleResult::NotHandled();
     }
 };

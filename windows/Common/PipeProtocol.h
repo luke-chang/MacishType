@@ -11,25 +11,36 @@
 // Requests:
 //   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
 //     -> {"ok":true,"version":"0.2.0"}
-//   {"method":"activate"}    -> {"ok":true,"engine":"example"}
-//   {"method":"deactivate"}  -> {"ok":true}
+//   {"method":"activate","callback":123456}   -> {"ok":true,"engine":"..."}
+//   {"method":"deactivate","callback":123456} -> {"ok":true}
+//     callback is the TIP's doorbell hwnd as uint32 (window handles are
+//     32-bit significant); deactivate clears the host's copy only when
+//     it matches, so a stale deactivate cannot unhook a fresh activate.
 //   {"method":"keyEvent","event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
-//   {"method":"confirm","index":2} -> {"handled":true,"render":[...]}
+//   {"method":"candidates","renderId":7,"visible":true,
+//    "anchor":{"left":..,"top":..,"right":..,"bottom":..}} -> {"ok":true}
+//     The TIP forwards a candidates op back after measuring the anchor
+//     (required only when visible; physical screen pixels).
+//   {"method":"pullRender"}  -> {"ok":true,"render":[...]}
+//     Drains the ops the host queued for a doorbell (mouse selection).
 //   {"method":"focusOut"}    -> {"ok":true,"staged":"ab"}
 //   {"method":"reload"}      -> {"ok":true}
 //
 // Render ops, applied by the TIP in order:
 //   {"do":"composition","text":"HI"}       empty text = clear, stay open
-//   {"do":"candidates","visible":true,"items":[{"text":"哈囉","label":"1",
-//     "annotation":"demo"}],"highlight":0,"hasPrev":false,"hasNext":true}
-//   {"do":"commit","text":"哈囉"}           ends composition, hides candidates
+//   {"do":"candidates","renderId":7,"anchorAt":0,"visible":true}
+//     The candidate list itself never crosses the pipe — it stays in the
+//     host; the TIP measures the anchorAt position (a grapheme index into
+//     the marked text) and forwards the op via the candidates method.
+//   {"do":"commit","text":"哈囉"}           ends composition
 //   {"do":"end"}                            ends composition without committing
 
 #include <windows.h>
 
 #include <sddl.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,6 +62,29 @@ inline constexpr DWORD c_CallTimeoutMs = 3500;
 // Consecutive failures before the TIP stops calling and passes keys
 // through; a successful call resets the breaker.
 inline constexpr int c_CircuitBreakerThreshold = 2;
+
+// Doorbell for host-initiated render (mouse selection): the host posts
+// this registered message to the hwnd the TIP passed in activate; the TIP
+// pulls the queued ops via pullRender.
+inline constexpr wchar_t c_RenderPendingMessage[] =
+    L"MacishTypeRenderPending";
+
+inline UINT DoorbellMessage() {
+    static const UINT message =
+        RegisterWindowMessageW(c_RenderPendingMessage);
+    return message;
+}
+
+// Window handles are 32-bit significant: truncate on the wire, rebuild by
+// sign extension (LongToHandle semantics).
+inline uint32_t HwndToWire(HWND window) {
+    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(window));
+}
+
+inline HWND HwndFromWire(uint32_t value) {
+    return reinterpret_cast<HWND>(
+        static_cast<intptr_t>(static_cast<int32_t>(value)));
+}
 
 inline void AppendWebKeyEventJson(std::string &json,
                                   const WebKeyEvent &event) {
@@ -104,27 +138,21 @@ inline WebKeyEvent ParseWebKeyEvent(const JsonValue &object) {
 }
 
 // One display-level render op; the backend digests engine actions into
-// these and the TIP applies them verbatim.
+// these, and the TIP applies the text ones and forwards the candidates
+// one (the list itself stays host-side, keyed by renderId).
 struct RenderOp {
     enum class Kind {
         Composition, // set composition text (empty = clear, stay open)
-        Candidates,  // replace the candidate page (visible=false hides)
-        Commit,      // commit text, end composition, hide candidates
+        Candidates,  // candidate window changed; measure anchorAt, forward
+        Commit,      // commit text, end composition
         End,         // end composition without committing
-    };
-    struct Item {
-        std::string text;
-        std::string label;
-        std::string annotation;
     };
 
     Kind kind;
     std::string text;
+    uint32_t renderId = 0;
+    int anchorAt = 0;
     bool visible = false;
-    std::vector<Item> items;
-    int highlight = -1; // page-relative
-    bool hasPrev = false;
-    bool hasNext = false;
 };
 
 inline void AppendRenderOpsJson(std::string &json,
@@ -142,37 +170,15 @@ inline void AppendRenderOpsJson(std::string &json,
             AppendJsonEscaped(json, op.text);
             json += R"("})";
             break;
-        case RenderOp::Kind::Candidates: {
-            json += R"({"do":"candidates","visible":)";
+        case RenderOp::Kind::Candidates:
+            json += R"({"do":"candidates","renderId":)";
+            json += std::to_string(op.renderId);
+            json += R"(,"anchorAt":)";
+            json += std::to_string(op.anchorAt);
+            json += R"(,"visible":)";
             json += op.visible ? "true" : "false";
-            json += R"(,"items":[)";
-            bool firstItem = true;
-            for (const RenderOp::Item &item : op.items) {
-                if (!firstItem) {
-                    json += ',';
-                }
-                firstItem = false;
-                json += R"({"text":")";
-                AppendJsonEscaped(json, item.text);
-                json += R"(","label":")";
-                AppendJsonEscaped(json, item.label);
-                json += '"';
-                if (!item.annotation.empty()) {
-                    json += R"(,"annotation":")";
-                    AppendJsonEscaped(json, item.annotation);
-                    json += '"';
-                }
-                json += '}';
-            }
-            json += R"(],"highlight":)";
-            json += std::to_string(op.highlight);
-            json += R"(,"hasPrev":)";
-            json += op.hasPrev ? "true" : "false";
-            json += R"(,"hasNext":)";
-            json += op.hasNext ? "true" : "false";
             json += '}';
             break;
-        }
         case RenderOp::Kind::Commit:
             json += R"({"do":"commit","text":")";
             AppendJsonEscaped(json, op.text);
@@ -184,6 +190,40 @@ inline void AppendRenderOpsJson(std::string &json,
         }
     }
     json += ']';
+}
+
+// The TIP's candidates forward: the op's identity plus the measured
+// anchor (only when visible; physical screen pixels).
+inline void AppendCandidatesForwardJson(std::string &json, uint32_t renderId,
+                                        bool visible, const RECT *anchor) {
+    json += R"({"method":"candidates","renderId":)";
+    json += std::to_string(renderId);
+    json += R"(,"visible":)";
+    json += visible ? "true" : "false";
+    if (anchor != nullptr) {
+        json += R"(,"anchor":{"left":)";
+        json += std::to_string(anchor->left);
+        json += R"(,"top":)";
+        json += std::to_string(anchor->top);
+        json += R"(,"right":)";
+        json += std::to_string(anchor->right);
+        json += R"(,"bottom":)";
+        json += std::to_string(anchor->bottom);
+        json += '}';
+    }
+    json += '}';
+}
+
+inline RECT ParseAnchorRect(const JsonValue &object) {
+    RECT rect = {};
+    if (const JsonValue *anchor = object.Field("anchor");
+        anchor != nullptr && anchor->IsObject()) {
+        rect.left = anchor->IntField("left");
+        rect.top = anchor->IntField("top");
+        rect.right = anchor->IntField("right");
+        rect.bottom = anchor->IntField("bottom");
+    }
+    return rect;
 }
 
 // Unknown ops are skipped so an older TIP survives a newer backend.
@@ -205,20 +245,9 @@ inline std::vector<RenderOp> ParseRenderOps(const JsonValue &render) {
             op.kind = RenderOp::Kind::End;
         } else if (kind == "candidates") {
             op.kind = RenderOp::Kind::Candidates;
+            op.renderId = value.Uint32Field("renderId");
+            op.anchorAt = value.IntField("anchorAt");
             op.visible = value.BoolField("visible");
-            op.highlight = value.IntField("highlight", -1);
-            op.hasPrev = value.BoolField("hasPrev");
-            op.hasNext = value.BoolField("hasNext");
-            if (const JsonValue *items = value.Field("items");
-                items != nullptr && items->IsArray()) {
-                for (const JsonValue &raw : items->items) {
-                    RenderOp::Item item;
-                    item.text = raw.StringField("text");
-                    item.label = raw.StringField("label");
-                    item.annotation = raw.StringField("annotation");
-                    op.items.push_back(std::move(item));
-                }
-            }
         } else {
             continue;
         }

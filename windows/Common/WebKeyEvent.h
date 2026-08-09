@@ -22,4 +22,8 @@ struct WebKeyEvent {
     int location = 0;
 };
 
+inline bool HasAnyModifier(const WebKeyEvent &event) {
+    return event.ctrlKey || event.altKey || event.metaKey || event.shiftKey;
+}
+
 } // namespace MacishType::Windows

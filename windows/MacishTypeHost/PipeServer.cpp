@@ -54,8 +54,10 @@ HANDLE CreatePipeInstance(bool first) {
 
 } // namespace
 
-PipeServer::PipeServer(EventLoop *loop, Handler handler)
-    : _loop(loop), _handler(std::move(handler)) {}
+PipeServer::PipeServer(EventLoop *loop, Handler handler,
+                       DisconnectHandler disconnected)
+    : _loop(loop), _handler(std::move(handler)),
+      _disconnected(std::move(disconnected)) {}
 
 PipeServer::~PipeServer() { Stop(); }
 
@@ -115,11 +117,13 @@ void PipeServer::AcceptLoop() {
                           << clientPid;
         // Detached: bounded by the client's lifetime, and teardown only
         // happens after Stop() silenced the accept loop.
-        std::thread(&PipeServer::ServeConnection, this, pipe).detach();
+        std::thread(&PipeServer::ServeConnection, this, pipe,
+                    static_cast<DWORD>(clientPid))
+            .detach();
     }
 }
 
-void PipeServer::ServeConnection(HANDLE pipe) {
+void PipeServer::ServeConnection(HANDLE pipe, DWORD clientPid) {
     std::vector<char> buffer(c_MaxMessageBytes);
     for (;;) {
         DWORD bytes = 0;
@@ -159,7 +163,13 @@ void PipeServer::ServeConnection(HANDLE pipe) {
     FlushFileBuffers(pipe);
     DisconnectNamedPipe(pipe);
     CloseHandle(pipe);
-    MACISHTYPE_INFO() << "pipe server: client disconnected";
+    MACISHTYPE_INFO() << "pipe server: client disconnected, pid "
+                      << clientPid;
+    if (_disconnected) {
+        _loop->Post([handler = _disconnected, clientPid]() {
+            handler(clientPid);
+        });
+    }
 }
 
 } // namespace MacishType::Windows

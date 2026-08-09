@@ -1,22 +1,31 @@
 #pragma once
 
-#include <optional>
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "../Common/PipeProtocol.h"
+#include "CandidateWindow.h"
 #include "InputEngine.h"
 
 namespace MacishType::Windows {
 
-// One focused text field's engine session: owns composition and candidate
-// paging state, handles the host-side keys (navigation, Enter, index
-// labels), forwards the rest to the engine, and digests the engine's
-// actions into display-level render ops for the TIP.
-class EngineSession {
+// One focused text field's engine session: owns the marked-text staging,
+// gates the candidate window's policy keys, forwards the rest to the
+// engine, and digests the engine's actions into render ops for the TIP.
+// Candidate paging and selection live in the CandidateWindow; the session
+// hears about them through the delegate.
+class EngineSession : public CandidateWindowDelegate {
 public:
-    explicit EngineSession(InputEngine *engine);
-    ~EngineSession();
+    // Render ops produced outside a keyEvent call stack (mouse paths) go
+    // here; the host queues them and rings the TIP's doorbell.
+    using RenderSink = std::function<void(std::vector<RenderOp>)>;
+    using RenderIdSource = std::function<uint32_t()>;
+
+    EngineSession(InputEngine *engine, CandidateWindow *window,
+                  RenderSink sink, RenderIdSource nextRenderId);
+    ~EngineSession() override;
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
 
@@ -26,31 +35,33 @@ public:
     };
 
     KeyReply HandleKey(const WebKeyEvent &event);
-    // Mouse selection in the candidate window; index is page-relative.
-    KeyReply ConfirmIndex(int pageIndex);
     // The app is terminating the composition: returns the staged prefix
     // the TIP rewrites to and resets the session.
     std::string FocusOut();
 
+    // CandidateWindowDelegate
+    void CandidateConfirmed(const Candidate *candidate,
+                            int absoluteIndex) override;
+    void CandidateSelectionChanged(const Candidate &candidate,
+                                   int absoluteIndex) override;
+
 private:
-    static constexpr size_t c_PageSize = 9;
-    static constexpr char c_IndexLabels[] = "123456789";
-
     bool Composing() const { return !_markedText.empty(); }
-    bool CandidatesVisible() const { return !_candidates.empty(); }
 
-    KeyReply ApplyActions(bool handled, std::vector<EngineAction> actions);
-    RenderOp CandidatesRender() const;
-    KeyReply ConfirmCandidate(size_t absoluteIndex);
-    // nullopt = not a host key; the engine sees it instead.
-    std::optional<KeyReply> HandleHostKey(const WebKeyEvent &event);
-    void Clear();
+    void ApplyActions(std::vector<EngineAction> actions);
+    RenderOp PublishCandidates(std::vector<Candidate> items,
+                               int initialHighlight, int anchorAt);
+    void EmitRender(std::vector<RenderOp> ops);
 
     InputEngine *_engine;
+    CandidateWindow *_window;
+    RenderSink _sink;
+    RenderIdSource _nextRenderId;
+    CandidateWindowConfiguration _configuration;
     std::string _markedText;
-    std::vector<Candidate> _candidates;
-    size_t _pageStart = 0;
-    size_t _highlight = 0; // absolute index into _candidates
+    // Non-null while HandleKey is on the stack: delegate-produced ops
+    // append to the in-flight reply instead of the sink.
+    KeyReply *_currentReply = nullptr;
 };
 
 } // namespace MacishType::Windows
