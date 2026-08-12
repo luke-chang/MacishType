@@ -4,7 +4,7 @@
 
 namespace MacishType::Windows {
 
-class WinishCandidateView;
+class WinishPanel;
 
 // The first style: a plain GDI vertical list (the M1 TIP panel, rehomed).
 // This class is the loop-thread half — it owns the model and the paging
@@ -30,7 +30,7 @@ private:
     void PushSnapshot();
 
     // UI-thread object: every method call and the deletion are posted.
-    WinishCandidateView *_view = nullptr;
+    WinishPanel *_view = nullptr;
     size_t _pageStart = 0;
     bool _shown = false;
 };

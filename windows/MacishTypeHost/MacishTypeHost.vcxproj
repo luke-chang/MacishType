@@ -151,6 +151,7 @@
     <ClCompile Include="PipeServer.cpp" />
     <ClCompile Include="UIThread.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishCandidateWindow.cpp" />
+    <ClCompile Include="WinishCandidateWindow\WinishPanel.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CandidateWindow.h" />
@@ -162,6 +163,7 @@
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="UIThread.h" />
     <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
+    <ClInclude Include="WinishCandidateWindow\WinishPanel.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
