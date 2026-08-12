@@ -12,6 +12,8 @@
 #   .\make.ps1 restart        restart the host
 #   .\make.ps1 run-host       restart the host in the foreground (Ctrl+C
 #                             stops it)
+#   .\make.ps1 preview        build and launch the candidate window
+#                             preview app (style iteration, no TSF)
 #   .\make.ps1 log            follow the TIP log
 #   .\make.ps1 log-host       follow the host log
 #   .\make.ps1 clean          remove the build tree
@@ -24,8 +26,8 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet("help", "build", "release", "debug", "dev-install",
-                 "dev-uninstall", "install", "restart", "run-host", "log",
-                 "log-host", "clean")]
+                 "dev-uninstall", "install", "restart", "run-host",
+                 "preview", "log", "log-host", "clean")]
     [string]$Target = "help"
 )
 
@@ -190,6 +192,20 @@ switch ($Target) {
     }
     "run-host" {
         Restart-HostProcess -Foreground
+    }
+    "preview" {
+        # A running preview holds its own image, so the link fails unless it
+        # is gone before the build starts.
+        Get-Process CandidateWindowPreview -ErrorAction SilentlyContinue |
+            Stop-Process -Force
+        # Built directly from the vcxproj so the target works whether or
+        # not the project has been added to the solution yet.
+        $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\MSBuild.exe"
+        & $msbuild (Join-Path $windowsRoot "CandidateWindowPreview\CandidateWindowPreview.vcxproj") `
+            /m /v:m /nologo /p:Configuration=Debug /p:Platform=x64
+        if ($LASTEXITCODE -ne 0) { throw "build failed" }
+        Start-Process (Join-Path $outDir "CandidateWindowPreview.exe")
+        Write-Host "preview launched"
     }
     "log" {
         Get-Content -Wait -Tail 20 (Join-Path $dataDir "tip.log")
