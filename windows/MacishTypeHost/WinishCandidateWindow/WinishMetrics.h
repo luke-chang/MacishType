@@ -2,20 +2,21 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
+
 namespace MacishType::Windows::WinishMetrics {
 
 // Geometry of the Windows 11 IME candidate panel, in logical pixels using
 // continuous edge coordinates (pixel N covers [N, N+1), the native
-// D2D1_RECT_F semantics). Values were pixel-scanned from the original at
-// 100% scaling; the measurement records live outside the repo in
-// ime-candidate-window-spec/. Scale by the anchor monitor's DPI at use.
+// D2D1_RECT_F semantics). Scale by the anchor monitor's DPI at use.
 
 // Panel shell.
 constexpr float c_CornerRadius = 8.0f;
 constexpr float c_BorderThickness = 1.0f;
 constexpr float c_ListPadding = 2.0f; // all four sides of the list area
 
-// Rows and columns (a column is the vertical list; Table mode adds more).
+// Rows and columns.
 constexpr float c_RowInset = 2.0f; // highlight box inset within the column
 constexpr float c_HighlightCornerRadius = 4.0f;
 constexpr float c_ColumnMinWidthList = 136.0f;
@@ -38,16 +39,15 @@ constexpr float c_DotActiveDiameter = 6.0f;
 constexpr float c_DotInactiveDiameter = 4.0f;
 constexpr float c_DotPitch = 12.0f;
 constexpr float c_DotCenterFromColumnRight = 10.0f;
-constexpr int c_DotWindowLimit = 5; // beyond this the grid becomes a slider
+constexpr int c_DotWindowLimit = 5; // dots shown at most; beyond this slides
 
-// Footer: three buttons (the original's emoji button is not provided;
-// the expand button takes its mirrored rightmost slot).
+// Footer: three buttons; expand takes the mirrored rightmost slot.
 constexpr float c_FooterHeight = 28.0f;
 constexpr float c_ButtonSize = 20.0f;
 constexpr float c_ButtonCornerRadius = 4.0f;
 constexpr float c_ButtonPrevCenterX = 17.0f;  // from the panel's left edge
 constexpr float c_ButtonNextCenterX = 41.0f;
-constexpr float c_ButtonExpandCenterFromRight = 17.0f; // mirrors the first
+constexpr float c_ButtonExpandCenterFromRight = 17.0f;
 
 // Segoe Fluent Icons code points and their point sizes.
 constexpr wchar_t c_IconPrevious = 0xEDDB; // solid triangle up
@@ -56,12 +56,9 @@ constexpr wchar_t c_IconExpand = 0xEA5B;   // open/close the table view
 constexpr float c_IconArrowSize = 8.0f;
 constexpr float c_IconExpandSize = 16.0f;
 
-// Text sizes; the row height is a lookup, not a ratio (14/18/20 →
-// 32/35/37.5). Out-of-table sizes snap to the nearest tier.
+// Row height is a lookup, not a ratio. Index digits run one size class
+// above the candidates.
 constexpr float c_AnnotationFontSize = 12.0f;
-// The index digits run one size class above the candidates: the original's
-// ink caps measure 10.5/13.5/15 logical, which are the cap heights of
-// 15/19/21px, not of the candidate sizes (the digit shapes confirm it).
 struct FontTier {
     float fontSize;
     float rowHeight;
@@ -72,24 +69,15 @@ constexpr FontTier c_FontTiers[] = {{14.0f, 32.0f, 15.0f},
                                     {20.0f, 37.5f, 21.0f}};
 
 inline FontTier TierFor(int fontSize) {
-    const FontTier *best = &c_FontTiers[0];
-    float bestDistance = 1e9f;
-    for (const FontTier &tier : c_FontTiers) {
-        float distance = tier.fontSize - static_cast<float>(fontSize);
-        if (distance < 0) {
-            distance = -distance;
-        }
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            best = &tier;
-        }
-    }
-    return *best;
+    return *std::min_element(
+        std::begin(c_FontTiers), std::end(c_FontTiers),
+        [fontSize](const FontTier &left, const FontTier &right) {
+            return std::abs(left.fontSize - fontSize) <
+                   std::abs(right.fontSize - fontSize);
+        });
 }
 
-// Self-drawn shadow (the original's is a XAML ThemeShadow; DWM gives this
-// popup none). Extents measured from the original: up 3 / sides 10 /
-// down 18, i.e. a ~3.5σ blur offset 8 downward at 18% black.
+// Self-drawn shadow: a WS_EX_NOREDIRECTIONBITMAP popup gets none from DWM.
 constexpr float c_ShadowMarginLeft = 10.0f;
 constexpr float c_ShadowMarginTop = 3.0f;
 constexpr float c_ShadowMarginRight = 10.0f;
@@ -99,15 +87,14 @@ constexpr float c_ShadowOffsetY = 8.0f;
 constexpr float c_ShadowOpacity = 0.18f;
 
 // Positioning: hug the caret; keep the visible panel frame
-// at least c_WorkAreaPadding from every work-area edge (project decision,
-// not the original's screen-bounds rule); when neither below nor above
-// fits, fall back beside the composition like the macOS panel does.
+// c_WorkAreaPadding from every work-area edge; when neither below nor
+// above fits, fall back beside the composition.
 constexpr float c_CaretGapY = 1.0f;
 constexpr float c_CaretGapX = 0.0f; // side-fallback horizontal gap
 constexpr float c_WorkAreaPadding = 11.0f;
 
-inline float Scaled(float value, UINT dpi) {
-    return value * static_cast<float>(dpi) / 96.0f;
+inline float ScaleFor(UINT dpi) {
+    return static_cast<float>(dpi) / 96.0f;
 }
 
 } // namespace MacishType::Windows::WinishMetrics

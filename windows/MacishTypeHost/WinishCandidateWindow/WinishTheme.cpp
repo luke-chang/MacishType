@@ -26,8 +26,8 @@ bool AppsUseLightTheme() {
 }
 
 // AccentPalette holds eight RGBA entries: [0]Light3 [1]Light2 [2]Light1
-// [3]Accent [4]Dark1 [5]Dark2 [6]Dark3. The indicator uses Dark1 in light
-// theme and Light2 in dark theme (verified against the original).
+// [3]Accent [4]Dark1 [5]Dark2 [6]Dark3 [7]unused. The indicator uses
+// Dark1 in light theme and Light2 in dark theme.
 D2D1_COLOR_F AccentFor(bool isLight) {
     BYTE palette[32] = {};
     DWORD size = sizeof(palette);
@@ -50,7 +50,6 @@ ThemeColors ResolveTheme(ThemeMode mode) {
     bool isLight = mode == ThemeMode::Auto ? AppsUseLightTheme()
                                            : (mode == ThemeMode::Light);
     ThemeColors colors = {};
-    colors.isLight = isLight;
     if (isLight) {
         colors.panelFill = FromRgb(0xF9F9F9);
         colors.divider = FromRgb(0xEAEAEA);

@@ -17,21 +17,13 @@
 
 namespace {
 
+using MacishType::Windows::PanelClick;
 using MacishType::Windows::WinishPanel;
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypePreview";
 
-constexpr int c_IdCandidates = 100;
-constexpr int c_IdCaretHost = 101;
-constexpr int c_IdFontSize = 102;
-constexpr int c_IdHighlight = 103;
-constexpr int c_IdShow = 104;
-constexpr int c_IdHide = 105;
-constexpr int c_IdStatus = 106;
-constexpr int c_IdTheme = 107;
-constexpr int c_IdPageCount = 108;
-constexpr int c_IdHoverRow = 109;
-constexpr int c_IdPressedRow = 110;
+constexpr int c_IdShow = 100;
+constexpr int c_IdHide = 101;
 
 HWND g_window = nullptr;
 HWND g_candidatesEdit = nullptr;
@@ -165,9 +157,6 @@ WinishPanel::Snapshot BuildSnapshot() {
         g_activePage = snapshot.pageCount - 1;
     }
     snapshot.activePage = g_activePage;
-    snapshot.forcedHoverRow = _wtoi(WindowText(g_hoverRowEdit).c_str());
-    snapshot.forcedPressedRow =
-        _wtoi(WindowText(g_pressedRowEdit).c_str());
     switch (SendMessageW(g_themeCombo, CB_GETCURSEL, 0, 0)) {
     case 1:
         snapshot.themeMode = MacishType::Windows::ThemeMode::Light;
@@ -183,11 +172,11 @@ WinishPanel::Snapshot BuildSnapshot() {
         g_autoMode ? RECT{g_autoAnchor.x, g_autoAnchor.y,
                           g_autoAnchor.x + 1, g_autoAnchor.y + 20}
                    : CaretAnchor();
-    // Callers bump g_generation when the candidate set changes; paging
-    // within a set keeps it (that is what lets the width stick).
     snapshot.generation = g_generation;
     return snapshot;
 }
+
+void ShowPanel(bool newCandidateSet);
 
 void EnsurePanel() {
     if (g_panel != nullptr) {
@@ -197,27 +186,21 @@ void EnsurePanel() {
     // Paging clicks adjust a simulated router page so the dots and the
     // disabled states are playable end to end.
     g_panel = std::make_unique<WinishPanel>(
-        [](MacishType::Windows::PanelClick kind, int pageIndex,
-           uint64_t generation) {
+        [](PanelClick kind, int pageIndex, uint64_t generation) {
             const wchar_t *name = L"candidate";
             switch (kind) {
-            case MacishType::Windows::PanelClick::PagePrevious: {
-                name = L"page-previous";
+            case PanelClick::PagePrevious:
+            case PanelClick::PageNext: {
+                bool forward = kind == PanelClick::PageNext;
+                name = forward ? L"page-next" : L"page-previous";
                 int pages = std::max(
                     1, _wtoi(WindowText(g_pageCountEdit).c_str()));
-                g_activePage = (g_activePage + pages - 1) % pages;
-                g_panel->Show(BuildSnapshot());
+                g_activePage =
+                    (g_activePage + (forward ? 1 : pages - 1)) % pages;
+                ShowPanel(false);
                 break;
             }
-            case MacishType::Windows::PanelClick::PageNext: {
-                name = L"page-next";
-                int pages = std::max(
-                    1, _wtoi(WindowText(g_pageCountEdit).c_str()));
-                g_activePage = (g_activePage + 1) % pages;
-                g_panel->Show(BuildSnapshot());
-                break;
-            }
-            case MacishType::Windows::PanelClick::ToggleExpand:
+            case PanelClick::ToggleExpand:
                 name = L"toggle-expand";
                 break;
             default:
@@ -227,6 +210,19 @@ void EnsurePanel() {
                       std::to_wstring(pageIndex) + L" (generation " +
                       std::to_wstring(generation) + L")");
         });
+}
+
+// A new candidate set advances the generation, mirroring the router's
+// stale-event gate; paging within a set keeps it.
+void ShowPanel(bool newCandidateSet) {
+    EnsurePanel();
+    if (newCandidateSet) {
+        ++g_generation;
+    }
+    g_panel->Show(BuildSnapshot());
+    g_panel->SetMouseOverride(_wtoi(WindowText(g_hoverRowEdit).c_str()),
+                              _wtoi(WindowText(g_pressedRowEdit).c_str()));
+    g_panelShown = true;
 }
 
 HWND MakeControl(const wchar_t *type, const wchar_t *text, DWORD style,
@@ -243,12 +239,12 @@ void CreateControls() {
     g_candidatesEdit = MakeControl(
         L"EDIT", c_DefaultCandidates,
         WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 12, 30, 300,
-        200, c_IdCandidates);
+        200, 0);
 
     MakeControl(L"STATIC", L"Font size:", 0, 330, 30, 70, 18, 0);
     g_fontSizeCombo = MakeControl(L"COMBOBOX", L"",
                                   CBS_DROPDOWNLIST | WS_VSCROLL, 400, 26, 70,
-                                  120, c_IdFontSize);
+                                  120, 0);
     for (const wchar_t *size : {L"14", L"18", L"20"}) {
         SendMessageW(g_fontSizeCombo, CB_ADDSTRING, 0,
                      reinterpret_cast<LPARAM>(size));
@@ -257,12 +253,12 @@ void CreateControls() {
 
     MakeControl(L"STATIC", L"Highlight row:", 0, 330, 60, 70, 18, 0);
     g_highlightEdit = MakeControl(L"EDIT", L"0", WS_BORDER | ES_NUMBER, 400,
-                                  56, 70, 22, c_IdHighlight);
+                                  56, 70, 22, 0);
 
     MakeControl(L"STATIC", L"Theme:", 0, 330, 90, 70, 18, 0);
     g_themeCombo = MakeControl(L"COMBOBOX", L"",
                                CBS_DROPDOWNLIST | WS_VSCROLL, 400, 86, 70,
-                               120, c_IdTheme);
+                               120, 0);
     for (const wchar_t *mode : {L"Auto", L"Light", L"Dark"}) {
         SendMessageW(g_themeCombo, CB_ADDSTRING, 0,
                      reinterpret_cast<LPARAM>(mode));
@@ -271,15 +267,15 @@ void CreateControls() {
 
     MakeControl(L"STATIC", L"Page count:", 0, 330, 120, 70, 18, 0);
     g_pageCountEdit = MakeControl(L"EDIT", L"3", WS_BORDER | ES_NUMBER, 400,
-                                  116, 70, 22, c_IdPageCount);
+                                  116, 70, 22, 0);
 
     MakeControl(L"STATIC", L"Hover row:", 0, 330, 150, 70, 18, 0);
     g_hoverRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 146, 70,
-                                 22, c_IdHoverRow);
+                                 22, 0);
 
     MakeControl(L"STATIC", L"Pressed row:", 0, 330, 180, 70, 18, 0);
     g_pressedRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 176, 70,
-                                   22, c_IdPressedRow);
+                                   22, 0);
 
     MakeControl(L"BUTTON", L"Show", BS_DEFPUSHBUTTON, 330, 212, 68, 26,
                 c_IdShow);
@@ -289,10 +285,9 @@ void CreateControls() {
                 12, 244, 480, 18, 0);
     g_caretHostEdit = MakeControl(L"EDIT", L"這是測試",
                                   WS_BORDER | ES_AUTOHSCROLL, 12, 264, 458,
-                                  24, c_IdCaretHost);
+                                  24, 0);
 
-    g_statusText = MakeControl(L"STATIC", L"", 0, 12, 300, 458, 18,
-                               c_IdStatus);
+    g_statusText = MakeControl(L"STATIC", L"", 0, 12, 300, 458, 18, 0);
 
     HFONT gui = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     EnumChildWindows(
@@ -312,13 +307,10 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
         WORD code = HIWORD(wparam);
         switch (id) {
         case c_IdShow:
-            EnsurePanel();
             // Focus the caret host so the anchor tracks a live caret and
             // the no-activate invariant is observable right away.
             SetFocus(g_caretHostEdit);
-            ++g_generation;
-            g_panel->Show(BuildSnapshot());
-            g_panelShown = true;
+            ShowPanel(true);
             SetStatus(L"shown (generation " + std::to_wstring(g_generation) +
                       L")");
             return 0;
@@ -331,12 +323,10 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
             return 0;
         default:
             // Live refresh: any edit or combo change re-shows the panel
-            // with the new snapshot while it is up. Control changes count
-            // as a new candidate set (the sticky width resets).
-            if (g_panelShown && g_panel != nullptr &&
+            // while it is up, as a new candidate set.
+            if (g_panelShown &&
                 (code == EN_CHANGE || code == CBN_SELCHANGE)) {
-                ++g_generation;
-                g_panel->Show(BuildSnapshot());
+                ShowPanel(true);
             }
             break;
         }
@@ -356,23 +346,18 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
                     int showCommand) {
-    bool autoShort = false;
-    bool autoDark = false;
-    int autoFont = 0;
-    if (commandLine != nullptr) {
-        const wchar_t *found = wcsstr(commandLine, L"--auto ");
-        if (found != nullptr &&
-            swscanf_s(found + 7, L"%ld,%ld", &g_autoAnchor.x,
-                      &g_autoAnchor.y) == 2) {
-            g_autoMode = true;
-        }
-        autoShort = wcsstr(commandLine, L"--short") != nullptr;
-        autoDark = wcsstr(commandLine, L"--dark") != nullptr;
-        const wchar_t *font = wcsstr(commandLine, L"--font ");
-        if (font != nullptr) {
-            autoFont = _wtoi(font + 7);
-        }
+    // Returns the text right after the named switch, or nullptr; a
+    // value-less flag reads as a presence check.
+    auto argValue = [commandLine](const wchar_t *name) -> const wchar_t * {
+        const wchar_t *found =
+            commandLine != nullptr ? wcsstr(commandLine, name) : nullptr;
+        return found != nullptr ? found + wcslen(name) : nullptr;
+    };
+    if (const wchar_t *anchor = argValue(L"--auto ")) {
+        g_autoMode = swscanf_s(anchor, L"%ld,%ld", &g_autoAnchor.x,
+                               &g_autoAnchor.y) == 2;
     }
+
     WNDCLASSW windowClass = {};
     windowClass.lpfnWndProc = PreviewWindowProc;
     windowClass.hInstance = instance;
@@ -397,36 +382,31 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     CreateControls();
     ShowWindow(g_window, showCommand);
     if (g_autoMode) {
-        if (autoShort) {
+        if (argValue(L"--short")) {
             // The original's baseline case: single characters, minimum
             // column width, no annotations.
             SetWindowTextW(g_candidatesEdit,
                            L"和\r\n何\r\n合\r\n河\r\n核\r\n盒\r\n禾\r\n褐"
                            L"\r\n賀\r\n");
         }
-        if (autoDark) {
+        if (argValue(L"--dark")) {
             SendMessageW(g_themeCombo, CB_SETCURSEL, 2, 0);
         }
-        ++g_generation;
-        if (autoFont == 18) {
-            SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 1, 0);
-        } else if (autoFont == 20) {
-            SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 2, 0);
+        if (const wchar_t *font = argValue(L"--font ")) {
+            SendMessageW(g_fontSizeCombo, CB_SELECTSTRING,
+                         static_cast<WPARAM>(-1),
+                         reinterpret_cast<LPARAM>(
+                             std::to_wstring(_wtoi(font)).c_str()));
         }
-        PWSTR line = GetCommandLineW();
-        auto applyRowArg = [line](const wchar_t *name, HWND edit) {
-            const wchar_t *found = wcsstr(line, name);
-            if (found != nullptr) {
-                SetWindowTextW(
-                    edit,
-                    std::to_wstring(_wtoi(found + wcslen(name))).c_str());
-            }
-        };
-        applyRowArg(L"--hover ", g_hoverRowEdit);
-        applyRowArg(L"--pressed ", g_pressedRowEdit);
-        EnsurePanel();
-        g_panel->Show(BuildSnapshot());
-        g_panelShown = true;
+        if (const wchar_t *hover = argValue(L"--hover ")) {
+            SetWindowTextW(g_hoverRowEdit,
+                           std::to_wstring(_wtoi(hover)).c_str());
+        }
+        if (const wchar_t *pressed = argValue(L"--pressed ")) {
+            SetWindowTextW(g_pressedRowEdit,
+                           std::to_wstring(_wtoi(pressed)).c_str());
+        }
+        ShowPanel(true);
     }
 
     MSG message;

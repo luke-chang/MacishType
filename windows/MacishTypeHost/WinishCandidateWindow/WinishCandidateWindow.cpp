@@ -42,7 +42,7 @@ void WinishCandidateWindow::EnsureView() {
                     router->ViewPaged(true, generation);
                     break;
                 case PanelClick::ToggleExpand:
-                    // The table view arrives with its own milestone.
+                    // Table view not wired yet.
                     break;
                 }
             });

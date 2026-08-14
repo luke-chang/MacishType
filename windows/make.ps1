@@ -61,9 +61,10 @@ function Find-VsRoot {
     throw "Visual Studio 2026 not found"
 }
 
-function Invoke-Build([string]$configuration = "Debug") {
+function Invoke-Build([string]$configuration = "Debug",
+                      [string]$project = "MacishType.slnx") {
     $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\MSBuild.exe"
-    & $msbuild (Join-Path $windowsRoot "MacishType.slnx") /m /v:m /nologo `
+    & $msbuild (Join-Path $windowsRoot $project) /m /v:m /nologo `
         /p:Configuration=$configuration /p:Platform=x64
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 }
@@ -198,12 +199,8 @@ switch ($Target) {
         # is gone before the build starts.
         Get-Process CandidateWindowPreview -ErrorAction SilentlyContinue |
             Stop-Process -Force
-        # Built directly from the vcxproj so the target works whether or
-        # not the project has been added to the solution yet.
-        $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\MSBuild.exe"
-        & $msbuild (Join-Path $windowsRoot "CandidateWindowPreview\CandidateWindowPreview.vcxproj") `
-            /m /v:m /nologo /p:Configuration=Debug /p:Platform=x64
-        if ($LASTEXITCODE -ne 0) { throw "build failed" }
+        # The solution build excludes this project; drive its vcxproj.
+        Invoke-Build "Debug" "CandidateWindowPreview\CandidateWindowPreview.vcxproj"
         Start-Process (Join-Path $outDir "CandidateWindowPreview.exe")
         Write-Host "preview launched"
     }

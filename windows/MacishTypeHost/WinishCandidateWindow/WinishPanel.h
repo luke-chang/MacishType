@@ -12,14 +12,13 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "WinishTheme.h"
 
 namespace MacishType::Windows {
 
-// What a click landed on; the loop thread owns the interpretation.
+// Where a click landed.
 enum class PanelClick {
     Candidate,
     PagePrevious,
@@ -29,8 +28,8 @@ enum class PanelClick {
 
 // UI-thread half: a TOPMOST, never-activated, non-redirected popup
 // composed through DirectComposition and rendered with D2D/DirectWrite.
-// Stateless beyond the latest snapshot — hit-tests report what was hit
-// plus the snapshot's generation back to the loop thread.
+// Owns the mouse visuals; the loop thread sees only clicks, gated by the
+// snapshot's generation.
 class WinishPanel {
 public:
     struct Row {
@@ -43,18 +42,13 @@ public:
         int highlight = -1; // page-relative
         RECT anchor = {};   // caret rectangle in physical screen pixels
         uint64_t generation = 0;
-        int fontSize = 14;  // logical tier: 14/18/20
-        int pageCount = 1;  // drives the page dots and footer enablement
+        int fontSize = 14;
+        int pageCount = 1;
         int activePage = 0;
-        // Rows the panel height accounts for: a short last page keeps the
-        // height of the fullest page instead of shrinking the window.
-        // Zero falls back to rows.size().
-        int rowSlots = 0;
         ThemeMode themeMode = ThemeMode::Auto;
-        // Preview-only state injection; the production path never sets
-        // these. Real mouse movement takes over afterwards.
-        int forcedHoverRow = -1;
-        int forcedPressedRow = -1;
+        // Height slots; zero falls back to rows.size(). A short last page
+        // keeps the fullest page's height.
+        int rowSlots = 0;
     };
     using ClickSink = std::function<void(PanelClick kind, int pageIndex,
                                          uint64_t generation)>;
@@ -67,37 +61,62 @@ public:
     // Lays out, renders, positions, and shows the panel for the snapshot.
     void Show(Snapshot snapshot);
     void Hide();
+    // Poses hover/pressed visuals for the preview harness; real mouse
+    // movement takes over afterwards.
+    void SetMouseOverride(int hoverRow, int pressedRow);
 
 private:
     struct Layout {
-        float scale = 1.0f;      // DPI scale of the anchor monitor
-        float rowHeight = 0.0f;  // physical
+        float scale = 1.0f; // DPI scale of the anchor monitor
+        float rowHeight = 0.0f;
         float columnWidth = 0.0f;
         float panelWidth = 0.0f;
         float panelHeight = 0.0f;
+        // Panel-local chrome, derived once so painting and hit-testing
+        // share the same numbers.
+        float columnLeft = 0.0f;
+        float listTop = 0.0f;
+        float listBottom = 0.0f;
+        float footerTop = 0.0f;
+        float footerCenterY = 0.0f;
+        float buttonCenterX[3] = {};
+        int rowSlots = 0;
         D2D1_POINT_2F panelOrigin = {}; // within the window (shadow margin)
         SIZE windowSize = {};
     };
-
     void EnsureWindow();
     bool EnsureDeviceResources();
     void ReleaseDeviceResources();
     bool EnsureTextFormats(int fontSize, UINT dpi);
+    void ResetTextFormats();
+    bool EnsureSwapChain(SIZE size);
     Layout ComputeLayout(UINT dpi, const RECT &workArea);
     RECT PositionPanel(const Layout &layout, const RECT &workArea) const;
-    // Draws and presents the current snapshot with the current layout;
-    // resolves the theme fresh on every frame (cheap registry reads).
+    // Renders and presents the current snapshot.
     bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
-    // Which footer button a panel-local point hits, or -1 (0=prev,
-    // 1=next, 2=expand). Points outside the footer are also -1.
-    int FooterButtonAt(float x, float y) const;
+    void DrawRow(const Layout &layout, const ThemeColors &theme,
+                 ID2D1SolidColorBrush *brush, int index);
+    void DrawPageDots(const Layout &layout, const ThemeColors &theme,
+                      ID2D1SolidColorBrush *brush);
+    void DrawFooter(const Layout &layout, const ThemeColors &theme,
+                    ID2D1SolidColorBrush *brush);
+    bool MakeTrimmedLayout(const std::wstring &text,
+                           IDWriteTextFormat *format, float maxWidth,
+                           float height,
+                           Microsoft::WRL::ComPtr<IDWriteTextLayout> &out);
+
+    D2D1_POINT_2F PanelLocal(POINT client) const;
+    D2D1_RECT_F RowBox(int index) const; // panel-local highlight box
+    int RowAt(D2D1_POINT_2F point) const;
     bool InFooter(float y) const;
-    // Which row a panel-local point hits, or -1.
-    int RowAt(float x, float y) const;
+    // Which footer button a panel-local point hits, or -1 (order matches
+    // Layout::buttonCenterX).
+    int FooterButtonAt(D2D1_POINT_2F point) const;
+    void SetMouseVisuals(int hoverRow, int hoverButton, int pressedRow,
+                         int pressedButton);
     void UpdateHoverState(POINT client);
-    void ClearMouseState();
     void HandleClick(POINT client);
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
@@ -110,17 +129,17 @@ private:
     // Mouse visuals live on the UI thread only and never reach the loop.
     // Keyboard-driven snapshots suppress hover until the mouse truly
     // moves (screen coordinates, so a repositioned window cannot fake a
-    // move), matching the original.
+    // move).
     int _hoverRow = -1;
     int _pressedRow = -1;
     int _hoverButton = -1;
     int _pressedButton = -1;
     bool _hoverSuppressed = false;
     POINT _lastMouseScreen = {LONG_MIN, LONG_MIN};
-    bool _trackingMouse = false;
 
     Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
+    SIZE _swapChainSize = {};
     Microsoft::WRL::ComPtr<ID2D1Factory1> _d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1Device> _d2dDevice;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> _d2dContext;
