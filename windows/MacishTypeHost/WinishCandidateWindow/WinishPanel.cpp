@@ -8,6 +8,7 @@
 #include <shellscalingapi.h>
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "WinishMetrics.h"
 
@@ -65,7 +66,7 @@ DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
 
 } // namespace
 
-WinishPanel::WinishPanel(ClickSink onClick) : _onClick(std::move(onClick)) {}
+WinishPanel::WinishPanel(EventSink onEvent) : _onEvent(std::move(onEvent)) {}
 
 WinishPanel::~WinishPanel() {
     if (_window != nullptr) {
@@ -861,30 +862,21 @@ void WinishPanel::UpdateHoverState(POINT client) {
                     _pressedButton);
 }
 
-void WinishPanel::HandleClick(POINT client) {
-    if (!_onClick) {
+void WinishPanel::EmitEvent(int row, int button) {
+    if (!_onEvent) {
         return;
     }
-    D2D1_POINT_2F point = PanelLocal(client);
-    if (point.x < 0 || point.y < 0 || point.x > _layout.panelWidth ||
-        point.y > _layout.panelHeight) {
-        return;
-    }
-
-    if (InFooter(point.y)) {
-        static constexpr PanelClick kinds[] = {PanelClick::PagePrevious,
-                                               PanelClick::PageNext,
-                                               PanelClick::ToggleExpand};
-        int button = FooterButtonAt(point);
-        if (button >= 0 && _snapshot.pageCount > 1) {
-            _onClick(kinds[button], -1, _snapshot.generation);
+    if (button >= 0) {
+        static constexpr PanelEvent kinds[] = {PanelEvent::PagePrevious,
+                                               PanelEvent::PageNext,
+                                               PanelEvent::ToggleExpand};
+        if (_snapshot.pageCount > 1) {
+            _onEvent(kinds[button], -1, _snapshot.generation);
         }
         return;
     }
-
-    int index = RowAt(point);
-    if (index >= 0) {
-        _onClick(PanelClick::Candidate, index, _snapshot.generation);
+    if (row >= 0) {
+        _onEvent(PanelEvent::Candidate, row, _snapshot.generation);
     }
 }
 
@@ -922,29 +914,82 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         return DefWindowProcW(window, message, wparam, lparam);
     }
     case WM_MOUSEMOVE: {
+        if (GetCapture() == window) {
+            // Visuals freeze while a press is held; only the click-vs-drag
+            // threshold is tracked.
+            POINT screen = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            ClientToScreen(window, &screen);
+            if (std::abs(screen.x - self->_pressScreen.x) >
+                    GetSystemMetrics(SM_CXDRAG) ||
+                std::abs(screen.y - self->_pressScreen.y) >
+                    GetSystemMetrics(SM_CYDRAG)) {
+                self->_pressMoved = true;
+            }
+            return 0;
+        }
         TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, window, 0};
         TrackMouseEvent(&track);
         self->UpdateHoverState({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
         return 0;
     }
-    case WM_MOUSELEAVE:
-        self->SetMouseVisuals(-1, -1, -1, -1);
+    // A leave can fire spuriously right after a capture release while the
+    // cursor is still on the panel: recompute from the cursor instead of
+    // clearing blindly (a true leave computes to no hover anyway).
+    case WM_MOUSELEAVE: {
+        if (GetCapture() == window) {
+            return 0;
+        }
+        POINT cursor;
+        GetCursorPos(&cursor);
+        ScreenToClient(window, &cursor);
+        self->UpdateHoverState(cursor);
         return 0;
+    }
     case WM_LBUTTONDOWN: {
         SetCapture(window);
-        D2D1_POINT_2F point = self->PanelLocal(
-            {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+        POINT client = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        self->_pressScreen = client;
+        ClientToScreen(window, &self->_pressScreen);
+        self->_pressMoved = false;
+        D2D1_POINT_2F point = self->PanelLocal(client);
         self->SetMouseVisuals(self->_hoverRow, self->_hoverButton,
                               self->RowAt(point),
                               self->FooterButtonAt(point));
         return 0;
     }
-    case WM_LBUTTONUP:
+    case WM_LBUTTONUP: {
         if (GetCapture() == window) {
             ReleaseCapture();
         }
-        self->SetMouseVisuals(self->_hoverRow, self->_hoverButton, -1, -1);
-        self->HandleClick({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+        D2D1_POINT_2F point = self->PanelLocal(
+            {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+        int row = self->RowAt(point);
+        int button = self->FooterButtonAt(point);
+        // A moved press is a drag, not a click; either way the release
+        // hands the hover to whatever is under the cursor now.
+        bool clicked = !self->_pressMoved && row == self->_pressedRow &&
+                       button == self->_pressedButton;
+        self->SetMouseVisuals(row, button, -1, -1);
+        if (clicked) {
+            self->EmitEvent(row, button);
+        }
+        return 0;
+    }
+    // A detent may arrive in fractional steps on precision devices.
+    case WM_MOUSEWHEEL:
+        if (GetCapture() != window && self->_onEvent) {
+            self->_wheelAccum += GET_WHEEL_DELTA_WPARAM(wparam);
+            for (; self->_wheelAccum >= WHEEL_DELTA;
+                 self->_wheelAccum -= WHEEL_DELTA) {
+                self->_onEvent(PanelEvent::WheelUp, -1,
+                               self->_snapshot.generation);
+            }
+            for (; self->_wheelAccum <= -WHEEL_DELTA;
+                 self->_wheelAccum += WHEEL_DELTA) {
+                self->_onEvent(PanelEvent::WheelDown, -1,
+                               self->_snapshot.generation);
+            }
+        }
         return 0;
     // Theme and accent changes broadcast to top-level windows; re-render
     // with freshly resolved colors.

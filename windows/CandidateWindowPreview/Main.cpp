@@ -17,7 +17,7 @@
 
 namespace {
 
-using MacishType::Windows::PanelClick;
+using MacishType::Windows::PanelEvent;
 using MacishType::Windows::WinishPanel;
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypePreview";
@@ -99,9 +99,7 @@ RECT CaretAnchor() {
     return {topLeft.x, topLeft.y, topLeft.x + 1, topLeft.y + lineHeight};
 }
 
-WinishPanel::Snapshot BuildSnapshot() {
-    WinishPanel::Snapshot snapshot;
-
+std::vector<WinishPanel::Row> ParseCandidates() {
     std::wstring raw = WindowText(g_candidatesEdit);
     std::vector<WinishPanel::Row> candidates;
     size_t start = 0;
@@ -124,6 +122,12 @@ WinishPanel::Snapshot BuildSnapshot() {
         }
         start = end + 2;
     }
+    return candidates;
+}
+
+WinishPanel::Snapshot BuildSnapshot() {
+    WinishPanel::Snapshot snapshot;
+    std::vector<WinishPanel::Row> candidates = ParseCandidates();
 
     // Slice the simulated page the way the loop side would; a short last
     // page keeps the fullest page's height via rowSlots.
@@ -183,15 +187,15 @@ void EnsurePanel() {
         return;
     }
     // Main thread is the UI thread: the sink may touch controls directly.
-    // Paging clicks adjust a simulated router page so the dots and the
-    // disabled states are playable end to end.
+    // Paging clicks and wheel detents adjust a simulated router state so
+    // the dots and the disabled states are playable end to end.
     g_panel = std::make_unique<WinishPanel>(
-        [](PanelClick kind, int pageIndex, uint64_t generation) {
+        [](PanelEvent kind, int pageIndex, uint64_t generation) {
             const wchar_t *name = L"candidate";
             switch (kind) {
-            case PanelClick::PagePrevious:
-            case PanelClick::PageNext: {
-                bool forward = kind == PanelClick::PageNext;
+            case PanelEvent::PagePrevious:
+            case PanelEvent::PageNext: {
+                bool forward = kind == PanelEvent::PageNext;
                 name = forward ? L"page-next" : L"page-previous";
                 int pages = std::max(
                     1, _wtoi(WindowText(g_pageCountEdit).c_str()));
@@ -200,7 +204,26 @@ void EnsurePanel() {
                 ShowPanel(false);
                 break;
             }
-            case PanelClick::ToggleExpand:
+            case PanelEvent::WheelUp:
+            case PanelEvent::WheelDown: {
+                bool forward = kind == PanelEvent::WheelDown;
+                name = forward ? L"wheel-down" : L"wheel-up";
+                int count = static_cast<int>(ParseCandidates().size());
+                if (count > 0) {
+                    int absolute = std::clamp(
+                        g_activePage * 9 +
+                            _wtoi(WindowText(g_highlightEdit).c_str()),
+                        0, count - 1);
+                    absolute = forward ? (absolute + 1) % count
+                                       : (absolute + count - 1) % count;
+                    g_activePage = absolute / 9;
+                    // Fires EN_CHANGE: the live refresh re-shows the panel.
+                    SetWindowTextW(g_highlightEdit,
+                                   std::to_wstring(absolute % 9).c_str());
+                }
+                break;
+            }
+            case PanelEvent::ToggleExpand:
                 name = L"toggle-expand";
                 break;
             default:

@@ -29,19 +29,25 @@ void WinishCandidateWindow::EnsureView() {
     // The click sink runs on the UI thread: only marshal, never touch the
     // model there. The router validates the generation on arrival.
     _view = new WinishPanel(
-        [loop, router](PanelClick kind, int pageIndex, uint64_t generation) {
+        [loop, router](PanelEvent kind, int pageIndex, uint64_t generation) {
             loop->Post([router, kind, pageIndex, generation]() {
                 switch (kind) {
-                case PanelClick::Candidate:
+                case PanelEvent::Candidate:
                     router->ViewClicked(pageIndex, generation);
                     break;
-                case PanelClick::PagePrevious:
+                case PanelEvent::PagePrevious:
                     router->ViewPaged(false, generation);
                     break;
-                case PanelClick::PageNext:
+                case PanelEvent::PageNext:
                     router->ViewPaged(true, generation);
                     break;
-                case PanelClick::ToggleExpand:
+                case PanelEvent::WheelUp:
+                    router->ViewScrolled(false, generation);
+                    break;
+                case PanelEvent::WheelDown:
+                    router->ViewScrolled(true, generation);
+                    break;
+                case PanelEvent::ToggleExpand:
                     // Table view not wired yet.
                     break;
                 }

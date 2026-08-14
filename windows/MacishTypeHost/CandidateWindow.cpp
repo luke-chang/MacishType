@@ -193,4 +193,12 @@ void CandidateWindow::ViewPaged(bool forward, uint64_t generation) {
                                       : NavigationDirection::PageBackward);
 }
 
+void CandidateWindow::ViewScrolled(bool forward, uint64_t generation) {
+    if (generation != _generation || !HasCandidates()) {
+        return;
+    }
+    ActiveImpl().HandleNavigation(forward ? NavigationDirection::Down
+                                          : NavigationDirection::Up);
+}
+
 } // namespace MacishType::Windows

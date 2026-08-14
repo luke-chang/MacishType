@@ -18,17 +18,19 @@
 
 namespace MacishType::Windows {
 
-// Where a click landed.
-enum class PanelClick {
+// What the view reports upstream: element clicks and wheel detents.
+enum class PanelEvent {
     Candidate,
     PagePrevious,
     PageNext,
     ToggleExpand,
+    WheelUp,
+    WheelDown,
 };
 
 // UI-thread half: a TOPMOST, never-activated, non-redirected popup
 // composed through DirectComposition and rendered with D2D/DirectWrite.
-// Owns the mouse visuals; the loop thread sees only clicks, gated by the
+// Owns the mouse visuals; the loop thread sees only events, gated by the
 // snapshot's generation.
 class WinishPanel {
 public:
@@ -50,10 +52,10 @@ public:
         // keeps the fullest page's height.
         int rowSlots = 0;
     };
-    using ClickSink = std::function<void(PanelClick kind, int pageIndex,
+    using EventSink = std::function<void(PanelEvent kind, int pageIndex,
                                          uint64_t generation)>;
 
-    explicit WinishPanel(ClickSink onClick);
+    explicit WinishPanel(EventSink onEvent);
     ~WinishPanel();
     WinishPanel(const WinishPanel &) = delete;
     WinishPanel &operator=(const WinishPanel &) = delete;
@@ -117,11 +119,12 @@ private:
     void SetMouseVisuals(int hoverRow, int hoverButton, int pressedRow,
                          int pressedButton);
     void UpdateHoverState(POINT client);
-    void HandleClick(POINT client);
+    // Fires the event for the pressed element (row-relative or footer).
+    void EmitEvent(int row, int button);
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
 
-    ClickSink _onClick;
+    EventSink _onEvent;
     HWND _window = nullptr;
     Snapshot _snapshot;
     Layout _layout;
@@ -136,6 +139,11 @@ private:
     int _pressedButton = -1;
     bool _hoverSuppressed = false;
     POINT _lastMouseScreen = {LONG_MIN, LONG_MIN};
+    // A press that travels past the system drag threshold releases
+    // without firing its element.
+    POINT _pressScreen = {};
+    bool _pressMoved = false;
+    int _wheelAccum = 0; // sub-detent wheel remainder
 
     Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
