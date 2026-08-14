@@ -30,13 +30,21 @@ void WinishCandidateWindow::EnsureView() {
     // model there. The router validates the generation on arrival.
     _view = new WinishPanel(
         [loop, router](PanelClick kind, int pageIndex, uint64_t generation) {
-            if (kind != PanelClick::Candidate) {
-                // Footer buttons render but route nowhere yet; their
-                // wiring lands with the interaction milestone.
-                return;
-            }
-            loop->Post([router, pageIndex, generation]() {
-                router->ViewClicked(pageIndex, generation);
+            loop->Post([router, kind, pageIndex, generation]() {
+                switch (kind) {
+                case PanelClick::Candidate:
+                    router->ViewClicked(pageIndex, generation);
+                    break;
+                case PanelClick::PagePrevious:
+                    router->ViewPaged(false, generation);
+                    break;
+                case PanelClick::PageNext:
+                    router->ViewPaged(true, generation);
+                    break;
+                case PanelClick::ToggleExpand:
+                    // The table view arrives with its own milestone.
+                    break;
+                }
             });
         });
 }
@@ -62,6 +70,9 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.pageCount = static_cast<int>(
         (candidates.size() + pageSize - 1) / pageSize);
     snapshot.activePage = static_cast<int>(_pageStart / pageSize);
+    // A short last page keeps the fullest page's height.
+    snapshot.rowSlots =
+        static_cast<int>(std::min(pageSize, candidates.size()));
     snapshot.highlight =
         HasSelection() && static_cast<size_t>(selectedIndex) >= _pageStart &&
                 static_cast<size_t>(selectedIndex) < pageEnd
@@ -107,7 +118,6 @@ void WinishCandidateWindow::Hide() {
 
 void WinishCandidateWindow::HandleNavigation(NavigationDirection direction,
                                              bool wrapping) {
-    (void)wrapping;
     if (candidates.empty()) {
         return;
     }
@@ -136,12 +146,19 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction,
         if (_pageStart + pageSize <= lastIndex) {
             _pageStart += pageSize;
             selected = _pageStart;
+        } else if (wrapping) {
+            _pageStart = 0;
+            selected = 0;
         }
         break;
     case NavigationDirection::Left:
     case NavigationDirection::PageUp:
     case NavigationDirection::PageBackward:
-        _pageStart -= std::min(_pageStart, pageSize);
+        if (_pageStart > 0) {
+            _pageStart -= std::min(_pageStart, pageSize);
+        } else if (wrapping) {
+            _pageStart = (lastIndex / pageSize) * pageSize;
+        }
         selected = _pageStart;
         break;
     case NavigationDirection::Home:

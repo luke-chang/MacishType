@@ -185,4 +185,15 @@ void CandidateWindow::ViewClicked(int pageIndex, uint64_t generation) {
     ActiveImpl().CommitCandidateAt(pageIndex);
 }
 
+void CandidateWindow::ViewPaged(bool forward, uint64_t generation) {
+    if (generation != _generation || !HasCandidates()) {
+        return;
+    }
+    // The footer paging buttons wrap around; keyboard paging does not.
+    ActiveImpl().HandleNavigation(forward
+                                      ? NavigationDirection::PageForward
+                                      : NavigationDirection::PageBackward,
+                                  true);
+}
+
 } // namespace MacishType::Windows

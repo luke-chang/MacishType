@@ -215,22 +215,21 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     // annotation column starts after the longest candidate, so the
     // content width is the sum of the two maxima (the original never
     // exhibits mixed-length candidates with annotations; project call).
-    float maxTextWidth = 0.0f;
-    float maxAnnotationWidth = 0.0f;
+    // Width follows the rows on screen: the original resizes per page.
+    float textWidth = 0.0f;
+    float annotationWidth = 0.0f;
     for (const Row &row : _snapshot.rows) {
-        maxTextWidth = std::max(
-            maxTextWidth, MeasureWidth(_dwriteFactory.Get(),
-                                       _candidateFormat.Get(), row.text));
-        if (!row.annotation.empty()) {
-            maxAnnotationWidth = std::max(
-                maxAnnotationWidth,
-                MeasureWidth(_dwriteFactory.Get(), _annotationFormat.Get(),
-                             row.annotation));
-        }
+        textWidth = std::max(
+            textWidth, MeasureWidth(_dwriteFactory.Get(),
+                                    _candidateFormat.Get(), row.text));
+        annotationWidth = std::max(
+            annotationWidth,
+            MeasureWidth(_dwriteFactory.Get(), _annotationFormat.Get(),
+                         row.annotation));
     }
-    float contentWidth = maxTextWidth;
-    if (maxAnnotationWidth > 0.0f) {
-        contentWidth += M::c_AnnotationGap * scale + maxAnnotationWidth;
+    float contentWidth = textWidth;
+    if (annotationWidth > 0.0f) {
+        contentWidth += M::c_AnnotationGap * scale + annotationWidth;
     }
     float columnWidth =
         std::max(M::c_ColumnMinWidthList * scale,
@@ -247,11 +246,13 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     layout.columnWidth = std::min(columnWidth, maxColumnWidth);
 
     layout.panelWidth = chromeWidth + layout.columnWidth;
+    int rowSlots = std::max(_snapshot.rowSlots,
+                            static_cast<int>(_snapshot.rows.size()));
     layout.panelHeight =
         (2.0f * (M::c_BorderThickness + M::c_ListPadding) +
          M::c_BorderThickness + M::c_FooterHeight) *
             scale +
-        static_cast<float>(_snapshot.rows.size()) * layout.rowHeight;
+        static_cast<float>(rowSlots) * layout.rowHeight;
 
     layout.panelOrigin = {M::c_ShadowMarginLeft * scale,
                           M::c_ShadowMarginTop * scale};
@@ -382,6 +383,31 @@ void WinishPanel::Show(Snapshot snapshot) {
         return;
     }
 
+    // A fresh snapshot resets the mouse visuals; hover stays suppressed
+    // until the mouse truly moves (the original's keyboard behavior).
+    _hoverRow = _snapshot.forcedHoverRow;
+    _pressedRow = _snapshot.forcedPressedRow;
+    _hoverButton = -1;
+    _pressedButton = -1;
+    _hoverSuppressed = true;
+
+    if (!RenderFrame()) {
+        return;
+    }
+
+    SetWindowPos(_window, HWND_TOPMOST,
+                 panelRect.left -
+                     static_cast<int>(_layout.panelOrigin.x + 0.5f),
+                 panelRect.top -
+                     static_cast<int>(_layout.panelOrigin.y + 0.5f),
+                 size.cx, size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+bool WinishPanel::RenderFrame() {
+    if (_swapChain == nullptr || _d2dContext == nullptr ||
+        _snapshot.rows.empty()) {
+        return false;
+    }
     ComPtr<IDXGISurface> surface;
     _swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
     D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
@@ -392,14 +418,14 @@ void WinishPanel::Show(Snapshot snapshot) {
     if (FAILED(_d2dContext->CreateBitmapFromDxgiSurface(
             surface.Get(), &properties, &target))) {
         ReleaseDeviceResources();
-        return;
+        return false;
     }
     _d2dContext->SetTarget(target.Get());
 
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
     _d2dContext->BeginDraw();
     Draw(_layout, theme);
-    hr = _d2dContext->EndDraw();
+    HRESULT hr = _d2dContext->EndDraw();
     _d2dContext->SetTarget(nullptr);
     if (SUCCEEDED(hr)) {
         hr = _swapChain->Present(0, 0);
@@ -407,15 +433,9 @@ void WinishPanel::Show(Snapshot snapshot) {
     if (FAILED(hr)) {
         // Device lost (driver reset, session change): rebuild next Show.
         ReleaseDeviceResources();
-        return;
+        return false;
     }
-
-    SetWindowPos(_window, HWND_TOPMOST,
-                 panelRect.left -
-                     static_cast<int>(_layout.panelOrigin.x + 0.5f),
-                 panelRect.top -
-                     static_cast<int>(_layout.panelOrigin.y + 0.5f),
-                 size.cx, size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    return true;
 }
 
 void WinishPanel::Hide() {
@@ -489,17 +509,37 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
                                      scale;
     float listTop = originY + (M::c_BorderThickness + M::c_ListPadding) *
                                   scale;
-    float listBottom = listTop + static_cast<float>(_snapshot.rows.size()) *
-                                     layout.rowHeight;
+    // The list area spans the height slots, not just the populated rows:
+    // the dots grid stays centered even on a short last page.
+    float listBottom =
+        listTop + static_cast<float>(std::max(
+                      _snapshot.rowSlots,
+                      static_cast<int>(_snapshot.rows.size()))) *
+                      layout.rowHeight;
 
     // Rows.
     for (size_t i = 0; i < _snapshot.rows.size(); i++) {
         const Row &row = _snapshot.rows[i];
         float rowTop = listTop + static_cast<float>(i) * layout.rowHeight;
-        bool highlighted = static_cast<int>(i) == _snapshot.highlight;
+        bool selected = static_cast<int>(i) == _snapshot.highlight;
+        bool hovered = static_cast<int>(i) == _hoverRow;
+        bool pressed = static_cast<int>(i) == _pressedRow;
 
-        if (highlighted) {
-            brush->SetColor(theme.subtleSecondary);
+        // Six states, three counterintuitive rules verified against the
+        // original: hover and selected share one fill; both at once turn
+        // LIGHTER (tertiary); pressing a selected row restores the
+        // secondary fill and shortens the indicator.
+        const D2D1_COLOR_F *rowFill = nullptr;
+        if (selected) {
+            rowFill = (hovered && !pressed) ? &theme.subtleTertiary
+                                            : &theme.subtleSecondary;
+        } else if (pressed) {
+            rowFill = &theme.subtleTertiary;
+        } else if (hovered) {
+            rowFill = &theme.subtleSecondary;
+        }
+        if (rowFill != nullptr) {
+            brush->SetColor(*rowFill);
             D2D1_ROUNDED_RECT highlight = {
                 D2D1::RectF(columnLeft + M::c_RowInset * scale,
                             rowTop + M::c_RowInset * scale,
@@ -510,22 +550,30 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
                 M::c_HighlightCornerRadius * scale,
                 M::c_HighlightCornerRadius * scale};
             _d2dContext->FillRoundedRectangle(highlight, brush.Get());
-
+        }
+        if (selected) {
+            float indicatorHeight =
+                (pressed ? M::c_IndicatorPressedHeight
+                         : M::c_IndicatorHeight) *
+                scale;
             brush->SetColor(theme.accent);
             float indicatorTop =
-                rowTop + (layout.rowHeight - M::c_IndicatorHeight * scale) /
-                             2.0f;
+                rowTop + (layout.rowHeight - indicatorHeight) / 2.0f;
             D2D1_ROUNDED_RECT indicator = {
                 D2D1::RectF(columnLeft + M::c_IndicatorX * scale,
                             indicatorTop,
                             columnLeft + (M::c_IndicatorX +
                                           M::c_IndicatorWidth) *
                                              scale,
-                            indicatorTop + M::c_IndicatorHeight * scale),
+                            indicatorTop + indicatorHeight),
                 M::c_IndicatorWidth * scale / 2.0f,
                 M::c_IndicatorWidth * scale / 2.0f};
             _d2dContext->FillRoundedRectangle(indicator, brush.Get());
         }
+        // A pressed unselected row dims its text to secondary.
+        const D2D1_COLOR_F &rowTextColor =
+            (!selected && pressed) ? theme.textSecondary
+                                   : theme.textPrimary;
 
         auto makeLayout = [&](const std::wstring &text,
                               IDWriteTextFormat *format, float maxWidth,
@@ -601,7 +649,7 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
 
         drawAtBaseline(textLayout.Get(),
                        columnLeft + M::c_TextStartX * scale, false,
-                       theme.textPrimary);
+                       rowTextColor);
 
         // The annotation column is right-aligned (ragged left, verified
         // against the original) and shares the row baseline.
@@ -654,8 +702,24 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
 
     bool pagingEnabled = _snapshot.pageCount > 1;
     float footerCenterY = footerTop + M::c_FooterHeight * scale / 2.0f;
-    auto drawIcon = [&](wchar_t glyph, IDWriteTextFormat *format,
-                        float centerX, bool enabled) {
+    // Buttons flip the subtle order relative to rows: hover is the darker
+    // secondary, pressed the lighter tertiary with a dimmed icon.
+    auto drawButton = [&](int index, wchar_t glyph,
+                          IDWriteTextFormat *format, float centerX,
+                          bool enabled) {
+        bool buttonPressed = enabled && index == _pressedButton;
+        bool buttonHovered = enabled && index == _hoverButton;
+        if (buttonPressed || buttonHovered) {
+            brush->SetColor(buttonPressed ? theme.subtleTertiary
+                                          : theme.subtleSecondary);
+            float half = M::c_ButtonSize * scale / 2.0f;
+            D2D1_ROUNDED_RECT box = {
+                D2D1::RectF(centerX - half, footerCenterY - half,
+                            centerX + half, footerCenterY + half),
+                M::c_ButtonCornerRadius * scale,
+                M::c_ButtonCornerRadius * scale};
+            _d2dContext->FillRoundedRectangle(box, brush.Get());
+        }
         std::wstring text(1, glyph);
         ComPtr<IDWriteTextLayout> textLayout;
         if (FAILED(_dwriteFactory->CreateTextLayout(
@@ -665,20 +729,22 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
         }
         DWRITE_TEXT_METRICS metrics = {};
         textLayout->GetMetrics(&metrics);
-        brush->SetColor(enabled ? theme.textPrimary : theme.textDisabled);
+        brush->SetColor(!enabled ? theme.textDisabled
+                        : buttonPressed ? theme.textSecondary
+                                        : theme.textPrimary);
         _d2dContext->DrawTextLayout(
             D2D1::Point2F(centerX - metrics.width / 2.0f,
                           footerCenterY - metrics.height / 2.0f),
             textLayout.Get(), brush.Get());
     };
-    drawIcon(M::c_IconPrevious, _iconArrowFormat.Get(),
-             originX + M::c_ButtonPrevCenterX * scale, pagingEnabled);
-    drawIcon(M::c_IconNext, _iconArrowFormat.Get(),
-             originX + M::c_ButtonNextCenterX * scale, pagingEnabled);
-    drawIcon(M::c_IconExpand, _iconExpandFormat.Get(),
-             originX + layout.panelWidth -
-                 M::c_ButtonExpandCenterFromRight * scale,
-             pagingEnabled);
+    drawButton(0, M::c_IconPrevious, _iconArrowFormat.Get(),
+               originX + M::c_ButtonPrevCenterX * scale, pagingEnabled);
+    drawButton(1, M::c_IconNext, _iconArrowFormat.Get(),
+               originX + M::c_ButtonNextCenterX * scale, pagingEnabled);
+    drawButton(2, M::c_IconExpand, _iconExpandFormat.Get(),
+               originX + layout.panelWidth -
+                   M::c_ButtonExpandCenterFromRight * scale,
+               pagingEnabled);
 
     // The frame goes last so nothing paints over it. Stroke centered on
     // the half-pixel keeps it exactly one physical pixel per logical unit.
@@ -719,11 +785,76 @@ int WinishPanel::FooterButtonAt(float x, float y) const {
     return -1;
 }
 
+int WinishPanel::RowAt(float x, float y) const {
+    if (InFooter(y) || _layout.rowHeight <= 0) {
+        return -1;
+    }
+    float scale = _layout.scale;
+    float listTop = (M::c_BorderThickness + M::c_ListPadding) * scale;
+    int index = static_cast<int>((y - listTop) / _layout.rowHeight);
+    if (y < listTop || index < 0 ||
+        index >= static_cast<int>(_snapshot.rows.size())) {
+        return -1;
+    }
+    // The hit region is the highlight box, not the full row: the 2px
+    // inset around it is dead space in the original (the cell is a
+    // ListViewItem; its bounds are the box).
+    float columnLeft = (M::c_BorderThickness + M::c_ListPadding) * scale;
+    float inset = M::c_RowInset * scale;
+    float rowTop = listTop + static_cast<float>(index) * _layout.rowHeight;
+    if (x < columnLeft + inset ||
+        x > columnLeft + _layout.columnWidth - inset ||
+        y < rowTop + inset || y > rowTop + _layout.rowHeight - inset) {
+        return -1;
+    }
+    return index;
+}
+
+void WinishPanel::UpdateHoverState(POINT client) {
+    POINT screen = client;
+    ClientToScreen(_window, &screen);
+    if (_hoverSuppressed) {
+        // Only a real cursor move lifts the suppression; window motion
+        // and repaints replay WM_MOUSEMOVE at the same screen point.
+        if (screen.x == _lastMouseScreen.x &&
+            screen.y == _lastMouseScreen.y) {
+            return;
+        }
+        if (_lastMouseScreen.x == LONG_MIN) {
+            _lastMouseScreen = screen;
+            return;
+        }
+        _hoverSuppressed = false;
+    }
+    _lastMouseScreen = screen;
+
+    float x = static_cast<float>(client.x) - _layout.panelOrigin.x;
+    float y = static_cast<float>(client.y) - _layout.panelOrigin.y;
+    int hoverRow = RowAt(x, y);
+    int hoverButton = FooterButtonAt(x, y);
+    if (hoverRow != _hoverRow || hoverButton != _hoverButton) {
+        _hoverRow = hoverRow;
+        _hoverButton = hoverButton;
+        RenderFrame();
+    }
+}
+
+void WinishPanel::ClearMouseState() {
+    bool dirty = _hoverRow >= 0 || _hoverButton >= 0 || _pressedRow >= 0 ||
+                 _pressedButton >= 0;
+    _hoverRow = -1;
+    _hoverButton = -1;
+    _pressedRow = -1;
+    _pressedButton = -1;
+    if (dirty) {
+        RenderFrame();
+    }
+}
+
 void WinishPanel::HandleClick(POINT client) {
     if (!_onClick) {
         return;
     }
-    float scale = _layout.scale;
     float x = static_cast<float>(client.x) - _layout.panelOrigin.x;
     float y = static_cast<float>(client.y) - _layout.panelOrigin.y;
     if (x < 0 || y < 0 || x > _layout.panelWidth ||
@@ -732,15 +863,24 @@ void WinishPanel::HandleClick(POINT client) {
     }
 
     if (InFooter(y)) {
+        bool pagingEnabled = _snapshot.pageCount > 1;
         switch (FooterButtonAt(x, y)) {
         case 0:
-            _onClick(PanelClick::PagePrevious, -1, _snapshot.generation);
+            if (pagingEnabled) {
+                _onClick(PanelClick::PagePrevious, -1,
+                         _snapshot.generation);
+            }
             break;
         case 1:
-            _onClick(PanelClick::PageNext, -1, _snapshot.generation);
+            if (pagingEnabled) {
+                _onClick(PanelClick::PageNext, -1, _snapshot.generation);
+            }
             break;
         case 2:
-            _onClick(PanelClick::ToggleExpand, -1, _snapshot.generation);
+            if (pagingEnabled) {
+                _onClick(PanelClick::ToggleExpand, -1,
+                         _snapshot.generation);
+            }
             break;
         default:
             break;
@@ -748,10 +888,8 @@ void WinishPanel::HandleClick(POINT client) {
         return;
     }
 
-    float listTop = (M::c_BorderThickness + M::c_ListPadding) * scale;
-    int index = static_cast<int>((y - listTop) / _layout.rowHeight);
-    if (y >= listTop && index >= 0 &&
-        index < static_cast<int>(_snapshot.rows.size())) {
+    int index = RowAt(x, y);
+    if (index >= 0) {
         _onClick(PanelClick::Candidate, index, _snapshot.generation);
     }
 }
@@ -768,8 +906,8 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     // Never steal focus from the composition target.
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
-    // The footer's blank stretch doubles as a drag handle (the macOS
-    // panel is draggable too); buttons and rows stay client.
+    // Every non-interactive part of the panel doubles as a drag handle
+    // (the macOS panel is draggable too); rows and buttons stay client.
     case WM_NCHITTEST: {
         if (self != nullptr) {
             POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
@@ -778,17 +916,75 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
                       self->_layout.panelOrigin.x;
             float y = static_cast<float>(point.y) -
                       self->_layout.panelOrigin.y;
-            if (x >= 0 && x <= self->_layout.panelWidth &&
-                self->InFooter(y) && self->FooterButtonAt(x, y) < 0) {
+            if (x >= 0 && x <= self->_layout.panelWidth && y >= 0 &&
+                y <= self->_layout.panelHeight && self->RowAt(x, y) < 0 &&
+                self->FooterButtonAt(x, y) < 0) {
                 return HTCAPTION;
             }
         }
         return DefWindowProcW(window, message, wparam, lparam);
     }
+    case WM_MOUSEMOVE:
+        if (self != nullptr) {
+            if (!self->_trackingMouse) {
+                TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, window,
+                                         0};
+                TrackMouseEvent(&track);
+                self->_trackingMouse = true;
+            }
+            self->UpdateHoverState(
+                {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+        }
+        return 0;
+    case WM_MOUSELEAVE:
+        if (self != nullptr) {
+            self->_trackingMouse = false;
+            self->ClearMouseState();
+        }
+        return 0;
+    case WM_LBUTTONDOWN: {
+        if (self != nullptr) {
+            SetCapture(window);
+            float x = static_cast<float>(GET_X_LPARAM(lparam)) -
+                      self->_layout.panelOrigin.x;
+            float y = static_cast<float>(GET_Y_LPARAM(lparam)) -
+                      self->_layout.panelOrigin.y;
+            self->_pressedRow = self->RowAt(x, y);
+            self->_pressedButton = self->FooterButtonAt(x, y);
+            if (self->_pressedRow >= 0 || self->_pressedButton >= 0) {
+                self->RenderFrame();
+            }
+        }
+        return 0;
+    }
     case WM_LBUTTONUP:
         if (self != nullptr) {
+            if (GetCapture() == window) {
+                ReleaseCapture();
+            }
+            bool hadPress =
+                self->_pressedRow >= 0 || self->_pressedButton >= 0;
+            self->_pressedRow = -1;
+            self->_pressedButton = -1;
+            if (hadPress) {
+                self->RenderFrame();
+            }
             self->HandleClick(
                 {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+        }
+        return 0;
+    // Theme and accent changes broadcast to top-level windows; re-render
+    // with freshly resolved colors.
+    case WM_SETTINGCHANGE:
+        if (self != nullptr && lparam != 0 &&
+            wcscmp(reinterpret_cast<const wchar_t *>(lparam),
+                   L"ImmersiveColorSet") == 0) {
+            self->RenderFrame();
+        }
+        return 0;
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+        if (self != nullptr) {
+            self->RenderFrame();
         }
         return 0;
     default:

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "WinishTheme.h"
@@ -45,7 +46,15 @@ public:
         int fontSize = 14;  // logical tier: 14/18/20
         int pageCount = 1;  // drives the page dots and footer enablement
         int activePage = 0;
+        // Rows the panel height accounts for: a short last page keeps the
+        // height of the fullest page instead of shrinking the window.
+        // Zero falls back to rows.size().
+        int rowSlots = 0;
         ThemeMode themeMode = ThemeMode::Auto;
+        // Preview-only state injection; the production path never sets
+        // these. Real mouse movement takes over afterwards.
+        int forcedHoverRow = -1;
+        int forcedPressedRow = -1;
     };
     using ClickSink = std::function<void(PanelClick kind, int pageIndex,
                                          uint64_t generation)>;
@@ -76,12 +85,19 @@ private:
     bool EnsureTextFormats(int fontSize, UINT dpi);
     Layout ComputeLayout(UINT dpi, const RECT &workArea);
     RECT PositionPanel(const Layout &layout, const RECT &workArea) const;
+    // Draws and presents the current snapshot with the current layout;
+    // resolves the theme fresh on every frame (cheap registry reads).
+    bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
     // Which footer button a panel-local point hits, or -1 (0=prev,
     // 1=next, 2=expand). Points outside the footer are also -1.
     int FooterButtonAt(float x, float y) const;
     bool InFooter(float y) const;
+    // Which row a panel-local point hits, or -1.
+    int RowAt(float x, float y) const;
+    void UpdateHoverState(POINT client);
+    void ClearMouseState();
     void HandleClick(POINT client);
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
@@ -90,6 +106,18 @@ private:
     HWND _window = nullptr;
     Snapshot _snapshot;
     Layout _layout;
+
+    // Mouse visuals live on the UI thread only and never reach the loop.
+    // Keyboard-driven snapshots suppress hover until the mouse truly
+    // moves (screen coordinates, so a repositioned window cannot fake a
+    // move), matching the original.
+    int _hoverRow = -1;
+    int _pressedRow = -1;
+    int _hoverButton = -1;
+    int _pressedButton = -1;
+    bool _hoverSuppressed = false;
+    POINT _lastMouseScreen = {LONG_MIN, LONG_MIN};
+    bool _trackingMouse = false;
 
     Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;

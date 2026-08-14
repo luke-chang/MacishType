@@ -124,6 +124,8 @@ public:
     // generation gates clicks that raced a model change, a hide, or a
     // session swap.
     void ViewClicked(int pageIndex, uint64_t generation);
+    // A footer paging button, same gating.
+    void ViewPaged(bool forward, uint64_t generation);
 
 private:
     CandidateWindowImpl &ActiveImpl();
