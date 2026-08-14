@@ -8,6 +8,7 @@
 
 #include <windowsx.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +30,8 @@ constexpr int c_IdHide = 105;
 constexpr int c_IdStatus = 106;
 constexpr int c_IdTheme = 107;
 constexpr int c_IdPageCount = 108;
+constexpr int c_IdHoverRow = 109;
+constexpr int c_IdPressedRow = 110;
 
 HWND g_window = nullptr;
 HWND g_candidatesEdit = nullptr;
@@ -38,6 +41,11 @@ HWND g_highlightEdit = nullptr;
 HWND g_statusText = nullptr;
 HWND g_themeCombo = nullptr;
 HWND g_pageCountEdit = nullptr;
+HWND g_hoverRowEdit = nullptr;
+HWND g_pressedRowEdit = nullptr;
+// Simulated router state so the footer paging buttons and dots are
+// playable without the loop side.
+int g_activePage = 0;
 // Scripted acceptance mode (--auto x,y): show immediately, anchored to a
 // fixed screen point instead of the caret host.
 bool g_autoMode = false;
@@ -125,12 +133,21 @@ WinishPanel::Snapshot BuildSnapshot() {
         start = end + 2;
     }
 
-    // One page of at most nine, labeled the way the loop side labels.
-    size_t pageEnd = std::min<size_t>(candidates.size(), 9);
-    for (size_t i = 0; i < pageEnd; i++) {
-        candidates[i].label = static_cast<wchar_t>(L'1' + i);
+    // Slice the simulated page the way the loop side would; a short last
+    // page keeps the fullest page's height via rowSlots.
+    size_t pageStart = static_cast<size_t>(g_activePage) * 9;
+    if (pageStart >= candidates.size()) {
+        pageStart = 0;
+        g_activePage = 0;
+    }
+    size_t pageEnd = std::min(candidates.size(), pageStart + 9);
+    for (size_t i = pageStart; i < pageEnd; i++) {
+        candidates[i].label =
+            static_cast<wchar_t>(L'1' + (i - pageStart));
         snapshot.rows.push_back(std::move(candidates[i]));
     }
+    snapshot.rowSlots =
+        static_cast<int>(std::min<size_t>(candidates.size(), 9));
 
     snapshot.highlight = _wtoi(WindowText(g_highlightEdit).c_str());
     if (snapshot.highlight >= static_cast<int>(snapshot.rows.size())) {
@@ -144,6 +161,13 @@ WinishPanel::Snapshot BuildSnapshot() {
     if (snapshot.pageCount < 1) {
         snapshot.pageCount = 1;
     }
+    if (g_activePage >= snapshot.pageCount) {
+        g_activePage = snapshot.pageCount - 1;
+    }
+    snapshot.activePage = g_activePage;
+    snapshot.forcedHoverRow = _wtoi(WindowText(g_hoverRowEdit).c_str());
+    snapshot.forcedPressedRow =
+        _wtoi(WindowText(g_pressedRowEdit).c_str());
     switch (SendMessageW(g_themeCombo, CB_GETCURSEL, 0, 0)) {
     case 1:
         snapshot.themeMode = MacishType::Windows::ThemeMode::Light;
@@ -159,7 +183,9 @@ WinishPanel::Snapshot BuildSnapshot() {
         g_autoMode ? RECT{g_autoAnchor.x, g_autoAnchor.y,
                           g_autoAnchor.x + 1, g_autoAnchor.y + 20}
                    : CaretAnchor();
-    snapshot.generation = ++g_generation;
+    // Callers bump g_generation when the candidate set changes; paging
+    // within a set keeps it (that is what lets the width stick).
+    snapshot.generation = g_generation;
     return snapshot;
 }
 
@@ -168,17 +194,29 @@ void EnsurePanel() {
         return;
     }
     // Main thread is the UI thread: the sink may touch controls directly.
+    // Paging clicks adjust a simulated router page so the dots and the
+    // disabled states are playable end to end.
     g_panel = std::make_unique<WinishPanel>(
         [](MacishType::Windows::PanelClick kind, int pageIndex,
            uint64_t generation) {
             const wchar_t *name = L"candidate";
             switch (kind) {
-            case MacishType::Windows::PanelClick::PagePrevious:
+            case MacishType::Windows::PanelClick::PagePrevious: {
                 name = L"page-previous";
+                int pages = std::max(
+                    1, _wtoi(WindowText(g_pageCountEdit).c_str()));
+                g_activePage = (g_activePage + pages - 1) % pages;
+                g_panel->Show(BuildSnapshot());
                 break;
-            case MacishType::Windows::PanelClick::PageNext:
+            }
+            case MacishType::Windows::PanelClick::PageNext: {
                 name = L"page-next";
+                int pages = std::max(
+                    1, _wtoi(WindowText(g_pageCountEdit).c_str()));
+                g_activePage = (g_activePage + 1) % pages;
+                g_panel->Show(BuildSnapshot());
                 break;
+            }
             case MacishType::Windows::PanelClick::ToggleExpand:
                 name = L"toggle-expand";
                 break;
@@ -235,9 +273,17 @@ void CreateControls() {
     g_pageCountEdit = MakeControl(L"EDIT", L"3", WS_BORDER | ES_NUMBER, 400,
                                   116, 70, 22, c_IdPageCount);
 
-    MakeControl(L"BUTTON", L"Show", BS_DEFPUSHBUTTON, 330, 160, 68, 26,
+    MakeControl(L"STATIC", L"Hover row:", 0, 330, 150, 70, 18, 0);
+    g_hoverRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 146, 70,
+                                 22, c_IdHoverRow);
+
+    MakeControl(L"STATIC", L"Pressed row:", 0, 330, 180, 70, 18, 0);
+    g_pressedRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 176, 70,
+                                   22, c_IdPressedRow);
+
+    MakeControl(L"BUTTON", L"Show", BS_DEFPUSHBUTTON, 330, 212, 68, 26,
                 c_IdShow);
-    MakeControl(L"BUTTON", L"Hide", 0, 404, 160, 68, 26, c_IdHide);
+    MakeControl(L"BUTTON", L"Hide", 0, 404, 212, 68, 26, c_IdHide);
 
     MakeControl(L"STATIC", L"Caret host (panel anchors to this caret):", 0,
                 12, 244, 480, 18, 0);
@@ -270,6 +316,7 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
             // Focus the caret host so the anchor tracks a live caret and
             // the no-activate invariant is observable right away.
             SetFocus(g_caretHostEdit);
+            ++g_generation;
             g_panel->Show(BuildSnapshot());
             g_panelShown = true;
             SetStatus(L"shown (generation " + std::to_wstring(g_generation) +
@@ -284,9 +331,11 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
             return 0;
         default:
             // Live refresh: any edit or combo change re-shows the panel
-            // with the new snapshot while it is up.
+            // with the new snapshot while it is up. Control changes count
+            // as a new candidate set (the sticky width resets).
             if (g_panelShown && g_panel != nullptr &&
                 (code == EN_CHANGE || code == CBN_SELCHANGE)) {
+                ++g_generation;
                 g_panel->Show(BuildSnapshot());
             }
             break;
@@ -358,11 +407,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         if (autoDark) {
             SendMessageW(g_themeCombo, CB_SETCURSEL, 2, 0);
         }
+        ++g_generation;
         if (autoFont == 18) {
             SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 1, 0);
         } else if (autoFont == 20) {
             SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 2, 0);
         }
+        PWSTR line = GetCommandLineW();
+        auto applyRowArg = [line](const wchar_t *name, HWND edit) {
+            const wchar_t *found = wcsstr(line, name);
+            if (found != nullptr) {
+                SetWindowTextW(
+                    edit,
+                    std::to_wstring(_wtoi(found + wcslen(name))).c_str());
+            }
+        };
+        applyRowArg(L"--hover ", g_hoverRowEdit);
+        applyRowArg(L"--pressed ", g_pressedRowEdit);
         EnsurePanel();
         g_panel->Show(BuildSnapshot());
         g_panelShown = true;
