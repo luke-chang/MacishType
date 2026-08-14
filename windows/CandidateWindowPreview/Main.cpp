@@ -42,6 +42,8 @@ HWND g_pageCountEdit = nullptr;
 // fixed screen point instead of the caret host.
 bool g_autoMode = false;
 POINT g_autoAnchor = {};
+// Live mode: once shown, every control change re-shows immediately.
+bool g_panelShown = false;
 std::unique_ptr<WinishPanel> g_panel;
 uint64_t g_generation = 0;
 
@@ -259,27 +261,38 @@ void CreateControls() {
 LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
                                    LPARAM lparam) {
     switch (message) {
-    case WM_COMMAND:
-        switch (LOWORD(wparam)) {
+    case WM_COMMAND: {
+        WORD id = LOWORD(wparam);
+        WORD code = HIWORD(wparam);
+        switch (id) {
         case c_IdShow:
             EnsurePanel();
             // Focus the caret host so the anchor tracks a live caret and
             // the no-activate invariant is observable right away.
             SetFocus(g_caretHostEdit);
             g_panel->Show(BuildSnapshot());
+            g_panelShown = true;
             SetStatus(L"shown (generation " + std::to_wstring(g_generation) +
                       L")");
             return 0;
         case c_IdHide:
             if (g_panel != nullptr) {
                 g_panel->Hide();
+                g_panelShown = false;
                 SetStatus(L"hidden");
             }
             return 0;
         default:
+            // Live refresh: any edit or combo change re-shows the panel
+            // with the new snapshot while it is up.
+            if (g_panelShown && g_panel != nullptr &&
+                (code == EN_CHANGE || code == CBN_SELCHANGE)) {
+                g_panel->Show(BuildSnapshot());
+            }
             break;
         }
         break;
+    }
     case WM_DESTROY:
         g_panel.reset();
         PostQuitMessage(0);
@@ -352,6 +365,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         }
         EnsurePanel();
         g_panel->Show(BuildSnapshot());
+        g_panelShown = true;
     }
 
     MSG message;
