@@ -98,9 +98,8 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
         const CandidateWindowConfiguration &config = _configuration;
         bool modified = HasAnyModifier(event);
         if (config.handleNavigationKeys) {
-            if (auto intent = config.NavigationIntentFor(event)) {
-                _window->HandleNavigation(intent->direction,
-                                          intent->wrapping);
+            if (auto direction = config.NavigationFor(event)) {
+                _window->HandleNavigation(*direction);
                 reply.handled = true;
                 return reply;
             }

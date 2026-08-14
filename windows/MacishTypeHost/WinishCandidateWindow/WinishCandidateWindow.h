@@ -19,8 +19,7 @@ public:
                           int initialHighlight) override;
     void ShowNear(const RECT &anchor) override;
     void Hide() override;
-    void HandleNavigation(NavigationDirection direction,
-                          bool wrapping) override;
+    void HandleNavigation(NavigationDirection direction) override;
     void CommitSelectedCandidate() override;
     void CommitCandidateAt(int pageIndex) override;
 

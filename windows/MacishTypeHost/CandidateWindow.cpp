@@ -21,35 +21,35 @@ CandidateWindowConfiguration::CandidateIndexFor(const std::string &key) const {
     return std::nullopt;
 }
 
-std::optional<NavigationIntent> CandidateWindowConfiguration::NavigationIntentFor(
+std::optional<NavigationDirection> CandidateWindowConfiguration::NavigationFor(
     const WebKeyEvent &event) const {
     if (HasAnyModifier(event)) {
         return std::nullopt;
     }
     const std::string &code = event.code;
     if (code == "ArrowDown") {
-        return NavigationIntent{NavigationDirection::Down};
+        return NavigationDirection::Down;
     }
     if (code == "ArrowUp") {
-        return NavigationIntent{NavigationDirection::Up};
+        return NavigationDirection::Up;
     }
     if (code == "ArrowRight") {
-        return NavigationIntent{NavigationDirection::Right};
+        return NavigationDirection::Right;
     }
     if (code == "ArrowLeft") {
-        return NavigationIntent{NavigationDirection::Left};
+        return NavigationDirection::Left;
     }
     if (code == "PageDown") {
-        return NavigationIntent{NavigationDirection::PageDown};
+        return NavigationDirection::PageDown;
     }
     if (code == "PageUp") {
-        return NavigationIntent{NavigationDirection::PageUp};
+        return NavigationDirection::PageUp;
     }
     if (code == "Home") {
-        return NavigationIntent{NavigationDirection::Home};
+        return NavigationDirection::Home;
     }
     if (code == "End") {
-        return NavigationIntent{NavigationDirection::End};
+        return NavigationDirection::End;
     }
     return std::nullopt;
 }
@@ -159,9 +159,8 @@ void CandidateWindow::Hide() {
     }
 }
 
-void CandidateWindow::HandleNavigation(NavigationDirection direction,
-                                       bool wrapping) {
-    ActiveImpl().HandleNavigation(direction, wrapping);
+void CandidateWindow::HandleNavigation(NavigationDirection direction) {
+    ActiveImpl().HandleNavigation(direction);
 }
 
 void CandidateWindow::CommitSelectedCandidate() {
@@ -189,11 +188,9 @@ void CandidateWindow::ViewPaged(bool forward, uint64_t generation) {
     if (generation != _generation || !HasCandidates()) {
         return;
     }
-    // The footer paging buttons wrap around; keyboard paging does not.
     ActiveImpl().HandleNavigation(forward
                                       ? NavigationDirection::PageForward
-                                      : NavigationDirection::PageBackward,
-                                  true);
+                                      : NavigationDirection::PageBackward);
 }
 
 } // namespace MacishType::Windows

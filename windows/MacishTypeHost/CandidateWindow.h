@@ -30,11 +30,6 @@ enum class NavigationDirection {
     PageBackward,
 };
 
-struct NavigationIntent {
-    NavigationDirection direction;
-    bool wrapping = false;
-};
-
 // Effective candidate window behavior. The policy helpers live here so
 // the session's key gate and the window read one vocabulary.
 struct CandidateWindowConfiguration {
@@ -49,8 +44,8 @@ struct CandidateWindowConfiguration {
     // multi-unit keys are never labels.
     std::optional<int> CandidateIndexFor(const std::string &key) const;
     // Direction for a plain navigation key; modified keys never navigate.
-    std::optional<NavigationIntent>
-    NavigationIntentFor(const WebKeyEvent &event) const;
+    std::optional<NavigationDirection>
+    NavigationFor(const WebKeyEvent &event) const;
 };
 
 // absoluteIndex indexes the candidates array of the latest
@@ -99,7 +94,7 @@ public:
     // no renderId check.
     void Hide();
 
-    void HandleNavigation(NavigationDirection direction, bool wrapping);
+    void HandleNavigation(NavigationDirection direction);
     // No parameter: the window resolves its own selection and reports the
     // result through the delegate.
     void CommitSelectedCandidate();
@@ -167,8 +162,7 @@ public:
                                   int /*initialHighlight*/) {}
     virtual void ShowNear(const RECT & /*anchor*/) {}
     virtual void Hide() {}
-    virtual void HandleNavigation(NavigationDirection /*direction*/,
-                                  bool /*wrapping*/) {}
+    virtual void HandleNavigation(NavigationDirection /*direction*/) {}
     virtual void CommitSelectedCandidate() {}
     virtual void CommitCandidateAt(int /*pageIndex*/) {}
 };

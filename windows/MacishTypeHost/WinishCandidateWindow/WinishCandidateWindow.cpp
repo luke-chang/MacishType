@@ -116,49 +116,45 @@ void WinishCandidateWindow::Hide() {
     }
 }
 
-void WinishCandidateWindow::HandleNavigation(NavigationDirection direction,
-                                             bool wrapping) {
+void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
     if (candidates.empty()) {
         return;
     }
     size_t pageSize = PageSize();
     size_t lastIndex = candidates.size() - 1;
+    size_t lastPageStart = (lastIndex / pageSize) * pageSize;
     size_t selected =
         HasSelection() ? static_cast<size_t>(selectedIndex) : 0;
     switch (direction) {
     case NavigationDirection::Down:
-        selected = std::min(selected + 1, lastIndex);
-        if (selected >= _pageStart + pageSize) {
-            _pageStart += pageSize;
-        }
+        selected = selected == lastIndex ? 0 : selected + 1;
+        _pageStart = (selected / pageSize) * pageSize;
         break;
     case NavigationDirection::Up:
-        if (selected > 0) {
-            selected--;
-        }
-        if (selected < _pageStart) {
-            _pageStart -= std::min(_pageStart, pageSize);
-        }
+        selected = selected == 0 ? lastIndex : selected - 1;
+        _pageStart = (selected / pageSize) * pageSize;
         break;
+    // Arrow paging keeps the selection on the same index label; a short
+    // landing page clamps to its last item.
     case NavigationDirection::Right:
+    case NavigationDirection::Left: {
+        size_t slot = selected >= _pageStart ? selected - _pageStart : 0;
+        _pageStart = direction == NavigationDirection::Right
+                         ? (_pageStart == lastPageStart ? 0
+                                                        : _pageStart + pageSize)
+                         : (_pageStart == 0 ? lastPageStart
+                                            : _pageStart - pageSize);
+        selected = std::min(_pageStart + slot, lastIndex);
+        break;
+    }
     case NavigationDirection::PageDown:
     case NavigationDirection::PageForward:
-        if (_pageStart + pageSize <= lastIndex) {
-            _pageStart += pageSize;
-            selected = _pageStart;
-        } else if (wrapping) {
-            _pageStart = 0;
-            selected = 0;
-        }
+        _pageStart = _pageStart == lastPageStart ? 0 : _pageStart + pageSize;
+        selected = _pageStart;
         break;
-    case NavigationDirection::Left:
     case NavigationDirection::PageUp:
     case NavigationDirection::PageBackward:
-        if (_pageStart > 0) {
-            _pageStart -= std::min(_pageStart, pageSize);
-        } else if (wrapping) {
-            _pageStart = (lastIndex / pageSize) * pageSize;
-        }
+        _pageStart = _pageStart == 0 ? lastPageStart : _pageStart - pageSize;
         selected = _pageStart;
         break;
     case NavigationDirection::Home:
@@ -167,7 +163,7 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction,
         break;
     case NavigationDirection::End:
         selected = lastIndex;
-        _pageStart = (lastIndex / pageSize) * pageSize;
+        _pageStart = lastPageStart;
         break;
     default:
         return;
