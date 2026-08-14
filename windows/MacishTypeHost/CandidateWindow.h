@@ -41,7 +41,7 @@ struct CandidateWindowConfiguration {
     std::string indexLabels = "123456789";
     int pageSize = 9;
     bool vertical = true;
-    int fontSize = 16;
+    int fontSize = 14;
     bool handleNavigationKeys = true;
     bool handleIndexLabelKeys = true;
 

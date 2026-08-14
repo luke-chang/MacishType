@@ -29,7 +29,12 @@ void WinishCandidateWindow::EnsureView() {
     // The click sink runs on the UI thread: only marshal, never touch the
     // model there. The router validates the generation on arrival.
     _view = new WinishPanel(
-        [loop, router](int pageIndex, uint64_t generation) {
+        [loop, router](PanelClick kind, int pageIndex, uint64_t generation) {
+            if (kind != PanelClick::Candidate) {
+                // Footer buttons render but route nowhere yet; their
+                // wiring lands with the interaction milestone.
+                return;
+            }
             loop->Post([router, pageIndex, generation]() {
                 router->ViewClicked(pageIndex, generation);
             });
@@ -40,24 +45,23 @@ void WinishCandidateWindow::PushSnapshot() {
     EnsureView();
     const CandidateWindowConfiguration &config = owner->Configuration();
     WinishPanel::Snapshot snapshot;
-    size_t pageEnd =
-        std::min(_pageStart + PageSize(), candidates.size());
+    size_t pageSize = PageSize();
+    size_t pageEnd = std::min(_pageStart + pageSize, candidates.size());
     snapshot.rows.reserve(pageEnd - _pageStart);
     for (size_t i = _pageStart; i < pageEnd; i++) {
-        std::wstring line;
+        WinishPanel::Row row;
         size_t slot = i - _pageStart;
         if (slot < config.indexLabels.size()) {
             // Labels are ASCII printable by contract: widen directly.
-            line += static_cast<wchar_t>(config.indexLabels[slot]);
-            line += L".  ";
+            row.label = static_cast<wchar_t>(config.indexLabels[slot]);
         }
-        line += Widen(candidates[i].text);
-        if (!candidates[i].annotation.empty()) {
-            line += L"  ";
-            line += Widen(candidates[i].annotation);
-        }
-        snapshot.rows.push_back(std::move(line));
+        row.text = Widen(candidates[i].text);
+        row.annotation = Widen(candidates[i].annotation);
+        snapshot.rows.push_back(std::move(row));
     }
+    snapshot.pageCount = static_cast<int>(
+        (candidates.size() + pageSize - 1) / pageSize);
+    snapshot.activePage = static_cast<int>(_pageStart / pageSize);
     snapshot.highlight =
         HasSelection() && static_cast<size_t>(selectedIndex) >= _pageStart &&
                 static_cast<size_t>(selectedIndex) < pageEnd

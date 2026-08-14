@@ -16,6 +16,8 @@ const std::map<std::string, std::vector<const char *>> &DemoTable() {
         {"test", {"テスト", "測試", "test"}},
         {"abc", {"123", "456", "789"}},
         {"hi", {"哈囉", "嗨", "hi"}},
+        // Long phrases keep the auto-width column formula honest.
+        {"phrase", {"橫看成嶺側成峰", "電光石火", "舉一反三"}},
     };
     return table;
 }
