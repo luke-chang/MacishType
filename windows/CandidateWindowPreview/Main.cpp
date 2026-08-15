@@ -509,6 +509,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         if (const wchar_t *pressed = argValue(L"--pressed ")) {
             SetWindowTextW(g_pressedRowEdit, argToken(pressed).c_str());
         }
+        // Overrides this thread's preferred UI languages so every string
+        // table block is reachable on one machine.
+        if (const wchar_t *language = argValue(L"--uilang ")) {
+            std::wstring list = argToken(language);
+            list.push_back(L'\0');
+            ULONG count = 0;
+            SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, list.c_str(),
+                                          &count);
+        }
         if (argValue(L"--expanded")) {
             SendMessageW(g_expandedCheck, BM_SETCHECK, BST_CHECKED, 0);
         }

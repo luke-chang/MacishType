@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "WinishTheme.h"
+#include "WinishTooltip.h"
 
 namespace MacishType::Windows {
 
@@ -177,6 +178,43 @@ private:
     float _dotScrollFrom = 0.0f;
     ULONGLONG _dotScrollStartTick = 0;
     bool _dotScrolling = false;
+
+    // Two tooltip flyouts — the original shows a selection-triggered and
+    // a hover-triggered one at once. A single timer drives the hover
+    // delay, both fades, and the radical tooltip's auto-pop.
+    enum class TooltipPhase { Idle, FadeIn, Shown, FadeOut };
+    struct TooltipState {
+        WinishTooltip flyout;
+        TooltipPhase phase = TooltipPhase::Idle;
+        float opacity = 0.0f;
+        ULONGLONG phaseStart = 0;
+        bool autoPop = false;
+    };
+    WinishTooltip::Devices TooltipDevices();
+    void ShowTooltip(TooltipState &tip, std::wstring text, POINT topLeft,
+                     bool autoPop);
+    void FadeOutTooltip(TooltipState &tip);
+    void HideTooltipNow(TooltipState &tip);
+    void AdvanceTooltip(TooltipState &tip, ULONGLONG now);
+    void TooltipTick(ULONGLONG now);
+    void ReviewTooltipTimer();
+    void RetargetHoverTooltip(PanelCell cell, int button);
+    std::wstring HoverTooltipText(PanelCell cell, int button) const;
+    POINT SelectionTooltipTopLeft(int column, int row, float width) const;
+    POINT HoverCellTooltipTopLeft(float width) const;
+    POINT ButtonTooltipTopLeft(int button, float width) const;
+
+    TooltipState _selectionTip;
+    TooltipState _hoverTip;
+    PanelCell _hoverTipCell; // target of the visible hover tooltip
+    int _hoverTipButton = -1;
+    PanelCell _armedCell; // pending 800ms hover target
+    int _armedButton = -1;
+    ULONGLONG _armedAt = 0;
+    bool _hoverArmed = false;
+    PanelCell _poppedCell; // auto-popped target stays quiet until it
+    int _poppedButton = -1; // changes
+    bool _tooltipTimer = false;
 
     Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;

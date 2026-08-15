@@ -152,7 +152,9 @@
     <ClCompile Include="UIThread.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishCandidateWindow.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishPanel.cpp" />
+    <ClCompile Include="WinishCandidateWindow\WinishStrings.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishTheme.cpp" />
+    <ClCompile Include="WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CandidateWindow.h" />
@@ -166,7 +168,12 @@
     <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="WinishCandidateWindow\WinishMetrics.h" />
     <ClInclude Include="WinishCandidateWindow\WinishPanel.h" />
+    <ClInclude Include="WinishCandidateWindow\WinishStrings.h" />
     <ClInclude Include="WinishCandidateWindow\WinishTheme.h" />
+    <ClInclude Include="WinishCandidateWindow\WinishTooltip.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

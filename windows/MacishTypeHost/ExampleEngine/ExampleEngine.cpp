@@ -18,6 +18,10 @@ const std::map<std::string, std::vector<const char *>> &DemoTable() {
         {"hi", {"哈囉", "嗨", "hi"}},
         // Long phrases keep the auto-width column formula honest.
         {"phrase", {"橫看成嶺側成峰", "電光石火", "舉一反三"}},
+        // Enough pages to expand, page through, and pop the radical
+        // tooltip on a real machine.
+        {"zhang", {"張", "章", "彰", "璋", "樟", "漳", "蟑", "嫜", "仗",
+                   "帳", "脹", "賬", "杖", "丈", "帳篷"}},
     };
     return table;
 }

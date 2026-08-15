@@ -140,12 +140,19 @@
   <ItemGroup>
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.cpp" />
+    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.cpp" />
     <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishTheme.cpp" />
+    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishMetrics.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.h" />
+    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishTheme.h" />
+    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishTooltip.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

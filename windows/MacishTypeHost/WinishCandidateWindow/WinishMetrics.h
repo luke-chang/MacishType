@@ -92,6 +92,23 @@ constexpr float c_ShadowBlurStandardDeviation = 3.5f;
 constexpr float c_ShadowOffsetY = 8.0f;
 constexpr float c_ShadowOpacity = 0.18f;
 
+// Tooltips: never-activated flyouts anchored to the highlighted cell
+// (selection), the pointer (hover), or a footer button. Only their opacity
+// animates.
+constexpr float c_TooltipHeight = 32.0f;
+constexpr float c_TooltipPaddingX = 9.0f;
+constexpr float c_TooltipCornerRadius = 4.0f;
+constexpr float c_TooltipFontSize = 12.0f;
+constexpr float c_TooltipCursorGapY = 16.0f; // below the pointer position
+constexpr float c_TooltipButtonGapY = 2.0f;  // below a footer button
+constexpr float c_TooltipShadowMargin = 8.0f;
+constexpr float c_TooltipShadowBlurStandardDeviation = 2.0f;
+constexpr float c_TooltipShadowOffsetY = 3.0f;
+constexpr float c_TooltipShadowOpacity = 0.12f;
+constexpr float c_TooltipHoverDelayMs = 800.0f;
+constexpr float c_TooltipAutoPopMs = 1800.0f;
+constexpr float c_TooltipFadeMs = 167.0f;
+
 // Positioning: hug the caret; keep the visible panel frame
 // c_WorkAreaPadding from every work-area edge; when neither below nor
 // above fits, fall back beside the composition.

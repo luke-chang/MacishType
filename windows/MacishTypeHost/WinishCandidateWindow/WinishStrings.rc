@@ -1,0 +1,29 @@
+// Hand-written: the resource editor rewrites this file and drops the
+// include below. Keep the pragma on line 3 -- VS preserves UTF-8 only there.
+#pragma code_page(65001)
+
+// Tooltip strings, one LANGUAGE block per shipped language. zh-Hant
+// (0x7C04) covers every Traditional Chinese locale on the user's
+// fallback chain; everything else lands on en-US. Adding a language is
+// adding a block here.
+#include "WinishStrings.h"
+
+// 0x7C04 = zh-Hant (primary 0x04, sublang 0x1F; no symbolic name).
+LANGUAGE 0x04, 0x1F
+STRINGTABLE
+BEGIN
+    IDS_TOOLTIP_PREVIOUS_PAGE "上一頁 (PgUp)"
+    IDS_TOOLTIP_NEXT_PAGE "下一頁 (PgDn)"
+    IDS_TOOLTIP_OPEN_EXPANDED "按 [Tab] 以開啟表格檢視"
+    IDS_TOOLTIP_CLOSE_EXPANDED "按 [Tab] 以關閉表格檢視"
+END
+
+// 0x0409 = en-US.
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    IDS_TOOLTIP_PREVIOUS_PAGE "Back (PgUp)"
+    IDS_TOOLTIP_NEXT_PAGE "Next (PgDn)"
+    IDS_TOOLTIP_OPEN_EXPANDED "Press [Tab] to open the table view"
+    IDS_TOOLTIP_CLOSE_EXPANDED "Press [Tab] to close the table view"
+END

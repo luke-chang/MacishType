@@ -72,6 +72,10 @@ ThemeColors ResolveTheme(ThemeMode mode) {
     colors.border = FromRgb(0x000000, 15.0f / 255.0f);
     colors.accent = AccentFor(isLight);
     colors.shadow = FromRgb(0x000000, WinishMetrics::c_ShadowOpacity);
+    colors.flyoutStroke =
+        FromRgb(0x000000, isLight ? 15.0f / 255.0f : 51.0f / 255.0f);
+    colors.tooltipShadow =
+        FromRgb(0x000000, WinishMetrics::c_TooltipShadowOpacity);
     return colors;
 }
 
