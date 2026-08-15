@@ -7,6 +7,21 @@
 
 namespace MacishType::Windows {
 
+namespace {
+
+// Pages group into views of four; the last view borrows earlier pages to
+// stay four columns wide instead of collapsing.
+constexpr size_t c_PagesPerView = 4;
+
+size_t ViewStartFor(size_t activePage, size_t pageCount) {
+    size_t viewStart = (activePage / c_PagesPerView) * c_PagesPerView;
+    return std::min(viewStart, pageCount > c_PagesPerView
+                                   ? pageCount - c_PagesPerView
+                                   : 0);
+}
+
+} // namespace
+
 WinishCandidateWindow::~WinishCandidateWindow() {
     if (_view != nullptr && owner != nullptr) {
         // Posted destruction: FIFO guarantees every snapshot closure that
@@ -29,11 +44,11 @@ void WinishCandidateWindow::EnsureView() {
     // The click sink runs on the UI thread: only marshal, never touch the
     // model there. The router validates the generation on arrival.
     _view = new WinishPanel(
-        [loop, router](PanelEvent kind, int pageIndex, uint64_t generation) {
-            loop->Post([router, kind, pageIndex, generation]() {
+        [loop, router](PanelEvent kind, int viewSlot, uint64_t generation) {
+            loop->Post([router, kind, viewSlot, generation]() {
                 switch (kind) {
                 case PanelEvent::Candidate:
-                    router->ViewClicked(pageIndex, generation);
+                    router->ViewClicked(viewSlot, generation);
                     break;
                 case PanelEvent::PagePrevious:
                     router->ViewPaged(false, generation);
@@ -48,7 +63,7 @@ void WinishCandidateWindow::EnsureView() {
                     router->ViewScrolled(true, generation);
                     break;
                 case PanelEvent::ToggleExpand:
-                    // Table view not wired yet.
+                    router->ViewToggledExpand(generation);
                     break;
                 }
             });
@@ -87,23 +102,17 @@ void WinishCandidateWindow::PushSnapshot() {
 
     snapshot.expanded = _expanded;
     if (_expanded) {
-        // Pages group into views of four. A page always shows inside its
-        // own view, and the last view borrows earlier pages to stay four
-        // columns wide instead of collapsing.
-        constexpr size_t viewSize = 4;
-        size_t viewIndex = activePage / viewSize;
-        size_t viewStart =
-            std::min(viewIndex * viewSize,
-                     pageCount > viewSize ? pageCount - viewSize : 0);
-        size_t viewEnd = std::min(viewStart + viewSize, pageCount);
+        size_t viewStart = ViewStartFor(activePage, pageCount);
+        size_t viewEnd = std::min(viewStart + c_PagesPerView, pageCount);
         for (size_t page = viewStart; page < viewEnd; page++) {
             snapshot.columns.push_back(
                 buildColumn(page, page == activePage));
         }
         snapshot.activeColumn = static_cast<int>(activePage - viewStart);
-        snapshot.dotCount =
-            static_cast<int>((pageCount + viewSize - 1) / viewSize);
-        snapshot.activeDot = static_cast<int>(viewIndex);
+        snapshot.dotCount = static_cast<int>(
+            (pageCount + c_PagesPerView - 1) / c_PagesPerView);
+        snapshot.activeDot =
+            static_cast<int>(activePage / c_PagesPerView);
     } else {
         snapshot.columns.push_back(buildColumn(activePage, true));
         snapshot.activeColumn = 0;
@@ -124,8 +133,8 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.selectedAbsolute = selectedIndex;
     snapshot.pagingEnabled =
         (_expanded ? snapshot.dotCount : static_cast<int>(pageCount)) > 1;
-    snapshot.expandShown = true;
-    snapshot.expandEnabled = _expanded || pageCount > 1;
+    snapshot.expandShown = config.expandable;
+    snapshot.expandEnabled = CanToggleExpanded();
     snapshot.anchor = owner->LastAnchor();
     snapshot.generation = owner->Generation();
     snapshot.fontSize = config.fontSize;
@@ -140,6 +149,7 @@ void WinishCandidateWindow::UpdateCandidates(std::vector<Candidate> items,
     // Model only: the display cycle completes when the TIP's forward
     // arrives (ShowAt repaints, HideAt hides) — one paint per key.
     candidates = std::move(items);
+    _expanded = false;
     if (candidates.empty()) {
         selectedIndex = -1;
         _pageStart = 0;
@@ -171,6 +181,23 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
     size_t pageSize = PageSize();
     size_t lastIndex = candidates.size() - 1;
     size_t lastPageStart = (lastIndex / pageSize) * pageSize;
+    // Expandable semantics replace horizontal paging: Right opens the
+    // expanded view, Left closes it once the first page can go no
+    // further back.
+    if (owner->Configuration().expandable) {
+        if (direction == NavigationDirection::Right && !_expanded) {
+            owner->ToggleExpanded();
+            return;
+        }
+        if (direction == NavigationDirection::Left && !_expanded) {
+            return;
+        }
+        if (direction == NavigationDirection::Left && _expanded &&
+            _pageStart == 0) {
+            owner->ToggleExpanded();
+            return;
+        }
+    }
     size_t selected =
         HasSelection() ? static_cast<size_t>(selectedIndex) : 0;
     switch (direction) {
@@ -245,6 +272,37 @@ void WinishCandidateWindow::CommitCandidateAt(int pageIndex) {
         return;
     }
     ConfirmAt(static_cast<int>(absolute));
+}
+
+void WinishCandidateWindow::CommitCandidateInView(int viewSlot) {
+    if (viewSlot < 0) {
+        return;
+    }
+    if (!_expanded) {
+        CommitCandidateAt(viewSlot);
+        return;
+    }
+    size_t pageSize = PageSize();
+    size_t pageCount = (candidates.size() + pageSize - 1) / pageSize;
+    size_t viewStart = ViewStartFor(_pageStart / pageSize, pageCount);
+    size_t absolute = viewStart * pageSize + static_cast<size_t>(viewSlot);
+    if (absolute >= candidates.size()) {
+        return;
+    }
+    ConfirmAt(static_cast<int>(absolute));
+}
+
+bool WinishCandidateWindow::CanToggleExpanded() const {
+    // Expanding takes a second page to show.
+    return _expanded || (owner->Configuration().expandable &&
+                         candidates.size() > PageSize());
+}
+
+void WinishCandidateWindow::ToggleExpanded() {
+    _expanded = !_expanded;
+    if (_shown) {
+        PushSnapshot();
+    }
 }
 
 } // namespace MacishType::Windows

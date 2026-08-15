@@ -96,16 +96,23 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
 
     if (_window->HasCandidates()) {
         const CandidateWindowConfiguration &config = _configuration;
-        bool modified = HasAnyModifier(event);
         if (config.handleNavigationKeys) {
             if (auto direction = config.NavigationFor(event)) {
                 _window->HandleNavigation(*direction);
                 reply.handled = true;
                 return reply;
             }
-            if (!modified &&
+            if (!HasAnyModifier(event) &&
                 (event.code == "Enter" || event.code == "NumpadEnter")) {
                 _window->CommitSelectedCandidate();
+                reply.handled = true;
+                return reply;
+            }
+            // Tab and Shift+Tab toggle the expanded view, which a window
+            // that does not expand ignores; the engine never sees them.
+            if (!event.ctrlKey && !event.altKey && !event.metaKey &&
+                event.code == "Tab") {
+                _window->ToggleExpanded();
                 reply.handled = true;
                 return reply;
             }

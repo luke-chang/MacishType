@@ -39,6 +39,9 @@ struct CandidateWindowConfiguration {
     int fontSize = 14;
     bool handleNavigationKeys = true;
     bool handleIndexLabelKeys = true;
+    // The window may offer the expanded (multi-column) view; when false,
+    // Left/Right page instead of collapsing/expanding and Tab does nothing.
+    bool expandable = true;
 
     // Page-relative index when `key` is a label character; whitespace and
     // multi-unit keys are never labels.
@@ -99,6 +102,11 @@ public:
     // result through the delegate.
     void CommitSelectedCandidate();
     void CommitCandidateAt(int pageIndex);
+    // Switches between the collapsed and expanded views, when the window
+    // can; nothing changes otherwise. A switch bumps the generation: it
+    // changes what view-relative coordinates mean, so events posted against
+    // the old layout must not land.
+    void ToggleExpanded();
 
     // Model-level predicate: candidates exist as soon as UpdateCandidates
     // ran, before the anchor has shown them (the session's key gate must
@@ -116,13 +124,16 @@ public:
     const RECT &LastAnchor() const { return _lastAnchor; }
 
     // A view reported a click; already marshaled to the loop thread. The
-    // generation gates clicks that raced a model change, a hide, or a
-    // session swap.
-    void ViewClicked(int pageIndex, uint64_t generation);
+    // slot is presenter-relative (the impl interprets it against its own
+    // layout). The generation gates clicks that raced a model change, a
+    // hide, a layout toggle, or a session swap.
+    void ViewClicked(int viewSlot, uint64_t generation);
     // A footer paging button, same gating.
     void ViewPaged(bool forward, uint64_t generation);
     // A wheel detent, same gating.
     void ViewScrolled(bool forward, uint64_t generation);
+    // The footer's expand/collapse button, same gating.
+    void ViewToggledExpand(uint64_t generation);
 
 private:
     CandidateWindowImpl &ActiveImpl();
@@ -167,6 +178,14 @@ public:
     virtual void HandleNavigation(NavigationDirection /*direction*/) {}
     virtual void CommitSelectedCandidate() {}
     virtual void CommitCandidateAt(int /*pageIndex*/) {}
+    // A presenter-relative click slot; single-column impls read it as the
+    // page-relative index.
+    virtual void CommitCandidateInView(int viewSlot) {
+        CommitCandidateAt(viewSlot);
+    }
+    virtual bool CanToggleExpanded() const { return false; }
+    // Called only when CanToggleExpanded() holds.
+    virtual void ToggleExpanded() {}
 };
 
 } // namespace MacishType::Windows

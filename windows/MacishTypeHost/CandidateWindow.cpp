@@ -171,17 +171,25 @@ void CandidateWindow::CommitCandidateAt(int pageIndex) {
     ActiveImpl().CommitCandidateAt(pageIndex);
 }
 
+void CandidateWindow::ToggleExpanded() {
+    CandidateWindowImpl &impl = ActiveImpl();
+    if (!impl.CanToggleExpanded()) {
+        return;
+    }
+    ++_generation;
+    impl.ToggleExpanded();
+}
+
 bool CandidateWindow::HasCandidates() const {
     return _impl != nullptr && !_impl->candidates.empty();
 }
 
-void CandidateWindow::ViewClicked(int pageIndex, uint64_t generation) {
+void CandidateWindow::ViewClicked(int viewSlot, uint64_t generation) {
     if (generation != _generation || _delegate == nullptr ||
         !HasCandidates()) {
         return;
     }
-    // Past the generation gate a click is exactly an index-label press.
-    ActiveImpl().CommitCandidateAt(pageIndex);
+    ActiveImpl().CommitCandidateInView(viewSlot);
 }
 
 void CandidateWindow::ViewPaged(bool forward, uint64_t generation) {
@@ -199,6 +207,13 @@ void CandidateWindow::ViewScrolled(bool forward, uint64_t generation) {
     }
     ActiveImpl().HandleNavigation(forward ? NavigationDirection::Down
                                           : NavigationDirection::Up);
+}
+
+void CandidateWindow::ViewToggledExpand(uint64_t generation) {
+    if (generation != _generation || !HasCandidates()) {
+        return;
+    }
+    ToggleExpanded();
 }
 
 } // namespace MacishType::Windows
