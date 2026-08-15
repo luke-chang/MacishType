@@ -40,6 +40,9 @@ constexpr float c_DotInactiveDiameter = 4.0f;
 constexpr float c_DotPitch = 12.0f;
 constexpr float c_DotCenterFromColumnRight = 10.0f;
 constexpr int c_DotWindowLimit = 5; // dots shown at most; beyond this slides
+// The only page-dot animation: the sliding window's scroll. Everything
+// else snaps in a single frame.
+constexpr float c_DotScrollMs = 133.0f;
 
 // Footer: three buttons; expand takes the mirrored rightmost slot.
 constexpr float c_FooterHeight = 28.0f;

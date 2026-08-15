@@ -8,6 +8,7 @@
 #include <shellscalingapi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include "WinishMetrics.h"
@@ -27,6 +28,9 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypeCandidateWindow";
+
+// High custom timer ids: the system reuses low ids on popup windows.
+constexpr UINT_PTR c_TimerDotScroll = 0xA4;
 
 // The IME language, not the user's UI language: keeps the CJK font
 // fallback stable on machines whose display language differs.
@@ -430,6 +434,8 @@ void WinishPanel::Show(Snapshot snapshot) {
     if (_window == nullptr) {
         return;
     }
+    uint64_t previousGeneration = _snapshot.generation;
+    bool previousExpanded = _snapshot.expanded;
     _snapshot = std::move(snapshot);
     bool anyRows = false;
     for (const Column &column : _snapshot.columns) {
@@ -458,6 +464,32 @@ void WinishPanel::Show(Snapshot snapshot) {
     _layout = ComputeLayout(dpi, info.rcWork);
     RECT panelRect = PositionPanel(_layout, info.rcWork);
 
+    // The dot window scrolls only between adjacent targets within one
+    // candidate set and layout mode; everything else snaps in place.
+    int visibleDots = std::min(_snapshot.dotCount, M::c_DotWindowLimit);
+    int windowTarget = std::clamp(_snapshot.activeDot - 2, 0,
+                                  std::max(_snapshot.dotCount - visibleDots,
+                                           0));
+    bool scroll = previousGeneration == _snapshot.generation &&
+                  previousExpanded == _snapshot.expanded &&
+                  std::abs(windowTarget - _dotWindowTarget) == 1;
+    if (scroll) {
+        _dotScrollFrom = _dotScrolling
+                             ? _dotWindowCurrent
+                             : static_cast<float>(_dotWindowTarget);
+        _dotWindowTarget = windowTarget;
+        _dotScrollStartTick = GetTickCount64();
+        _dotScrolling = true;
+        SetTimer(_window, c_TimerDotScroll, 16, nullptr);
+    } else if (windowTarget != _dotWindowTarget || _dotScrolling) {
+        _dotWindowTarget = windowTarget;
+        _dotWindowCurrent = static_cast<float>(windowTarget);
+        if (_dotScrolling) {
+            KillTimer(_window, c_TimerDotScroll);
+            _dotScrolling = false;
+        }
+    }
+
     // A fresh snapshot resets the mouse visuals; hover stays suppressed
     // until the mouse truly moves.
     _hoverCell = {};
@@ -481,6 +513,12 @@ void WinishPanel::Show(Snapshot snapshot) {
 
 void WinishPanel::Hide() {
     if (_window != nullptr) {
+        // SW_HIDE does not stop timers.
+        if (_dotScrolling) {
+            KillTimer(_window, c_TimerDotScroll);
+            _dotScrolling = false;
+            _dotWindowCurrent = static_cast<float>(_dotWindowTarget);
+        }
         ShowWindow(_window, SW_HIDE);
     }
 }
@@ -709,35 +747,52 @@ void WinishPanel::DrawPageDots(const Layout &layout,
         return;
     }
     float scale = layout.scale;
-    int dotCount = std::min(_snapshot.dotCount, M::c_DotWindowLimit);
-    int activeDot = std::clamp(_snapshot.activeDot, 0, dotCount - 1);
+    int visible = std::min(_snapshot.dotCount, M::c_DotWindowLimit);
     float pitch = M::c_DotPitch * scale;
+    // The grid stays put while the highlight moves; mid-scroll the whole
+    // run shifts by the fractional window position, the leaving dot
+    // shrinks to zero, and the entering dot grows from zero — so one
+    // frame shows six dots and the run re-centers on the way.
+    float window = _dotScrolling ? _dotWindowCurrent
+                                 : static_cast<float>(_dotWindowTarget);
+    int first = static_cast<int>(std::floor(window));
+    float axisCenter;
+    float crossCenter;
+    if (_snapshot.expanded) {
+        axisCenter = layout.panelOrigin.x + layout.panelWidth / 2.0f;
+        crossCenter = layout.panelOrigin.y + layout.footerCenterY;
+    } else {
+        axisCenter = layout.panelOrigin.y +
+                     (layout.listTop + layout.listBottom) / 2.0f;
+        crossCenter = layout.panelOrigin.x + layout.columnLeft[0] +
+                      layout.columnWidth[0] -
+                      M::c_DotCenterFromColumnRight * scale;
+    }
+    float firstCenter =
+        axisCenter - pitch * static_cast<float>(visible - 1) / 2.0f;
     brush->SetColor(theme.textTertiary);
-    for (int dot = 0; dot < dotCount; dot++) {
-        float radius = (dot == activeDot ? M::c_DotActiveDiameter
-                                         : M::c_DotInactiveDiameter) *
-                       scale / 2.0f;
-        D2D1_POINT_2F center;
-        if (_snapshot.expanded) {
-            // Horizontal run, centered both ways in the footer.
-            float firstCenterX =
-                layout.panelOrigin.x + layout.panelWidth / 2.0f -
-                pitch * static_cast<float>(dotCount - 1) / 2.0f;
-            center = {firstCenterX + pitch * static_cast<float>(dot),
-                      layout.panelOrigin.y + layout.footerCenterY};
-        } else {
-            // Vertical lane at the column's right edge, centered in the
-            // list area.
-            float gridCenterY = layout.panelOrigin.y +
-                                (layout.listTop + layout.listBottom) / 2.0f;
-            float firstCenterY =
-                gridCenterY - pitch * static_cast<float>(dotCount - 1) / 2.0f;
-            center = {layout.panelOrigin.x + layout.columnLeft[0] +
-                          layout.columnWidth[0] -
-                          M::c_DotCenterFromColumnRight * scale,
-                      firstCenterY + pitch * static_cast<float>(dot)};
+    for (int dot = first; dot <= first + visible; dot++) {
+        if (dot < 0 || dot >= _snapshot.dotCount) {
+            continue;
         }
-        _d2dContext->FillEllipse({center, radius, radius}, brush);
+        float slot = static_cast<float>(dot) - window;
+        // 1 inside the window; fades linearly over the leading and
+        // trailing edges (0 at fully outside).
+        float edge = std::min(
+            {1.0f, slot + 1.0f, static_cast<float>(visible) - slot});
+        if (edge <= 0.0f) {
+            continue;
+        }
+        float diameter = (dot == _snapshot.activeDot
+                              ? M::c_DotActiveDiameter
+                              : M::c_DotInactiveDiameter) *
+                         scale * edge;
+        float along = firstCenter + slot * pitch;
+        D2D1_POINT_2F center = _snapshot.expanded
+                                   ? D2D1_POINT_2F{along, crossCenter}
+                                   : D2D1_POINT_2F{crossCenter, along};
+        _d2dContext->FillEllipse({center, diameter / 2.0f, diameter / 2.0f},
+                                 brush);
     }
 }
 
@@ -1082,6 +1137,28 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
                 self->_onEvent(PanelEvent::WheelDown, -1,
                                self->_snapshot.generation);
             }
+        }
+        return 0;
+    case WM_TIMER:
+        if (wparam == c_TimerDotScroll && self->_dotScrolling) {
+            // Progress runs on elapsed time, so dropped ticks on a slow
+            // machine still land the animation on schedule.
+            float elapsed = static_cast<float>(
+                GetTickCount64() - self->_dotScrollStartTick);
+            float t = std::min(1.0f, elapsed / M::c_DotScrollMs);
+            float eased = 1.0f - (1.0f - t) * (1.0f - t);
+            self->_dotWindowCurrent =
+                self->_dotScrollFrom +
+                (static_cast<float>(self->_dotWindowTarget) -
+                 self->_dotScrollFrom) *
+                    eased;
+            if (t >= 1.0f) {
+                self->_dotWindowCurrent =
+                    static_cast<float>(self->_dotWindowTarget);
+                KillTimer(window, c_TimerDotScroll);
+                self->_dotScrolling = false;
+            }
+            self->RenderFrame();
         }
         return 0;
     // Theme and accent changes broadcast to top-level windows; re-render

@@ -170,6 +170,14 @@ private:
     bool _pressMoved = false;
     int _wheelAccum = 0; // sub-detent wheel remainder
 
+    // Page-dot sliding window (UI-thread animation state). The window
+    // start scrolls between adjacent targets; everything else snaps.
+    int _dotWindowTarget = 0;
+    float _dotWindowCurrent = 0.0f;
+    float _dotScrollFrom = 0.0f;
+    ULONGLONG _dotScrollStartTick = 0;
+    bool _dotScrolling = false;
+
     Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
     SIZE _swapChainSize = {};
