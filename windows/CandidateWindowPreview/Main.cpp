@@ -17,6 +17,7 @@
 
 namespace {
 
+using MacishType::Windows::PanelCell;
 using MacishType::Windows::PanelEvent;
 using MacishType::Windows::WinishPanel;
 
@@ -35,9 +36,13 @@ HWND g_themeCombo = nullptr;
 HWND g_pageCountEdit = nullptr;
 HWND g_hoverRowEdit = nullptr;
 HWND g_pressedRowEdit = nullptr;
+HWND g_expandedCheck = nullptr;
 // Simulated router state so the footer paging buttons and dots are
 // playable without the loop side.
 int g_activePage = 0;
+bool g_expandable = true;
+// Scripted runs pad the candidate list with filler up to this count.
+int g_fillCount = 0;
 // Scripted acceptance mode (--auto x,y): show immediately, anchored to a
 // fixed screen point instead of the caret host.
 bool g_autoMode = false;
@@ -122,45 +127,94 @@ std::vector<WinishPanel::Row> ParseCandidates() {
         }
         start = end + 2;
     }
+    while (static_cast<int>(candidates.size()) < g_fillCount) {
+        WinishPanel::Row filler;
+        filler.text = L"和";
+        candidates.push_back(std::move(filler));
+    }
     return candidates;
+}
+
+bool IsExpanded() {
+    return SendMessageW(g_expandedCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+int SimulatedPageCount(size_t candidateCount) {
+    // Collapsed mode lets the page-count edit fake extra pages so the
+    // dots are playable; expanded mode slices real columns, so it sticks
+    // to the actual content.
+    int actual = static_cast<int>(std::max<size_t>(
+        (candidateCount + 8) / 9, 1));
+    if (IsExpanded()) {
+        return actual;
+    }
+    return std::max(actual, _wtoi(WindowText(g_pageCountEdit).c_str()));
 }
 
 WinishPanel::Snapshot BuildSnapshot() {
     WinishPanel::Snapshot snapshot;
     std::vector<WinishPanel::Row> candidates = ParseCandidates();
-
-    // Slice the simulated page the way the loop side would; a short last
-    // page keeps the fullest page's height via rowSlots.
-    size_t pageStart = static_cast<size_t>(g_activePage) * 9;
-    if (pageStart >= candidates.size()) {
-        pageStart = 0;
+    int pageCount = SimulatedPageCount(candidates.size());
+    if (g_activePage >= pageCount) {
         g_activePage = 0;
     }
-    size_t pageEnd = std::min(candidates.size(), pageStart + 9);
-    for (size_t i = pageStart; i < pageEnd; i++) {
-        candidates[i].label =
-            static_cast<wchar_t>(L'1' + (i - pageStart));
-        snapshot.rows.push_back(std::move(candidates[i]));
+
+    // Slice pages the way the loop side would; labels go to the active
+    // column only, and a short last page keeps the fullest page's height
+    // via rowSlots.
+    auto buildColumn = [&](int page, bool labeled) {
+        WinishPanel::Column column;
+        size_t begin = static_cast<size_t>(page) * 9;
+        size_t end = std::min(candidates.size(), begin + 9);
+        for (size_t i = begin; i < end; i++) {
+            WinishPanel::Row row = candidates[i];
+            if (labeled) {
+                row.label = static_cast<wchar_t>(L'1' + (i - begin));
+            }
+            column.rows.push_back(std::move(row));
+        }
+        return column;
+    };
+
+    snapshot.expanded = IsExpanded();
+    if (snapshot.expanded) {
+        int viewIndex = g_activePage / 4;
+        int viewStart = std::min(viewIndex * 4,
+                                 std::max(pageCount - 4, 0));
+        int viewEnd = std::min(viewStart + 4, pageCount);
+        for (int page = viewStart; page < viewEnd; page++) {
+            snapshot.columns.push_back(
+                buildColumn(page, page == g_activePage));
+        }
+        snapshot.activeColumn = g_activePage - viewStart;
+        snapshot.dotCount = (pageCount + 3) / 4;
+        snapshot.activeDot = viewIndex;
+    } else {
+        snapshot.columns.push_back(buildColumn(g_activePage, true));
+        snapshot.activeColumn = 0;
+        snapshot.dotCount = pageCount;
+        snapshot.activeDot = g_activePage;
     }
     snapshot.rowSlots =
         static_cast<int>(std::min<size_t>(candidates.size(), 9));
 
     snapshot.highlight = _wtoi(WindowText(g_highlightEdit).c_str());
-    if (snapshot.highlight >= static_cast<int>(snapshot.rows.size())) {
+    int activeRows = static_cast<int>(
+        snapshot.columns[snapshot.activeColumn].rows.size());
+    if (snapshot.highlight >= activeRows) {
         snapshot.highlight = -1;
     }
+    snapshot.selectedAbsolute =
+        snapshot.highlight >= 0 ? g_activePage * 9 + snapshot.highlight
+                                : -1;
+    snapshot.pagingEnabled =
+        (snapshot.expanded ? snapshot.dotCount : pageCount) > 1;
+    snapshot.expandShown = g_expandable;
+    snapshot.expandEnabled = snapshot.expanded || pageCount > 1;
     snapshot.fontSize = _wtoi(WindowText(g_fontSizeCombo).c_str());
     if (snapshot.fontSize <= 0) {
         snapshot.fontSize = 14;
     }
-    snapshot.pageCount = _wtoi(WindowText(g_pageCountEdit).c_str());
-    if (snapshot.pageCount < 1) {
-        snapshot.pageCount = 1;
-    }
-    if (g_activePage >= snapshot.pageCount) {
-        g_activePage = snapshot.pageCount - 1;
-    }
-    snapshot.activePage = g_activePage;
     switch (SendMessageW(g_themeCombo, CB_GETCURSEL, 0, 0)) {
     case 1:
         snapshot.themeMode = MacishType::Windows::ThemeMode::Light;
@@ -197,8 +251,7 @@ void EnsurePanel() {
             case PanelEvent::PageNext: {
                 bool forward = kind == PanelEvent::PageNext;
                 name = forward ? L"page-next" : L"page-previous";
-                int pages = std::max(
-                    1, _wtoi(WindowText(g_pageCountEdit).c_str()));
+                int pages = SimulatedPageCount(ParseCandidates().size());
                 g_activePage =
                     (g_activePage + (forward ? 1 : pages - 1)) % pages;
                 ShowPanel(false);
@@ -223,9 +276,14 @@ void EnsurePanel() {
                 }
                 break;
             }
-            case PanelEvent::ToggleExpand:
+            case PanelEvent::ToggleExpand: {
                 name = L"toggle-expand";
+                bool expanded = !IsExpanded();
+                SendMessageW(g_expandedCheck, BM_SETCHECK,
+                             expanded ? BST_CHECKED : BST_UNCHECKED, 0);
+                ShowPanel(false);
                 break;
+            }
             default:
                 break;
             }
@@ -233,6 +291,17 @@ void EnsurePanel() {
                       std::to_wstring(pageIndex) + L" (generation " +
                       std::to_wstring(generation) + L")");
         });
+}
+
+// "row" addresses column 0; "column,row" addresses any cell.
+PanelCell ParseCell(const std::wstring &text) {
+    int column = 0;
+    int row = -1;
+    if (swscanf_s(text.c_str(), L"%d,%d", &column, &row) != 2) {
+        column = 0;
+        row = _wtoi(text.c_str());
+    }
+    return {column, row};
 }
 
 // A new candidate set advances the generation, mirroring the router's
@@ -243,8 +312,8 @@ void ShowPanel(bool newCandidateSet) {
         ++g_generation;
     }
     g_panel->Show(BuildSnapshot());
-    g_panel->SetMouseOverride(_wtoi(WindowText(g_hoverRowEdit).c_str()),
-                              _wtoi(WindowText(g_pressedRowEdit).c_str()));
+    g_panel->SetMouseOverride(ParseCell(WindowText(g_hoverRowEdit)),
+                              ParseCell(WindowText(g_pressedRowEdit)));
     g_panelShown = true;
 }
 
@@ -300,6 +369,9 @@ void CreateControls() {
     g_pressedRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 176, 70,
                                    22, 0);
 
+    g_expandedCheck = MakeControl(L"BUTTON", L"Expanded",
+                                  BS_AUTOCHECKBOX, 12, 214, 100, 22, 0);
+
     MakeControl(L"BUTTON", L"Show", BS_DEFPUSHBUTTON, 330, 212, 68, 26,
                 c_IdShow);
     MakeControl(L"BUTTON", L"Hide", 0, 404, 212, 68, 26, c_IdHide);
@@ -345,10 +417,11 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
             }
             return 0;
         default:
-            // Live refresh: any edit or combo change re-shows the panel
-            // while it is up, as a new candidate set.
+            // Live refresh: any edit, combo, or checkbox change re-shows
+            // the panel while it is up, as a new candidate set.
             if (g_panelShown &&
-                (code == EN_CHANGE || code == CBN_SELCHANGE)) {
+                (code == EN_CHANGE || code == CBN_SELCHANGE ||
+                 code == BN_CLICKED)) {
                 ShowPanel(true);
             }
             break;
@@ -421,13 +494,29 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
                          reinterpret_cast<LPARAM>(
                              std::to_wstring(_wtoi(font)).c_str()));
         }
+        // Cell overrides accept "row" or "column,row"; keep the raw token.
+        auto argToken = [](const wchar_t *value) {
+            std::wstring token(value);
+            size_t space = token.find(L' ');
+            if (space != std::wstring::npos) {
+                token.resize(space);
+            }
+            return token;
+        };
         if (const wchar_t *hover = argValue(L"--hover ")) {
-            SetWindowTextW(g_hoverRowEdit,
-                           std::to_wstring(_wtoi(hover)).c_str());
+            SetWindowTextW(g_hoverRowEdit, argToken(hover).c_str());
         }
         if (const wchar_t *pressed = argValue(L"--pressed ")) {
-            SetWindowTextW(g_pressedRowEdit,
-                           std::to_wstring(_wtoi(pressed)).c_str());
+            SetWindowTextW(g_pressedRowEdit, argToken(pressed).c_str());
+        }
+        if (argValue(L"--expanded")) {
+            SendMessageW(g_expandedCheck, BM_SETCHECK, BST_CHECKED, 0);
+        }
+        if (argValue(L"--no-expandable")) {
+            g_expandable = false;
+        }
+        if (const wchar_t *fill = argValue(L"--fill ")) {
+            g_fillCount = _wtoi(fill);
         }
         ShowPanel(true);
     }

@@ -28,6 +28,15 @@ enum class PanelEvent {
     WheelDown,
 };
 
+// A cell address: column plus row within that column; {-1, -1} is none.
+struct PanelCell {
+    int column = -1;
+    int row = -1;
+
+    bool IsValid() const { return column >= 0 && row >= 0; }
+    bool operator==(const PanelCell &) const = default;
+};
+
 // UI-thread half: a TOPMOST, never-activated, non-redirected popup
 // composed through DirectComposition and rendered with D2D/DirectWrite.
 // Owns the mouse visuals; the loop thread sees only events, gated by the
@@ -37,22 +46,36 @@ public:
     struct Row {
         std::wstring label; // index digit; empty on preview columns
         std::wstring text;
-        std::wstring annotation; // radical column; empty when absent
+        std::wstring annotation; // radical; drawn in collapsed mode only
+    };
+    struct Column {
+        std::vector<Row> rows;
     };
     struct Snapshot {
-        std::vector<Row> rows;
-        int highlight = -1; // page-relative
+        bool expanded = false;
+        std::vector<Column> columns; // collapsed mode holds one
+        int activeColumn = 0;        // labels and indicator live here
+        int highlight = -1;          // row within the active column
+        int selectedAbsolute = -1;   // selection identity across snapshots
         RECT anchor = {};   // caret rectangle in physical screen pixels
         uint64_t generation = 0;
         int fontSize = 14;
-        int pageCount = 1;
-        int activePage = 0;
+        // Dots mirror the display unit: collapsed = pages, expanded =
+        // views.
+        int dotCount = 1;
+        int activeDot = 0;
+        bool pagingEnabled = false; // first two footer buttons
+        bool expandShown = false;   // third button exists at all
+        bool expandEnabled = false; // third button interactive
         ThemeMode themeMode = ThemeMode::Auto;
-        // Height slots; zero falls back to rows.size(). A short last page
-        // keeps the fullest page's height.
+        // Height slots; zero falls back to the tallest column. A short
+        // last page keeps the fullest page's height.
         int rowSlots = 0;
     };
-    using EventSink = std::function<void(PanelEvent kind, int pageIndex,
+    // A candidate click reports a view slot: column * rowSlots + row (the
+    // stride is the snapshot's rowSlots); collapsed mode's slot equals the
+    // row.
+    using EventSink = std::function<void(PanelEvent kind, int viewSlot,
                                          uint64_t generation)>;
 
     explicit WinishPanel(EventSink onEvent);
@@ -65,18 +88,18 @@ public:
     void Hide();
     // Poses hover/pressed visuals for the preview harness; real mouse
     // movement takes over afterwards.
-    void SetMouseOverride(int hoverRow, int pressedRow);
+    void SetMouseOverride(PanelCell hover, PanelCell pressed);
 
 private:
     struct Layout {
         float scale = 1.0f; // DPI scale of the anchor monitor
         float rowHeight = 0.0f;
-        float columnWidth = 0.0f;
+        std::vector<float> columnLeft; // panel-local, one per column
+        std::vector<float> columnWidth;
         float panelWidth = 0.0f;
         float panelHeight = 0.0f;
         // Panel-local chrome, derived once so painting and hit-testing
         // share the same numbers.
-        float columnLeft = 0.0f;
         float listTop = 0.0f;
         float listBottom = 0.0f;
         float footerTop = 0.0f;
@@ -86,6 +109,7 @@ private:
         D2D1_POINT_2F panelOrigin = {}; // within the window (shadow margin)
         SIZE windowSize = {};
     };
+
     void EnsureWindow();
     bool EnsureDeviceResources();
     void ReleaseDeviceResources();
@@ -98,8 +122,8 @@ private:
     bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
-    void DrawRow(const Layout &layout, const ThemeColors &theme,
-                 ID2D1SolidColorBrush *brush, int index);
+    void DrawCell(const Layout &layout, const ThemeColors &theme,
+                  ID2D1SolidColorBrush *brush, int column, int row);
     void DrawPageDots(const Layout &layout, const ThemeColors &theme,
                       ID2D1SolidColorBrush *brush);
     void DrawFooter(const Layout &layout, const ThemeColors &theme,
@@ -110,17 +134,18 @@ private:
                            Microsoft::WRL::ComPtr<IDWriteTextLayout> &out);
 
     D2D1_POINT_2F PanelLocal(POINT client) const;
-    D2D1_RECT_F RowBox(int index) const; // panel-local highlight box
-    int RowAt(D2D1_POINT_2F point) const;
+    D2D1_RECT_F CellBox(int column, int row) const; // highlight box
+    PanelCell CellAt(D2D1_POINT_2F point) const;
     bool InFooter(float y) const;
     // Which footer button a panel-local point hits, or -1 (order matches
-    // Layout::buttonCenterX).
+    // Layout::buttonCenterX). A hidden expand button never hits.
     int FooterButtonAt(D2D1_POINT_2F point) const;
-    void SetMouseVisuals(int hoverRow, int hoverButton, int pressedRow,
+    bool ButtonEnabled(int button) const;
+    void SetMouseVisuals(PanelCell hover, int hoverButton, PanelCell pressed,
                          int pressedButton);
     void UpdateHoverState(POINT client);
-    // Fires the event for the pressed element (row-relative or footer).
-    void EmitEvent(int row, int button);
+    // Fires the event for the pressed element (cell or footer button).
+    void EmitEvent(PanelCell cell, int button);
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
 
@@ -133,8 +158,8 @@ private:
     // Keyboard-driven snapshots suppress hover until the mouse truly
     // moves (screen coordinates, so a repositioned window cannot fake a
     // move).
-    int _hoverRow = -1;
-    int _pressedRow = -1;
+    PanelCell _hoverCell;
+    PanelCell _pressedCell;
     int _hoverButton = -1;
     int _pressedButton = -1;
     bool _hoverSuppressed = false;

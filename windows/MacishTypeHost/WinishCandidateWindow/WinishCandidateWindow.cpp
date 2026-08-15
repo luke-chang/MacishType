@@ -60,30 +60,72 @@ void WinishCandidateWindow::PushSnapshot() {
     const CandidateWindowConfiguration &config = owner->Configuration();
     WinishPanel::Snapshot snapshot;
     size_t pageSize = PageSize();
-    size_t pageEnd = std::min(_pageStart + pageSize, candidates.size());
-    snapshot.rows.reserve(pageEnd - _pageStart);
-    for (size_t i = _pageStart; i < pageEnd; i++) {
-        WinishPanel::Row row;
-        size_t slot = i - _pageStart;
-        if (slot < config.indexLabels.size()) {
-            // Labels are ASCII printable by contract: widen directly.
-            row.label = static_cast<wchar_t>(config.indexLabels[slot]);
+    size_t pageCount = (candidates.size() + pageSize - 1) / pageSize;
+    size_t activePage = _pageStart / pageSize;
+
+    auto buildColumn = [&](size_t page, bool labeled) {
+        WinishPanel::Column column;
+        size_t begin = page * pageSize;
+        size_t end = std::min(begin + pageSize, candidates.size());
+        column.rows.reserve(end - begin);
+        for (size_t i = begin; i < end; i++) {
+            WinishPanel::Row row;
+            size_t slot = i - begin;
+            if (labeled && slot < config.indexLabels.size()) {
+                // Widening a byte is exact only for ASCII printable
+                // labels, which is all the contract allows. TODO:
+                // enforce that at the parse boundary once manifests
+                // and settings can supply labels.
+                row.label = static_cast<wchar_t>(config.indexLabels[slot]);
+            }
+            row.text = Widen(candidates[i].text);
+            row.annotation = Widen(candidates[i].annotation);
+            column.rows.push_back(std::move(row));
         }
-        row.text = Widen(candidates[i].text);
-        row.annotation = Widen(candidates[i].annotation);
-        snapshot.rows.push_back(std::move(row));
+        return column;
+    };
+
+    snapshot.expanded = _expanded;
+    if (_expanded) {
+        // Pages group into views of four. A page always shows inside its
+        // own view, and the last view borrows earlier pages to stay four
+        // columns wide instead of collapsing.
+        constexpr size_t viewSize = 4;
+        size_t viewIndex = activePage / viewSize;
+        size_t viewStart =
+            std::min(viewIndex * viewSize,
+                     pageCount > viewSize ? pageCount - viewSize : 0);
+        size_t viewEnd = std::min(viewStart + viewSize, pageCount);
+        for (size_t page = viewStart; page < viewEnd; page++) {
+            snapshot.columns.push_back(
+                buildColumn(page, page == activePage));
+        }
+        snapshot.activeColumn = static_cast<int>(activePage - viewStart);
+        snapshot.dotCount =
+            static_cast<int>((pageCount + viewSize - 1) / viewSize);
+        snapshot.activeDot = static_cast<int>(viewIndex);
+    } else {
+        snapshot.columns.push_back(buildColumn(activePage, true));
+        snapshot.activeColumn = 0;
+        snapshot.dotCount = static_cast<int>(pageCount);
+        snapshot.activeDot = static_cast<int>(activePage);
     }
-    snapshot.pageCount = static_cast<int>(
-        (candidates.size() + pageSize - 1) / pageSize);
-    snapshot.activePage = static_cast<int>(_pageStart / pageSize);
     // A short last page keeps the fullest page's height.
     snapshot.rowSlots =
         static_cast<int>(std::min(pageSize, candidates.size()));
+    size_t activeBegin = activePage * pageSize;
     snapshot.highlight =
-        HasSelection() && static_cast<size_t>(selectedIndex) >= _pageStart &&
-                static_cast<size_t>(selectedIndex) < pageEnd
-            ? static_cast<int>(selectedIndex - _pageStart)
+        HasSelection() &&
+                static_cast<size_t>(selectedIndex) >= activeBegin &&
+                static_cast<size_t>(selectedIndex) <
+                    std::min(activeBegin + pageSize, candidates.size())
+            ? static_cast<int>(selectedIndex - activeBegin)
             : -1;
+    snapshot.selectedAbsolute = selectedIndex;
+    snapshot.pagingEnabled =
+        (_expanded ? snapshot.dotCount : static_cast<int>(pageCount)) > 1;
+    snapshot.expandShown = true;
+    snapshot.expandEnabled = _expanded || pageCount > 1;
     snapshot.anchor = owner->LastAnchor();
     snapshot.generation = owner->Generation();
     snapshot.fontSize = config.fontSize;

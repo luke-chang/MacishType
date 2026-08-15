@@ -31,6 +31,7 @@ private:
     // UI-thread object: every method call and the deletion are posted.
     WinishPanel *_view = nullptr;
     size_t _pageStart = 0;
+    bool _expanded = false;
     bool _shown = false;
 };
 

@@ -19,12 +19,12 @@ constexpr float c_ListPadding = 2.0f; // all four sides of the list area
 // Rows and columns.
 constexpr float c_RowInset = 2.0f; // highlight box inset within the column
 constexpr float c_HighlightCornerRadius = 4.0f;
-constexpr float c_ColumnMinWidthList = 136.0f;
-constexpr float c_ColumnMinWidthTable = 100.0f;
+constexpr float c_ColumnMinWidthCollapsed = 136.0f;
+constexpr float c_ColumnMinWidthExpanded = 100.0f;
 constexpr float c_TextStartX = 29.0f;   // candidate text origin, column-local
 constexpr float c_IndexCenterX = 17.0f; // index digit center, column-local
 constexpr float c_TailPadding = 9.0f;   // gap after the content
-constexpr float c_DotsGutter = 28.0f;   // page-dot lane, List mode only
+constexpr float c_DotsGutter = 28.0f;   // page-dot lane, collapsed mode only
 constexpr float c_AnnotationGap = 18.0f; // candidate-to-annotation spacing
 
 // Selection indicator: a capsule hugging the highlight box's left edge.
@@ -50,9 +50,12 @@ constexpr float c_ButtonNextCenterX = 41.0f;
 constexpr float c_ButtonExpandCenterFromRight = 17.0f;
 
 // Segoe Fluent Icons code points and their point sizes.
-constexpr wchar_t c_IconPrevious = 0xEDDB; // solid triangle up
-constexpr wchar_t c_IconNext = 0xEDDC;     // solid triangle down
-constexpr wchar_t c_IconExpand = 0xEA5B;   // open/close the table view
+constexpr wchar_t c_IconPrevious = 0xEDDB;       // solid triangle up
+constexpr wchar_t c_IconNext = 0xEDDC;           // solid triangle down
+constexpr wchar_t c_IconColumnPrevious = 0xEDD9; // solid triangle left
+constexpr wchar_t c_IconColumnNext = 0xEDDA;     // solid triangle right
+constexpr wchar_t c_IconExpand = 0xEA5B;         // open the expanded view
+constexpr wchar_t c_IconCollapse = 0xEA49;       // close the expanded view
 constexpr float c_IconArrowSize = 8.0f;
 constexpr float c_IconExpandSize = 16.0f;
 
