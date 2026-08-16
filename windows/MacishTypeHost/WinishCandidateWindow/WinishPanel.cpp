@@ -579,10 +579,6 @@ void WinishPanel::Hide() {
     }
 }
 
-void WinishPanel::SetMouseOverride(PanelCell hover, PanelCell pressed) {
-    SetMouseVisuals(hover, -1, pressed, -1);
-}
-
 bool WinishPanel::RenderFrame() {
     if (_swapChain == nullptr || _d2dContext == nullptr ||
         _snapshot.columns.empty()) {

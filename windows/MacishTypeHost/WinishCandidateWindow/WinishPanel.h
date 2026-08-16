@@ -87,9 +87,6 @@ public:
     // Lays out, renders, positions, and shows the panel for the snapshot.
     void Show(Snapshot snapshot);
     void Hide();
-    // Poses hover/pressed visuals for the preview harness; real mouse
-    // movement takes over afterwards.
-    void SetMouseOverride(PanelCell hover, PanelCell pressed);
 
 private:
     struct Layout {

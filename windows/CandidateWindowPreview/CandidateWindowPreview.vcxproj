@@ -139,12 +139,23 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Main.cpp" />
+    <ClCompile Include="..\MacishTypeHost\CandidateWindow.cpp" />
+    <ClCompile Include="..\MacishTypeHost\EventLoop.cpp" />
+    <ClCompile Include="..\MacishTypeHost\UIThread.cpp" />
+    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.cpp" />
     <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.cpp" />
     <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.cpp" />
     <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishTheme.cpp" />
     <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Common\StringConvert.h" />
+    <ClInclude Include="..\Common\WebKeyEvent.h" />
+    <ClInclude Include="..\MacishTypeHost\CandidateWindow.h" />
+    <ClInclude Include="..\MacishTypeHost\EventLoop.h" />
+    <ClInclude Include="..\MacishTypeHost\InputEngine.h" />
+    <ClInclude Include="..\MacishTypeHost\UIThread.h" />
+    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishMetrics.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.h" />

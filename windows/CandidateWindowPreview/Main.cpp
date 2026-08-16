@@ -1,61 +1,79 @@
-// Style-iteration harness for the candidate panel: drives WinishPanel
-// directly with hand-built snapshots — no router, no engine, no pipe. The
-// main thread doubles as the panel's UI thread. Counterpart of
-// macos/CandidateWindowPreview (which drives the real router; here keyboard
-// navigation lives in the session layer, so only the view is exercised).
+// Interactive harness for the candidate window: drives the real router
+// stack (EventLoop + UIThread + CandidateWindow), the counterpart of
+// macos/CandidateWindowPreview. The panel opens on launch anchored to the
+// control window's bottom-left, keystrokes forward through the session's
+// key gate while no text field is focused, and the candidate editor
+// applies live. Scripted acceptance runs use --auto x,y with the switches
+// parsed in wWinMain.
 
 #include <windows.h>
 
 #include <windowsx.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cwctype>
 #include <memory>
+#include <optional>
+#include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
-#include "../MacishTypeHost/WinishCandidateWindow/WinishPanel.h"
+#include "../Common/StringConvert.h"
+#include "../MacishTypeHost/CandidateWindow.h"
 
 namespace {
 
-using MacishType::Windows::PanelCell;
-using MacishType::Windows::PanelEvent;
-using MacishType::Windows::WinishPanel;
+using MacishType::Windows::Candidate;
+using MacishType::Windows::CandidateWindow;
+using MacishType::Windows::CandidateWindowConfiguration;
+using MacishType::Windows::CandidateWindowDelegate;
+using MacishType::Windows::EventLoop;
+using MacishType::Windows::HasAnyModifier;
+using MacishType::Windows::Narrow;
+using MacishType::Windows::UIThread;
+using MacishType::Windows::WebKeyEvent;
+using MacishType::Windows::Widen;
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypePreview";
+// lParam owns a heap std::wstring posted from the loop thread.
+constexpr UINT c_StatusMessage = WM_APP + 1;
 
-constexpr int c_IdShow = 100;
-constexpr int c_IdHide = 101;
+// Space-separated candidates; an optional annotation follows a `|`. The
+// scripted sets are fixed: the seven-character entry sets the panel width
+// the scanners assert, and the annotated one drives the radical tooltip.
+constexpr wchar_t c_DefaultCandidates[] =
+    L"一 二|三四五 三 四 五 六 七八九十一二三 八 九 十 一一 一二 一三 一四 "
+    L"一五 一六";
+constexpr wchar_t c_ShortCandidates[] = L"一 二 三 四 五 六 七 八 九";
 
 HWND g_window = nullptr;
 HWND g_candidatesEdit = nullptr;
-HWND g_caretHostEdit = nullptr;
+HWND g_editHint = nullptr;
 HWND g_fontSizeCombo = nullptr;
-HWND g_highlightEdit = nullptr;
+HWND g_pageSizeCombo = nullptr;
+HWND g_labelsEdit = nullptr;
+HWND g_expandableCheck = nullptr;
 HWND g_statusText = nullptr;
-HWND g_themeCombo = nullptr;
-HWND g_pageCountEdit = nullptr;
-HWND g_hoverRowEdit = nullptr;
-HWND g_pressedRowEdit = nullptr;
-HWND g_expandedCheck = nullptr;
-// Simulated router state so the footer paging buttons and dots are
-// playable without the loop side.
-int g_activePage = 0;
-bool g_expandable = true;
-// Scripted runs pad the candidate list with filler up to this count.
-int g_fillCount = 0;
-// Scripted acceptance mode (--auto x,y): show immediately, anchored to a
-// fixed screen point instead of the caret host.
+HFONT g_uiFont = nullptr;
+HFONT g_statusFont = nullptr;
+HFONT g_monoFont = nullptr;
+HBRUSH g_invalidBrush = nullptr;
+
+std::unique_ptr<EventLoop> g_loop;
+std::unique_ptr<UIThread> g_uiThread;
+// Loop-thread object: every call marshals through g_loop->Post.
+std::unique_ptr<CandidateWindow> g_candidateWindow;
+std::thread g_loopThread;
+std::atomic<bool> g_loopQuit{false};
+
+uint32_t g_renderId = 0;
+// Scripted acceptance mode (--auto x,y): a fixed screen anchor instead of
+// the live window-relative one.
 bool g_autoMode = false;
 POINT g_autoAnchor = {};
-// Live mode: once shown, every control change re-shows immediately.
-bool g_panelShown = false;
-std::unique_ptr<WinishPanel> g_panel;
-uint64_t g_generation = 0;
-
-// One candidate per line; an optional annotation follows the first tab.
-constexpr wchar_t c_DefaultCandidates[] =
-    L"和\r\n何\tㄏㄜˊ\r\n合\r\n河\r\n核\r\n盒\r\n橫看成嶺側成峰\r\n禾\r\n褐\r\n"
-    L"賀\r\n荷\r\n盍\r\n閡\r\n涸\r\n闔\r\n貉\r\n";
+int g_fillCount = 0;
 
 std::wstring WindowText(HWND window) {
     int length = GetWindowTextLengthW(window);
@@ -66,376 +84,483 @@ std::wstring WindowText(HWND window) {
     return text;
 }
 
-void SetStatus(const std::wstring &text) {
-    SetWindowTextW(g_statusText, text.c_str());
-}
-
-// The caret-host edit control provides a live caret rectangle, in physical
-// screen pixels, exactly like the TIP's measured anchor.
-RECT CaretAnchor() {
-    DWORD selectionEnd = 0;
-    SendMessageW(g_caretHostEdit, EM_GETSEL, 0,
-                 reinterpret_cast<LPARAM>(&selectionEnd));
-    LRESULT packed = SendMessageW(g_caretHostEdit, EM_POSFROMCHAR,
-                                  selectionEnd, 0);
-    POINT client;
-    if (packed == -1) {
-        // Past-the-end index: fall back to the control origin.
-        client = {2, 2};
-    } else {
-        client = {GET_X_LPARAM(packed), GET_Y_LPARAM(packed)};
-    }
-
-    HFONT font = reinterpret_cast<HFONT>(
-        SendMessageW(g_caretHostEdit, WM_GETFONT, 0, 0));
-    int lineHeight = 16;
-    if (HDC dc = GetDC(g_caretHostEdit)) {
-        HGDIOBJ previous = SelectObject(dc, font);
-        TEXTMETRICW metrics = {};
-        if (GetTextMetricsW(dc, &metrics)) {
-            lineHeight = metrics.tmHeight;
-        }
-        SelectObject(dc, previous);
-        ReleaseDC(g_caretHostEdit, dc);
-    }
-
-    POINT topLeft = client;
-    ClientToScreen(g_caretHostEdit, &topLeft);
-    return {topLeft.x, topLeft.y, topLeft.x + 1, topLeft.y + lineHeight};
-}
-
-std::vector<WinishPanel::Row> ParseCandidates() {
+std::vector<Candidate> ParseCandidates() {
     std::wstring raw = WindowText(g_candidatesEdit);
-    std::vector<WinishPanel::Row> candidates;
-    size_t start = 0;
-    while (start <= raw.size()) {
-        size_t end = raw.find(L"\r\n", start);
-        std::wstring line = raw.substr(
-            start, end == std::wstring::npos ? std::wstring::npos
-                                             : end - start);
-        if (!line.empty()) {
-            WinishPanel::Row row;
-            size_t tab = line.find(L'\t');
-            row.text = tab == std::wstring::npos ? line : line.substr(0, tab);
-            if (tab != std::wstring::npos) {
-                row.annotation = line.substr(tab + 1);
-            }
-            candidates.push_back(std::move(row));
+    std::vector<Candidate> candidates;
+    size_t i = 0;
+    while (i < raw.size()) {
+        while (i < raw.size() && iswspace(raw[i])) {
+            i++;
         }
-        if (end == std::wstring::npos) {
+        size_t begin = i;
+        while (i < raw.size() && !iswspace(raw[i])) {
+            i++;
+        }
+        if (i == begin) {
             break;
         }
-        start = end + 2;
+        std::wstring token = raw.substr(begin, i - begin);
+        // The first `|` splits text from annotation; later ones stay
+        // inside the annotation. Empty text skips the token.
+        size_t bar = token.find(L'|');
+        std::wstring text =
+            bar == std::wstring::npos ? token : token.substr(0, bar);
+        if (text.empty()) {
+            continue;
+        }
+        std::wstring annotation =
+            bar == std::wstring::npos ? L"" : token.substr(bar + 1);
+        candidates.push_back({Narrow(text), Narrow(annotation)});
     }
     while (static_cast<int>(candidates.size()) < g_fillCount) {
-        WinishPanel::Row filler;
-        filler.text = L"和";
-        candidates.push_back(std::move(filler));
+        candidates.push_back({"一", ""});
     }
     return candidates;
 }
 
-bool IsExpanded() {
-    return SendMessageW(g_expandedCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
-}
-
-int SimulatedPageCount(size_t candidateCount) {
-    // Collapsed mode lets the page-count edit fake extra pages so the
-    // dots are playable; expanded mode slices real columns, so it sticks
-    // to the actual content.
-    int actual = static_cast<int>(std::max<size_t>(
-        (candidateCount + 8) / 9, 1));
-    if (IsExpanded()) {
-        return actual;
-    }
-    return std::max(actual, _wtoi(WindowText(g_pageCountEdit).c_str()));
-}
-
-WinishPanel::Snapshot BuildSnapshot() {
-    WinishPanel::Snapshot snapshot;
-    std::vector<WinishPanel::Row> candidates = ParseCandidates();
-    int pageCount = SimulatedPageCount(candidates.size());
-    if (g_activePage >= pageCount) {
-        g_activePage = 0;
-    }
-
-    // Slice pages the way the loop side would; labels go to the active
-    // column only, and a short last page keeps the fullest page's height
-    // via rowSlots.
-    auto buildColumn = [&](int page, bool labeled) {
-        WinishPanel::Column column;
-        size_t begin = static_cast<size_t>(page) * 9;
-        size_t end = std::min(candidates.size(), begin + 9);
-        for (size_t i = begin; i < end; i++) {
-            WinishPanel::Row row = candidates[i];
-            if (labeled) {
-                row.label = static_cast<wchar_t>(L'1' + (i - begin));
-            }
-            column.rows.push_back(std::move(row));
+// Labels address candidates uniquely: ASCII printable, no duplicates.
+// Space is the exception the contract carves out: it reserves a blank slot
+// instead of naming a key, so it addresses nothing and may repeat.
+bool IsValidIndexLabels(const std::wstring &labels) {
+    bool seen[128] = {};
+    for (wchar_t ch : labels) {
+        if (ch < L' ' || ch > L'~') {
+            return false;
         }
-        return column;
-    };
-
-    snapshot.expanded = IsExpanded();
-    if (snapshot.expanded) {
-        int viewIndex = g_activePage / 4;
-        int viewStart = std::min(viewIndex * 4,
-                                 std::max(pageCount - 4, 0));
-        int viewEnd = std::min(viewStart + 4, pageCount);
-        for (int page = viewStart; page < viewEnd; page++) {
-            snapshot.columns.push_back(
-                buildColumn(page, page == g_activePage));
+        if (ch == L' ') {
+            continue;
         }
-        snapshot.activeColumn = g_activePage - viewStart;
-        snapshot.dotCount = (pageCount + 3) / 4;
-        snapshot.activeDot = viewIndex;
-    } else {
-        snapshot.columns.push_back(buildColumn(g_activePage, true));
-        snapshot.activeColumn = 0;
-        snapshot.dotCount = pageCount;
-        snapshot.activeDot = g_activePage;
+        if (seen[ch]) {
+            return false;
+        }
+        seen[ch] = true;
     }
-    snapshot.rowSlots =
-        static_cast<int>(std::min<size_t>(candidates.size(), 9));
-
-    snapshot.highlight = _wtoi(WindowText(g_highlightEdit).c_str());
-    int activeRows = static_cast<int>(
-        snapshot.columns[snapshot.activeColumn].rows.size());
-    if (snapshot.highlight >= activeRows) {
-        snapshot.highlight = -1;
-    }
-    snapshot.selectedAbsolute =
-        snapshot.highlight >= 0 ? g_activePage * 9 + snapshot.highlight
-                                : -1;
-    snapshot.pagingEnabled =
-        (snapshot.expanded ? snapshot.dotCount : pageCount) > 1;
-    snapshot.expandShown = g_expandable;
-    snapshot.expandEnabled = snapshot.expanded || pageCount > 1;
-    snapshot.fontSize = _wtoi(WindowText(g_fontSizeCombo).c_str());
-    if (snapshot.fontSize <= 0) {
-        snapshot.fontSize = 14;
-    }
-    switch (SendMessageW(g_themeCombo, CB_GETCURSEL, 0, 0)) {
-    case 1:
-        snapshot.themeMode = MacishType::Windows::ThemeMode::Light;
-        break;
-    case 2:
-        snapshot.themeMode = MacishType::Windows::ThemeMode::Dark;
-        break;
-    default:
-        snapshot.themeMode = MacishType::Windows::ThemeMode::Auto;
-        break;
-    }
-    snapshot.anchor =
-        g_autoMode ? RECT{g_autoAnchor.x, g_autoAnchor.y,
-                          g_autoAnchor.x + 1, g_autoAnchor.y + 20}
-                   : CaretAnchor();
-    snapshot.generation = g_generation;
-    return snapshot;
+    return true;
 }
 
-void ShowPanel(bool newCandidateSet);
+CandidateWindowConfiguration ReadConfiguration() {
+    CandidateWindowConfiguration config;
+    std::wstring labels = WindowText(g_labelsEdit);
+    // Invalid intermediate input applies empty labels, matching the
+    // red-tinted field, instead of committing an ambiguous set.
+    config.indexLabels = IsValidIndexLabels(labels) ? Narrow(labels) : "";
+    int pageSize = _wtoi(WindowText(g_pageSizeCombo).c_str());
+    config.pageSize = pageSize > 0 ? pageSize : 9;
+    int fontSize = _wtoi(WindowText(g_fontSizeCombo).c_str());
+    config.fontSize = fontSize > 0 ? fontSize : 14;
+    config.expandable =
+        SendMessageW(g_expandableCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    return config;
+}
 
-void EnsurePanel() {
-    if (g_panel != nullptr) {
+RECT CurrentAnchor() {
+    if (g_autoMode) {
+        return {g_autoAnchor.x, g_autoAnchor.y, g_autoAnchor.x + 1,
+                g_autoAnchor.y + 20};
+    }
+    RECT window = {};
+    GetWindowRect(g_window, &window);
+    // The anchor hangs off the window's bottom-left corner; the panel
+    // opens just below it.
+    return {window.left, window.bottom, window.left + 1, window.bottom + 8};
+}
+
+// Rebuilds the model from every control and re-shows the panel; an empty
+// candidate set hides it (the macOS preview's applyCandidates).
+void ApplyAll() {
+    // Control creation fires change notifications before the stack exists.
+    if (g_loop == nullptr) {
         return;
     }
-    // Main thread is the UI thread: the sink may touch controls directly.
-    // Paging clicks and wheel detents adjust a simulated router state so
-    // the dots and the disabled states are playable end to end.
-    g_panel = std::make_unique<WinishPanel>(
-        [](PanelEvent kind, int pageIndex, uint64_t generation) {
-            const wchar_t *name = L"candidate";
-            switch (kind) {
-            case PanelEvent::PagePrevious:
-            case PanelEvent::PageNext: {
-                bool forward = kind == PanelEvent::PageNext;
-                name = forward ? L"page-next" : L"page-previous";
-                int pages = SimulatedPageCount(ParseCandidates().size());
-                g_activePage =
-                    (g_activePage + (forward ? 1 : pages - 1)) % pages;
-                ShowPanel(false);
-                break;
-            }
-            case PanelEvent::WheelUp:
-            case PanelEvent::WheelDown: {
-                bool forward = kind == PanelEvent::WheelDown;
-                name = forward ? L"wheel-down" : L"wheel-up";
-                int count = static_cast<int>(ParseCandidates().size());
-                if (count > 0) {
-                    int absolute = std::clamp(
-                        g_activePage * 9 +
-                            _wtoi(WindowText(g_highlightEdit).c_str()),
-                        0, count - 1);
-                    absolute = forward ? (absolute + 1) % count
-                                       : (absolute + count - 1) % count;
-                    g_activePage = absolute / 9;
-                    // Fires EN_CHANGE: the live refresh re-shows the panel.
-                    SetWindowTextW(g_highlightEdit,
-                                   std::to_wstring(absolute % 9).c_str());
-                }
-                break;
-            }
-            case PanelEvent::ToggleExpand: {
-                name = L"toggle-expand";
-                bool expanded = !IsExpanded();
-                SendMessageW(g_expandedCheck, BM_SETCHECK,
-                             expanded ? BST_CHECKED : BST_UNCHECKED, 0);
-                ShowPanel(false);
-                break;
-            }
-            default:
-                break;
-            }
-            SetStatus(std::wstring(L"clicked ") + name + L" row " +
-                      std::to_wstring(pageIndex) + L" (generation " +
-                      std::to_wstring(generation) + L")");
-        });
+    std::vector<Candidate> candidates = ParseCandidates();
+    CandidateWindowConfiguration config = ReadConfiguration();
+    RECT anchor = CurrentAnchor();
+    uint32_t renderId = ++g_renderId;
+    g_loop->Post([candidates = std::move(candidates), config, anchor,
+                  renderId]() mutable {
+        if (candidates.empty()) {
+            g_candidateWindow->Hide();
+            return;
+        }
+        g_candidateWindow->UpdateCandidates(std::move(candidates), 0, config,
+                                            renderId);
+        g_candidateWindow->ShowAt(renderId, anchor);
+    });
 }
 
-// "row" addresses column 0; "column,row" addresses any cell.
-PanelCell ParseCell(const std::wstring &text) {
-    int column = 0;
-    int row = -1;
-    if (swscanf_s(text.c_str(), L"%d,%d", &column, &row) != 2) {
-        column = 0;
-        row = _wtoi(text.c_str());
-    }
-    return {column, row};
+// Mirrors EngineSession's key gate so the preview exercises the exact
+// session semantics: navigation, Enter commit, Tab toggle, index labels.
+void ForwardKey(const WebKeyEvent &event) {
+    g_loop->Post([event]() {
+        CandidateWindow *window = g_candidateWindow.get();
+        if (!window->HasCandidates()) {
+            return;
+        }
+        const CandidateWindowConfiguration &config = window->Configuration();
+        bool modified = HasAnyModifier(event);
+        if (config.handleNavigationKeys) {
+            if (auto direction = config.NavigationFor(event)) {
+                window->HandleNavigation(*direction);
+                return;
+            }
+            if (!modified &&
+                (event.code == "Enter" || event.code == "NumpadEnter")) {
+                window->CommitSelectedCandidate();
+                return;
+            }
+            if (!event.ctrlKey && !event.altKey && !event.metaKey &&
+                event.code == "Tab") {
+                window->ToggleExpanded();
+                return;
+            }
+        }
+        if (config.handleIndexLabelKeys && !modified) {
+            if (auto pageIndex = config.CandidateIndexFor(event.key)) {
+                window->CommitCandidateAt(*pageIndex);
+            }
+        }
+    });
 }
 
-// A new candidate set advances the generation, mirroring the router's
-// stale-event gate; paging within a set keeps it.
-void ShowPanel(bool newCandidateSet) {
-    EnsurePanel();
-    if (newCandidateSet) {
-        ++g_generation;
+std::optional<WebKeyEvent> KeyEventFor(WPARAM virtualKey) {
+    WebKeyEvent event;
+    event.shiftKey = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    event.ctrlKey = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    event.altKey = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    switch (virtualKey) {
+    case VK_UP:
+        event.code = "ArrowUp";
+        break;
+    case VK_DOWN:
+        event.code = "ArrowDown";
+        break;
+    case VK_LEFT:
+        event.code = "ArrowLeft";
+        break;
+    case VK_RIGHT:
+        event.code = "ArrowRight";
+        break;
+    case VK_PRIOR:
+        event.code = "PageUp";
+        break;
+    case VK_NEXT:
+        event.code = "PageDown";
+        break;
+    case VK_HOME:
+        event.code = "Home";
+        break;
+    case VK_END:
+        event.code = "End";
+        break;
+    case VK_RETURN:
+        event.code = "Enter";
+        break;
+    case VK_TAB:
+        event.code = "Tab";
+        break;
+    default:
+        if (virtualKey >= '0' && virtualKey <= '9') {
+            event.key = std::string(1, static_cast<char>(virtualKey));
+        } else if (virtualKey >= VK_NUMPAD0 && virtualKey <= VK_NUMPAD9) {
+            event.key = std::string(
+                1, static_cast<char>('0' + virtualKey - VK_NUMPAD0));
+        } else if (virtualKey >= 'A' && virtualKey <= 'Z') {
+            // Custom index labels may be letters; unmodified keys read
+            // lowercase.
+            event.key = std::string(
+                1, static_cast<char>('a' + virtualKey - 'A'));
+        } else {
+            return std::nullopt;
+        }
+        break;
     }
-    g_panel->Show(BuildSnapshot());
-    g_panel->SetMouseOverride(ParseCell(WindowText(g_hoverRowEdit)),
-                              ParseCell(WindowText(g_pressedRowEdit)));
-    g_panelShown = true;
+    return event;
+}
+
+std::wstring DescribeEvent(const wchar_t *verb, const Candidate *candidate,
+                           int absoluteIndex) {
+    if (candidate == nullptr) {
+        return std::wstring(verb) + L": <none>";
+    }
+    std::wstring annotation =
+        candidate->annotation.empty() ? L"nil" : Widen(candidate->annotation);
+    return std::wstring(verb) + L": " + Widen(candidate->text) + L" [" +
+           std::to_wstring(absoluteIndex) + L"] (annotation: " + annotation +
+           L")";
+}
+
+// Delegate call-outs arrive on the loop thread; marshal the text over.
+class PreviewDelegate : public CandidateWindowDelegate {
+public:
+    void CandidateConfirmed(const Candidate *candidate,
+                            int absoluteIndex) override {
+        Report(DescribeEvent(L"candidateConfirmed", candidate, absoluteIndex));
+    }
+    void CandidateSelectionChanged(const Candidate &candidate,
+                                   int absoluteIndex) override {
+        Report(DescribeEvent(L"candidateSelectionChanged", &candidate,
+                             absoluteIndex));
+    }
+
+private:
+    void Report(std::wstring text) {
+        auto *heap = new std::wstring(std::move(text));
+        if (!PostMessageW(g_window, c_StatusMessage, 0,
+                          reinterpret_cast<LPARAM>(heap))) {
+            delete heap;
+        }
+    }
+};
+
+PreviewDelegate g_delegate;
+
+std::wstring RandomCandidateText() {
+    static std::mt19937 generator{std::random_device{}()};
+    constexpr wchar_t digits[] = L"一二三四五六七八九十";
+    auto randomWord = [&](int maxLength) {
+        std::uniform_int_distribution<int> lengthDist(1, maxLength);
+        std::uniform_int_distribution<int> charDist(0, 9);
+        int length = lengthDist(generator);
+        std::wstring word;
+        for (int i = 0; i < length; i++) {
+            word += digits[charDist(generator)];
+        }
+        return word;
+    };
+    std::uniform_int_distribution<int> countDist(8, 20);
+    std::uniform_int_distribution<int> annotationDie(0, 2);
+    int count = countDist(generator);
+    std::wstring text;
+    for (int i = 0; i < count; i++) {
+        if (!text.empty()) {
+            text += L' ';
+        }
+        text += randomWord(8);
+        // A third carry an annotation so the radical tooltip is testable
+        // on a random set.
+        if (annotationDie(generator) == 0) {
+            text += L'|' + randomWord(3);
+        }
+    }
+    return text;
+}
+
+void RandomizeCandidates() {
+    // A multiline edit sends no EN_CHANGE for WM_SETTEXT, so the new set
+    // has to be applied here.
+    SetWindowTextW(g_candidatesEdit, RandomCandidateText().c_str());
+    ApplyAll();
+}
+
+bool IsEditingText() {
+    HWND focus = GetFocus();
+    return focus == g_candidatesEdit || focus == g_labelsEdit;
+}
+
+void UpdateEditHint() {
+    SetWindowTextW(g_editHint, IsEditingText()
+                                   ? L"• Press Tab/Enter/Esc to escape"
+                                   : L"• Press Ctrl+L to edit candidates");
+}
+
+void FocusEditor() {
+    SetFocus(g_candidatesEdit);
+    SendMessageW(g_candidatesEdit, EM_SETSEL, 0, -1);
 }
 
 HWND MakeControl(const wchar_t *type, const wchar_t *text, DWORD style,
-                 int x, int y, int width, int height, int id) {
-    return CreateWindowExW(
-        0, type, text, WS_CHILD | WS_VISIBLE | style, x, y, width, height,
-        g_window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
-        GetModuleHandleW(nullptr), nullptr);
+                 int x, int y, int width, int height) {
+    return CreateWindowExW(0, type, text, WS_CHILD | WS_VISIBLE | style, x, y,
+                           width, height, g_window, nullptr,
+                           GetModuleHandleW(nullptr), nullptr);
 }
 
-void CreateControls() {
-    MakeControl(L"STATIC", L"Candidates (one per line, annotation after a tab):",
-                0, 12, 10, 480, 18, 0);
+void CreateControls(const wchar_t *initialCandidates) {
+    MakeControl(L"STATIC", L"Candidates:", 0, 12, 10, 292, 16);
+    // The editor's bottom edge lines up with the last control in the
+    // right-hand column.
     g_candidatesEdit = MakeControl(
-        L"EDIT", c_DefaultCandidates,
-        WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 12, 30, 300,
-        200, 0);
+        L"EDIT", initialCandidates,
+        WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 12, 30, 292,
+        152);
+    // The hint lines run the full width: they sit below the editor, clear
+    // of the right-hand column.
+    g_editHint = MakeControl(L"STATIC", L"", 0, 12, 190, 462, 16);
+    MakeControl(L"STATIC", L"• Press Ctrl+R to randomize candidates", 0, 12,
+                207, 462, 16);
+    MakeControl(L"STATIC", L"• Separate candidates with spaces", 0, 12, 224,
+                462, 16);
+    MakeControl(L"STATIC", L"• Format: text|annotation (annotation optional)",
+                0, 12, 241, 462, 16);
 
-    MakeControl(L"STATIC", L"Font size:", 0, 330, 30, 70, 18, 0);
+    MakeControl(L"STATIC", L"Font size:", 0, 314, 30, 82, 16);
     g_fontSizeCombo = MakeControl(L"COMBOBOX", L"",
-                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 26, 70,
-                                  120, 0);
-    for (const wchar_t *size : {L"14", L"18", L"20"}) {
+                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 26, 74,
+                                  140);
+    for (const wchar_t *size : {L"14", L"16", L"18", L"20"}) {
         SendMessageW(g_fontSizeCombo, CB_ADDSTRING, 0,
                      reinterpret_cast<LPARAM>(size));
     }
     SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 0, 0);
 
-    MakeControl(L"STATIC", L"Highlight row:", 0, 330, 60, 70, 18, 0);
-    g_highlightEdit = MakeControl(L"EDIT", L"0", WS_BORDER | ES_NUMBER, 400,
-                                  56, 70, 22, 0);
-
-    MakeControl(L"STATIC", L"Theme:", 0, 330, 90, 70, 18, 0);
-    g_themeCombo = MakeControl(L"COMBOBOX", L"",
-                               CBS_DROPDOWNLIST | WS_VSCROLL, 400, 86, 70,
-                               120, 0);
-    for (const wchar_t *mode : {L"Auto", L"Light", L"Dark"}) {
-        SendMessageW(g_themeCombo, CB_ADDSTRING, 0,
-                     reinterpret_cast<LPARAM>(mode));
+    MakeControl(L"STATIC", L"Page size:", 0, 314, 62, 82, 16);
+    g_pageSizeCombo = MakeControl(L"COMBOBOX", L"",
+                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 58, 74,
+                                  220);
+    for (int size = 1; size <= 11; size++) {
+        SendMessageW(g_pageSizeCombo, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(
+                         std::to_wstring(size).c_str()));
     }
-    SendMessageW(g_themeCombo, CB_SETCURSEL, 0, 0);
+    SendMessageW(g_pageSizeCombo, CB_SETCURSEL, 8, 0);
 
-    MakeControl(L"STATIC", L"Page count:", 0, 330, 120, 70, 18, 0);
-    g_pageCountEdit = MakeControl(L"EDIT", L"3", WS_BORDER | ES_NUMBER, 400,
-                                  116, 70, 22, 0);
+    MakeControl(L"STATIC", L"Index labels:", 0, 314, 94, 82, 16);
+    g_labelsEdit = MakeControl(L"EDIT", L"123456789", WS_BORDER, 400, 90, 74,
+                               22);
 
-    MakeControl(L"STATIC", L"Hover row:", 0, 330, 150, 70, 18, 0);
-    g_hoverRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 146, 70,
-                                 22, 0);
+    g_expandableCheck = MakeControl(L"BUTTON", L"Expandable",
+                                    BS_AUTOCHECKBOX, 314, 120, 140, 20);
+    SendMessageW(g_expandableCheck, BM_SETCHECK, BST_CHECKED, 0);
 
-    MakeControl(L"STATIC", L"Pressed row:", 0, 330, 180, 70, 18, 0);
-    g_pressedRowEdit = MakeControl(L"EDIT", L"-1", WS_BORDER, 400, 176, 70,
-                                   22, 0);
+    MakeControl(L"STATIC", L"Light/dark follows the system theme.", 0, 314,
+                150, 160, 32);
 
-    g_expandedCheck = MakeControl(L"BUTTON", L"Expanded",
-                                  BS_AUTOCHECKBOX, 12, 214, 100, 22, 0);
+    // An etched rule turns the trailing line into a status bar instead of
+    // stray blank space. It must precede the status control: the scripts
+    // read the last-created static as the event log.
+    MakeControl(L"STATIC", L"", SS_ETCHEDHORZ, 0, 261, 486, 2);
+    g_statusText = MakeControl(L"STATIC", L"No delegate callbacks yet", 0, 12,
+                               266, 462, 15);
 
-    MakeControl(L"BUTTON", L"Show", BS_DEFPUSHBUTTON, 330, 212, 68, 26,
-                c_IdShow);
-    MakeControl(L"BUTTON", L"Hide", 0, 404, 212, 68, 26, c_IdHide);
-
-    MakeControl(L"STATIC", L"Caret host (panel anchors to this caret):", 0,
-                12, 244, 480, 18, 0);
-    g_caretHostEdit = MakeControl(L"EDIT", L"這是測試",
-                                  WS_BORDER | ES_AUTOHSCROLL, 12, 264, 458,
-                                  24, 0);
-
-    g_statusText = MakeControl(L"STATIC", L"", 0, 12, 300, 458, 18, 0);
-
-    HFONT gui = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    NONCLIENTMETRICSW metrics = {sizeof(metrics)};
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics,
+                          0);
+    g_uiFont = CreateFontIndirectW(&metrics.lfMessageFont);
     EnumChildWindows(
         g_window,
         [](HWND child, LPARAM font) -> BOOL {
             SendMessageW(child, WM_SETFONT, static_cast<WPARAM>(font), TRUE);
             return TRUE;
         },
-        reinterpret_cast<LPARAM>(gui));
+        reinterpret_cast<LPARAM>(g_uiFont));
+    // Monospace in the editor keeps space-separated tokens legible. The
+    // face carries no CJK, so Han characters fall back to the system UI
+    // face — which is full-width anyway, so they still line up.
+    LOGFONTW monoLogFont = metrics.lfMessageFont;
+    monoLogFont.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+    wcsncpy_s(monoLogFont.lfFaceName, L"Consolas", _TRUNCATE);
+    g_monoFont = CreateFontIndirectW(&monoLogFont);
+    SendMessageW(g_candidatesEdit, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(g_monoFont), TRUE);
+
+    // The status line sits a size below the rest of the chrome.
+    LOGFONTW statusLogFont = metrics.lfMessageFont;
+    statusLogFont.lfHeight = MulDiv(statusLogFont.lfHeight, 6, 7);
+    g_statusFont = CreateFontIndirectW(&statusLogFont);
+    SendMessageW(g_statusText, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(g_statusFont), TRUE);
+    UpdateEditHint();
 }
 
 LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
                                    LPARAM lparam) {
     switch (message) {
     case WM_COMMAND: {
-        WORD id = LOWORD(wparam);
-        WORD code = HIWORD(wparam);
-        switch (id) {
-        case c_IdShow:
-            // Focus the caret host so the anchor tracks a live caret and
-            // the no-activate invariant is observable right away.
-            SetFocus(g_caretHostEdit);
-            ShowPanel(true);
-            SetStatus(L"shown (generation " + std::to_wstring(g_generation) +
-                      L")");
-            return 0;
-        case c_IdHide:
-            if (g_panel != nullptr) {
-                g_panel->Hide();
-                g_panelShown = false;
-                SetStatus(L"hidden");
+        HWND control = reinterpret_cast<HWND>(lparam);
+        switch (HIWORD(wparam)) {
+        case EN_CHANGE:
+            if (control == g_labelsEdit) {
+                // Repaint picks up the validity tint.
+                InvalidateRect(g_labelsEdit, nullptr, TRUE);
             }
+            ApplyAll();
             return 0;
+        case CBN_SELCHANGE:
+        case BN_CLICKED:
+            ApplyAll();
+            return 0;
+        case EN_SETFOCUS:
+        case EN_KILLFOCUS:
+            UpdateEditHint();
+            break;
         default:
-            // Live refresh: any edit, combo, or checkbox change re-shows
-            // the panel while it is up, as a new candidate set.
-            if (g_panelShown &&
-                (code == EN_CHANGE || code == CBN_SELCHANGE ||
-                 code == BN_CLICKED)) {
-                ShowPanel(true);
-            }
             break;
         }
         break;
     }
+    case WM_CTLCOLOREDIT:
+        if (reinterpret_cast<HWND>(lparam) == g_labelsEdit &&
+            !IsValidIndexLabels(WindowText(g_labelsEdit))) {
+            SetBkColor(reinterpret_cast<HDC>(wparam), RGB(255, 200, 200));
+            return reinterpret_cast<LRESULT>(g_invalidBrush);
+        }
+        break;
+    case WM_LBUTTONDOWN:
+        // A click on the window background releases the text focus.
+        SetFocus(window);
+        break;
+    case WM_ACTIVATE:
+        // Regaining the window never restores an editing session (the
+        // macOS preview unfocuses on resign-key).
+        if (LOWORD(wparam) != WA_INACTIVE) {
+            SetFocus(window);
+        }
+        break;
+    case WM_EXITSIZEMOVE:
+        // The panel follows the window once the drag settles.
+        if (!g_autoMode && g_renderId > 0) {
+            RECT anchor = CurrentAnchor();
+            uint32_t renderId = g_renderId;
+            g_loop->Post([anchor, renderId]() {
+                g_candidateWindow->ShowAt(renderId, anchor);
+            });
+        }
+        return 0;
+    case c_StatusMessage: {
+        auto *text = reinterpret_cast<std::wstring *>(lparam);
+        SetWindowTextW(g_statusText, text->c_str());
+        OutputDebugStringW((*text + L"\n").c_str());
+        delete text;
+        return 0;
+    }
     case WM_DESTROY:
-        g_panel.reset();
         PostQuitMessage(0);
         return 0;
     default:
         break;
     }
     return DefWindowProcW(window, message, wparam, lparam);
+}
+
+// App-level key interception (the macOS preview's local key monitor):
+// shortcuts first, then text-editing escapes, then the session gate.
+bool HandleGlobalKey(const MSG &message) {
+    if (message.message != WM_KEYDOWN) {
+        return false;
+    }
+    WPARAM virtualKey = message.wParam;
+    bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (control && virtualKey == 'L') {
+        FocusEditor();
+        return true;
+    }
+    if (control && virtualKey == 'R') {
+        RandomizeCandidates();
+        return true;
+    }
+    if (IsEditingText()) {
+        if (virtualKey == VK_ESCAPE || virtualKey == VK_RETURN ||
+            virtualKey == VK_TAB) {
+            SetFocus(g_window);
+            return true;
+        }
+        return false;
+    }
+    if (auto event = KeyEventFor(virtualKey)) {
+        ForwardKey(*event);
+        return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -449,6 +574,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
             commandLine != nullptr ? wcsstr(commandLine, name) : nullptr;
         return found != nullptr ? found + wcslen(name) : nullptr;
     };
+    auto argToken = [](const wchar_t *value) {
+        std::wstring token(value);
+        size_t space = token.find(L' ');
+        if (space != std::wstring::npos) {
+            token.resize(space);
+        }
+        return token;
+    };
     if (const wchar_t *anchor = argValue(L"--auto ")) {
         g_autoMode = swscanf_s(anchor, L"%ld,%ld", &g_autoAnchor.x,
                                &g_autoAnchor.y) == 2;
@@ -459,11 +592,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     windowClass.hInstance = instance;
     windowClass.lpszClassName = c_WindowClass;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    windowClass.hbrBackground =
-        reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     RegisterClassW(&windowClass);
+    g_invalidBrush = CreateSolidBrush(RGB(255, 200, 200));
 
-    RECT bounds = {0, 0, 500, 340};
+    // Keep the window narrow enough that its drop shadow cannot reach the
+    // scanners' capture region while it sits pinned at the corner.
+    RECT bounds = {0, 0, 486, 286};
     AdjustWindowRectEx(&bounds, WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME, FALSE,
                        0);
     // Scripted runs pin the control window to the corner so it can never
@@ -472,71 +607,87 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     int windowY = g_autoMode ? 0 : CW_USEDEFAULT;
     g_window = CreateWindowExW(
         0, c_WindowClass, L"CandidateWindow Preview",
-        (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),
-        windowX, windowY, bounds.right - bounds.left,
-        bounds.bottom - bounds.top, nullptr, nullptr, instance, nullptr);
-    CreateControls();
-    ShowWindow(g_window, showCommand);
+        (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX), windowX,
+        windowY, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        nullptr, nullptr, instance, nullptr);
+
+    bool autoExpanded = false;
+    // Interactive runs open on a fresh random set; scripted runs need the
+    // fixed set their assertions are written against.
+    std::wstring randomCandidates;
+    const wchar_t *initialCandidates = c_DefaultCandidates;
+    if (!g_autoMode) {
+        randomCandidates = RandomCandidateText();
+        initialCandidates = randomCandidates.c_str();
+    }
+    std::wstring uiLanguage;
     if (g_autoMode) {
         if (argValue(L"--short")) {
-            // The original's baseline case: single characters, minimum
-            // column width, no annotations.
-            SetWindowTextW(g_candidatesEdit,
-                           L"和\r\n何\r\n合\r\n河\r\n核\r\n盒\r\n禾\r\n褐"
-                           L"\r\n賀\r\n");
+            initialCandidates = c_ShortCandidates;
         }
-        if (argValue(L"--dark")) {
-            SendMessageW(g_themeCombo, CB_SETCURSEL, 2, 0);
+        if (const wchar_t *fill = argValue(L"--fill ")) {
+            g_fillCount = _wtoi(fill);
         }
+        if (const wchar_t *language = argValue(L"--uilang ")) {
+            uiLanguage = argToken(language);
+        }
+        autoExpanded = argValue(L"--expanded") != nullptr;
+    }
+    CreateControls(initialCandidates);
+    if (g_autoMode) {
         if (const wchar_t *font = argValue(L"--font ")) {
             SendMessageW(g_fontSizeCombo, CB_SELECTSTRING,
                          static_cast<WPARAM>(-1),
                          reinterpret_cast<LPARAM>(
                              std::to_wstring(_wtoi(font)).c_str()));
         }
-        // Cell overrides accept "row" or "column,row"; keep the raw token.
-        auto argToken = [](const wchar_t *value) {
-            std::wstring token(value);
-            size_t space = token.find(L' ');
-            if (space != std::wstring::npos) {
-                token.resize(space);
-            }
-            return token;
-        };
-        if (const wchar_t *hover = argValue(L"--hover ")) {
-            SetWindowTextW(g_hoverRowEdit, argToken(hover).c_str());
-        }
-        if (const wchar_t *pressed = argValue(L"--pressed ")) {
-            SetWindowTextW(g_pressedRowEdit, argToken(pressed).c_str());
-        }
-        // Overrides this thread's preferred UI languages so every string
-        // table block is reachable on one machine.
-        if (const wchar_t *language = argValue(L"--uilang ")) {
-            std::wstring list = argToken(language);
-            list.push_back(L'\0');
-            ULONG count = 0;
-            SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, list.c_str(),
-                                          &count);
-        }
-        if (argValue(L"--expanded")) {
-            SendMessageW(g_expandedCheck, BM_SETCHECK, BST_CHECKED, 0);
-        }
         if (argValue(L"--no-expandable")) {
-            g_expandable = false;
+            SendMessageW(g_expandableCheck, BM_SETCHECK, BST_UNCHECKED, 0);
         }
-        if (const wchar_t *fill = argValue(L"--fill ")) {
-            g_fillCount = _wtoi(fill);
+    }
+    ShowWindow(g_window, showCommand);
+
+    g_loop = std::make_unique<EventLoop>();
+    g_uiThread = std::make_unique<UIThread>();
+    g_candidateWindow =
+        std::make_unique<CandidateWindow>(g_loop.get(), g_uiThread.get());
+    // Safe on the main thread: the loop is not running yet.
+    g_candidateWindow->SetDelegate(&g_delegate);
+    if (!uiLanguage.empty()) {
+        // String lookup is per-thread; the panel loads on the UI thread.
+        g_uiThread->Post([list = uiLanguage + L'\0']() {
+            SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, list.c_str(),
+                                          nullptr);
+        });
+    }
+    g_loopThread = std::thread([]() {
+        while (!g_loopQuit.load()) {
+            g_loop->RunOnce(std::chrono::milliseconds(50));
         }
-        ShowPanel(true);
+    });
+
+    SetFocus(g_window);
+    ApplyAll();
+    if (autoExpanded) {
+        g_loop->Post([]() { g_candidateWindow->ToggleExpanded(); });
     }
 
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        if (IsDialogMessageW(g_window, &message)) {
+        if (HandleGlobalKey(message)) {
             continue;
         }
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+
+    g_loopQuit.store(true);
+    g_loop->Post([]() {});
+    g_loopThread.join();
+    // No loop concurrency past this point; teardown posts the view
+    // deletion to the UI thread, which drains before joining.
+    g_candidateWindow.reset();
+    g_uiThread.reset();
+    g_loop.reset();
     return 0;
 }
