@@ -267,7 +267,6 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
         }
     }
     selectedIndex = static_cast<int>(selected);
-    NotifySelectionChanged();
     if (_shown) {
         PushSnapshot();
     }

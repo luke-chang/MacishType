@@ -135,6 +135,9 @@ void CandidateWindow::UpdateCandidates(
     CandidateWindowImpl &impl = ActiveImpl();
     impl.Apply(_configuration);
     impl.UpdateCandidates(std::move(candidates), initialHighlight);
+    // Every publish redeclares its selection so engines can render
+    // replace previews on open; a suspended highlight stays silent.
+    impl.NotifySelectionChanged();
 }
 
 void CandidateWindow::ShowAt(uint32_t renderId, const RECT &anchor) {
@@ -165,7 +168,12 @@ void CandidateWindow::HandleNavigation(NavigationDirection direction) {
     if (!HasCandidates()) {
         return;
     }
-    ActiveImpl().HandleNavigation(direction);
+    CandidateWindowImpl &impl = ActiveImpl();
+    int previous = impl.selectedIndex;
+    impl.HandleNavigation(direction);
+    if (impl.selectedIndex != previous) {
+        impl.NotifySelectionChanged();
+    }
 }
 
 void CandidateWindow::CommitSelectedCandidate() {
@@ -207,17 +215,16 @@ void CandidateWindow::ViewPaged(bool forward, uint64_t generation) {
     if (generation != _generation || !HasCandidates()) {
         return;
     }
-    ActiveImpl().HandleNavigation(forward
-                                      ? NavigationDirection::PageForward
-                                      : NavigationDirection::PageBackward);
+    HandleNavigation(forward ? NavigationDirection::PageForward
+                             : NavigationDirection::PageBackward);
 }
 
 void CandidateWindow::ViewScrolled(bool forward, uint64_t generation) {
     if (generation != _generation || !HasCandidates()) {
         return;
     }
-    ActiveImpl().HandleNavigation(forward ? NavigationDirection::Down
-                                          : NavigationDirection::Up);
+    HandleNavigation(forward ? NavigationDirection::Down
+                             : NavigationDirection::Up);
 }
 
 void CandidateWindow::ViewToggledExpand(uint64_t generation) {
