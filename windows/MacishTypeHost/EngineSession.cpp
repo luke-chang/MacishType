@@ -181,8 +181,12 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
     EngineHandleResult result = _engine->CandidateConfirmed(
         context, candidate, absoluteIndex, windowState);
     if (!result.handled) {
-        result.actions.clear();
-        result.actions.push_back(EngineAction::Commit(candidate->text));
+        // Host default: commit the candidate's text, or end the
+        // composition empty for a suspended highlight's null confirm.
+        // TODO: the contract's staged/associated fallback branches land
+        // with staged text support.
+        result.actions.push_back(EngineAction::Commit(
+            candidate != nullptr ? candidate->text : std::string()));
     }
     ApplyActions(std::move(result.actions));
 }
@@ -199,9 +203,9 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
                                      _configuration};
     EngineHandleResult result = _engine->CandidateSelectionChanged(
         context, candidate, absoluteIndex, windowState);
-    if (result.handled) {
-        ApplyActions(std::move(result.actions));
-    }
+    // The actions apply whether or not the engine handled the change;
+    // there is no host default to layer on top.
+    ApplyActions(std::move(result.actions));
 }
 
 std::string EngineSession::FocusOut() {
