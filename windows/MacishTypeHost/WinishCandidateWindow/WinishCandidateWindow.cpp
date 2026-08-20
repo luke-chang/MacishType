@@ -193,7 +193,8 @@ void WinishCandidateWindow::Hide() {
     }
 }
 
-void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
+void WinishCandidateWindow::HandleNavigation(NavigationDirection direction,
+                                             bool wrapping) {
     if (candidates.empty()) {
         return;
     }
@@ -224,10 +225,33 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
     if (!suspended || !RevealsOnly(direction)) {
         switch (direction) {
         case NavigationDirection::Down:
+            if (selected == lastIndex && !wrapping) {
+                return;
+            }
             selected = selected == lastIndex ? 0 : selected + 1;
             _pageStart = (selected / pageSize) * pageSize;
             break;
         case NavigationDirection::Up:
+            if (selected == 0 && !wrapping) {
+                return;
+            }
+            selected = selected == 0 ? lastIndex : selected - 1;
+            _pageStart = (selected / pageSize) * pageSize;
+            break;
+        // ItemForward/ItemBackward duplicate Down/Up today (the panel is
+        // vertical); they stay separate cases because Down/Up will
+        // resolve by layout direction and these never do.
+        case NavigationDirection::ItemForward:
+            if (selected == lastIndex && !wrapping) {
+                return;
+            }
+            selected = selected == lastIndex ? 0 : selected + 1;
+            _pageStart = (selected / pageSize) * pageSize;
+            break;
+        case NavigationDirection::ItemBackward:
+            if (selected == 0 && !wrapping) {
+                return;
+            }
             selected = selected == 0 ? lastIndex : selected - 1;
             _pageStart = (selected / pageSize) * pageSize;
             break;
@@ -235,6 +259,11 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
         // landing page clamps to its last item.
         case NavigationDirection::Right:
         case NavigationDirection::Left: {
+            if (!wrapping && (direction == NavigationDirection::Right
+                                  ? _pageStart == lastPageStart
+                                  : _pageStart == 0)) {
+                return;
+            }
             size_t slot = selected >= _pageStart ? selected - _pageStart : 0;
             _pageStart = direction == NavigationDirection::Right
                              ? (_pageStart == lastPageStart ? 0
@@ -246,11 +275,17 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
         }
         case NavigationDirection::PageDown:
         case NavigationDirection::PageForward:
+            if (_pageStart == lastPageStart && !wrapping) {
+                return;
+            }
             _pageStart = _pageStart == lastPageStart ? 0 : _pageStart + pageSize;
             selected = _pageStart;
             break;
         case NavigationDirection::PageUp:
         case NavigationDirection::PageBackward:
+            if (_pageStart == 0 && !wrapping) {
+                return;
+            }
             _pageStart = _pageStart == 0 ? lastPageStart : _pageStart - pageSize;
             selected = _pageStart;
             break;

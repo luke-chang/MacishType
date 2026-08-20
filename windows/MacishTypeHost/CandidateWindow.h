@@ -60,7 +60,7 @@ public:
     // no renderId check.
     void Hide();
 
-    void HandleNavigation(NavigationDirection direction);
+    void HandleNavigation(NavigationDirection direction, bool wrapping);
     // No parameter: the window resolves its own selection and reports the
     // result through the delegate.
     void CommitSelectedCandidate();
@@ -138,7 +138,8 @@ public:
                                   int /*initialHighlight*/) {}
     virtual void ShowNear(const RECT & /*anchor*/) {}
     virtual void Hide() {}
-    virtual void HandleNavigation(NavigationDirection /*direction*/) {}
+    virtual void HandleNavigation(NavigationDirection /*direction*/,
+                                  bool /*wrapping*/) {}
     virtual void CommitSelectedCandidate() {}
     virtual void CommitCandidateAt(int /*pageIndex*/) {}
     // A presenter-relative click slot; single-column impls read it as the

@@ -35,6 +35,7 @@ struct EngineAction {
     int initialHighlight = 0;
     int index = -1;
     std::string direction;
+    bool wrapping = false;
     bool append = false;
 
     static EngineAction UpdateMarkedText(std::string marked) {
@@ -54,6 +55,13 @@ struct EngineAction {
     }
     static EngineAction ResetContext() {
         return EngineAction{Kind::ResetContext};
+    }
+    static EngineAction NavigateCandidates(std::string direction,
+                                           bool wrapping = false) {
+        EngineAction action{Kind::NavigateCandidates};
+        action.direction = std::move(direction);
+        action.wrapping = wrapping;
+        return action;
     }
 };
 
@@ -117,6 +125,10 @@ struct CandidateWindowConfiguration {
     std::optional<NavigationDirection>
     NavigationFor(const WebKeyEvent &event) const;
 };
+
+// Contract vocabulary for `navigateCandidates` directions.
+std::optional<NavigationDirection>
+NavigationDirectionFor(const std::string &direction);
 
 struct CandidateWindowState {
     bool isVisible = false;

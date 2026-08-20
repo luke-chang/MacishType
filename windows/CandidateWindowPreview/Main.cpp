@@ -206,7 +206,7 @@ void ForwardKey(const WebKeyEvent &event) {
         bool modified = HasAnyModifier(event);
         if (config.handleNavigationKeys) {
             if (auto direction = config.NavigationFor(event)) {
-                window->HandleNavigation(*direction);
+                window->HandleNavigation(*direction, true);
                 return;
             }
             if (!modified &&

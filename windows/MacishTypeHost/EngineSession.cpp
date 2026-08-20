@@ -80,6 +80,14 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
                 PublishCandidates({}, 0, 0);
             }
             break;
+        case EngineAction::Kind::NavigateCandidates:
+            if (auto direction = NavigationDirectionFor(action.direction)) {
+                _window->HandleNavigation(*direction, action.wrapping);
+            } else {
+                MACISHTYPE_WARN() << "session: unknown navigation direction "
+                                  << action.direction;
+            }
+            break;
         default:
             MACISHTYPE_WARN() << "session: unsupported action kind "
                               << static_cast<int>(action.kind);
@@ -122,7 +130,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
         const CandidateWindowConfiguration &config = _configuration;
         if (config.handleNavigationKeys) {
             if (auto direction = config.NavigationFor(event)) {
-                _window->HandleNavigation(*direction);
+                _window->HandleNavigation(*direction, true);
                 reply.handled = true;
                 return reply;
             }

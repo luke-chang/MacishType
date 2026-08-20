@@ -54,6 +54,47 @@ std::optional<NavigationDirection> CandidateWindowConfiguration::NavigationFor(
     return std::nullopt;
 }
 
+std::optional<NavigationDirection>
+NavigationDirectionFor(const std::string &direction) {
+    if (direction == "up") {
+        return NavigationDirection::Up;
+    }
+    if (direction == "down") {
+        return NavigationDirection::Down;
+    }
+    if (direction == "left") {
+        return NavigationDirection::Left;
+    }
+    if (direction == "right") {
+        return NavigationDirection::Right;
+    }
+    if (direction == "home") {
+        return NavigationDirection::Home;
+    }
+    if (direction == "end") {
+        return NavigationDirection::End;
+    }
+    if (direction == "pageUp") {
+        return NavigationDirection::PageUp;
+    }
+    if (direction == "pageDown") {
+        return NavigationDirection::PageDown;
+    }
+    if (direction == "itemForward") {
+        return NavigationDirection::ItemForward;
+    }
+    if (direction == "itemBackward") {
+        return NavigationDirection::ItemBackward;
+    }
+    if (direction == "pageForward") {
+        return NavigationDirection::PageForward;
+    }
+    if (direction == "pageBackward") {
+        return NavigationDirection::PageBackward;
+    }
+    return std::nullopt;
+}
+
 void CandidateWindowImpl::NotifySelectionChanged() {
     CandidateWindowDelegate *delegate =
         owner != nullptr ? owner->Delegate() : nullptr;
@@ -164,13 +205,14 @@ void CandidateWindow::Hide() {
     }
 }
 
-void CandidateWindow::HandleNavigation(NavigationDirection direction) {
+void CandidateWindow::HandleNavigation(NavigationDirection direction,
+                                       bool wrapping) {
     if (!HasCandidates()) {
         return;
     }
     CandidateWindowImpl &impl = ActiveImpl();
     int previous = impl.selectedIndex;
-    impl.HandleNavigation(direction);
+    impl.HandleNavigation(direction, wrapping);
     if (impl.selectedIndex != previous) {
         impl.NotifySelectionChanged();
     }
@@ -216,7 +258,8 @@ void CandidateWindow::ViewPaged(bool forward, uint64_t generation) {
         return;
     }
     HandleNavigation(forward ? NavigationDirection::PageForward
-                             : NavigationDirection::PageBackward);
+                             : NavigationDirection::PageBackward,
+                     true);
 }
 
 void CandidateWindow::ViewScrolled(bool forward, uint64_t generation) {
@@ -224,7 +267,8 @@ void CandidateWindow::ViewScrolled(bool forward, uint64_t generation) {
         return;
     }
     HandleNavigation(forward ? NavigationDirection::Down
-                             : NavigationDirection::Up);
+                             : NavigationDirection::Up,
+                     true);
 }
 
 void CandidateWindow::ViewToggledExpand(uint64_t generation) {
