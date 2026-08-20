@@ -49,8 +49,9 @@ private:
     bool Composing() const { return !_markedText.empty(); }
 
     void ApplyActions(std::vector<EngineAction> actions);
-    RenderOp PublishCandidates(std::vector<Candidate> items,
-                               int initialHighlight, int anchorAt);
+    void DigestActions(std::vector<EngineAction> actions);
+    void PublishCandidates(std::vector<Candidate> items,
+                           int initialHighlight, int anchorAt);
     void EmitRender(std::vector<RenderOp> ops);
 
     InputEngine *_engine;
@@ -62,6 +63,10 @@ private:
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.
     KeyReply *_currentReply = nullptr;
+    // Non-null while ApplyActions is on the stack: nested action batches
+    // digest into the outermost buffer and flush in one EmitRender.
+    std::vector<RenderOp> *_ops = nullptr;
+    int _applyDepth = 0;
 };
 
 } // namespace MacishType::Windows

@@ -4,6 +4,10 @@
 
 namespace MacishType::Windows {
 
+namespace {
+constexpr int c_MaxApplyDepth = 8;
+} // namespace
+
 EngineSession::EngineSession(InputEngine *engine, CandidateWindow *window,
                              RenderSink sink, RenderIdSource nextRenderId)
     : _engine(engine), _window(window), _sink(std::move(sink)),
@@ -31,50 +35,49 @@ void EngineSession::EmitRender(std::vector<RenderOp> ops) {
     }
 }
 
-RenderOp EngineSession::PublishCandidates(std::vector<Candidate> items,
-                                          int initialHighlight,
-                                          int anchorAt) {
+void EngineSession::PublishCandidates(std::vector<Candidate> items,
+                                      int initialHighlight, int anchorAt) {
     uint32_t renderId = _nextRenderId();
     RenderOp op{RenderOp::Kind::Candidates};
     op.renderId = renderId;
     op.anchorAt = anchorAt;
     op.visible = !items.empty();
+    // Push before the window call-out: the window may notify the engine
+    // synchronously, and the nested batch's ops must land after this op.
+    _ops->push_back(std::move(op));
     _window->UpdateCandidates(std::move(items), initialHighlight,
                               _configuration, renderId);
-    return op;
 }
 
-void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
-    std::vector<RenderOp> ops;
+void EngineSession::DigestActions(std::vector<EngineAction> actions) {
     for (EngineAction &action : actions) {
         switch (action.kind) {
         case EngineAction::Kind::UpdateMarkedText: {
             _markedText = std::move(action.text);
             RenderOp op{RenderOp::Kind::Composition};
             op.text = _markedText;
-            ops.push_back(std::move(op));
+            _ops->push_back(std::move(op));
             break;
         }
         case EngineAction::Kind::UpdateCandidates:
-            ops.push_back(PublishCandidates(std::move(action.candidates),
-                                            action.initialHighlight,
-                                            action.anchorAt));
+            PublishCandidates(std::move(action.candidates),
+                              action.initialHighlight, action.anchorAt);
             break;
         case EngineAction::Kind::Commit: {
             RenderOp op{RenderOp::Kind::Commit};
             op.text = std::move(action.text);
-            ops.push_back(std::move(op));
+            _ops->push_back(std::move(op));
             _markedText.clear();
             if (_window->HasCandidates()) {
-                ops.push_back(PublishCandidates({}, 0, 0));
+                PublishCandidates({}, 0, 0);
             }
             break;
         }
         case EngineAction::Kind::ResetContext:
             _markedText.clear();
-            ops.push_back(RenderOp{RenderOp::Kind::End});
+            _ops->push_back(RenderOp{RenderOp::Kind::End});
             if (_window->HasCandidates()) {
-                ops.push_back(PublishCandidates({}, 0, 0));
+                PublishCandidates({}, 0, 0);
             }
             break;
         default:
@@ -83,6 +86,27 @@ void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
             break;
         }
     }
+}
+
+void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
+    ++_applyDepth;
+    struct DepthScope {
+        EngineSession *session;
+        ~DepthScope() { --session->_applyDepth; }
+    } depth{this};
+
+    if (_ops != nullptr) {
+        DigestActions(std::move(actions));
+        return;
+    }
+    std::vector<RenderOp> ops;
+    _ops = &ops;
+    struct OpsScope {
+        EngineSession *session;
+        ~OpsScope() { session->_ops = nullptr; }
+    } scope{this};
+    DigestActions(std::move(actions));
+    _ops = nullptr;
     EmitRender(std::move(ops));
 }
 
@@ -141,6 +165,10 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
 void EngineSession::CandidateConfirmed(const Candidate *candidate,
                                        int absoluteIndex) {
     (void)absoluteIndex;
+    if (_applyDepth >= c_MaxApplyDepth) {
+        MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
+        return;
+    }
     if (candidate == nullptr) {
         // No active selection: the key is eaten, nothing commits.
         return;
@@ -157,6 +185,10 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
 
 void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
                                               int absoluteIndex) {
+    if (_applyDepth >= c_MaxApplyDepth) {
+        MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
+        return;
+    }
     EngineContext context{_markedText, Composing()};
     EngineHandleResult result =
         _engine->CandidateSelectionChanged(context, candidate, absoluteIndex);
