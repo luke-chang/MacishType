@@ -20,6 +20,23 @@ size_t ViewStartFor(size_t activePage, size_t pageCount) {
                                    : 0);
 }
 
+// Whether the direction only reveals a suspended highlight (per-item
+// intent) instead of navigating through it (paging intent). Classified
+// on the raw direction, before any layout resolve.
+bool RevealsOnly(NavigationDirection direction) {
+    switch (direction) {
+    case NavigationDirection::Up:
+    case NavigationDirection::Down:
+    case NavigationDirection::Left:
+    case NavigationDirection::Right:
+    case NavigationDirection::ItemForward:
+    case NavigationDirection::ItemBackward:
+        return true;
+    default:
+        return false;
+    }
+}
+
 } // namespace
 
 WinishCandidateWindow::~WinishCandidateWindow() {
@@ -150,7 +167,9 @@ void WinishCandidateWindow::UpdateCandidates(std::vector<Candidate> items,
     // arrives (ShowAt repaints, HideAt hides) — one paint per key.
     candidates = std::move(items);
     _expanded = false;
-    if (candidates.empty()) {
+    // A negative highlight suspends the selection: nothing is selected
+    // until the first navigation reveals it.
+    if (candidates.empty() || initialHighlight < 0) {
         selectedIndex = -1;
         _pageStart = 0;
         return;
@@ -198,50 +217,54 @@ void WinishCandidateWindow::HandleNavigation(NavigationDirection direction) {
             return;
         }
     }
-    size_t selected =
-        HasSelection() ? static_cast<size_t>(selectedIndex) : 0;
-    switch (direction) {
-    case NavigationDirection::Down:
-        selected = selected == lastIndex ? 0 : selected + 1;
-        _pageStart = (selected / pageSize) * pageSize;
-        break;
-    case NavigationDirection::Up:
-        selected = selected == 0 ? lastIndex : selected - 1;
-        _pageStart = (selected / pageSize) * pageSize;
-        break;
-    // Arrow paging keeps the selection on the same index label; a short
-    // landing page clamps to its last item.
-    case NavigationDirection::Right:
-    case NavigationDirection::Left: {
-        size_t slot = selected >= _pageStart ? selected - _pageStart : 0;
-        _pageStart = direction == NavigationDirection::Right
-                         ? (_pageStart == lastPageStart ? 0
-                                                        : _pageStart + pageSize)
-                         : (_pageStart == 0 ? lastPageStart
-                                            : _pageStart - pageSize);
-        selected = std::min(_pageStart + slot, lastIndex);
-        break;
-    }
-    case NavigationDirection::PageDown:
-    case NavigationDirection::PageForward:
-        _pageStart = _pageStart == lastPageStart ? 0 : _pageStart + pageSize;
-        selected = _pageStart;
-        break;
-    case NavigationDirection::PageUp:
-    case NavigationDirection::PageBackward:
-        _pageStart = _pageStart == 0 ? lastPageStart : _pageStart - pageSize;
-        selected = _pageStart;
-        break;
-    case NavigationDirection::Home:
-        _pageStart = 0;
-        selected = 0;
-        break;
-    case NavigationDirection::End:
-        selected = lastIndex;
-        _pageStart = lastPageStart;
-        break;
-    default:
-        return;
+    bool suspended = !HasSelection();
+    size_t selected = suspended ? _pageStart : static_cast<size_t>(selectedIndex);
+    // A suspended highlight reveals in place on per-item directions and
+    // navigates through on paging directions.
+    if (!suspended || !RevealsOnly(direction)) {
+        switch (direction) {
+        case NavigationDirection::Down:
+            selected = selected == lastIndex ? 0 : selected + 1;
+            _pageStart = (selected / pageSize) * pageSize;
+            break;
+        case NavigationDirection::Up:
+            selected = selected == 0 ? lastIndex : selected - 1;
+            _pageStart = (selected / pageSize) * pageSize;
+            break;
+        // Arrow paging keeps the selection on the same index label; a short
+        // landing page clamps to its last item.
+        case NavigationDirection::Right:
+        case NavigationDirection::Left: {
+            size_t slot = selected >= _pageStart ? selected - _pageStart : 0;
+            _pageStart = direction == NavigationDirection::Right
+                             ? (_pageStart == lastPageStart ? 0
+                                                            : _pageStart + pageSize)
+                             : (_pageStart == 0 ? lastPageStart
+                                                : _pageStart - pageSize);
+            selected = std::min(_pageStart + slot, lastIndex);
+            break;
+        }
+        case NavigationDirection::PageDown:
+        case NavigationDirection::PageForward:
+            _pageStart = _pageStart == lastPageStart ? 0 : _pageStart + pageSize;
+            selected = _pageStart;
+            break;
+        case NavigationDirection::PageUp:
+        case NavigationDirection::PageBackward:
+            _pageStart = _pageStart == 0 ? lastPageStart : _pageStart - pageSize;
+            selected = _pageStart;
+            break;
+        case NavigationDirection::Home:
+            _pageStart = 0;
+            selected = 0;
+            break;
+        case NavigationDirection::End:
+            selected = lastIndex;
+            _pageStart = lastPageStart;
+            break;
+        default:
+            return;
+        }
     }
     selectedIndex = static_cast<int>(selected);
     NotifySelectionChanged();

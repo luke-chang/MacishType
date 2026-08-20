@@ -109,15 +109,17 @@ void CandidateWindow::SetStyle(Style style) {
     if (_impl == nullptr) {
         return;
     }
-    // Migrate candidates and visibility across the swap (macOS setStyle).
+    // Migrate candidates, selection, and visibility across the swap
+    // (macOS setStyle).
     std::vector<Candidate> saved = std::move(_impl->candidates);
+    int savedSelection = _impl->selectedIndex;
     bool wasVisible = _impl->IsVisible();
     _impl->Hide();
     _impl.reset(); // posted destruction of UI resources happens inside
     ++_generation;
     if (!saved.empty()) {
         CandidateWindowImpl &fresh = ActiveImpl();
-        fresh.UpdateCandidates(std::move(saved), 0);
+        fresh.UpdateCandidates(std::move(saved), savedSelection);
         if (wasVisible) {
             fresh.ShowNear(_lastAnchor);
         }
@@ -160,14 +162,23 @@ void CandidateWindow::Hide() {
 }
 
 void CandidateWindow::HandleNavigation(NavigationDirection direction) {
+    if (!HasCandidates()) {
+        return;
+    }
     ActiveImpl().HandleNavigation(direction);
 }
 
 void CandidateWindow::CommitSelectedCandidate() {
+    if (!HasCandidates()) {
+        return;
+    }
     ActiveImpl().CommitSelectedCandidate();
 }
 
 void CandidateWindow::CommitCandidateAt(int pageIndex) {
+    if (!HasCandidates()) {
+        return;
+    }
     ActiveImpl().CommitCandidateAt(pageIndex);
 }
 

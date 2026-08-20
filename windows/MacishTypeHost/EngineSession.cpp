@@ -170,10 +170,6 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
         MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
         return;
     }
-    if (candidate == nullptr) {
-        // No active selection: the key is eaten, nothing commits.
-        return;
-    }
     EngineContext context{.markedText = _markedText,
                           .isComposing = Composing()};
     CandidateWindowState windowState{_window->HasCandidates(),

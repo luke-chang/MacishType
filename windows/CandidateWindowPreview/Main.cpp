@@ -39,6 +39,7 @@ using MacishType::Windows::Widen;
 constexpr wchar_t c_WindowClass[] = L"MacishTypePreview";
 // lParam owns a heap std::wstring posted from the loop thread.
 constexpr UINT c_StatusMessage = WM_APP + 1;
+constexpr UINT c_RevealMessage = WM_APP + 2;
 
 // Space-separated candidates; an optional annotation follows a `|`. The
 // scripted sets are fixed: the seven-character entry sets the panel width
@@ -55,6 +56,7 @@ HWND g_fontSizeCombo = nullptr;
 HWND g_pageSizeCombo = nullptr;
 HWND g_labelsEdit = nullptr;
 HWND g_expandableCheck = nullptr;
+HWND g_suspendCheck = nullptr;
 HWND g_statusText = nullptr;
 HFONT g_uiFont = nullptr;
 HFONT g_statusFont = nullptr;
@@ -176,13 +178,17 @@ void ApplyAll() {
     CandidateWindowConfiguration config = ReadConfiguration();
     RECT anchor = CurrentAnchor();
     uint32_t renderId = ++g_renderId;
+    int initialHighlight =
+        SendMessageW(g_suspendCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? -1
+                                                                       : 0;
     g_loop->Post([candidates = std::move(candidates), config, anchor,
-                  renderId]() mutable {
+                  renderId, initialHighlight]() mutable {
         if (candidates.empty()) {
             g_candidateWindow->Hide();
             return;
         }
-        g_candidateWindow->UpdateCandidates(std::move(candidates), 0, config,
+        g_candidateWindow->UpdateCandidates(std::move(candidates),
+                                            initialHighlight, config,
                                             renderId);
         g_candidateWindow->ShowAt(renderId, anchor);
     });
@@ -298,6 +304,10 @@ public:
     }
     void CandidateSelectionChanged(const Candidate &candidate,
                                    int absoluteIndex) override {
+        // Mirrors the macOS preview: a selection appearing clears the
+        // suspend option (BM_SETCHECK fires no BN_CLICKED, so no
+        // re-publish).
+        PostMessageW(g_window, c_RevealMessage, 0, 0);
         Report(DescribeEvent(L"candidateSelectionChanged", &candidate,
                              absoluteIndex));
     }
@@ -422,8 +432,11 @@ void CreateControls(const wchar_t *initialCandidates) {
                                     BS_AUTOCHECKBOX, 314, 120, 140, 20);
     SendMessageW(g_expandableCheck, BM_SETCHECK, BST_CHECKED, 0);
 
+    g_suspendCheck = MakeControl(L"BUTTON", L"Suspend highlight",
+                                 BS_AUTOCHECKBOX, 314, 144, 140, 20);
+
     MakeControl(L"STATIC", L"Light/dark follows the system theme.", 0, 314,
-                150, 160, 32);
+                174, 160, 32);
 
     // An etched rule turns the trailing line into a status bar instead of
     // stray blank space. It must precede the status control: the scripts
@@ -523,6 +536,9 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
         delete text;
         return 0;
     }
+    case c_RevealMessage:
+        SendMessageW(g_suspendCheck, BM_SETCHECK, BST_UNCHECKED, 0);
+        return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -643,6 +659,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         }
         if (argValue(L"--no-expandable")) {
             SendMessageW(g_expandableCheck, BM_SETCHECK, BST_UNCHECKED, 0);
+        }
+        if (argValue(L"--suspend")) {
+            SendMessageW(g_suspendCheck, BM_SETCHECK, BST_CHECKED, 0);
         }
     }
     ShowWindow(g_window, showCommand);
