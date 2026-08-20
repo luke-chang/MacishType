@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,42 +13,6 @@
 #include "UIThread.h"
 
 namespace MacishType::Windows {
-
-enum class NavigationDirection {
-    Up,
-    Down,
-    Left,
-    Right,
-    Home,
-    End,
-    PageUp,
-    PageDown,
-    ItemForward,
-    ItemBackward,
-    PageForward,
-    PageBackward,
-};
-
-// Effective candidate window behavior. The policy helpers live here so
-// the session's key gate and the window read one vocabulary.
-struct CandidateWindowConfiguration {
-    std::string indexLabels = "123456789";
-    int pageSize = 9;
-    bool vertical = true;
-    int fontSize = 14;
-    bool handleNavigationKeys = true;
-    bool handleIndexLabelKeys = true;
-    // The window may offer the expanded (multi-column) view; when false,
-    // Left/Right page instead of collapsing/expanding and Tab does nothing.
-    bool expandable = true;
-
-    // Page-relative index when `key` is a label character; whitespace and
-    // multi-unit keys are never labels.
-    std::optional<int> CandidateIndexFor(const std::string &key) const;
-    // Direction for a plain navigation key; modified keys never navigate.
-    std::optional<NavigationDirection>
-    NavigationFor(const WebKeyEvent &event) const;
-};
 
 // absoluteIndex indexes the candidates array of the latest
 // UpdateCandidates. candidate is null (index -1) when a commit was

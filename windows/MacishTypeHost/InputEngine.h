@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -65,16 +66,61 @@ struct EngineHandleResult {
     }
     static EngineHandleResult HandledEmpty() { return {true, {}}; }
     static EngineHandleResult NotHandled() { return {false, {}}; }
+    // Fall back with mutators: the actions still apply, then the host
+    // layers its default behavior on top of them.
+    static EngineHandleResult NotHandled(std::vector<EngineAction> actions) {
+        return {false, std::move(actions)};
+    }
 };
 
-// Read-only, call-scoped view of the session for the engine.
+// Read-only snapshot of the session for one engine call.
 struct EngineContext {
-    const std::string &markedText;
+    std::string markedText;
+    std::string stagedText;
     bool isComposing = false;
+    bool isAssociating = false;
+};
+
+enum class NavigationDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    ItemForward,
+    ItemBackward,
+    PageForward,
+    PageBackward,
+};
+
+// Effective candidate window behavior. The policy helpers live here so
+// the session's key gate, the window, and the engines read one
+// vocabulary.
+struct CandidateWindowConfiguration {
+    std::string indexLabels = "123456789";
+    int pageSize = 9;
+    bool vertical = true;
+    int fontSize = 14;
+    bool handleNavigationKeys = true;
+    bool handleIndexLabelKeys = true;
+    // The window may offer the expanded (multi-column) view; when false,
+    // Left/Right page instead of collapsing/expanding and Tab does nothing.
+    bool expandable = true;
+
+    // Page-relative index when `key` is a label character; whitespace and
+    // multi-unit keys are never labels.
+    std::optional<int> CandidateIndexFor(const std::string &key) const;
+    // Direction for a plain navigation key; modified keys never navigate.
+    std::optional<NavigationDirection>
+    NavigationFor(const WebKeyEvent &event) const;
 };
 
 struct CandidateWindowState {
     bool isVisible = false;
+    CandidateWindowConfiguration configuration;
 };
 
 // The native engine interface: single-layer HandleKey returning a
@@ -94,25 +140,32 @@ public:
                                          const WebKeyEvent &event,
                                          const CandidateWindowState &window) = 0;
 
-    // The window confirmed `candidate` (index key, Enter, mouse click).
-    // NotHandled = the session commits the candidate's text as-is.
+    // The window confirmed a candidate (index key, Enter, mouse click);
+    // a null candidate (index -1) is a suspended highlight's empty
+    // commit. NotHandled = the host layers its default commit on the
+    // returned actions.
     virtual EngineHandleResult
     CandidateConfirmed(const EngineContext &context,
-                       const Candidate &candidate) {
-        (void)context;
-        (void)candidate;
-        return EngineHandleResult::NotHandled();
-    }
-
-    // The window's selection moved (navigation, hover). NotHandled = no
-    // reaction; a handled result's actions render like any other.
-    virtual EngineHandleResult
-    CandidateSelectionChanged(const EngineContext &context,
-                              const Candidate &candidate,
-                              int absoluteIndex) {
+                       const Candidate *candidate, int absoluteIndex,
+                       const CandidateWindowState &window) {
         (void)context;
         (void)candidate;
         (void)absoluteIndex;
+        (void)window;
+        return EngineHandleResult::NotHandled();
+    }
+
+    // The window's selection moved (navigation, hover) or a publish
+    // declared its initial highlight. NotHandled = no host reaction; the
+    // returned actions apply either way.
+    virtual EngineHandleResult
+    CandidateSelectionChanged(const EngineContext &context,
+                              const Candidate &candidate, int absoluteIndex,
+                              const CandidateWindowState &window) {
+        (void)context;
+        (void)candidate;
+        (void)absoluteIndex;
+        (void)window;
         return EngineHandleResult::NotHandled();
     }
 };

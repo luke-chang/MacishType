@@ -153,8 +153,10 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
         }
     }
 
-    EngineContext context{_markedText, Composing()};
-    CandidateWindowState windowState{_window->HasCandidates()};
+    EngineContext context{.markedText = _markedText,
+                          .isComposing = Composing()};
+    CandidateWindowState windowState{_window->HasCandidates(),
+                                     _configuration};
     EngineHandleResult result =
         _engine->HandleKey(context, event, windowState);
     reply.handled = result.handled;
@@ -164,7 +166,6 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
 
 void EngineSession::CandidateConfirmed(const Candidate *candidate,
                                        int absoluteIndex) {
-    (void)absoluteIndex;
     if (_applyDepth >= c_MaxApplyDepth) {
         MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
         return;
@@ -173,9 +174,12 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
         // No active selection: the key is eaten, nothing commits.
         return;
     }
-    EngineContext context{_markedText, Composing()};
-    EngineHandleResult result =
-        _engine->CandidateConfirmed(context, *candidate);
+    EngineContext context{.markedText = _markedText,
+                          .isComposing = Composing()};
+    CandidateWindowState windowState{_window->HasCandidates(),
+                                     _configuration};
+    EngineHandleResult result = _engine->CandidateConfirmed(
+        context, candidate, absoluteIndex, windowState);
     if (!result.handled) {
         result.actions.clear();
         result.actions.push_back(EngineAction::Commit(candidate->text));
@@ -189,9 +193,12 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
         MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
         return;
     }
-    EngineContext context{_markedText, Composing()};
-    EngineHandleResult result =
-        _engine->CandidateSelectionChanged(context, candidate, absoluteIndex);
+    EngineContext context{.markedText = _markedText,
+                          .isComposing = Composing()};
+    CandidateWindowState windowState{_window->HasCandidates(),
+                                     _configuration};
+    EngineHandleResult result = _engine->CandidateSelectionChanged(
+        context, candidate, absoluteIndex, windowState);
     if (result.handled) {
         ApplyActions(std::move(result.actions));
     }
