@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <dwmapi.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -22,6 +23,8 @@
 
 #include "../Common/StringConvert.h"
 #include "../MacishTypeHost/CandidateWindow.h"
+
+#pragma comment(lib, "dwmapi")
 
 namespace {
 
@@ -162,11 +165,17 @@ RECT CurrentAnchor() {
         return {g_autoAnchor.x, g_autoAnchor.y, g_autoAnchor.x + 1,
                 g_autoAnchor.y + 20};
     }
+    // The whole window is the composition rect: the panel opens below it
+    // and flips to above it when the work area below runs out, instead of
+    // covering the controls. The extended frame bounds are the visible
+    // edges; GetWindowRect would include the invisible border band and
+    // misalign the panel's left edge.
     RECT window = {};
-    GetWindowRect(g_window, &window);
-    // The anchor hangs off the window's bottom-left corner; the panel
-    // opens just below it.
-    return {window.left, window.bottom, window.left + 1, window.bottom + 8};
+    if (FAILED(DwmGetWindowAttribute(g_window, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                     &window, sizeof(window)))) {
+        GetWindowRect(g_window, &window);
+    }
+    return window;
 }
 
 // Rebuilds the model from every control and re-shows the panel; an empty
@@ -679,6 +688,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         std::make_unique<CandidateWindow>(g_loop.get(), g_uiThread.get());
     // Safe on the main thread: the loop is not running yet.
     g_candidateWindow->SetDelegate(&g_delegate);
+    // The panel rides the preview window's z-order instead of floating
+    // topmost over other apps.
+    g_candidateWindow->SetOwnerWindow(g_window);
     if (!uiLanguage.empty()) {
         // String lookup is per-thread; the panel loads on the UI thread.
         g_uiThread->Post([list = uiLanguage + L'\0']() {

@@ -72,7 +72,8 @@ DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
 
 } // namespace
 
-WinishPanel::WinishPanel(EventSink onEvent) : _onEvent(std::move(onEvent)) {}
+WinishPanel::WinishPanel(EventSink onEvent, HWND ownerWindow)
+    : _onEvent(std::move(onEvent)), _ownerWindow(ownerWindow) {}
 
 WinishPanel::~WinishPanel() {
     if (_window != nullptr) {
@@ -95,11 +96,16 @@ void WinishPanel::EnsureWindow() {
         RegisterClassW(&windowClass);
         registered = true;
     }
-    _window = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-            WS_EX_NOREDIRECTIONBITMAP,
-        c_WindowClass, L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
-        GetModuleHandleW(nullptr), nullptr);
+    // An owner window keeps the panel above it and raises them together;
+    // ownerless, the panel floats above everything on its own.
+    DWORD exStyle =
+        WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
+    if (_ownerWindow == nullptr) {
+        exStyle |= WS_EX_TOPMOST;
+    }
+    _window = CreateWindowExW(exStyle, c_WindowClass, L"", WS_POPUP, 0, 0,
+                              10, 10, _ownerWindow, nullptr,
+                              GetModuleHandleW(nullptr), nullptr);
     if (_window != nullptr) {
         SetWindowLongPtrW(_window, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(this));
@@ -531,7 +537,7 @@ void WinishPanel::Show(Snapshot snapshot) {
         return;
     }
 
-    SetWindowPos(_window, HWND_TOPMOST,
+    SetWindowPos(_window, _ownerWindow != nullptr ? HWND_TOP : HWND_TOPMOST,
                  panelRect.left -
                      static_cast<int>(_layout.panelOrigin.x + 0.5f),
                  panelRect.top -

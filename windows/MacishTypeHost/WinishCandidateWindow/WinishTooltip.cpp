@@ -77,11 +77,16 @@ void WinishTooltip::EnsureWindow(HWND owner) {
     }
     // Owned by the panel so the window manager keeps it above; see
     // WM_NCHITTEST for the mouse pass-through.
-    _window = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-            WS_EX_NOREDIRECTIONBITMAP,
-        c_TooltipClass, L"", WS_POPUP, 0, 0, 10, 10, owner, nullptr,
-        GetModuleHandleW(nullptr), nullptr);
+    // The flyout rides the panel's z-order band: topmost only when the
+    // panel is.
+    DWORD exStyle =
+        WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
+    if ((GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) {
+        exStyle |= WS_EX_TOPMOST;
+    }
+    _window = CreateWindowExW(exStyle, c_TooltipClass, L"", WS_POPUP, 0, 0,
+                              10, 10, owner, nullptr,
+                              GetModuleHandleW(nullptr), nullptr);
 }
 
 bool WinishTooltip::EnsureComposition(const Devices &devices, SIZE size) {
@@ -155,7 +160,9 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
         !Render(devices, theme, opacity)) {
         return false;
     }
-    SetWindowPos(_window, HWND_TOPMOST,
+    bool topmost =
+        (GetWindowLongPtrW(_window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    SetWindowPos(_window, topmost ? HWND_TOPMOST : HWND_TOP,
                  topLeft.x - static_cast<int>(margin + 0.5f),
                  topLeft.y - static_cast<int>(margin + 0.5f), windowSize.cx,
                  windowSize.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);

@@ -84,7 +84,8 @@ void WinishCandidateWindow::EnsureView() {
                     break;
                 }
             });
-        });
+        },
+        owner->OwnerWindow());
 }
 
 void WinishCandidateWindow::PushSnapshot() {

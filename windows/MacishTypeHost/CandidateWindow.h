@@ -44,6 +44,10 @@ public:
 
     void SetDelegate(CandidateWindowDelegate *delegate);
     void SetStyle(Style style);
+    // Ties the panel's z-order to a host window (it raises and lowers
+    // with it) instead of floating topmost. Applies to views created
+    // afterwards; set it before candidates first show.
+    void SetOwnerWindow(HWND ownerWindow) { _ownerWindow = ownerWindow; }
 
     // Replaces the model; the display waits until the TIP's measured
     // anchor arrives with the same renderId (ShowAt).
@@ -83,6 +87,7 @@ public:
     EventLoop *Loop() const { return _loop; }
     UIThread *Ui() const { return _uiThread; }
     CandidateWindowDelegate *Delegate() const { return _delegate; }
+    HWND OwnerWindow() const { return _ownerWindow; }
     uint64_t Generation() const { return _generation; }
     const RECT &LastAnchor() const { return _lastAnchor; }
 
@@ -104,6 +109,7 @@ private:
     EventLoop *_loop;
     UIThread *_uiThread;
     CandidateWindowDelegate *_delegate = nullptr;
+    HWND _ownerWindow = nullptr;
     Style _style = Style::Winish;
     std::unique_ptr<CandidateWindowImpl> _impl;
     CandidateWindowConfiguration _configuration;

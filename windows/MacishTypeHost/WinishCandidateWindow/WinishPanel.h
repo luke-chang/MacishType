@@ -38,8 +38,9 @@ struct PanelCell {
     bool operator==(const PanelCell &) const = default;
 };
 
-// UI-thread half: a TOPMOST, never-activated, non-redirected popup
-// composed through DirectComposition and rendered with D2D/DirectWrite.
+// UI-thread half: a never-activated, non-redirected popup composed
+// through DirectComposition and rendered with D2D/DirectWrite. It floats
+// TOPMOST on its own, or rides an owner window's z-order when given one.
 // Owns the mouse visuals; the loop thread sees only events, gated by the
 // snapshot's generation.
 class WinishPanel {
@@ -80,7 +81,7 @@ public:
     using EventSink = std::function<void(PanelEvent kind, int viewSlot,
                                          uint64_t generation)>;
 
-    explicit WinishPanel(EventSink onEvent);
+    explicit WinishPanel(EventSink onEvent, HWND ownerWindow = nullptr);
     ~WinishPanel();
     WinishPanel(const WinishPanel &) = delete;
     WinishPanel &operator=(const WinishPanel &) = delete;
@@ -152,6 +153,7 @@ private:
                                        WPARAM wparam, LPARAM lparam);
 
     EventSink _onEvent;
+    HWND _ownerWindow = nullptr;
     HWND _window = nullptr;
     Snapshot _snapshot;
     Layout _layout;
