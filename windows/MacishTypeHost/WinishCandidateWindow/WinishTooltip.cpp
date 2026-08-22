@@ -15,8 +15,8 @@ namespace {
 
 constexpr wchar_t c_TooltipClass[] = L"MacishTypeTooltip";
 
-float MeasureTextWidth(IDWriteFactory *factory, IDWriteTextFormat *format,
-                       const std::wstring &text) {
+float MeasureWidth(IDWriteFactory *factory, IDWriteTextFormat *format,
+                   const std::wstring &text) {
     if (text.empty()) {
         return 0.0f;
     }
@@ -41,7 +41,7 @@ WinishTooltip::~WinishTooltip() {
 
 float WinishTooltip::VisibleWidth(const Devices &devices,
                                   const std::wstring &text, float scale) {
-    return MeasureTextWidth(devices.dwrite, devices.format, text) +
+    return MeasureWidth(devices.dwrite, devices.format, text) +
            2.0f * M::c_TooltipPaddingX * scale;
 }
 

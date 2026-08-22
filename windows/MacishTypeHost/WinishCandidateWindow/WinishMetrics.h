@@ -16,6 +16,10 @@ constexpr float c_CornerRadius = 8.0f;
 constexpr float c_BorderThickness = 1.0f;
 constexpr float c_ListPadding = 2.0f; // all four sides of the list area
 
+// Prompt band: fixed-height secondary text above the list, no separator.
+constexpr float c_PromptHeight = 32.0f;
+constexpr float c_PromptTextInset = 13.0f; // from both panel edges
+
 // Rows and columns.
 constexpr float c_RowInset = 2.0f; // highlight box inset within the column
 constexpr float c_HighlightCornerRadius = 4.0f;

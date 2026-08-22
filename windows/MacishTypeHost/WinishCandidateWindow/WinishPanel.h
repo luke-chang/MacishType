@@ -54,6 +54,7 @@ public:
     };
     struct Snapshot {
         bool expanded = false;
+        std::wstring prompt;         // panel-level band; empty draws none
         std::vector<Column> columns; // collapsed mode holds one
         int activeColumn = 0;        // labels and indicator live here
         int highlight = -1;          // row within the active column
@@ -98,6 +99,7 @@ private:
         float panelHeight = 0.0f;
         // Panel-local chrome, derived once so painting and hit-testing
         // share the same numbers.
+        float promptHeight = 0.0f; // zero when there is no prompt
         float listTop = 0.0f;
         float listBottom = 0.0f;
         float footerTop = 0.0f;
@@ -120,6 +122,8 @@ private:
     bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
+    void DrawPrompt(const Layout &layout, const ThemeColors &theme,
+                    ID2D1SolidColorBrush *brush);
     void DrawCell(const Layout &layout, const ThemeColors &theme,
                   ID2D1SolidColorBrush *brush, int column, int row);
     void DrawPageDots(const Layout &layout, const ThemeColors &theme,

@@ -55,6 +55,7 @@ HWND g_editHint = nullptr;
 HWND g_fontSizeCombo = nullptr;
 HWND g_pageSizeCombo = nullptr;
 HWND g_labelsEdit = nullptr;
+HWND g_promptEdit = nullptr;
 HWND g_expandableCheck = nullptr;
 HWND g_suspendCheck = nullptr;
 HWND g_statusText = nullptr;
@@ -152,6 +153,7 @@ CandidateWindowConfiguration ReadConfiguration() {
     config.fontSize = fontSize > 0 ? fontSize : 14;
     config.expandable =
         SendMessageW(g_expandableCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    config.prompt = Narrow(WindowText(g_promptEdit));
     return config;
 }
 
@@ -364,7 +366,8 @@ void RandomizeCandidates() {
 
 bool IsEditingText() {
     HWND focus = GetFocus();
-    return focus == g_candidatesEdit || focus == g_labelsEdit;
+    return focus == g_candidatesEdit || focus == g_labelsEdit ||
+           focus == g_promptEdit;
 }
 
 void UpdateEditHint() {
@@ -393,15 +396,15 @@ void CreateControls(const wchar_t *initialCandidates) {
         L"EDIT", initialCandidates,
         WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 12, 30, 292,
         152);
-    // The hint lines run the full width: they sit below the editor, clear
-    // of the right-hand column.
-    g_editHint = MakeControl(L"STATIC", L"", 0, 12, 190, 462, 16);
+    // The hint lines keep to the left column: a box crossing into the
+    // right-hand column overlaps siblings, which smear on repaint.
+    g_editHint = MakeControl(L"STATIC", L"", 0, 12, 190, 292, 16);
     MakeControl(L"STATIC", L"• Press Ctrl+R to randomize candidates", 0, 12,
-                207, 462, 16);
+                207, 292, 16);
     MakeControl(L"STATIC", L"• Separate candidates with spaces", 0, 12, 224,
-                462, 16);
+                292, 16);
     MakeControl(L"STATIC", L"• Format: text|annotation (annotation optional)",
-                0, 12, 241, 462, 16);
+                0, 12, 241, 292, 16);
 
     MakeControl(L"STATIC", L"Font size:", 0, 314, 30, 82, 16);
     g_fontSizeCombo = MakeControl(L"COMBOBOX", L"",
@@ -435,8 +438,12 @@ void CreateControls(const wchar_t *initialCandidates) {
     g_suspendCheck = MakeControl(L"BUTTON", L"Suspend highlight",
                                  BS_AUTOCHECKBOX, 314, 144, 140, 20);
 
+    MakeControl(L"STATIC", L"Prompt:", 0, 314, 172, 160, 16);
+    g_promptEdit = MakeControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 314,
+                               190, 160, 22);
+
     MakeControl(L"STATIC", L"Light/dark follows the system theme.", 0, 314,
-                174, 160, 32);
+                220, 160, 32);
 
     // An etched rule turns the trailing line into a status bar instead of
     // stray blank space. It must precede the status control: the scripts

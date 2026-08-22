@@ -117,6 +117,8 @@ struct CandidateWindowConfiguration {
     // The window may offer the expanded (multi-column) view; when false,
     // Left/Right page instead of collapsing/expanding and Tab does nothing.
     bool expandable = true;
+    // Panel-level text drawn with the candidate list; empty draws nothing.
+    std::string prompt;
 
     // Page-relative index when `key` is a label character; whitespace and
     // multi-unit keys are never labels.

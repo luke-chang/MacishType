@@ -238,11 +238,13 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
                                  static_cast<int>(column.rows.size()));
     }
     layout.rowSlots = std::max(_snapshot.rowSlots, tallestColumn);
+    layout.promptHeight =
+        _snapshot.prompt.empty() ? 0.0f : M::c_PromptHeight * scale;
 
     // Width follows the rows on screen: the original resizes per page and
     // sizes every expanded column by its own content.
     float chromeEdge = (M::c_BorderThickness + M::c_ListPadding) * scale;
-    float columnX = chromeEdge;
+    float columnsWidth = 0.0f;
     for (const Column &column : _snapshot.columns) {
         float textWidth = 0.0f;
         float annotationWidth = 0.0f;
@@ -271,20 +273,29 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
                             M::c_DotsGutter) *
                                    scale +
                                contentWidth);
-        layout.columnLeft.push_back(columnX);
         layout.columnWidth.push_back(columnWidth);
-        columnX += columnWidth;
+        columnsWidth += columnWidth;
     }
 
-    // Cap at the work area; overflow comes out of the widest columns and
-    // their layouts trim with an ellipsis.
-    float columnsWidth = columnX - chromeEdge;
+    // One width decision: the columns' natural width, stretched to fit
+    // the prompt, capped at the work area. Overflow comes out of the
+    // widest columns and their layouts trim with an ellipsis; surplus
+    // spreads across all columns so the list still fills the frame.
     float chromeWidth = 2.0f * chromeEdge;
-    float maxColumnsWidth = static_cast<float>(workArea.right -
-                                               workArea.left) -
-                            2.0f * M::c_WorkAreaPadding * scale -
-                            chromeWidth;
-    while (columnsWidth > maxColumnsWidth) {
+    float target = columnsWidth;
+    if (layout.promptHeight > 0.0f) {
+        target = std::max(target,
+                          2.0f * M::c_PromptTextInset * scale +
+                              MeasureWidth(_dwriteFactory.Get(),
+                                           _annotationFormat.Get(),
+                                           _snapshot.prompt) -
+                              chromeWidth);
+    }
+    target = std::min(target,
+                      static_cast<float>(workArea.right - workArea.left) -
+                          2.0f * M::c_WorkAreaPadding * scale -
+                          chromeWidth);
+    while (columnsWidth > target) {
         size_t widest = 0;
         for (size_t i = 1; i < layout.columnWidth.size(); i++) {
             if (layout.columnWidth[i] > layout.columnWidth[widest]) {
@@ -294,7 +305,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         float minimum = (_snapshot.expanded ? M::c_ColumnMinWidthExpanded
                                             : M::c_ColumnMinWidthCollapsed) *
                         scale;
-        float take = std::min(columnsWidth - maxColumnsWidth,
+        float take = std::min(columnsWidth - target,
                               layout.columnWidth[widest] - minimum);
         if (take <= 0.0f) {
             // Every column is at its minimum already; stop shrinking.
@@ -302,9 +313,19 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         }
         layout.columnWidth[widest] -= take;
         columnsWidth -= take;
-        for (size_t i = widest + 1; i < layout.columnLeft.size(); i++) {
-            layout.columnLeft[i] -= take;
+    }
+    if (columnsWidth < target) {
+        float share = (target - columnsWidth) /
+                      static_cast<float>(layout.columnWidth.size());
+        for (float &width : layout.columnWidth) {
+            width += share;
         }
+        columnsWidth = target;
+    }
+    float columnEdge = chromeEdge;
+    for (float width : layout.columnWidth) {
+        layout.columnLeft.push_back(columnEdge);
+        columnEdge += width;
     }
 
     layout.panelWidth = chromeWidth + columnsWidth;
@@ -312,9 +333,10 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         (2.0f * (M::c_BorderThickness + M::c_ListPadding) +
          M::c_BorderThickness + M::c_FooterHeight) *
             scale +
+        layout.promptHeight +
         static_cast<float>(layout.rowSlots) * layout.rowHeight;
 
-    layout.listTop = chromeEdge;
+    layout.listTop = chromeEdge + layout.promptHeight;
     layout.listBottom = layout.listTop +
                         static_cast<float>(layout.rowSlots) *
                             layout.rowHeight;
@@ -670,6 +692,25 @@ bool WinishPanel::MakeTrimmedLayout(
     return true;
 }
 
+void WinishPanel::DrawPrompt(const Layout &layout, const ThemeColors &theme,
+                             ID2D1SolidColorBrush *brush) {
+    float inset = M::c_PromptTextInset * layout.scale;
+    ComPtr<IDWriteTextLayout> promptLayout;
+    if (!MakeTrimmedLayout(_snapshot.prompt, _annotationFormat.Get(),
+                           layout.panelWidth - 2.0f * inset,
+                           layout.promptHeight, promptLayout)) {
+        return;
+    }
+    float border = M::c_BorderThickness * layout.scale;
+    DWRITE_LINE_METRICS line = FirstLineOf(promptLayout.Get());
+    brush->SetColor(theme.textSecondary);
+    _d2dContext->DrawTextLayout(
+        D2D1::Point2F(layout.panelOrigin.x + inset,
+                      layout.panelOrigin.y + border +
+                          (layout.promptHeight - line.height) / 2.0f),
+        promptLayout.Get(), brush);
+}
+
 void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
                            ID2D1SolidColorBrush *brush, int column,
                            int row) {
@@ -939,6 +980,7 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
         (M::c_CornerRadius - M::c_BorderThickness) * scale};
     _d2dContext->FillRoundedRectangle(panel, brush.Get());
 
+    DrawPrompt(layout, theme, brush.Get());
     for (int column = 0;
          column < static_cast<int>(_snapshot.columns.size()); column++) {
         const Column &cells = _snapshot.columns[column];
