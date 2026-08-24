@@ -161,8 +161,10 @@
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishTheme.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishTooltip.h" />
+    <ClInclude Include="Resource.h" />
   </ItemGroup>
   <ItemGroup>
+    <ResourceCompile Include="CandidateWindowPreview.rc" />
     <ResourceCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

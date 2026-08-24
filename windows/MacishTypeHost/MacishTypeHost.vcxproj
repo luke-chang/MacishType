@@ -164,6 +164,7 @@
     <ClInclude Include="InputEngine.h" />
     <ClInclude Include="Log.h" />
     <ClInclude Include="PipeServer.h" />
+    <ClInclude Include="Resource.h" />
     <ClInclude Include="UIThread.h" />
     <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="WinishCandidateWindow\WinishMetrics.h" />
@@ -173,6 +174,7 @@
     <ClInclude Include="WinishCandidateWindow\WinishTooltip.h" />
   </ItemGroup>
   <ItemGroup>
+    <ResourceCompile Include="MacishTypeHost.rc" />
     <ResourceCompile Include="WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
