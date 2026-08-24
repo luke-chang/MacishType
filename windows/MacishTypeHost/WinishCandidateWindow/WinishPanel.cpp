@@ -463,6 +463,15 @@ bool WinishPanel::EnsureSwapChain(SIZE size) {
     return true;
 }
 
+bool WinishPanel::Relayout(UINT dpi, const RECT &workArea) {
+    if (!EnsureDeviceResources() ||
+        !EnsureTextFormats(_snapshot.fontSize, dpi)) {
+        return false;
+    }
+    _layout = ComputeLayout(dpi, workArea);
+    return EnsureSwapChain(_layout.windowSize) && RenderFrame();
+}
+
 void WinishPanel::Show(Snapshot snapshot) {
     EnsureWindow();
     if (_window == nullptr) {
@@ -483,22 +492,6 @@ void WinishPanel::Show(Snapshot snapshot) {
         Hide();
         return;
     }
-    if (!EnsureDeviceResources()) {
-        return;
-    }
-
-    HMONITOR monitor =
-        MonitorFromRect(&_snapshot.anchor, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info = {sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    UINT dpi = DpiForMonitor(monitor);
-    if (!EnsureTextFormats(_snapshot.fontSize, dpi)) {
-        return;
-    }
-
-    _layout = ComputeLayout(dpi, info.rcWork);
-    RECT panelRect = PositionPanel(_layout, info.rcWork);
-
     // The dot window scrolls only between adjacent targets within one
     // candidate set and layout mode; everything else snaps in place.
     int visibleDots = std::min(_snapshot.dotCount, M::c_DotWindowLimit);
@@ -533,9 +526,14 @@ void WinishPanel::Show(Snapshot snapshot) {
     _pressedButton = -1;
     _hoverSuppressed = true;
 
-    if (!EnsureSwapChain(_layout.windowSize) || !RenderFrame()) {
+    HMONITOR monitor =
+        MonitorFromRect(&_snapshot.anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    if (!Relayout(DpiForMonitor(monitor), info.rcWork)) {
         return;
     }
+    RECT panelRect = PositionPanel(_layout, info.rcWork);
 
     SetWindowPos(_window, _ownerWindow != nullptr ? HWND_TOP : HWND_TOPMOST,
                  panelRect.left -
@@ -596,13 +594,7 @@ void WinishPanel::Hide() {
             _dotScrolling = false;
             _dotWindowCurrent = static_cast<float>(_dotWindowTarget);
         }
-        HideTooltipNow(_selectionTip);
-        HideTooltipNow(_hoverTip);
-        _hoverArmed = false;
-        if (_tooltipTimer) {
-            KillTimer(_window, c_TimerTooltip);
-            _tooltipTimer = false;
-        }
+        DropTooltips();
         ShowWindow(_window, SW_HIDE);
     }
 }
@@ -1162,6 +1154,13 @@ void WinishPanel::HideTooltipNow(TooltipState &tip) {
     }
 }
 
+void WinishPanel::DropTooltips() {
+    HideTooltipNow(_selectionTip);
+    HideTooltipNow(_hoverTip);
+    _hoverArmed = false;
+    ReviewTooltipTimer();
+}
+
 void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
     if (tip.phase == TooltipPhase::FadeIn) {
         float t = static_cast<float>(now - tip.phaseStart) /
@@ -1536,11 +1535,36 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         return 0;
     // A drag relocates the panel: the tooltips' anchors are stale.
     case WM_ENTERSIZEMOVE:
-        self->HideTooltipNow(self->_selectionTip);
-        self->HideTooltipNow(self->_hoverTip);
-        self->_hoverArmed = false;
-        self->ReviewTooltipTimer();
+        self->DropTooltips();
         return 0;
+    // Per-monitor DPI: the panel keeps where it was dragged and rebuilds
+    // at the new scale. The suggested rect supplies the origin only —
+    // text metrics do not scale linearly, so the size has to be
+    // recomputed. Diverging from the suggested size can flip the
+    // majority-coverage monitor back and re-enter this handler from
+    // inside SetWindowPos; the guard breaks the cycle.
+    case WM_DPICHANGED: {
+        if (self->_inDpiRelayout || !IsWindowVisible(window)) {
+            return 0;
+        }
+        const RECT *suggested = reinterpret_cast<const RECT *>(lparam);
+        HMONITOR monitor =
+            MonitorFromRect(suggested, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info = {sizeof(info)};
+        if (!GetMonitorInfoW(monitor, &info)) {
+            return 0;
+        }
+        self->DropTooltips();
+        self->_inDpiRelayout = true;
+        if (self->Relayout(LOWORD(wparam), info.rcWork)) {
+            SetWindowPos(window, nullptr, suggested->left, suggested->top,
+                         self->_layout.windowSize.cx,
+                         self->_layout.windowSize.cy,
+                         SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        self->_inDpiRelayout = false;
+        return 0;
+    }
     // Theme and accent changes broadcast to top-level windows; re-render
     // with freshly resolved colors.
     case WM_SETTINGCHANGE:

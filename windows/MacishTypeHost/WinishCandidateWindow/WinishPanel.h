@@ -92,7 +92,7 @@ public:
 
 private:
     struct Layout {
-        float scale = 1.0f; // DPI scale of the anchor monitor
+        float scale = 1.0f; // DPI scale of the panel's monitor
         float rowHeight = 0.0f;
         std::vector<float> columnLeft; // panel-local, one per column
         std::vector<float> columnWidth;
@@ -119,6 +119,9 @@ private:
     bool EnsureSwapChain(SIZE size);
     Layout ComputeLayout(UINT dpi, const RECT &workArea);
     RECT PositionPanel(const Layout &layout, const RECT &workArea) const;
+    // Rebuilds the rendering state at a monitor's DPI and work area and
+    // renders; positioning stays with the caller.
+    bool Relayout(UINT dpi, const RECT &workArea);
     // Renders and presents the current snapshot.
     bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
@@ -173,6 +176,8 @@ private:
     POINT _pressScreen = {};
     bool _pressMoved = false;
     int _wheelAccum = 0; // sub-detent wheel remainder
+    // Re-entrancy latch for the WM_DPICHANGED handler.
+    bool _inDpiRelayout = false;
 
     // Page-dot sliding window (UI-thread animation state). The window
     // start scrolls between adjacent targets; everything else snaps.
@@ -198,6 +203,8 @@ private:
                      bool autoPop);
     void FadeOutTooltip(TooltipState &tip);
     void HideTooltipNow(TooltipState &tip);
+    // Drops both tooltips instantly and settles the shared timer.
+    void DropTooltips();
     void AdvanceTooltip(TooltipState &tip, ULONGLONG now);
     void TooltipTick(ULONGLONG now);
     void ReviewTooltipTimer();
