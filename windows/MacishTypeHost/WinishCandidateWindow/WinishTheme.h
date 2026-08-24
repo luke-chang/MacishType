@@ -27,6 +27,7 @@ struct ThemeColors {
     D2D1_COLOR_F shadow;
     D2D1_COLOR_F flyoutStroke;  // tooltip frame
     D2D1_COLOR_F tooltipShadow; // same family as the panel's, lighter
+    bool isLight;               // which branch the values above came from
 };
 
 // Reads the theme and accent registry values on each call.

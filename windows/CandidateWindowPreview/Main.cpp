@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <dwmapi.h>
+#include <uxtheme.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -23,8 +24,11 @@
 
 #include "../Common/StringConvert.h"
 #include "../MacishTypeHost/CandidateWindow.h"
+#include "../MacishTypeHost/WinishCandidateWindow/WinishTheme.h"
+#include "Resource.h"
 
 #pragma comment(lib, "dwmapi")
+#pragma comment(lib, "uxtheme")
 
 namespace {
 
@@ -35,6 +39,9 @@ using MacishType::Windows::CandidateWindowDelegate;
 using MacishType::Windows::EventLoop;
 using MacishType::Windows::HasAnyModifier;
 using MacishType::Windows::Narrow;
+using MacishType::Windows::ResolveTheme;
+using MacishType::Windows::ThemeColors;
+using MacishType::Windows::ThemeMode;
 using MacishType::Windows::UIThread;
 using MacishType::Windows::WebKeyEvent;
 using MacishType::Windows::Widen;
@@ -66,6 +73,21 @@ HFONT g_uiFont = nullptr;
 HFONT g_statusFont = nullptr;
 HFONT g_monoFont = nullptr;
 HBRUSH g_invalidBrush = nullptr;
+UINT g_shellDpi = USER_DEFAULT_SCREEN_DPI;
+// Each control's placement in 96-DPI units, so a DPI change can redo the lot.
+struct ControlPlacement {
+    HWND control;
+    int x;
+    int y;
+    int width;
+    int height;
+};
+std::vector<ControlPlacement> g_placements;
+HBRUSH g_shellBrush = nullptr;
+HBRUSH g_fieldBrush = nullptr;
+COLORREF g_shellBackground = 0;
+COLORREF g_fieldBackground = 0;
+COLORREF g_shellText = 0;
 
 std::unique_ptr<EventLoop> g_loop;
 std::unique_ptr<UIThread> g_uiThread;
@@ -390,11 +412,133 @@ void FocusEditor() {
     SendMessageW(g_candidatesEdit, EM_SETSEL, 0, -1);
 }
 
+// Themed controls draw their own captions and glyphs through uxtheme, which
+// ignores WM_CTLCOLOR*. uxtheme exports the dark-mode entry points by ordinal
+// only.
+enum class PreferredAppMode { Default, AllowDark, ForceDark, ForceLight, Max };
+using SetPreferredAppModeProc = PreferredAppMode(WINAPI *)(PreferredAppMode);
+using AllowDarkModeForWindowProc = BOOL(WINAPI *)(HWND, BOOL);
+using RefreshImmersiveColorPolicyStateProc = void(WINAPI *)();
+
+AllowDarkModeForWindowProc g_allowDarkModeForWindow = nullptr;
+RefreshImmersiveColorPolicyStateProc g_refreshColorPolicy = nullptr;
+bool g_darkShell = false;
+
+void EnableDarkModeSupport() {
+    // Already resident: this file imports SetWindowTheme.
+    HMODULE uxtheme = GetModuleHandleW(L"uxtheme.dll");
+    if (!uxtheme) {
+        return;
+    }
+    auto byOrdinal = [uxtheme](WORD ordinal) {
+        return GetProcAddress(uxtheme, MAKEINTRESOURCEA(ordinal));
+    };
+    auto setPreferredAppMode =
+        reinterpret_cast<SetPreferredAppModeProc>(byOrdinal(135));
+    g_allowDarkModeForWindow =
+        reinterpret_cast<AllowDarkModeForWindowProc>(byOrdinal(133));
+    g_refreshColorPolicy =
+        reinterpret_cast<RefreshImmersiveColorPolicyStateProc>(byOrdinal(104));
+    if (setPreferredAppMode) {
+        // AllowDark follows the system, so a later flip needs only a refresh.
+        setPreferredAppMode(PreferredAppMode::AllowDark);
+    }
+}
+
+// A window carries one theme class, and the DarkMode_* ones are unconditionally
+// dark, so a light system needs them removed -- a null class restores the
+// default. DarkMode_CFD matches edit and combo frames; DarkMode_Explorer is the
+// one that darkens a scroll bar, so a scrolling edit takes it and gives up the
+// frame.
+void AdoptDarkModeTheme(HWND control) {
+    if (g_allowDarkModeForWindow) {
+        g_allowDarkModeForWindow(control, g_darkShell);
+    }
+    if (!g_darkShell) {
+        SetWindowTheme(control, nullptr, nullptr);
+        return;
+    }
+    wchar_t className[32] = {};
+    GetClassNameW(control, className, ARRAYSIZE(className));
+    bool isEdit = _wcsicmp(className, L"Edit") == 0;
+    bool isCombo = _wcsicmp(className, L"ComboBox") == 0;
+    constexpr LONG scrollingEdit = ES_MULTILINE | WS_VSCROLL;
+    bool scrolls =
+        isEdit && (GetWindowLongW(control, GWL_STYLE) & scrollingEdit) ==
+                      scrollingEdit;
+    SetWindowTheme(control,
+                   (isEdit || isCombo) && !scrolls ? L"DarkMode_CFD"
+                                                   : L"DarkMode_Explorer",
+                   nullptr);
+}
+
+// A control opens its theme once and caches it, so a live switch needs each one
+// told again; WM_THEMECHANGED is what makes it reopen.
+BOOL CALLBACK ReadoptDarkModeTheme(HWND control, LPARAM) {
+    AdoptDarkModeTheme(control);
+    SendMessageW(control, WM_THEMECHANGED, 0, 0);
+    return TRUE;
+}
+
+int Scaled(int value) {
+    return MulDiv(value, g_shellDpi, USER_DEFAULT_SCREEN_DPI);
+}
+
 HWND MakeControl(const wchar_t *type, const wchar_t *text, DWORD style,
                  int x, int y, int width, int height) {
-    return CreateWindowExW(0, type, text, WS_CHILD | WS_VISIBLE | style, x, y,
-                           width, height, g_window, nullptr,
-                           GetModuleHandleW(nullptr), nullptr);
+    HWND control = CreateWindowExW(
+        0, type, text, WS_CHILD | WS_VISIBLE | style, Scaled(x), Scaled(y),
+        Scaled(width), Scaled(height), g_window, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    g_placements.push_back({control, x, y, width, height});
+    // A fresh control already carries the light theme; only dark is applied
+    // here, and a later flip goes through ApplyShellTheme's walk.
+    if (g_darkShell) {
+        AdoptDarkModeTheme(control);
+    }
+    return control;
+}
+
+void LayoutControls() {
+    for (const ControlPlacement &placement : g_placements) {
+        SetWindowPos(placement.control, nullptr, Scaled(placement.x),
+                     Scaled(placement.y), Scaled(placement.width),
+                     Scaled(placement.height),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+    }
+}
+
+void BuildFonts() {
+    DeleteObject(g_uiFont);
+    DeleteObject(g_monoFont);
+    DeleteObject(g_statusFont);
+    NONCLIENTMETRICSW metrics = {sizeof(metrics)};
+    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics),
+                               &metrics, 0, g_shellDpi);
+    g_uiFont = CreateFontIndirectW(&metrics.lfMessageFont);
+    EnumChildWindows(
+        g_window,
+        [](HWND child, LPARAM font) -> BOOL {
+            SendMessageW(child, WM_SETFONT, static_cast<WPARAM>(font), FALSE);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(g_uiFont));
+    // Monospace in the editor keeps space-separated tokens legible. The
+    // face carries no CJK, so Han characters fall back to the system UI
+    // face — which is full-width anyway, so they still line up.
+    LOGFONTW monoLogFont = metrics.lfMessageFont;
+    monoLogFont.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+    wcsncpy_s(monoLogFont.lfFaceName, L"Consolas", _TRUNCATE);
+    g_monoFont = CreateFontIndirectW(&monoLogFont);
+    SendMessageW(g_candidatesEdit, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(g_monoFont), FALSE);
+
+    // The status line sits a size below the rest of the chrome.
+    LOGFONTW statusLogFont = metrics.lfMessageFont;
+    statusLogFont.lfHeight = MulDiv(statusLogFont.lfHeight, 6, 7);
+    g_statusFont = CreateFontIndirectW(&statusLogFont);
+    SendMessageW(g_statusText, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(g_statusFont), FALSE);
 }
 
 void CreateControls(const wchar_t *initialCandidates) {
@@ -461,34 +605,60 @@ void CreateControls(const wchar_t *initialCandidates) {
     g_statusText = MakeControl(L"STATIC", L"No delegate callbacks yet", 0, 12,
                                266, 462, 15);
 
-    NONCLIENTMETRICSW metrics = {sizeof(metrics)};
-    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics,
-                          0);
-    g_uiFont = CreateFontIndirectW(&metrics.lfMessageFont);
-    EnumChildWindows(
-        g_window,
-        [](HWND child, LPARAM font) -> BOOL {
-            SendMessageW(child, WM_SETFONT, static_cast<WPARAM>(font), TRUE);
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(g_uiFont));
-    // Monospace in the editor keeps space-separated tokens legible. The
-    // face carries no CJK, so Han characters fall back to the system UI
-    // face — which is full-width anyway, so they still line up.
-    LOGFONTW monoLogFont = metrics.lfMessageFont;
-    monoLogFont.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
-    wcsncpy_s(monoLogFont.lfFaceName, L"Consolas", _TRUNCATE);
-    g_monoFont = CreateFontIndirectW(&monoLogFont);
-    SendMessageW(g_candidatesEdit, WM_SETFONT,
-                 reinterpret_cast<WPARAM>(g_monoFont), TRUE);
-
-    // The status line sits a size below the rest of the chrome.
-    LOGFONTW statusLogFont = metrics.lfMessageFont;
-    statusLogFont.lfHeight = MulDiv(statusLogFont.lfHeight, 6, 7);
-    g_statusFont = CreateFontIndirectW(&statusLogFont);
-    SendMessageW(g_statusText, WM_SETFONT,
-                 reinterpret_cast<WPARAM>(g_statusFont), TRUE);
+    BuildFonts();
     UpdateEditHint();
+}
+
+// Scripted runs pin the anchor, so there is nothing to follow.
+void ReanchorPanel() {
+    if (g_autoMode || g_renderId == 0) {
+        return;
+    }
+    RECT anchor = CurrentAnchor();
+    uint32_t renderId = g_renderId;
+    g_loop->Post(
+        [anchor, renderId]() { g_candidateWindow->ShowAt(renderId, anchor); });
+}
+
+COLORREF ToColorRef(const D2D1_COLOR_F &color) {
+    return RGB(static_cast<BYTE>(color.r * 255.0f + 0.5f),
+               static_cast<BYTE>(color.g * 255.0f + 0.5f),
+               static_cast<BYTE>(color.b * 255.0f + 0.5f));
+}
+
+void ResetBrush(HBRUSH &brush, COLORREF color) {
+    DeleteObject(brush);
+    brush = CreateSolidBrush(color);
+}
+
+// The shell's chrome does not follow the system theme on its own: GetSysColor
+// stays at its light values whatever the setting is, and the caption only
+// darkens when DWM is told to. Dark shades come from the panel's own tokens, so
+// that the two windows keep sitting at the same depth as those are retuned.
+void ApplyShellTheme() {
+    ThemeColors theme = ResolveTheme(ThemeMode::Auto);
+    g_darkShell = !theme.isLight;
+    g_shellBackground = theme.isLight ? GetSysColor(COLOR_BTNFACE)
+                                      : ToColorRef(theme.panelFill);
+    g_shellText = theme.isLight ? GetSysColor(COLOR_BTNTEXT)
+                                : ToColorRef(theme.textPrimary);
+    g_fieldBackground =
+        theme.isLight ? GetSysColor(COLOR_WINDOW) : RGB(0x3B, 0x3B, 0x3B);
+    ResetBrush(g_shellBrush, g_shellBackground);
+    ResetBrush(g_fieldBrush, g_fieldBackground);
+    SetClassLongPtrW(g_window, GCLP_HBRBACKGROUND,
+                     reinterpret_cast<LONG_PTR>(g_shellBrush));
+
+    BOOL useDarkCaption = g_darkShell;
+    DwmSetWindowAttribute(g_window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &useDarkCaption, sizeof(useDarkCaption));
+    if (g_refreshColorPolicy) {
+        g_refreshColorPolicy();
+    }
+    AdoptDarkModeTheme(g_window);
+    EnumChildWindows(g_window, ReadoptDarkModeTheme, 0);
+    RedrawWindow(g_window, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
@@ -517,13 +687,54 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
         }
         break;
     }
+    // The dark theme only reaches an edit control's frame; its fill still comes
+    // from here.
     case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX:
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = reinterpret_cast<HDC>(wparam);
         if (reinterpret_cast<HWND>(lparam) == g_labelsEdit &&
             !IsValidIndexLabels(WindowText(g_labelsEdit))) {
-            SetBkColor(reinterpret_cast<HDC>(wparam), RGB(255, 200, 200));
+            SetBkColor(dc, RGB(255, 200, 200));
             return reinterpret_cast<LRESULT>(g_invalidBrush);
         }
+        // The dark theme reaches an input control's frame but not its fill.
+        bool onForm = message == WM_CTLCOLORSTATIC;
+        SetTextColor(dc, g_shellText);
+        SetBkColor(dc, onForm ? g_shellBackground : g_fieldBackground);
+        return reinterpret_cast<LRESULT>(onForm ? g_shellBrush : g_fieldBrush);
+    }
+    // Per-Monitor V2 rescales the frame but not the client area, and it does
+    // not apply the suggested rect either -- both are the window's job.
+    case WM_DPICHANGED: {
+        g_shellDpi = HIWORD(wparam);
+        const RECT *suggested = reinterpret_cast<const RECT *>(lparam);
+        SetWindowPos(window, nullptr, suggested->left, suggested->top,
+                     suggested->right - suggested->left,
+                     suggested->bottom - suggested->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        LayoutControls();
+        BuildFonts();
+        RedrawWindow(window, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        // The panel resolves its scale from the anchor's monitor each render.
+        ReanchorPanel();
+        return 0;
+    }
+    // ImmersiveColorSet also fires for accent-only changes, and more than once
+    // per toggle; the shell uses no accent color, so only a light/dark flip is
+    // worth re-theming twenty controls for.
+    case WM_SETTINGCHANGE: {
+        if (lparam == 0 || wcscmp(reinterpret_cast<const wchar_t *>(lparam),
+                                  L"ImmersiveColorSet") != 0) {
+            break;
+        }
+        bool isDarkNow = !ResolveTheme(ThemeMode::Auto).isLight;
+        if (isDarkNow != g_darkShell) {
+            ApplyShellTheme();
+        }
         break;
+    }
     case WM_LBUTTONDOWN:
         // A click on the window background releases the text focus.
         SetFocus(window);
@@ -537,13 +748,7 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
         break;
     case WM_EXITSIZEMOVE:
         // The panel follows the window once the drag settles.
-        if (!g_autoMode && g_renderId > 0) {
-            RECT anchor = CurrentAnchor();
-            uint32_t renderId = g_renderId;
-            g_loop->Post([anchor, renderId]() {
-                g_candidateWindow->ShowAt(renderId, anchor);
-            });
-        }
+        ReanchorPanel();
         return 0;
     case c_StatusMessage: {
         auto *text = reinterpret_cast<std::wstring *>(lparam);
@@ -595,10 +800,19 @@ bool HandleGlobalKey(const MSG &message) {
     return false;
 }
 
+HICON LoadAppIcon(HINSTANCE instance, int widthMetric, int heightMetric) {
+    return static_cast<HICON>(
+        LoadImageW(instance, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+                   GetSystemMetrics(widthMetric),
+                   GetSystemMetrics(heightMetric), 0));
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
                     int showCommand) {
+    // Has to precede any window: controls theme themselves on creation.
+    EnableDarkModeSupport();
     // Returns the text right after the named switch, or nullptr; a
     // value-less flag reads as a presence check.
     auto argValue = [commandLine](const wchar_t *name) -> const wchar_t * {
@@ -619,29 +833,40 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
                                &g_autoAnchor.y) == 2;
     }
 
-    WNDCLASSW windowClass = {};
+    // Both sizes have to be set: without them the taskbar falls back to the
+    // executable's resource through LoadIcon, which only ever yields the small
+    // icon and then centers it in the larger button instead of scaling.
+    WNDCLASSEXW windowClass = {};
+    windowClass.cbSize = sizeof(windowClass);
     windowClass.lpfnWndProc = PreviewWindowProc;
     windowClass.hInstance = instance;
     windowClass.lpszClassName = c_WindowClass;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-    RegisterClassW(&windowClass);
+    windowClass.hIcon = LoadAppIcon(instance, SM_CXICON, SM_CYICON);
+    windowClass.hIconSm = LoadAppIcon(instance, SM_CXSMICON, SM_CYSMICON);
+    RegisterClassExW(&windowClass);
     g_invalidBrush = CreateSolidBrush(RGB(255, 200, 200));
 
     // Keep the window narrow enough that its drop shadow cannot reach the
     // scanners' capture region while it sits pinned at the corner.
-    RECT bounds = {0, 0, 486, 286};
-    AdjustWindowRectEx(&bounds, WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME, FALSE,
-                       0);
+    constexpr DWORD windowStyle =
+        WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX;
     // Scripted runs pin the control window to the corner so it can never
     // drift into a scanner's capture area.
     int windowX = g_autoMode ? 0 : CW_USEDEFAULT;
     int windowY = g_autoMode ? 0 : CW_USEDEFAULT;
-    g_window = CreateWindowExW(
-        0, c_WindowClass, L"CandidateWindow Preview",
-        (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX), windowX,
-        windowY, bounds.right - bounds.left, bounds.bottom - bounds.top,
-        nullptr, nullptr, instance, nullptr);
+    g_window = CreateWindowExW(0, c_WindowClass, L"CandidateWindow Preview",
+                              windowStyle, windowX, windowY, 0, 0, nullptr,
+                              nullptr, instance, nullptr);
+    // The DPI is only knowable once the window has landed on a monitor.
+    g_shellDpi = GetDpiForWindow(g_window);
+    RECT bounds = {0, 0, Scaled(486), Scaled(286)};
+    AdjustWindowRectExForDpi(&bounds, windowStyle, FALSE, 0, g_shellDpi);
+    SetWindowPos(g_window, nullptr, 0, 0, bounds.right - bounds.left,
+                 bounds.bottom - bounds.top,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    ApplyShellTheme();
 
     bool autoExpanded = false;
     // Interactive runs open on a fresh random set; scripted runs need the

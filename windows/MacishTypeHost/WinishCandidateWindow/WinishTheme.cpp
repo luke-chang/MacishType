@@ -76,6 +76,7 @@ ThemeColors ResolveTheme(ThemeMode mode) {
         FromRgb(0x000000, isLight ? 15.0f / 255.0f : 51.0f / 255.0f);
     colors.tooltipShadow =
         FromRgb(0x000000, WinishMetrics::c_TooltipShadowOpacity);
+    colors.isLight = isLight;
     return colors;
 }
 
