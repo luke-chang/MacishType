@@ -149,9 +149,16 @@
     <ClInclude Include="DisplayAttribute.h" />
     <ClInclude Include="Guids.h" />
     <ClInclude Include="PipeClient.h" />
+    <ClInclude Include="Resource.h" />
     <ClInclude Include="TextService.h" />
     <ClInclude Include="Trace.h" />
     <ClInclude Include="WebKeymap.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="MacishTypeTip.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Resources\ProfileIcon.ico" />
   </ItemGroup>
   <ItemGroup>
     <None Include="MacishTypeTip.def" />

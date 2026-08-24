@@ -1,0 +1,7 @@
+// Hand-written: the resource editor rewrites this file and drops the
+// include below. Keep the pragma on line 3 -- VS preserves UTF-8 only there.
+#pragma code_page(65001)
+
+#include "Resource.h"
+
+IDI_PROFILE ICON "Resources\\ProfileIcon.ico"

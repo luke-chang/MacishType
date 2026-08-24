@@ -8,6 +8,7 @@
 #include <string>
 
 #include "Guids.h"
+#include "Resource.h"
 #include "TextService.h"
 #include "Trace.h"
 
@@ -21,6 +22,8 @@ using MacishType::Windows::Trace;
 
 constexpr LANGID c_ProfileLangId = 0x0404; // zh-TW
 constexpr wchar_t c_ProfileDescription[] = L"MacishType";
+// A negative icon index selects a resource id rather than an ordinal.
+constexpr ULONG c_ProfileIconIndex = static_cast<ULONG>(-IDI_PROFILE);
 
 class ClassFactory : public IClassFactory {
 public:
@@ -128,10 +131,12 @@ HRESULT registerProfile() {
     if (FAILED(hr)) {
         return hr;
     }
+    std::wstring iconPath = modulePath();
     hr = profileMgr->RegisterProfile(
         c_TipClsid, c_ProfileLangId, c_ProfileGuid, c_ProfileDescription,
-        static_cast<ULONG>(wcslen(c_ProfileDescription)), nullptr, 0, 0,
-        nullptr, 0, TRUE, 0);
+        static_cast<ULONG>(wcslen(c_ProfileDescription)), iconPath.c_str(),
+        static_cast<ULONG>(iconPath.size()), c_ProfileIconIndex, nullptr, 0,
+        TRUE, 0);
     profileMgr->Release();
     return hr;
 }

@@ -5,3 +5,6 @@ build/
 .vs/
 *.vcxproj.user
 *.vcxproj.filters
+
+# Resource editor scratch file, regenerated whenever a .rc is opened.
+*.aps
