@@ -203,8 +203,15 @@ private:
                      bool autoPop);
     void FadeOutTooltip(TooltipState &tip);
     void HideTooltipNow(TooltipState &tip);
+    // Renders a tooltip at its current opacity; a failed present is
+    // device loss, so the tooltip hides rather than freeze on a stale
+    // frame (only Show() rebuilds its swap chain).
+    bool RenderTooltip(TooltipState &tip);
     // Drops both tooltips instantly and settles the shared timer.
     void DropTooltips();
+    // Repaints tooltips resting in Shown with freshly resolved colors;
+    // fading ones repaint themselves on the next 16ms tick.
+    void RepaintTooltips();
     void AdvanceTooltip(TooltipState &tip, ULONGLONG now);
     void TooltipTick(ULONGLONG now);
     void ReviewTooltipTimer();

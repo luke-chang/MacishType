@@ -531,6 +531,9 @@ void WinishPanel::Show(Snapshot snapshot) {
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     if (!Relayout(DpiForMonitor(monitor), info.rcWork)) {
+        // The failure released every swap chain: a tooltip left visible
+        // would sit frozen over a blank panel.
+        DropTooltips();
         return;
     }
     RECT panelRect = PositionPanel(_layout, info.rcWork);
@@ -1154,6 +1157,15 @@ void WinishPanel::HideTooltipNow(TooltipState &tip) {
     }
 }
 
+bool WinishPanel::RenderTooltip(TooltipState &tip) {
+    if (tip.flyout.Render(TooltipDevices(), ResolveTheme(_snapshot.themeMode),
+                          tip.opacity)) {
+        return true;
+    }
+    HideTooltipNow(tip);
+    return false;
+}
+
 void WinishPanel::DropTooltips() {
     HideTooltipNow(_selectionTip);
     HideTooltipNow(_hoverTip);
@@ -1161,13 +1173,26 @@ void WinishPanel::DropTooltips() {
     ReviewTooltipTimer();
 }
 
+void WinishPanel::RepaintTooltips() {
+    if (_d2dContext == nullptr) {
+        return;
+    }
+    if (_selectionTip.phase == TooltipPhase::Shown) {
+        RenderTooltip(_selectionTip);
+    }
+    if (_hoverTip.phase == TooltipPhase::Shown) {
+        RenderTooltip(_hoverTip);
+    }
+}
+
 void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
     if (tip.phase == TooltipPhase::FadeIn) {
         float t = static_cast<float>(now - tip.phaseStart) /
                   M::c_TooltipFadeMs;
         tip.opacity = std::min(1.0f, t);
-        tip.flyout.Render(TooltipDevices(), ResolveTheme(_snapshot.themeMode),
-                          tip.opacity);
+        if (!RenderTooltip(tip)) {
+            return;
+        }
         if (t >= 1.0f) {
             tip.phase = TooltipPhase::Shown;
             tip.phaseStart = now;
@@ -1187,9 +1212,7 @@ void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
         float t = static_cast<float>(now - tip.phaseStart) /
                   M::c_TooltipFadeMs;
         tip.opacity = std::max(0.0f, 1.0f - t);
-        tip.flyout.Render(TooltipDevices(), ResolveTheme(_snapshot.themeMode),
-                          tip.opacity);
-        if (t >= 1.0f) {
+        if (RenderTooltip(tip) && t >= 1.0f) {
             HideTooltipNow(tip);
         }
     }
@@ -1572,10 +1595,12 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
             wcscmp(reinterpret_cast<const wchar_t *>(lparam),
                    L"ImmersiveColorSet") == 0) {
             self->RenderFrame();
+            self->RepaintTooltips();
         }
         return 0;
     case WM_DWMCOLORIZATIONCOLORCHANGED:
         self->RenderFrame();
+        self->RepaintTooltips();
         return 0;
     default:
         return DefWindowProcW(window, message, wparam, lparam);
