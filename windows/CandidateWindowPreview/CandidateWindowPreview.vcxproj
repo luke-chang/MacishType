@@ -154,6 +154,7 @@
     <ClInclude Include="..\MacishTypeHost\CandidateWindow.h" />
     <ClInclude Include="..\MacishTypeHost\EventLoop.h" />
     <ClInclude Include="..\MacishTypeHost\InputEngine.h" />
+    <ClInclude Include="..\MacishTypeHost\ThemeMode.h" />
     <ClInclude Include="..\MacishTypeHost\UIThread.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishMetrics.h" />

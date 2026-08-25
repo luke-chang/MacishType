@@ -10,6 +10,7 @@
 #include "../Common/WebKeyEvent.h"
 #include "EventLoop.h"
 #include "InputEngine.h"
+#include "ThemeMode.h"
 #include "UIThread.h"
 
 namespace MacishType::Windows {
@@ -48,6 +49,10 @@ public:
     // with it) instead of floating topmost. Applies to views created
     // afterwards; set it before candidates first show.
     void SetOwnerWindow(HWND ownerWindow) { _ownerWindow = ownerWindow; }
+    // Forces the panel's light/dark resolution instead of following the
+    // system theme. Harness-only: not on CandidateWindowConfiguration,
+    // whose fields engine JS can set by name.
+    void SetThemeOverride(ThemeMode mode) { _themeOverride = mode; }
 
     // Replaces the model; the display waits until the TIP's measured
     // anchor arrives with the same renderId (ShowAt).
@@ -88,6 +93,7 @@ public:
     UIThread *Ui() const { return _uiThread; }
     CandidateWindowDelegate *Delegate() const { return _delegate; }
     HWND OwnerWindow() const { return _ownerWindow; }
+    ThemeMode ThemeOverride() const { return _themeOverride; }
     uint64_t Generation() const { return _generation; }
     const RECT &LastAnchor() const { return _lastAnchor; }
 
@@ -110,6 +116,7 @@ private:
     UIThread *_uiThread;
     CandidateWindowDelegate *_delegate = nullptr;
     HWND _ownerWindow = nullptr;
+    ThemeMode _themeOverride = ThemeMode::Auto;
     Style _style = Style::Winish;
     std::unique_ptr<CandidateWindowImpl> _impl;
     CandidateWindowConfiguration _configuration;

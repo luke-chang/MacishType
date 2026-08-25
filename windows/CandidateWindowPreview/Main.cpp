@@ -50,6 +50,11 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypePreview";
 // lParam owns a heap std::wstring posted from the loop thread.
 constexpr UINT c_StatusMessage = WM_APP + 1;
 constexpr UINT c_RevealMessage = WM_APP + 2;
+constexpr UINT c_ThemeMessage = WM_APP + 3;
+// Appearance rows and the --theme vocabulary; the index is the
+// ThemeMode enumerator value.
+constexpr const wchar_t *c_ThemeModeLabels[] = {L"Auto", L"Light",
+                                                L"Dark"};
 
 // Space-separated candidates; an optional annotation follows a `|`. The
 // scripted sets are fixed: the seven-character entry sets the panel width
@@ -64,6 +69,7 @@ HWND g_candidatesEdit = nullptr;
 HWND g_editHint = nullptr;
 HWND g_fontSizeCombo = nullptr;
 HWND g_pageSizeCombo = nullptr;
+HWND g_themeCombo = nullptr;
 HWND g_labelsEdit = nullptr;
 HWND g_promptEdit = nullptr;
 HWND g_expandableCheck = nullptr;
@@ -420,9 +426,14 @@ using SetPreferredAppModeProc = PreferredAppMode(WINAPI *)(PreferredAppMode);
 using AllowDarkModeForWindowProc = BOOL(WINAPI *)(HWND, BOOL);
 using RefreshImmersiveColorPolicyStateProc = void(WINAPI *)();
 
+SetPreferredAppModeProc g_setPreferredAppMode = nullptr;
 AllowDarkModeForWindowProc g_allowDarkModeForWindow = nullptr;
 RefreshImmersiveColorPolicyStateProc g_refreshColorPolicy = nullptr;
 bool g_darkShell = false;
+// Source of truth for the Appearance combo, never the reverse:
+// programmatic selection fires no CBN_SELCHANGE, and the shell resolves
+// its theme before the control exists.
+ThemeMode g_themeMode = ThemeMode::Auto;
 
 void EnableDarkModeSupport() {
     // Already resident: this file imports SetWindowTheme.
@@ -433,15 +444,15 @@ void EnableDarkModeSupport() {
     auto byOrdinal = [uxtheme](WORD ordinal) {
         return GetProcAddress(uxtheme, MAKEINTRESOURCEA(ordinal));
     };
-    auto setPreferredAppMode =
+    g_setPreferredAppMode =
         reinterpret_cast<SetPreferredAppModeProc>(byOrdinal(135));
     g_allowDarkModeForWindow =
         reinterpret_cast<AllowDarkModeForWindowProc>(byOrdinal(133));
     g_refreshColorPolicy =
         reinterpret_cast<RefreshImmersiveColorPolicyStateProc>(byOrdinal(104));
-    if (setPreferredAppMode) {
+    if (g_setPreferredAppMode) {
         // AllowDark follows the system, so a later flip needs only a refresh.
-        setPreferredAppMode(PreferredAppMode::AllowDark);
+        g_setPreferredAppMode(PreferredAppMode::AllowDark);
     }
 }
 
@@ -482,6 +493,12 @@ BOOL CALLBACK ReadoptDarkModeTheme(HWND control, LPARAM) {
 
 int Scaled(int value) {
     return MulDiv(value, g_shellDpi, USER_DEFAULT_SCREEN_DPI);
+}
+
+ThemeMode ThemeModeAt(LRESULT index) {
+    bool valid = index >= 0 &&
+                 index < static_cast<LRESULT>(ARRAYSIZE(c_ThemeModeLabels));
+    return valid ? static_cast<ThemeMode>(index) : ThemeMode::Auto;
 }
 
 HWND MakeControl(const wchar_t *type, const wchar_t *text, DWORD style,
@@ -543,8 +560,6 @@ void BuildFonts() {
 
 void CreateControls(const wchar_t *initialCandidates) {
     MakeControl(L"STATIC", L"Candidates:", 0, 12, 10, 292, 16);
-    // The editor's bottom edge lines up with the last control in the
-    // right-hand column.
     g_candidatesEdit = MakeControl(
         L"EDIT", initialCandidates,
         WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, 12, 30, 292,
@@ -559,9 +574,19 @@ void CreateControls(const wchar_t *initialCandidates) {
     MakeControl(L"STATIC", L"• Format: text|annotation (annotation optional)",
                 0, 12, 241, 292, 16);
 
-    MakeControl(L"STATIC", L"Font size:", 0, 314, 30, 82, 16);
+    MakeControl(L"STATIC", L"Appearance:", 0, 314, 30, 82, 16);
+    g_themeCombo = MakeControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST, 400, 26,
+                               74, 90);
+    for (const wchar_t *label : c_ThemeModeLabels) {
+        SendMessageW(g_themeCombo, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(label));
+    }
+    SendMessageW(g_themeCombo, CB_SETCURSEL,
+                 static_cast<WPARAM>(g_themeMode), 0);
+
+    MakeControl(L"STATIC", L"Font size:", 0, 314, 62, 82, 16);
     g_fontSizeCombo = MakeControl(L"COMBOBOX", L"",
-                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 26, 74,
+                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 58, 74,
                                   140);
     for (const wchar_t *size : {L"14", L"16", L"18", L"20"}) {
         SendMessageW(g_fontSizeCombo, CB_ADDSTRING, 0,
@@ -569,9 +594,9 @@ void CreateControls(const wchar_t *initialCandidates) {
     }
     SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 0, 0);
 
-    MakeControl(L"STATIC", L"Page size:", 0, 314, 62, 82, 16);
+    MakeControl(L"STATIC", L"Page size:", 0, 314, 94, 82, 16);
     g_pageSizeCombo = MakeControl(L"COMBOBOX", L"",
-                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 58, 74,
+                                  CBS_DROPDOWNLIST | WS_VSCROLL, 400, 90, 74,
                                   220);
     for (int size = 1; size <= 11; size++) {
         SendMessageW(g_pageSizeCombo, CB_ADDSTRING, 0,
@@ -580,23 +605,20 @@ void CreateControls(const wchar_t *initialCandidates) {
     }
     SendMessageW(g_pageSizeCombo, CB_SETCURSEL, 8, 0);
 
-    MakeControl(L"STATIC", L"Index labels:", 0, 314, 94, 82, 16);
-    g_labelsEdit = MakeControl(L"EDIT", L"123456789", WS_BORDER, 400, 90, 74,
-                               22);
+    MakeControl(L"STATIC", L"Index labels:", 0, 314, 126, 82, 16);
+    g_labelsEdit = MakeControl(L"EDIT", L"123456789", WS_BORDER, 400, 122,
+                               74, 22);
 
     g_expandableCheck = MakeControl(L"BUTTON", L"Expandable",
-                                    BS_AUTOCHECKBOX, 314, 120, 140, 20);
+                                    BS_AUTOCHECKBOX, 314, 152, 140, 20);
     SendMessageW(g_expandableCheck, BM_SETCHECK, BST_CHECKED, 0);
 
     g_suspendCheck = MakeControl(L"BUTTON", L"Suspend highlight",
-                                 BS_AUTOCHECKBOX, 314, 144, 140, 20);
+                                 BS_AUTOCHECKBOX, 314, 176, 140, 20);
 
-    MakeControl(L"STATIC", L"Prompt:", 0, 314, 172, 160, 16);
+    MakeControl(L"STATIC", L"Prompt:", 0, 314, 204, 160, 16);
     g_promptEdit = MakeControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 314,
-                               190, 160, 22);
-
-    MakeControl(L"STATIC", L"Light/dark follows the system theme.", 0, 314,
-                220, 160, 32);
+                               222, 160, 22);
 
     // An etched rule turns the trailing line into a status bar instead of
     // stray blank space. It must precede the status control: the scripts
@@ -636,7 +658,7 @@ void ResetBrush(HBRUSH &brush, COLORREF color) {
 // darkens when DWM is told to. Dark shades come from the panel's own tokens, so
 // that the two windows keep sitting at the same depth as those are retuned.
 void ApplyShellTheme() {
-    ThemeColors theme = ResolveTheme(ThemeMode::Auto);
+    ThemeColors theme = ResolveTheme(g_themeMode);
     g_darkShell = !theme.isLight;
     g_shellBackground = theme.isLight ? GetSysColor(COLOR_BTNFACE)
                                       : ToColorRef(theme.panelFill);
@@ -652,6 +674,17 @@ void ApplyShellTheme() {
     BOOL useDarkCaption = g_darkShell;
     DwmSetWindowAttribute(g_window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &useDarkCaption, sizeof(useDarkCaption));
+    if (g_setPreferredAppMode) {
+        // AllowDark follows the system, so a forced mode has to pin the
+        // policy too: uxtheme-painted parts (the editor's scroll bar)
+        // resolve against it rather than against our brushes.
+        PreferredAppMode appMode = PreferredAppMode::AllowDark;
+        if (g_themeMode != ThemeMode::Auto) {
+            appMode = g_darkShell ? PreferredAppMode::ForceDark
+                                  : PreferredAppMode::ForceLight;
+        }
+        g_setPreferredAppMode(appMode);
+    }
     if (g_refreshColorPolicy) {
         g_refreshColorPolicy();
     }
@@ -676,6 +709,22 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
             return 0;
         case CBN_SELCHANGE:
         case BN_CLICKED:
+            if (control == g_themeCombo) {
+                g_themeMode = ThemeModeAt(
+                    SendMessageW(g_themeCombo, CB_GETCURSEL, 0, 0));
+                // Posted, not called: CBN_SELCHANGE arrives while the
+                // dropdown is still up, and re-theming would re-enter it.
+                PostMessageW(g_window, c_ThemeMessage, 0, 0);
+                // Same queue as ReanchorPanel's ShowAt, so the override
+                // lands before the re-show reads it.
+                g_loop->Post([mode = g_themeMode]() {
+                    g_candidateWindow->SetThemeOverride(mode);
+                });
+                // Same-generation re-show: the panel recolors without
+                // resetting expansion, page, or selection.
+                ReanchorPanel();
+                return 0;
+            }
             ApplyAll();
             return 0;
         case EN_SETFOCUS:
@@ -729,7 +778,9 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
                                   L"ImmersiveColorSet") != 0) {
             break;
         }
-        bool isDarkNow = !ResolveTheme(ThemeMode::Auto).isLight;
+        // Resolved through the chosen mode: a forced light/dark compares
+        // equal to what is already applied, so a system flip is ignored.
+        bool isDarkNow = !ResolveTheme(g_themeMode).isLight;
         if (isDarkNow != g_darkShell) {
             ApplyShellTheme();
         }
@@ -759,6 +810,9 @@ LRESULT CALLBACK PreviewWindowProc(HWND window, UINT message, WPARAM wparam,
     }
     case c_RevealMessage:
         SendMessageW(g_suspendCheck, BM_SETCHECK, BST_UNCHECKED, 0);
+        return 0;
+    case c_ThemeMessage:
+        ApplyShellTheme();
         return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -831,6 +885,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     if (const wchar_t *anchor = argValue(L"--auto ")) {
         g_autoMode = swscanf_s(anchor, L"%ld,%ld", &g_autoAnchor.x,
                                &g_autoAnchor.y) == 2;
+    }
+    // Parsed before the window exists: ApplyShellTheme reads the mode
+    // when it themes the frame, ahead of any control.
+    if (const wchar_t *theme = argValue(L"--theme ")) {
+        std::wstring token = argToken(theme);
+        for (size_t index = 0; index < ARRAYSIZE(c_ThemeModeLabels); index++) {
+            if (_wcsicmp(token.c_str(), c_ThemeModeLabels[index]) == 0) {
+                g_themeMode = static_cast<ThemeMode>(index);
+                break;
+            }
+        }
     }
 
     // Both sizes have to be set: without them the taskbar falls back to the
@@ -916,6 +981,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     // The panel rides the preview window's z-order instead of floating
     // topmost over other apps.
     g_candidateWindow->SetOwnerWindow(g_window);
+    g_candidateWindow->SetThemeOverride(g_themeMode);
     if (!uiLanguage.empty()) {
         // String lookup is per-thread; the panel loads on the UI thread.
         g_uiThread->Post([list = uiLanguage + L'\0']() {

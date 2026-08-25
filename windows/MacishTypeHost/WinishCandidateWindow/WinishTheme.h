@@ -2,13 +2,9 @@
 
 #include <d2d1_1.h>
 
-namespace MacishType::Windows {
+#include "../ThemeMode.h"
 
-enum class ThemeMode {
-    Auto, // follow AppsUseLightTheme
-    Light,
-    Dark,
-};
+namespace MacishType::Windows {
 
 // Fluent token values resolved against the current system theme and accent
 // palette. Subtle fills are stored pre-composited over the opaque panel

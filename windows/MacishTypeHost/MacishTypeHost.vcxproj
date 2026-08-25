@@ -165,6 +165,7 @@
     <ClInclude Include="Log.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="ThemeMode.h" />
     <ClInclude Include="UIThread.h" />
     <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="WinishCandidateWindow\WinishMetrics.h" />

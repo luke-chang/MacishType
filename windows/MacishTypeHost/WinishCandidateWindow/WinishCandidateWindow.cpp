@@ -155,6 +155,7 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.expandEnabled = CanToggleExpanded();
     snapshot.anchor = owner->LastAnchor();
     snapshot.generation = owner->Generation();
+    snapshot.themeMode = owner->ThemeOverride();
     snapshot.fontSize = config.fontSize;
     snapshot.prompt = Widen(config.prompt);
     WinishPanel *view = _view;
