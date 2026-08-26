@@ -122,6 +122,25 @@ void unregisterComServer() {
     RegDeleteTreeW(HKEY_LOCAL_MACHINE, keyPath.c_str());
 }
 
+// The COM server is registered once per registry view, but the language
+// profile is a single node both views share, and RegisterProfile stamps it
+// with the calling module's path. The 32-bit copy on a 64-bit system would
+// therefore only overwrite the native copy's values with its own; it leaves
+// the profile alone and registers just the COM server. Every other case
+// registers, a 32-bit system included, where this is the only copy there
+// is -- a redundant write costs less than no profile at all. The test is on
+// the process because a 32-bit DLL can only be loaded by the 32-bit
+// regsvr32, which is the one running under WOW64.
+bool isWowCopy() {
+    USHORT process = IMAGE_FILE_MACHINE_UNKNOWN;
+    USHORT native = IMAGE_FILE_MACHINE_UNKNOWN;
+    if (!IsWow64Process2(GetCurrentProcess(), &process, &native)) {
+        return false;
+    }
+    return process == IMAGE_FILE_MACHINE_I386 &&
+           native != IMAGE_FILE_MACHINE_I386;
+}
+
 HRESULT registerProfile() {
     ITfInputProcessorProfileMgr *profileMgr = nullptr;
     HRESULT hr = CoCreateInstance(
@@ -210,14 +229,16 @@ STDAPI DllCanUnloadNow() { return g_moduleRefCount == 0 ? S_OK : S_FALSE; }
 STDAPI DllUnregisterServer();
 
 STDAPI DllRegisterServer() {
+    const bool wowCopy = isWowCopy();
     HRESULT hr = registerComServer();
-    if (SUCCEEDED(hr)) {
+    if (SUCCEEDED(hr) && !wowCopy) {
         hr = registerProfile();
     }
     if (SUCCEEDED(hr)) {
         hr = registerCategories(true);
     }
-    Trace(L"DllRegisterServer hr=0x%08x", hr);
+    Trace(L"DllRegisterServer hr=0x%08x%s", hr,
+          wowCopy ? L" (profile left to the native copy)" : L"");
     if (FAILED(hr)) {
         DllUnregisterServer();
     }
@@ -226,7 +247,10 @@ STDAPI DllRegisterServer() {
 
 STDAPI DllUnregisterServer() {
     registerCategories(false);
-    unregisterProfile();
+    // The shared profile is the native copy's in both directions.
+    if (!isWowCopy()) {
+        unregisterProfile();
+    }
     unregisterComServer();
     Trace(L"DllUnregisterServer done");
     return S_OK;

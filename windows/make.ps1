@@ -22,7 +22,8 @@
 # '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
 #
 # The TIP is loaded into whatever app has the input focus, so on Arm64 it
-# is built as Arm64X to also serve apps running under x64 emulation.
+# is built as Arm64X to also serve apps running under x64 emulation, and
+# every build also produces the x86 copy that 32-bit applications load.
 #
 # The service dir is %LOCALAPPDATA%\MacishType\bin: `build` never touches
 # it, so a rebuild cannot swap the TIP out from under running apps, and
@@ -35,7 +36,7 @@ param(
                  "dev-uninstall", "install", "restart", "run-host",
                  "preview", "log", "log-host", "clean")]
     [string]$Target = "help",
-    [ValidateSet("x64", "ARM64", "x86")]
+    [ValidateSet("x64", "ARM64")]
     [string]$Platform
 )
 
@@ -49,20 +50,23 @@ $hostArch = (Get-ItemProperty $sysEnv).PROCESSOR_ARCHITECTURE
 if (-not $Platform) {
     $Platform = if ($hostArch -eq "ARM64") { "ARM64" } else { "x64" }
 }
-# The solution calls the 32-bit platform x86, the projects call it Win32;
-# the project name is what a direct .vcxproj build and the build tree use.
-$projPlatform = if ($Platform -eq "x86") { "Win32" } else { $Platform }
-$outDir = Join-Path $windowsRoot "build\$projPlatform\Debug"
+$outDir = Join-Path $windowsRoot "build\$Platform\Debug"
 # The Arm64X TIP lands under the Arm64EC configuration it is linked
 # from; everything else comes from the plain platform directory.
 $tipOutDir = $outDir
 if ($Platform -eq "ARM64") {
     $tipOutDir = Join-Path $windowsRoot "build\ARM64EC\Debug"
 }
+# The TIP project chains an x86 copy off every native build, because
+# 32-bit applications cannot load the native one.
+$x86TipOutDir = Join-Path $windowsRoot "build\Win32\Debug"
 $dataDir = Join-Path $env:LOCALAPPDATA "MacishType"
 $binDir = Join-Path $dataDir "bin"
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
+$installedTipX86 = Join-Path $binDir "MacishTypeTip.x86.dll"
 $installedHost = Join-Path $binDir "MacishTypeHost.exe"
+$nativeRegsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
+$wowRegsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
 
 # Usage strings adapt to how the script was started: through a `make`
 # wrapper function in the user's profile, or directly.
@@ -92,9 +96,8 @@ function Invoke-Build([string]$configuration = "Debug",
     # in Bin picks x86-hosted ones, and switching rebuilds everything.
     $msbuildDir = if ($hostArch -eq "ARM64") { "arm64" } else { "amd64" }
     $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\$msbuildDir\MSBuild.exe"
-    $target = if ($project -eq "MacishType.slnx") { $Platform } else { $projPlatform }
     & $msbuild (Join-Path $windowsRoot $project) /m /v:m /nologo `
-        /p:Configuration=$configuration /p:Platform=$target
+        /p:Configuration=$configuration /p:Platform=$Platform
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 }
 
@@ -110,8 +113,14 @@ function Update-InstalledBinaries {
         ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
     $stamp = Get-Date -Format "HHmmss"
     $updated = @()
-    foreach ($name in "MacishTypeTip.dll", "MacishTypeHost.exe") {
-        $from = if ($name -eq "MacishTypeTip.dll") { $tipOutDir } else { $outDir }
+    $payload = @(
+        @{ Name = "MacishTypeTip.dll";     From = $tipOutDir },
+        @{ Name = "MacishTypeTip.x86.dll"; From = $x86TipOutDir },
+        @{ Name = "MacishTypeHost.exe";    From = $outDir }
+    )
+    foreach ($item in $payload) {
+        $name = $item.Name
+        $from = $item.From
         $source = Join-Path $from $name
         $installed = Join-Path $binDir $name
         if ((Test-Path $installed) -and
@@ -138,10 +147,14 @@ function Invoke-Elevated([string]$command) {
     if ($process.ExitCode -ne 0) { throw "elevated step failed ($($process.ExitCode))" }
 }
 
-# CLSID mirrors c_TipClsid in MacishTypeTip\Guids.h.
+# CLSID mirrors c_TipClsid in MacishTypeTip\Guids.h. Both copies register
+# under it, each into the registry view processes of its bitness see.
 function Test-TipRegistered {
-    $inprocKey = "HKLM:\SOFTWARE\Classes\CLSID\{197ce696-e657-45ad-98fb-6c1467eaa92d}\InprocServer32"
-    return (Get-ItemProperty $inprocKey -ErrorAction SilentlyContinue).'(default)' -eq $installedTip
+    $clsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
+    $native = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
+    $wow = "HKLM:\SOFTWARE\Classes\Wow6432Node\CLSID\$clsid\InprocServer32"
+    return ((Get-ItemProperty $native -ErrorAction SilentlyContinue).'(default)' -eq $installedTip) -and
+           ((Get-ItemProperty $wow -ErrorAction SilentlyContinue).'(default)' -eq $installedTipX86)
 }
 
 # True when the TIP is registered against the service dir and the
@@ -154,14 +167,42 @@ function Test-TipInstalled {
     return [bool]($rules | Where-Object { $_.IdentityReference.Value -eq "S-1-15-2-1" })
 }
 
+# A string literal for an elevated command: a path in single quotes, any
+# quote of its own written twice.
+function Format-Literal([string]$text) {
+    return "'" + $text.Replace("'", "''") + "'"
+}
+
+# regsvr32 is a GUI-subsystem process, so calling it plainly neither waits
+# for it nor yields an exit code, and the elevated shell reaching its own
+# exit first cancels the launch. Wait on each one instead. Start-Process
+# joins its arguments with spaces as they are, so the path goes in quoted.
+function Regsvr32Statement([string]$exe, [string]$dll, [string]$flags) {
+    $quoted = '"' + $dll + '"'
+    return "`$p = Start-Process -Wait -PassThru $(Format-Literal $exe) " +
+           "-ArgumentList $flags,$(Format-Literal $quoted); " +
+           "if (`$p.ExitCode -ne 0) { exit `$p.ExitCode }"
+}
+
+# A CLSID has one entry per registry view, so the 32-bit copy has to go
+# through the 32-bit regsvr32. Both run under a single elevation.
+function Get-TipRegistrations([string]$flags) {
+    $statements = @(Regsvr32Statement $nativeRegsvr $installedTip $flags)
+    if (Test-Path $installedTipX86) {
+        $statements += Regsvr32Statement $wowRegsvr $installedTipX86 $flags
+    }
+    return ($statements -join "; ") + "; exit 0"
+}
+
 function Install-Tip {
     Invoke-Elevated ("icacls '$binDir' /grant '*S-1-15-2-1:(OI)(CI)(RX)' | Out-Null; " +
-                     "regsvr32 /s '$installedTip'; exit `$LASTEXITCODE")
+                     (Get-TipRegistrations "'/s'"))
     Write-Host "registered $installedTip"
+    if (Test-Path $installedTipX86) { Write-Host "registered $installedTipX86" }
 }
 
 function Uninstall-Tip {
-    Invoke-Elevated "regsvr32 /s /u '$installedTip'; exit `$LASTEXITCODE"
+    Invoke-Elevated (Get-TipRegistrations "'/s','/u'")
     Stop-HostProcess
 }
 
@@ -200,7 +241,7 @@ switch ($Target) {
         if (Test-TipInstalled) { Write-Host "TIP already registered; skipping dev-install" }
         else { Install-Tip }
         Restart-HostProcess
-        if ($updated -contains "MacishTypeTip.dll") {
+        if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
             Write-Host "reopen test apps to pick up the new TIP DLL"
         }
     }
