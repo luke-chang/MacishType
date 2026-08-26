@@ -335,11 +335,10 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     }
 
     layout.panelWidth = chromeWidth + columnsWidth;
+    float chromeHeight = 2.0f * (M::c_BorderThickness + M::c_ListPadding) +
+                         M::c_BorderThickness + M::c_FooterHeight;
     layout.panelHeight =
-        (2.0f * (M::c_BorderThickness + M::c_ListPadding) +
-         M::c_BorderThickness + M::c_FooterHeight) *
-            scale +
-        layout.promptHeight +
+        chromeHeight * scale + layout.promptHeight +
         static_cast<float>(layout.rowSlots) * layout.rowHeight;
 
     layout.listTop = chromeEdge + layout.promptHeight;
@@ -357,12 +356,20 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
 
     layout.panelOrigin = {M::c_ShadowMarginLeft * scale,
                           M::c_ShadowMarginTop * scale};
+    // The window reserves the full-page height (prompt included) so
+    // candidate-count and prompt changes never resize it; RenderAligned
+    // places the panel inside and ApplyRegion clips the reserve away.
+    float maxPanelHeight =
+        (chromeHeight + M::c_PromptHeight) * scale +
+        static_cast<float>(std::max(_snapshot.rowSlotsMax,
+                                    layout.rowSlots)) *
+            layout.rowHeight;
     layout.windowSize = {
         static_cast<LONG>(layout.panelWidth +
                           (M::c_ShadowMarginLeft + M::c_ShadowMarginRight) *
                               scale +
                           0.5f),
-        static_cast<LONG>(layout.panelHeight +
+        static_cast<LONG>(maxPanelHeight +
                           (M::c_ShadowMarginTop + M::c_ShadowMarginBottom) *
                               scale +
                           0.5f)};
@@ -372,51 +379,62 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
 // Hug the caret (zero gap), flip above when below does not fit, fall back
 // beside the composition when neither fits (left first), and keep the
 // visible frame c_WorkAreaPadding from every work-area edge. All physical
-// pixels.
-RECT WinishPanel::PositionPanel(const Layout &layout,
-                                const RECT &workArea) const {
+// pixels. A pinned bottom edge is computed directly from the anchor or
+// work area, never via the panel height, so it cannot drift as
+// candidates change.
+WinishPanel::Placement
+WinishPanel::PositionPanel(const Layout &layout,
+                           const RECT &workArea) const {
     float scale = layout.scale;
     float pad = M::c_WorkAreaPadding * scale;
     float width = layout.panelWidth;
     float height = layout.panelHeight;
     const RECT &anchor = _snapshot.anchor;
 
-    float left = static_cast<float>(anchor.left);
-    float top = static_cast<float>(anchor.bottom) + M::c_CaretGapY * scale;
+    Placement placement;
+    placement.left = static_cast<float>(anchor.left);
+    placement.top =
+        static_cast<float>(anchor.bottom) + M::c_CaretGapY * scale;
 
-    if (top + height > static_cast<float>(workArea.bottom) - pad) {
-        float flippedTop = static_cast<float>(anchor.top) -
-                           M::c_CaretGapY * scale - height;
-        if (flippedTop >= static_cast<float>(workArea.top) + pad) {
-            top = flippedTop;
+    if (placement.top + height >
+        static_cast<float>(workArea.bottom) - pad) {
+        float flippedBottom =
+            static_cast<float>(anchor.top) - M::c_CaretGapY * scale;
+        if (flippedBottom - height >=
+            static_cast<float>(workArea.top) + pad) {
+            placement.bottomAnchored = true;
+            placement.bottom = flippedBottom;
         } else {
             float sideLeft = static_cast<float>(anchor.left) -
                              M::c_CaretGapX * scale - width;
             if (sideLeft >= static_cast<float>(workArea.left) + pad) {
-                left = sideLeft;
+                placement.left = sideLeft;
             } else {
-                left = static_cast<float>(anchor.right) +
-                       M::c_CaretGapX * scale;
+                placement.left = static_cast<float>(anchor.right) +
+                                 M::c_CaretGapX * scale;
             }
-            top = std::clamp(static_cast<float>(anchor.top),
-                             static_cast<float>(workArea.top) + pad,
-                             std::max(static_cast<float>(workArea.top) + pad,
-                                      static_cast<float>(workArea.bottom) -
-                                          pad - height));
+            float topLimit = static_cast<float>(workArea.top) + pad;
+            float bottomLimit =
+                static_cast<float>(workArea.bottom) - pad - height;
+            if (bottomLimit >= topLimit &&
+                static_cast<float>(anchor.top) > bottomLimit) {
+                placement.bottomAnchored = true;
+                placement.bottom =
+                    static_cast<float>(workArea.bottom) - pad;
+            } else {
+                placement.top =
+                    std::clamp(static_cast<float>(anchor.top), topLimit,
+                               std::max(topLimit, bottomLimit));
+            }
         }
     }
 
-    left = std::clamp(left, static_cast<float>(workArea.left) + pad,
-                      std::max(static_cast<float>(workArea.left) + pad,
-                               static_cast<float>(workArea.right) - pad -
-                                   width));
-
-    RECT panel;
-    panel.left = static_cast<LONG>(left + 0.5f);
-    panel.top = static_cast<LONG>(top + 0.5f);
-    panel.right = panel.left + static_cast<LONG>(width + 0.5f);
-    panel.bottom = panel.top + static_cast<LONG>(height + 0.5f);
-    return panel;
+    placement.left =
+        std::clamp(placement.left, static_cast<float>(workArea.left) + pad,
+                   std::max(static_cast<float>(workArea.left) + pad,
+                            static_cast<float>(workArea.right) - pad -
+                                width));
+    return placement;
 }
 
 bool WinishPanel::EnsureSwapChain(SIZE size) {
@@ -469,7 +487,61 @@ bool WinishPanel::Relayout(UINT dpi, const RECT &workArea) {
         return false;
     }
     _layout = ComputeLayout(dpi, workArea);
-    return EnsureSwapChain(_layout.windowSize) && RenderFrame();
+    return true;
+}
+
+bool WinishPanel::RenderAligned() {
+    _layout.panelOrigin.y =
+        _bottomAnchored
+            ? static_cast<float>(_layout.windowSize.cy) -
+                  M::c_ShadowMarginBottom * _layout.scale -
+                  _layout.panelHeight
+            : M::c_ShadowMarginTop * _layout.scale;
+    if (!EnsureSwapChain(_layout.windowSize) || !RenderFrame()) {
+        return false;
+    }
+    ApplyRegion();
+    return true;
+}
+
+POINT WinishPanel::WindowOriginFor(const Placement &placement) const {
+    float scale = _layout.scale;
+    LONG left = static_cast<LONG>(placement.left -
+                                  M::c_ShadowMarginLeft * scale + 0.5f);
+    LONG top =
+        placement.bottomAnchored
+            ? static_cast<LONG>(placement.bottom +
+                                M::c_ShadowMarginBottom * scale + 0.5f) -
+                  _layout.windowSize.cy
+            : static_cast<LONG>(placement.top -
+                                M::c_ShadowMarginTop * scale + 0.5f);
+    return {left, top};
+}
+
+void WinishPanel::ApplyRegion() {
+    float scale = _layout.scale;
+    RECT region = {0,
+                   static_cast<LONG>(_layout.panelOrigin.y -
+                                     M::c_ShadowMarginTop * scale + 0.5f),
+                   _layout.windowSize.cx,
+                   static_cast<LONG>(_layout.panelOrigin.y +
+                                     _layout.panelHeight +
+                                     M::c_ShadowMarginBottom * scale +
+                                     0.5f)};
+    if (EqualRect(&region, &_lastRegion)) {
+        return;
+    }
+    HRGN handle =
+        CreateRectRgn(region.left, region.top, region.right, region.bottom);
+    if (handle == nullptr) {
+        return;
+    }
+    // Ownership passes to the window only on success.
+    if (SetWindowRgn(_window, handle, TRUE) == 0) {
+        DeleteObject(handle);
+        return;
+    }
+    _lastRegion = region;
 }
 
 void WinishPanel::Show(Snapshot snapshot) {
@@ -536,15 +608,28 @@ void WinishPanel::Show(Snapshot snapshot) {
         DropTooltips();
         return;
     }
-    RECT panelRect = PositionPanel(_layout, info.rcWork);
+    Placement placement = PositionPanel(_layout, info.rcWork);
+    _bottomAnchored = placement.bottomAnchored;
+    if (!RenderAligned()) {
+        DropTooltips();
+        return;
+    }
 
+    // The present lands before any window motion, and the window moves
+    // only when its rect truly changed (an unchanged rect still
+    // reasserts the z-order).
+    POINT windowOrigin = WindowOriginFor(placement);
+    RECT current = {};
+    GetWindowRect(_window, &current);
+    bool unchanged = current.left == windowOrigin.x &&
+                     current.top == windowOrigin.y &&
+                     current.right - current.left == _layout.windowSize.cx &&
+                     current.bottom - current.top == _layout.windowSize.cy;
     SetWindowPos(_window, _ownerWindow != nullptr ? HWND_TOP : HWND_TOPMOST,
-                 panelRect.left -
-                     static_cast<int>(_layout.panelOrigin.x + 0.5f),
-                 panelRect.top -
-                     static_cast<int>(_layout.panelOrigin.y + 0.5f),
-                 _layout.windowSize.cx, _layout.windowSize.cy,
-                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                 windowOrigin.x, windowOrigin.y, _layout.windowSize.cx,
+                 _layout.windowSize.cy,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW |
+                     (unchanged ? SWP_NOMOVE | SWP_NOSIZE : 0));
 
     // Tooltips: a new candidate set (or a layout toggle) drops both
     // instantly; within one set a fresh snapshot cancels the pending
@@ -1009,6 +1094,20 @@ D2D1_POINT_2F WinishPanel::PanelLocal(POINT client) const {
             static_cast<float>(client.y) - _layout.panelOrigin.y};
 }
 
+RECT WinishPanel::VisiblePanelRect() const {
+    RECT windowRect = {};
+    GetWindowRect(_window, &windowRect);
+    RECT panel;
+    panel.left = windowRect.left +
+                 static_cast<LONG>(_layout.panelOrigin.x + 0.5f);
+    panel.top = windowRect.top +
+                static_cast<LONG>(_layout.panelOrigin.y + 0.5f);
+    panel.right = panel.left + static_cast<LONG>(_layout.panelWidth + 0.5f);
+    panel.bottom =
+        panel.top + static_cast<LONG>(_layout.panelHeight + 0.5f);
+    return panel;
+}
+
 D2D1_RECT_F WinishPanel::CellBox(int column, int row) const {
     float inset = M::c_RowInset * _layout.scale;
     float columnLeft = _layout.columnLeft[column];
@@ -1318,19 +1417,16 @@ std::wstring WinishPanel::HoverTooltipText(PanelCell cell,
 // the work area.
 POINT WinishPanel::SelectionTooltipTopLeft(int column, int row,
                                            float width) const {
-    RECT windowRect = {};
-    GetWindowRect(_window, &windowRect);
+    RECT visible = VisiblePanelRect();
     float scale = _layout.scale;
-    float panelX = static_cast<float>(windowRect.left) +
-                   _layout.panelOrigin.x;
-    float panelY = static_cast<float>(windowRect.top) +
-                   _layout.panelOrigin.y;
+    float panelX = static_cast<float>(visible.left);
+    float panelY = static_cast<float>(visible.top);
     float x = panelX + _layout.columnLeft[column] +
               (_layout.columnWidth[column] - width) / 2.0f;
     float cellTop = panelY + _layout.listTop +
                     static_cast<float>(row) * _layout.rowHeight;
     float height = M::c_TooltipHeight * scale;
-    HMONITOR monitor = MonitorFromWindow(_window, MONITOR_DEFAULTTONEAREST);
+    HMONITOR monitor = MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float y = cellTop + M::c_RowInset * scale - height;
@@ -1352,7 +1448,7 @@ POINT WinishPanel::HoverCellTooltipTopLeft(float width) const {
     float scale = _layout.scale;
     float height = M::c_TooltipHeight * scale;
     float gap = M::c_TooltipCursorGapY * scale;
-    HMONITOR monitor = MonitorFromWindow(_window, MONITOR_DEFAULTTONEAREST);
+    HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float x = static_cast<float>(cursor.x);
@@ -1367,18 +1463,15 @@ POINT WinishPanel::HoverCellTooltipTopLeft(float width) const {
 }
 
 POINT WinishPanel::ButtonTooltipTopLeft(int button, float width) const {
-    RECT windowRect = {};
-    GetWindowRect(_window, &windowRect);
+    RECT visible = VisiblePanelRect();
     float scale = _layout.scale;
-    float panelX = static_cast<float>(windowRect.left) +
-                   _layout.panelOrigin.x;
-    float panelY = static_cast<float>(windowRect.top) +
-                   _layout.panelOrigin.y;
+    float panelX = static_cast<float>(visible.left);
+    float panelY = static_cast<float>(visible.top);
     float centerX = panelX + _layout.buttonCenterX[button];
     float buttonBottom = panelY + _layout.footerCenterY +
                          M::c_ButtonSize * scale / 2.0f;
     float height = M::c_TooltipHeight * scale;
-    HMONITOR monitor = MonitorFromWindow(_window, MONITOR_DEFAULTTONEAREST);
+    HMONITOR monitor = MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     float x = centerX - width / 2.0f;
@@ -1560,6 +1653,36 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     case WM_ENTERSIZEMOVE:
         self->DropTooltips();
         return 0;
+    // A drag can land the panel on a monitor whose WM_DPICHANGED was
+    // ignored; settle the scale where the panel actually ended up,
+    // keeping the visible panel's anchored edge at its drop point
+    // (keeping the window's top instead would shift a bottom-aligned
+    // panel by the reserve slack).
+    case WM_EXITSIZEMOVE: {
+        RECT visible = self->VisiblePanelRect();
+        HMONITOR monitor =
+            MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST);
+        UINT dpi = DpiForMonitor(monitor);
+        MONITORINFO info = {sizeof(info)};
+        if (dpi == self->_formatDpi || !GetMonitorInfoW(monitor, &info)) {
+            return 0;
+        }
+        self->_inDpiRelayout = true;
+        if (self->Relayout(dpi, info.rcWork) && self->RenderAligned()) {
+            Placement dropPoint;
+            dropPoint.left = static_cast<float>(visible.left);
+            dropPoint.top = static_cast<float>(visible.top);
+            dropPoint.bottom = static_cast<float>(visible.bottom);
+            dropPoint.bottomAnchored = self->_bottomAnchored;
+            POINT origin = self->WindowOriginFor(dropPoint);
+            SetWindowPos(window, nullptr, origin.x, origin.y,
+                         self->_layout.windowSize.cx,
+                         self->_layout.windowSize.cy,
+                         SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+        self->_inDpiRelayout = false;
+        return 0;
+    }
     // Per-monitor DPI: the panel keeps where it was dragged and rebuilds
     // at the new scale. The suggested rect supplies the origin only —
     // text metrics do not scale linearly, so the size has to be
@@ -1568,6 +1691,16 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     // inside SetWindowPos; the guard breaks the cycle.
     case WM_DPICHANGED: {
         if (self->_inDpiRelayout || !IsWindowVisible(window)) {
+            return 0;
+        }
+        // The DPI assignment follows the whole window rect, not the
+        // visible panel; obey the message only when it matches the
+        // monitor under the visible panel — a drag onto that monitor, or
+        // that monitor's own scale changing.
+        RECT visible = self->VisiblePanelRect();
+        if (DpiForMonitor(MonitorFromRect(&visible,
+                                          MONITOR_DEFAULTTONEAREST)) !=
+            LOWORD(wparam)) {
             return 0;
         }
         const RECT *suggested = reinterpret_cast<const RECT *>(lparam);
@@ -1579,7 +1712,8 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         }
         self->DropTooltips();
         self->_inDpiRelayout = true;
-        if (self->Relayout(LOWORD(wparam), info.rcWork)) {
+        if (self->Relayout(LOWORD(wparam), info.rcWork) &&
+            self->RenderAligned()) {
             SetWindowPos(window, nullptr, suggested->left, suggested->top,
                          self->_layout.windowSize.cx,
                          self->_layout.windowSize.cy,

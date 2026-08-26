@@ -140,6 +140,7 @@ void WinishCandidateWindow::PushSnapshot() {
     // A short last page keeps the fullest page's height.
     snapshot.rowSlots =
         static_cast<int>(std::min(pageSize, candidates.size()));
+    snapshot.rowSlotsMax = static_cast<int>(pageSize);
     size_t activeBegin = activePage * pageSize;
     snapshot.highlight =
         HasSelection() &&

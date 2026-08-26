@@ -74,6 +74,9 @@ public:
         // Height slots; zero falls back to the tallest column. A short
         // last page keeps the fullest page's height.
         int rowSlots = 0;
+        // Height cap in slots (the page size): the window reserves this
+        // many rows, so candidate-count changes never move or resize it.
+        int rowSlotsMax = 0;
     };
     // A candidate click reports a view slot: column * rowSlots + row (the
     // stride is the snapshot's rowSlots); collapsed mode's slot equals the
@@ -107,7 +110,9 @@ private:
         float footerCenterY = 0.0f;
         float buttonCenterX[3] = {};
         int rowSlots = 0;
-        D2D1_POINT_2F panelOrigin = {}; // within the window (shadow margin)
+        // Panel top-left within the window; RenderAligned shifts it down
+        // the reserve for bottom-anchored placements.
+        D2D1_POINT_2F panelOrigin = {};
         SIZE windowSize = {};
     };
 
@@ -118,10 +123,37 @@ private:
     void ResetTextFormats();
     bool EnsureSwapChain(SIZE size);
     Layout ComputeLayout(UINT dpi, const RECT &workArea);
-    RECT PositionPanel(const Layout &layout, const RECT &workArea) const;
+    struct Placement {
+        // Unrounded visible-panel edges in physical screen pixels: the
+        // window rect derives from the anchored edge in one rounding.
+        // Rounding a panel edge and the panel origin separately would
+        // leak the fractional panel height into the window origin and
+        // jitter it across candidate counts.
+        float left = 0.0f;
+        // Exactly one vertical edge is authoritative — bottom when the
+        // placement pins it (flipped above the anchor, or clamped to
+        // the work area's bottom).
+        float top = 0.0f;
+        float bottom = 0.0f;
+        bool bottomAnchored = false;
+    };
+    Placement PositionPanel(const Layout &layout,
+                            const RECT &workArea) const;
+    // The window's screen origin for a placement: each coordinate is a
+    // single rounding of the anchored edge (see Placement).
+    POINT WindowOriginFor(const Placement &placement) const;
     // Rebuilds the rendering state at a monitor's DPI and work area and
-    // renders; positioning stays with the caller.
+    // lays the snapshot out; alignment and rendering stay with the caller.
     bool Relayout(UINT dpi, const RECT &workArea);
+    // Aligns the panel inside the fixed-height window, presents, and
+    // reclips. A present and a window move reach DWM on separate
+    // schedules, so the window rect must not depend on the panel's
+    // height; the alignment absorbs it instead.
+    bool RenderAligned();
+    // Clips the window to the panel plus its shadow margins, so the
+    // unused reserve neither shows nor swallows clicks (a window region
+    // clips and hit-tests across processes).
+    void ApplyRegion();
     // Renders and presents the current snapshot.
     bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
@@ -140,6 +172,10 @@ private:
                            Microsoft::WRL::ComPtr<IDWriteTextLayout> &out);
 
     D2D1_POINT_2F PanelLocal(POINT client) const;
+    // The visible panel's screen rectangle (the window minus reserve and
+    // shadow margins): the authority for monitor queries — the full
+    // window rect's majority can sit on a monitor the panel is not on.
+    RECT VisiblePanelRect() const;
     D2D1_RECT_F CellBox(int column, int row) const; // highlight box
     PanelCell CellAt(D2D1_POINT_2F point) const;
     bool InFooter(float y) const;
@@ -178,6 +214,10 @@ private:
     int _wheelAccum = 0; // sub-detent wheel remainder
     // Re-entrancy latch for the WM_DPICHANGED handler.
     bool _inDpiRelayout = false;
+    // Vertical alignment of the last placement, reused when a DPI change
+    // relayouts without repositioning.
+    bool _bottomAnchored = false;
+    RECT _lastRegion = {}; // window-local; empty until first applied
 
     // Page-dot sliding window (UI-thread animation state). The window
     // start scrolls between adjacent targets; everything else snaps.
