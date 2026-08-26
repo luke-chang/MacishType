@@ -205,6 +205,8 @@ STDMETHODIMP TextService::QueryInterface(REFIID riid, void **object) {
         *object = static_cast<ITfKeyEventSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfCompositionSink)) {
         *object = static_cast<ITfCompositionSink *>(this);
+    } else if (IsEqualIID(riid, IID_ITfTextLayoutSink)) {
+        *object = static_cast<ITfTextLayoutSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfDisplayAttributeProvider)) {
         *object = static_cast<ITfDisplayAttributeProvider *>(this);
     } else {
@@ -321,6 +323,8 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
     // Presses answered under the old focus must not answer presses in the
     // new one, and their key-ups may never reach this thread.
     _pendingVerdicts.clear();
+    _candidatesVisible = false;
+    _anchorForwardPending = false;
     // A document focus change invalidates the backend session; re-activate
     // lazily on the next key (transient focus events are not trustworthy).
     if (focus != nullptr) {
@@ -614,15 +618,24 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
             EndCompositionEmpty(cookie);
             break;
         case RenderOp::Kind::Candidates: {
-            RECT anchor = {};
-            const RECT *anchorRect = nullptr;
+            _candidatesRenderId = op.renderId;
+            _candidatesAnchorAt = op.anchorAt;
+            _candidatesVisible = op.visible;
+            _anchorForwardPending = false;
+            std::optional<RECT> anchor;
             if (op.visible) {
                 anchor = MeasureAnchor(context, cookie, op.anchorAt);
-                anchorRect = &anchor;
+                if (!anchor) {
+                    // The app has not laid the text out yet: defer the
+                    // show to OnLayoutChange rather than guess a position.
+                    _anchorForwardPending = true;
+                    break;
+                }
+                _forwardedAnchor = *anchor;
             }
             std::string request;
             AppendCandidatesForwardJson(request, op.renderId, op.visible,
-                                        anchorRect);
+                                        anchor ? &*anchor : nullptr);
             forwards->push_back(std::move(request));
             break;
         }
@@ -742,8 +755,11 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
         return false;
     }
     BOOL clipped = FALSE;
+    // Apps that answer before their layout is current hand back a
+    // degenerate box (screen corner, zero height); the line height is
+    // what places the panel, so require it.
     bool got = SUCCEEDED(view->GetTextExt(cookie, anchor, extent, &clipped)) &&
-               (extent->right > extent->left || extent->bottom > extent->top);
+               extent->bottom > extent->top;
     if (got) {
         HWND reference = nullptr;
         view->GetWnd(&reference);
@@ -756,27 +772,25 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
 
 } // namespace
 
-RECT TextService::MeasureAnchor(ITfContext *context, TfEditCookie cookie,
-                                int anchorAt) {
+std::optional<RECT> TextService::MeasureAnchor(ITfContext *context,
+                                               TfEditCookie cookie,
+                                               int anchorAt) {
     RECT extent = {};
-    bool gotExtent = _composition != nullptr && context != nullptr &&
-                     CompositionAnchorExtent(_composition, context, cookie,
-                                             anchorAt, &extent);
-    if (!gotExtent) {
-        GUITHREADINFO info = {sizeof(info)};
-        if (GetGUIThreadInfo(GetCurrentThreadId(), &info) &&
-            info.hwndCaret != nullptr) {
-            extent = info.rcCaret;
-            MapWindowPoints(info.hwndCaret, nullptr,
-                            reinterpret_cast<POINT *>(&extent), 2);
-            ToPhysical(info.hwndCaret, &extent);
-            gotExtent = true;
-        }
+    if (_composition != nullptr && context != nullptr &&
+        CompositionAnchorExtent(_composition, context, cookie, anchorAt,
+                                &extent)) {
+        return extent;
     }
-    if (gotExtent) {
-        _lastAnchor = extent;
+    GUITHREADINFO info = {sizeof(info)};
+    if (GetGUIThreadInfo(GetCurrentThreadId(), &info) &&
+        info.hwndCaret != nullptr) {
+        extent = info.rcCaret;
+        MapWindowPoints(info.hwndCaret, nullptr,
+                        reinterpret_cast<POINT *>(&extent), 2);
+        ToPhysical(info.hwndCaret, &extent);
+        return extent;
     }
-    return _lastAnchor;
+    return std::nullopt;
 }
 
 void TextService::TrackContext(ITfContext *context) {
@@ -784,12 +798,83 @@ void TextService::TrackContext(ITfContext *context) {
         return;
     }
     if (_currentContext != nullptr) {
+        UnadviseLayoutSink();
         _currentContext->Release();
     }
     _currentContext = context;
     if (_currentContext != nullptr) {
         _currentContext->AddRef();
+        AdviseLayoutSink();
     }
+}
+
+void TextService::AdviseLayoutSink() {
+    ITfSource *source = nullptr;
+    if (SUCCEEDED(_currentContext->QueryInterface(
+            IID_ITfSource, reinterpret_cast<void **>(&source)))) {
+        source->AdviseSink(IID_ITfTextLayoutSink,
+                           static_cast<ITfTextLayoutSink *>(this),
+                           &_layoutSinkCookie);
+        source->Release();
+    }
+}
+
+void TextService::UnadviseLayoutSink() {
+    if (_layoutSinkCookie == TF_INVALID_COOKIE) {
+        return;
+    }
+    ITfSource *source = nullptr;
+    if (SUCCEEDED(_currentContext->QueryInterface(
+            IID_ITfSource, reinterpret_cast<void **>(&source)))) {
+        source->UnadviseSink(_layoutSinkCookie);
+        source->Release();
+    }
+    _layoutSinkCookie = TF_INVALID_COOKIE;
+}
+
+// ITfTextLayoutSink ----------------------------------------------------------
+
+STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
+                                         TfLayoutCode lcode,
+                                         ITfContextView *view) {
+    (void)view;
+    if (lcode != TF_LC_CHANGE || context != _currentContext ||
+        !_candidatesVisible) {
+        return S_OK;
+    }
+    // Re-measure in a read-only session: reposition when the anchor
+    // moved (this is what makes the panel follow scrolling) and deliver
+    // a show that was deferred for lack of layout.
+    context->AddRef();
+    AddRef();
+    auto *session = new EditSession([this, context](TfEditCookie cookie) {
+        if (_candidatesVisible) {
+            if (auto anchor =
+                    MeasureAnchor(context, cookie, _candidatesAnchorAt)) {
+                if (_anchorForwardPending ||
+                    !EqualRect(&*anchor, &_forwardedAnchor)) {
+                    _anchorForwardPending = false;
+                    _forwardedAnchor = *anchor;
+                    std::string request;
+                    AppendCandidatesForwardJson(
+                        request, _candidatesRenderId, true, &*anchor);
+                    _pipe.Call(request);
+                }
+            }
+        }
+        context->Release();
+        Release();
+    });
+    HRESULT sessionResult = S_OK;
+    HRESULT hr = context->RequestEditSession(
+        _clientId, session, TF_ES_ASYNCDONTCARE | TF_ES_READ,
+        &sessionResult);
+    session->Release();
+    if (FAILED(hr)) {
+        context->Release();
+        Release();
+    }
+    return S_OK;
 }
 
 // Composition termination ----------------------------------------------------------
@@ -804,6 +889,9 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
         }
     }
     Trace(L"composition terminated, staged length=%zu", staged.size());
+    // The backend hid the window in focusOut; stop layout tracking.
+    _candidatesVisible = false;
+    _anchorForwardPending = false;
     ITfRange *range = nullptr;
     if (composition != nullptr && SUCCEEDED(composition->GetRange(&range)) &&
         range != nullptr) {

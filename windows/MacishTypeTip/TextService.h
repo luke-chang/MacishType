@@ -18,14 +18,17 @@ namespace MacishType::Windows {
 // translated to the web event shape and answered by the backend in one
 // synchronous pipe call from OnTestKeyDown; OnKeyDown applies the cached
 // reply inside an edit session. Candidate rendering lives in the backend:
-// the TIP measures the anchor and forwards the candidates op, and a
-// message-only window receives the backend's doorbell for mouse-initiated
-// ops (pulled via pullRender, applied in an async edit session). When the
-// backend is unreachable the TIP degrades to passthrough.
+// the TIP measures the anchor and forwards the candidates op, re-measuring
+// on the app's layout notifications so the panel tracks late layout and
+// scrolling. A message-only window receives the backend's doorbell for
+// mouse-initiated ops (pulled via pullRender, applied in an async edit
+// session). When the backend is unreachable the TIP degrades to
+// passthrough.
 class TextService : public ITfTextInputProcessorEx,
                     public ITfThreadMgrEventSink,
                     public ITfKeyEventSink,
                     public ITfCompositionSink,
+                    public ITfTextLayoutSink,
                     public ITfDisplayAttributeProvider {
 public:
     TextService();
@@ -65,6 +68,10 @@ public:
     // ITfCompositionSink
     STDMETHODIMP OnCompositionTerminated(TfEditCookie ecWrite,
                                          ITfComposition *composition) override;
+
+    // ITfTextLayoutSink
+    STDMETHODIMP OnLayoutChange(ITfContext *context, TfLayoutCode lcode,
+                                ITfContextView *view) override;
 
     // ITfDisplayAttributeProvider
     STDMETHODIMP
@@ -127,12 +134,14 @@ private:
                                ITfRange *range, bool apply);
 
     // The line rectangle of the anchorAt position (UTF-16 units into the
-    // composition) in physical screen pixels: GetTextExt over a one-unit
-    // range, falling back to the caret, falling back to the last anchor
-    // that worked.
-    RECT MeasureAnchor(ITfContext *context, TfEditCookie cookie,
-                       int anchorAt);
+    // composition) in physical screen pixels; nullopt when the app has
+    // no usable layout yet (the caller defers to OnLayoutChange).
+    std::optional<RECT> MeasureAnchor(ITfContext *context,
+                                      TfEditCookie cookie, int anchorAt);
     void TrackContext(ITfContext *context);
+    // The layout sink follows _currentContext.
+    void AdviseLayoutSink();
+    void UnadviseLayoutSink();
 
     LONG _refCount = 1;
     ITfThreadMgr *_threadMgr = nullptr;
@@ -149,7 +158,17 @@ private:
     bool _sessionActive = false;
     std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
-    RECT _lastAnchor = {};
+
+    DWORD _layoutSinkCookie = TF_INVALID_COOKIE;
+    // The latest candidates op, kept so OnLayoutChange can re-measure and
+    // re-forward it; the backend treats a repeat of the current renderId
+    // as a reposition.
+    uint32_t _candidatesRenderId = 0;
+    int _candidatesAnchorAt = 0;
+    bool _candidatesVisible = false;
+    // The show could not be measured yet; OnLayoutChange owes a forward.
+    bool _anchorForwardPending = false;
+    RECT _forwardedAnchor = {};
 };
 
 } // namespace MacishType::Windows
