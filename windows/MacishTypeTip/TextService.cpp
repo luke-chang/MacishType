@@ -137,6 +137,13 @@ bool IsModifierOnlyKey(WPARAM wparam) {
     }
 }
 
+// Scan code and extended flag: the bits hosts preserve between a press's
+// test and down even when they re-dispatch the event.
+LPARAM KeyIdentity(LPARAM lparam) { return lparam & 0x01FF0000; }
+
+// A host that only ever tests would grow the verdict list without bound.
+constexpr size_t c_MaxPendingVerdicts = 8;
+
 // Doorbell receiver: a message-only window on the TSF thread.
 constexpr wchar_t c_CallbackWindowClass[] = L"MacishTypeTipCallback";
 
@@ -311,6 +318,9 @@ STDMETHODIMP TextService::OnUninitDocumentMgr(ITfDocumentMgr *) { return S_OK; }
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
                                      ITfDocumentMgr *previousFocus) {
     (void)previousFocus;
+    // Presses answered under the old focus must not answer presses in the
+    // new one, and their key-ups may never reach this thread.
+    _pendingVerdicts.clear();
     // A document focus change invalidates the backend session; re-activate
     // lazily on the next key (transient focus events are not trustworthy).
     if (focus != nullptr) {
@@ -337,6 +347,30 @@ void TextService::EnsureSessionActive() {
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
 }
 
+TextService::KeyVerdict *TextService::FindVerdict(WPARAM wparam,
+                                                  LPARAM lparam) {
+    for (KeyVerdict &pending : _pendingVerdicts) {
+        if (pending.wparam == wparam &&
+            pending.identity == KeyIdentity(lparam)) {
+            return &pending;
+        }
+    }
+    return nullptr;
+}
+
+void TextService::StoreVerdict(KeyVerdict verdict) {
+    if (_pendingVerdicts.size() >= c_MaxPendingVerdicts) {
+        _pendingVerdicts.erase(_pendingVerdicts.begin());
+    }
+    _pendingVerdicts.push_back(std::move(verdict));
+}
+
+void TextService::DropVerdict(WPARAM wparam) {
+    std::erase_if(_pendingVerdicts, [wparam](const KeyVerdict &pending) {
+        return pending.wparam == wparam;
+    });
+}
+
 std::optional<TextService::KeyVerdict>
 TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
     if (IsModifierOnlyKey(wparam)) {
@@ -354,7 +388,7 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
     }
     KeyVerdict verdict;
     verdict.wparam = wparam;
-    verdict.lparam = lparam;
+    verdict.identity = KeyIdentity(lparam);
     if (!ParseJson(*reply, &verdict.reply) || !verdict.reply.IsObject()) {
         Trace(L"bad key reply");
         return std::nullopt;
@@ -370,13 +404,41 @@ STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
 
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext *, WPARAM wparam,
                                         LPARAM lparam, BOOL *eaten) {
-    _pendingVerdict = QueryBackend(wparam, lparam);
-    *eaten = _pendingVerdict && _pendingVerdict->handled ? TRUE : FALSE;
+    // Modifier presses are never queried; they must not disturb the
+    // verdicts of keys still waiting for their down phase.
+    if (IsModifierOnlyKey(wparam)) {
+        *eaten = FALSE;
+        return S_OK;
+    }
+    // An initial press may be tested more than once and the engine must
+    // see it only once, so an already-answered press reuses its verdict.
+    // Autorepeat is the opposite: each repeat is a fresh event the
+    // engine is entitled to (an unhandled key's repeats never reach the
+    // down phase, so only a fresh query delivers them). A released
+    // verdict never answers a test: that press is over, this is a new one.
+    const bool isRepeat = (lparam & (1 << 30)) != 0;
+    if (KeyVerdict *pending = FindVerdict(wparam, lparam);
+        pending != nullptr && !isRepeat && !pending->released) {
+        *eaten = pending->handled ? TRUE : FALSE;
+        return S_OK;
+    }
+    DropVerdict(wparam);
+    if (auto verdict = QueryBackend(wparam, lparam)) {
+        *eaten = verdict->handled ? TRUE : FALSE;
+        StoreVerdict(std::move(*verdict));
+    } else {
+        *eaten = FALSE;
+    }
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM, LPARAM,
+STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
                                       BOOL *eaten) {
+    for (KeyVerdict &pending : _pendingVerdicts) {
+        if (pending.wparam == wparam) {
+            pending.released = true;
+        }
+    }
     *eaten = FALSE;
     return S_OK;
 }
@@ -384,11 +446,14 @@ STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM, LPARAM,
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                                     LPARAM lparam, BOOL *eaten) {
     TrackContext(context);
+    if (IsModifierOnlyKey(wparam)) {
+        *eaten = FALSE;
+        return S_OK;
+    }
     std::optional<KeyVerdict> verdict;
-    if (_pendingVerdict && _pendingVerdict->wparam == wparam &&
-        _pendingVerdict->lparam == lparam) {
-        verdict = std::move(_pendingVerdict);
-        _pendingVerdict.reset();
+    if (KeyVerdict *pending = FindVerdict(wparam, lparam)) {
+        verdict = std::move(*pending);
+        DropVerdict(wparam);
     } else {
         // Some hosts skip the test phase; pay the RPC here instead.
         verdict = QueryBackend(wparam, lparam);
@@ -402,7 +467,13 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM, LPARAM, BOOL *eaten) {
+STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM,
+                                  BOOL *eaten) {
+    for (KeyVerdict &pending : _pendingVerdicts) {
+        if (pending.wparam == wparam) {
+            pending.released = true;
+        }
+    }
     *eaten = FALSE;
     return S_OK;
 }

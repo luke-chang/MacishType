@@ -79,15 +79,25 @@ public:
 private:
     ~TextService();
 
-    // One keystroke's backend verdict, produced in OnTestKeyDown and
-    // consumed by the matching OnKeyDown (one RPC per key).
+    // One physical press's backend verdict, produced by the first query
+    // (usually OnTestKeyDown) and consumed by the matching OnKeyDown.
+    // One slot per key, so concurrent presses (rollover) keep theirs.
     struct KeyVerdict {
         WPARAM wparam = 0;
-        LPARAM lparam = 0;
+        // Scan code and extended flag only: hosts vary the repeat count
+        // and transition bits between the test and the real call.
+        LPARAM identity = 0;
+        // The key-up arrived before the down (hosts that re-dispatch can
+        // reorder them): the down may still consume this verdict, but a
+        // later press of the key must query fresh.
+        bool released = false;
         bool handled = false;
         JsonValue reply;
     };
 
+    KeyVerdict *FindVerdict(WPARAM wparam, LPARAM lparam);
+    void StoreVerdict(KeyVerdict verdict);
+    void DropVerdict(WPARAM wparam);
     // nullopt = backend unreachable; the key passes through.
     std::optional<KeyVerdict> QueryBackend(WPARAM wparam, LPARAM lparam);
     void EnsureSessionActive();
@@ -137,7 +147,7 @@ private:
 
     PipeClient _pipe;
     bool _sessionActive = false;
-    std::optional<KeyVerdict> _pendingVerdict;
+    std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
     RECT _lastAnchor = {};
 };

@@ -128,6 +128,34 @@ const char *ExtendedCode(UINT scanCode) {
     }
 }
 
+// Keys the layout mapping cannot recover, keyed by virtual key: for the
+// E0 navigation cluster MapVirtualKey reports the numpad twin's position,
+// and Pause's E1 sequence has no single-byte scan code.
+const char *ExtendedVirtualKeyCode(UINT virtualKey) {
+    switch (virtualKey) {
+    case VK_LEFT: return "ArrowLeft";
+    case VK_RIGHT: return "ArrowRight";
+    case VK_UP: return "ArrowUp";
+    case VK_DOWN: return "ArrowDown";
+    case VK_HOME: return "Home";
+    case VK_END: return "End";
+    case VK_PRIOR: return "PageUp";
+    case VK_NEXT: return "PageDown";
+    case VK_INSERT: return "Insert";
+    case VK_DELETE: return "Delete";
+    case VK_DIVIDE: return "NumpadDivide";
+    case VK_NUMLOCK: return "NumLock";
+    case VK_SNAPSHOT: return "PrintScreen";
+    case VK_PAUSE: return "Pause";
+    case VK_RCONTROL: return "ControlRight";
+    case VK_RMENU: return "AltRight";
+    case VK_LWIN: return "MetaLeft";
+    case VK_RWIN: return "MetaRight";
+    case VK_APPS: return "ContextMenu";
+    default: return nullptr;
+    }
+}
+
 // VK -> named `key` for keys that never produce a character. Character
 // keys stay unmapped here and go through the layout (ToUnicodeEx).
 const char *NamedKey(UINT virtualKey) {
@@ -207,11 +235,24 @@ std::string LayoutCharacter(UINT virtualKey, UINT scanCode,
 WebKeyEvent TranslateKeyEvent(WPARAM wparam, LPARAM lparam) {
     WebKeyEvent event;
     const UINT virtualKey = static_cast<UINT>(wparam);
-    const UINT scanCode = (static_cast<UINT>(lparam) >> 16) & 0xFF;
-    const bool extended = (lparam & (1 << 24)) != 0;
+    UINT scanCode = (static_cast<UINT>(lparam) >> 16) & 0xFF;
+    bool extended = (lparam & (1 << 24)) != 0;
     event.repeat = (lparam & (1 << 30)) != 0;
 
-    event.code = extended ? ExtendedCode(scanCode) : BaseCode(scanCode);
+    // Some hosts hand TSF a key event with the virtual key alone and
+    // leave the scan code zero; recover the physical position from the
+    // virtual key so `code` still identifies the key.
+    const char *recoveredCode = nullptr;
+    if (scanCode == 0) {
+        recoveredCode = ExtendedVirtualKeyCode(virtualKey);
+        if (recoveredCode == nullptr) {
+            scanCode = MapVirtualKeyW(virtualKey, MAPVK_VK_TO_VSC) & 0xFF;
+        }
+    }
+
+    event.code = recoveredCode != nullptr ? recoveredCode
+                 : extended               ? ExtendedCode(scanCode)
+                                          : BaseCode(scanCode);
 
     event.shiftKey = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     event.ctrlKey = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
