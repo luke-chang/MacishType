@@ -1,8 +1,8 @@
 # Make-style dev task runner for the Windows platform (no external make
 # dependency), mirroring the fcitx5 Makefile's workflow. Run from windows\:
 #
-#   .\make.ps1 build          msbuild the solution (Debug x64)
-#   .\make.ps1 release        msbuild the solution (Release x64)
+#   .\make.ps1 build          msbuild the solution (Debug, host arch)
+#   .\make.ps1 release        msbuild the solution (Release, host arch)
 #   .\make.ps1 debug          build + dev-install + restart; reopen test
 #                             apps to pick up the new TIP DLL
 #   .\make.ps1 dev-install    copy binaries into the service dir and
@@ -18,6 +18,12 @@
 #   .\make.ps1 log-host       follow the host log
 #   .\make.ps1 clean          remove the build tree
 #
+# Builds target the host architecture unless -Platform says otherwise:
+# '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
+#
+# The TIP is loaded into whatever app has the input focus, so on Arm64 it
+# is built as Arm64X to also serve apps running under x64 emulation.
+#
 # The service dir is %LOCALAPPDATA%\MacishType\bin: `build` never touches
 # it, so a rebuild cannot swap the TIP out from under running apps, and
 # removing the build tree never breaks the installed input method.
@@ -28,12 +34,31 @@ param(
     [ValidateSet("help", "build", "release", "debug", "dev-install",
                  "dev-uninstall", "install", "restart", "run-host",
                  "preview", "log", "log-host", "clean")]
-    [string]$Target = "help"
+    [string]$Target = "help",
+    [ValidateSet("x64", "ARM64", "x86")]
+    [string]$Platform
 )
 
 $ErrorActionPreference = "Stop"
 $windowsRoot = $PSScriptRoot
-$outDir = Join-Path $windowsRoot "build\x64\Debug"
+# The machine's architecture, which the platform defaults to;
+# $env:PROCESSOR_ARCHITECTURE reports the shell's own, which differs in a
+# 32-bit or emulated shell.
+$sysEnv = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+$hostArch = (Get-ItemProperty $sysEnv).PROCESSOR_ARCHITECTURE
+if (-not $Platform) {
+    $Platform = if ($hostArch -eq "ARM64") { "ARM64" } else { "x64" }
+}
+# The solution calls the 32-bit platform x86, the projects call it Win32;
+# the project name is what a direct .vcxproj build and the build tree use.
+$projPlatform = if ($Platform -eq "x86") { "Win32" } else { $Platform }
+$outDir = Join-Path $windowsRoot "build\$projPlatform\Debug"
+# The Arm64X TIP lands under the Arm64EC configuration it is linked
+# from; everything else comes from the plain platform directory.
+$tipOutDir = $outDir
+if ($Platform -eq "ARM64") {
+    $tipOutDir = Join-Path $windowsRoot "build\ARM64EC\Debug"
+}
 $dataDir = Join-Path $env:LOCALAPPDATA "MacishType"
 $binDir = Join-Path $dataDir "bin"
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
@@ -63,9 +88,13 @@ function Find-VsRoot {
 
 function Invoke-Build([string]$configuration = "Debug",
                       [string]$project = "MacishType.slnx") {
-    $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\MSBuild.exe"
+    # The machine's own MSBuild runs the compilers natively; the x86 one
+    # in Bin picks x86-hosted ones, and switching rebuilds everything.
+    $msbuildDir = if ($hostArch -eq "ARM64") { "arm64" } else { "amd64" }
+    $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\$msbuildDir\MSBuild.exe"
+    $target = if ($project -eq "MacishType.slnx") { $Platform } else { $projPlatform }
     & $msbuild (Join-Path $windowsRoot $project) /m /v:m /nologo `
-        /p:Configuration=$configuration /p:Platform=x64
+        /p:Configuration=$configuration /p:Platform=$target
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
 }
 
@@ -82,7 +111,8 @@ function Update-InstalledBinaries {
     $stamp = Get-Date -Format "HHmmss"
     $updated = @()
     foreach ($name in "MacishTypeTip.dll", "MacishTypeHost.exe") {
-        $source = Join-Path $outDir $name
+        $from = if ($name -eq "MacishTypeTip.dll") { $tipOutDir } else { $outDir }
+        $source = Join-Path $from $name
         $installed = Join-Path $binDir $name
         if ((Test-Path $installed) -and
             (Get-FileHash $installed).Hash -eq (Get-FileHash $source).Hash) {
@@ -95,7 +125,7 @@ function Update-InstalledBinaries {
         }
         Copy-Item $source $binDir -Force
         $pdb = [System.IO.Path]::ChangeExtension($name, "pdb")
-        Copy-Item (Join-Path $outDir $pdb) $binDir -Force
+        Copy-Item (Join-Path $from $pdb) $binDir -Force
         Write-Host "$name updated ($binDir)"
         $updated += $name
     }
@@ -175,7 +205,7 @@ switch ($Target) {
         }
     }
     "dev-install" {
-        if (-not (Test-Path (Join-Path $outDir "MacishTypeTip.dll"))) { Invoke-Build }
+        if (-not (Test-Path (Join-Path $tipOutDir "MacishTypeTip.dll"))) { Invoke-Build }
         Update-InstalledBinaries | Out-Null
         Install-Tip
     }

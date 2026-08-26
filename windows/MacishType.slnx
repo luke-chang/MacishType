@@ -1,5 +1,6 @@
 <Solution>
   <Configurations>
+    <Platform Name="ARM64" />
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
@@ -16,5 +17,7 @@
     <Build Project="false" />
   </Project>
   <Project Path="MacishTypeHost/MacishTypeHost.vcxproj" Id="8bf7b3b8-5282-4f8f-9c6b-c603f110020f" />
-  <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78" />
+  <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
+    <Platform Solution="*|ARM64" Project="ARM64EC" />
+  </Project>
 </Solution>
