@@ -91,6 +91,26 @@ std::string ToggleAlphanumericRequest(bool active, HWND callback) {
     return json;
 }
 
+std::string CycleEngineRequest(bool active, const std::string &engineId,
+                               HWND callback) {
+    std::string json = R"({"method":"cycleEngine","active":)";
+    json += active ? "true" : "false";
+    json += R"(,"engine":")";
+    AppendJsonEscaped(json, engineId);
+    json += R"(","callback":)";
+    json += std::to_string(HwndToWire(callback));
+    json += '}';
+    return json;
+}
+
+// The chord never needs to know which of the two arrived: held state
+// comes from GetKeyState.
+bool IsChordModifier(WPARAM wparam) {
+    return wparam == VK_CONTROL || wparam == VK_LCONTROL ||
+           wparam == VK_RCONTROL || wparam == VK_SHIFT ||
+           wparam == VK_LSHIFT || wparam == VK_RSHIFT;
+}
+
 // Converts from the app's coordinate space to physical pixels — the
 // protocol's anchor space. Identity for per-monitor-aware apps; corrects
 // the DWM-virtualized coordinates of unaware ones.
@@ -302,12 +322,14 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
         }
     }
     SeedMode();
+    ResetChord();
     return S_OK;
 }
 
 STDMETHODIMP TextService::Deactivate() {
     Trace(L"Deactivate");
     TrackContext(nullptr);
+    ResetChord();
     // The compartment sink goes first so teardown cannot re-enter a
     // half-dismantled service.
     if (_openCloseCompartment != nullptr) {
@@ -381,6 +403,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
         _pulledRender.clear();
         TrackContext(nullptr);
     }
+    ResetChord();
     return S_OK;
 }
 
@@ -466,11 +489,14 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
 
 STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
     (void)foreground;
+    // A chord's remaining key-up may never arrive after a focus change.
+    ResetChord();
     return S_OK;
 }
 
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
                                         LPARAM lparam, BOOL *eaten) {
+    ChordKeyDown(wparam);
     // Modifier presses are never queried; they must not disturb the
     // verdicts of keys still waiting for their down phase.
     if (IsModifierOnlyKey(wparam)) {
@@ -520,6 +546,9 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
 
 STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
                                       BOOL *eaten) {
+    if (ChordKeyUp(wparam)) {
+        FireChord(L"TU");
+    }
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
             pending.released = true;
@@ -532,6 +561,7 @@ STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                                     LPARAM lparam, BOOL *eaten) {
     TrackContext(context);
+    ChordKeyDown(wparam);
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
         return S_OK;
@@ -578,6 +608,9 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
 
 STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM,
                                   BOOL *eaten) {
+    if (ChordKeyUp(wparam)) {
+        FireChord(L"KU");
+    }
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
             pending.released = true;
@@ -594,6 +627,40 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext *, REFGUID, BOOL *eaten) {
 
 // Input mode ----------------------------------------------------------------------
 
+void TextService::ChordKeyDown(WPARAM wparam) {
+    if (IsChordModifier(wparam)) {
+        // Arm on physically-held state: key-ups can be lost, so event
+        // bookkeeping alone would leave stale halves behind.
+        bool ctrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        bool shiftHeld = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        if (ctrlHeld && shiftHeld) {
+            _chordArmed = true;
+        }
+        return;
+    }
+    _chordArmed = false;
+}
+
+bool TextService::ChordKeyUp(WPARAM wparam) {
+    if (!IsChordModifier(wparam)) {
+        // Orphan ups included: a down the system ate still means this
+        // was a shortcut, not the bare chord.
+        _chordArmed = false;
+        return false;
+    }
+    if (!_chordArmed) {
+        return false;
+    }
+    _chordArmed = false;
+    if (((GetKeyState(VK_MENU) & 0x8000) != 0) ||
+        (((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) != 0)) {
+        return false;
+    }
+    return true;
+}
+
+void TextService::ResetChord() { _chordArmed = false; }
+
 bool TextService::DirectInputIdle() const {
     return _sessionActive && _alphanumeric && _composition == nullptr &&
            _pulledRender.empty();
@@ -609,6 +676,17 @@ void TextService::RequestModeToggle(bool active, const wchar_t *source) {
     ApplyModeReply(
         _pipe.Call(ToggleAlphanumericRequest(active, _messageWindow)),
         source);
+}
+
+void TextService::RequestEngineCycle(const wchar_t *source) {
+    ApplyModeReply(_pipe.Call(CycleEngineRequest(_alphanumeric, _engineId,
+                                                 _messageWindow)),
+                   source);
+}
+
+void TextService::FireChord(const wchar_t *phase) {
+    Trace(L"chord fired (phase=%s)", phase);
+    RequestEngineCycle(L"chord");
 }
 
 long TextService::ReadOpenCloseValue() {
@@ -659,6 +737,9 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     if (!IsEqualGUID(rguid, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) {
         return S_OK;
     }
+    // A compartment write is the earliest sign the system hotkey just
+    // consumed a key mid-chord.
+    ResetChord();
     long value = ReadOpenCloseValue();
     if (value < 0) {
         return S_OK;
@@ -672,7 +753,8 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     if (_threadMgr != nullptr) {
         _threadMgr->IsThreadFocus(&threadFocus);
     }
-    Trace(L"openclose value=%ld threadFocus=%d", value, threadFocus);
+    Trace(L"openclose value=%ld threadFocus=%d", value,
+          threadFocus != FALSE ? 1 : 0);
     _alphanumeric = alphanumeric;
     if (threadFocus) {
         RequestModeToggle(_alphanumeric, L"compartment");

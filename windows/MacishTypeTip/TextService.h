@@ -118,12 +118,23 @@ private:
     long ReadOpenCloseValue();
     void WriteOpenCloseValue(long value);
     void SeedMode();
+    // Ctrl+Shift engine cycling, detectable only while the system's own
+    // layout hotkey is unassigned (otherwise the completing key never
+    // reaches the sink). Bookkeeping runs in both down handlers, firing
+    // in both up handlers — hosts deliver either the test series or the
+    // real series, never reliably both.
+    void ChordKeyDown(WPARAM wparam);
+    // True when a completed chord should cycle engines.
+    bool ChordKeyUp(WPARAM wparam);
+    void ResetChord();
+    void FireChord(const wchar_t *phase);
     // Settles a toggle/cycle reply: adopt the echoed state, drop the
     // previous engine's per-press caches, queue the finalizing ops.
     void ApplyModeReply(std::optional<std::string> reply,
                         const wchar_t *source);
     // The switch RPC round trip, one wrapper per method.
     void RequestModeToggle(bool active, const wchar_t *source);
+    void RequestEngineCycle(const wchar_t *source);
     // Direct input with nothing left to flush: the per-key RPC is
     // skippable.
     bool DirectInputIdle() const;
@@ -191,6 +202,7 @@ private:
     // The active engine's id as echoed by the backend (wire form); rides
     // cycle requests so both ends step from the same position.
     std::string _engineId;
+    bool _chordArmed = false;
 
     DWORD _layoutSinkCookie = TF_INVALID_COOKIE;
     // The latest candidates op, kept so OnLayoutChange can re-measure and
