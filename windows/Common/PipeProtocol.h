@@ -11,11 +11,28 @@
 // Requests:
 //   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
 //     -> {"ok":true,"version":"0.2.0"}
-//   {"method":"activate","callback":123456}   -> {"ok":true,"engine":"..."}
+//   {"method":"activate","pid":123,"callback":123456,"alphanumeric":false}
+//     -> {"ok":true,"engine":"...","label":"...","alphanumeric":false}
+//     alphanumeric picks the direct-input engine for the session; label
+//     is the engine's badge text (one CJK glyph or up to two Latin
+//     letters), which the TIP draws as the mode icon. The
+//     mode itself lives per thread in the TIP, the host only obeys. pid
+//     identifies the focus owner: a disconnect from that process drops
+//     the registered callback.
 //   {"method":"deactivate","callback":123456} -> {"ok":true}
 //     callback is the TIP's doorbell hwnd as uint32 (window handles are
 //     32-bit significant); deactivate clears the host's copy only when
 //     it matches, so a stale deactivate cannot unhook a fresh activate.
+//   {"method":"toggleAlphanumeric","active":true,"callback":123456}
+//   {"method":"cycleEngine","active":false,"engine":"...","callback":123456}
+//     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...",
+//         "alphanumeric":true,"render":[...]}
+//     active is an absolute value (the toggle target / the cycler's
+//     current state), never a flip. The reply echoes the resulting state;
+//     render finalizes the previous session's composition (an end op,
+//     preceded by any queued mouse ops). Only the caller whose callback
+//     matches the registered one gets its session rebuilt; rebuilt=false
+//     tells the caller to re-activate instead of trusting the echo.
 //   {"method":"keyEvent","event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
 //   {"method":"candidates","renderId":7,"visible":true,

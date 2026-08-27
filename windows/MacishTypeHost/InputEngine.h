@@ -147,6 +147,10 @@ public:
 
     virtual std::string Id() const = 0;
 
+    // Badge text for status surfaces: one CJK glyph or up to two Latin
+    // letters (the engines contract's label vocabulary).
+    virtual std::string Label() const = 0;
+
     virtual void Activate() {}
     virtual void Deactivate() {}
 

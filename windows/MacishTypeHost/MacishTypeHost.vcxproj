@@ -142,6 +142,7 @@
     <Manifest Include="App.manifest" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="AlphanumericEngine\AlphanumericEngine.cpp" />
     <ClCompile Include="CandidateWindow.cpp" />
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="EventLoop.cpp" />
@@ -157,6 +158,7 @@
     <ClCompile Include="WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="AlphanumericEngine\AlphanumericEngine.h" />
     <ClInclude Include="CandidateWindow.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EventLoop.h" />

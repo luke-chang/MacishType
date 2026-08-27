@@ -11,6 +11,8 @@ class ExampleEngine : public InputEngine {
 public:
     std::string Id() const override { return "example"; }
 
+    std::string Label() const override { return "例"; }
+
     EngineHandleResult HandleKey(const EngineContext &context,
                                  const WebKeyEvent &event,
                                  const CandidateWindowState &window) override;
