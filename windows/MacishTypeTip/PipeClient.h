@@ -24,18 +24,27 @@ public:
     // passes the key through.
     std::optional<std::string> Call(const std::string &request);
 
+    // True once when the last Call replaced the connection: whatever
+    // session the previous backend held is gone, reply or no reply.
+    bool ConsumeReconnected();
+
 private:
     bool EnsureConnected();
     bool OpenPipe();
     bool SpawnHost();
     void Disconnect();
-    std::optional<std::string> Transact(const std::string &request);
+    // connectionLost (optional) reports whether the failure means the
+    // pipe itself died — the one failure class a retry may replay.
+    std::optional<std::string> Transact(const std::string &request,
+                                        DWORD timeoutMs,
+                                        bool *connectionLost = nullptr);
 
     HANDLE _pipe = INVALID_HANDLE_VALUE;
     // Reused by every Transact; the pipe is strictly serial.
     HANDLE _transactEvent = nullptr;
     // The reply buffer, held while connected.
     std::unique_ptr<char[]> _reply;
+    bool _reconnected = false;
     ULONGLONG _lastSpawnTick = 0;
     int _consecutiveFailures = 0;
     // Breaker-open window: calls fail fast until it elapses, then one

@@ -13,6 +13,10 @@ namespace {
 
 constexpr auto c_BreakerCooldown = std::chrono::seconds(5);
 
+// The handshake never reaches an engine, so it must not eat the engine
+// watchdog's budget on the input thread.
+constexpr DWORD c_HandshakeTimeoutMs = 500;
+
 // One spawn attempt per cooldown, so a backend that dies on startup is not
 // respawned on every keystroke.
 constexpr ULONGLONG c_SpawnCooldownMs = 5000;
@@ -39,7 +43,12 @@ void PipeClient::Disconnect() {
     _reply.reset();
 }
 
-std::optional<std::string> PipeClient::Transact(const std::string &request) {
+std::optional<std::string> PipeClient::Transact(const std::string &request,
+                                                DWORD timeoutMs,
+                                                bool *connectionLost) {
+    if (connectionLost != nullptr) {
+        *connectionLost = false;
+    }
     // Overlapped so the wait carries the protocol timeout; the pipe is
     // otherwise used strictly serially.
     if (_transactEvent == nullptr) {
@@ -61,20 +70,33 @@ std::optional<std::string> PipeClient::Transact(const std::string &request) {
                                 static_cast<DWORD>(request.size()),
                                 _reply.get(), c_MaxMessageBytes, &replyBytes,
                                 &overlapped);
-    if (!ok && GetLastError() == ERROR_IO_PENDING) {
-        DWORD wait = WaitForSingleObject(_transactEvent, c_CallTimeoutMs);
+    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+    if (!ok && error == ERROR_IO_PENDING) {
+        DWORD wait = WaitForSingleObject(_transactEvent, timeoutMs);
         if (wait != WAIT_OBJECT_0) {
             // The connection's request/reply pairing is now ambiguous —
-            // cancel and drop it. The canceled call still writes its
-            // OVERLAPPED and buffer, so wait for it before they go.
+            // cancel and drop it. A timeout is never a lost connection:
+            // the backend may still be processing the request. The
+            // canceled call still writes its OVERLAPPED and buffer, so wait
+            // for it before they go.
             CancelIoEx(_pipe, &overlapped);
             GetOverlappedResult(_pipe, &overlapped, &replyBytes, TRUE);
             Trace(L"pipe call timed out");
             return std::nullopt;
         }
         ok = GetOverlappedResult(_pipe, &overlapped, &replyBytes, FALSE);
+        error = ok ? ERROR_SUCCESS : GetLastError();
     }
     if (!ok) {
+        if (connectionLost != nullptr) {
+            // A handle whose server has since exited answers
+            // ERROR_BAD_PIPE, not one of the classic disconnect codes.
+            *connectionLost = error == ERROR_BROKEN_PIPE ||
+                              error == ERROR_PIPE_NOT_CONNECTED ||
+                              error == ERROR_NO_DATA ||
+                              error == ERROR_BAD_PIPE ||
+                              error == ERROR_INVALID_HANDLE;
+        }
         return std::nullopt;
     }
     return std::string(_reply.get(), replyBytes);
@@ -157,13 +179,16 @@ bool PipeClient::EnsureConnected() {
                         std::to_string(c_ProtocolVersion) + R"(,"pid":)" +
                         std::to_string(GetCurrentProcessId()) +
                         R"(,"exe":")" + Narrow(HostExeName()) + R"("})";
-    auto reply = Transact(hello);
+    auto reply = Transact(hello, c_HandshakeTimeoutMs);
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
         Trace(L"handshake failed");
         Disconnect();
         return false;
     }
+    // The cooldown guards against a backend that dies on startup; a
+    // completed handshake closes that spawn's case.
+    _lastSpawnTick = 0;
     Trace(L"connected to backend");
     return true;
 }
@@ -179,7 +204,19 @@ std::optional<std::string> PipeClient::Call(const std::string &request) {
     if (!EnsureConnected()) {
         return std::nullopt;
     }
-    auto reply = Transact(request);
+    bool connectionLost = false;
+    auto reply = Transact(request, c_CallTimeoutMs, &connectionLost);
+    if (!reply && connectionLost) {
+        // A dead backend leaves a stale handle behind: one reconnect
+        // (which may spawn a fresh host) lets the call that discovered
+        // the corpse still land. Only a lost connection may replay —
+        // anything else risks double-processing on a live backend.
+        _reconnected = true;
+        Disconnect();
+        if (EnsureConnected()) {
+            reply = Transact(request, c_CallTimeoutMs);
+        }
+    }
     if (!reply) {
         Disconnect();
         _consecutiveFailures++;
@@ -192,6 +229,12 @@ std::optional<std::string> PipeClient::Call(const std::string &request) {
     }
     _consecutiveFailures = 0;
     return reply;
+}
+
+bool PipeClient::ConsumeReconnected() {
+    bool reconnected = _reconnected;
+    _reconnected = false;
+    return reconnected;
 }
 
 } // namespace MacishType::Windows

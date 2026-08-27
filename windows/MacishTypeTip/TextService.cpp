@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 
 #include "../Common/StringConvert.h"
 #include "DisplayAttribute.h"
@@ -58,7 +59,7 @@ private:
     std::function<void(TfEditCookie)> _body;
 };
 
-void WithWriteSession(ITfContext *context, TfClientId clientId,
+bool WithWriteSession(ITfContext *context, TfClientId clientId,
                       std::function<void(TfEditCookie)> body) {
     auto *session = new EditSession(std::move(body));
     HRESULT sessionResult = S_OK;
@@ -69,6 +70,7 @@ void WithWriteSession(ITfContext *context, TfClientId clientId,
               sessionResult);
     }
     session->Release();
+    return SUCCEEDED(hr) && SUCCEEDED(sessionResult);
 }
 
 std::string KeyEventRequest(const WebKeyEvent &event) {
@@ -76,6 +78,15 @@ std::string KeyEventRequest(const WebKeyEvent &event) {
     json.reserve(256);
     json += R"({"method":"keyEvent","event":)";
     AppendWebKeyEventJson(json, event);
+    json += '}';
+    return json;
+}
+
+std::string ToggleAlphanumericRequest(bool active, HWND callback) {
+    std::string json = R"({"method":"toggleAlphanumeric","active":)";
+    json += active ? "true" : "false";
+    json += R"(,"callback":)";
+    json += std::to_string(HwndToWire(callback));
     json += '}';
     return json;
 }
@@ -209,6 +220,8 @@ STDMETHODIMP TextService::QueryInterface(REFIID riid, void **object) {
         *object = static_cast<ITfTextLayoutSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfDisplayAttributeProvider)) {
         *object = static_cast<ITfDisplayAttributeProvider *>(this);
+    } else if (IsEqualIID(riid, IID_ITfCompartmentEventSink)) {
+        *object = static_cast<ITfCompartmentEventSink *>(this);
     } else {
         *object = nullptr;
         return E_NOINTERFACE;
@@ -268,12 +281,48 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
                                   &_displayAttributeAtom);
         categoryMgr->Release();
     }
+    ITfCompartmentMgr *compartments = nullptr;
+    if (SUCCEEDED(_threadMgr->QueryInterface(
+            IID_ITfCompartmentMgr,
+            reinterpret_cast<void **>(&compartments)))) {
+        compartments->GetCompartment(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
+                                     &_openCloseCompartment);
+        compartments->Release();
+    }
+    if (_openCloseCompartment != nullptr) {
+        ITfSource *compartmentSource = nullptr;
+        if (SUCCEEDED(_openCloseCompartment->QueryInterface(
+                IID_ITfSource,
+                reinterpret_cast<void **>(&compartmentSource)))) {
+            compartmentSource->AdviseSink(
+                IID_ITfCompartmentEventSink,
+                static_cast<ITfCompartmentEventSink *>(this),
+                &_compartmentSinkCookie);
+            compartmentSource->Release();
+        }
+    }
+    SeedMode();
     return S_OK;
 }
 
 STDMETHODIMP TextService::Deactivate() {
     Trace(L"Deactivate");
     TrackContext(nullptr);
+    // The compartment sink goes first so teardown cannot re-enter a
+    // half-dismantled service.
+    if (_openCloseCompartment != nullptr) {
+        if (_compartmentSinkCookie != TF_INVALID_COOKIE) {
+            ITfSource *source = nullptr;
+            if (SUCCEEDED(_openCloseCompartment->QueryInterface(
+                    IID_ITfSource, reinterpret_cast<void **>(&source)))) {
+                source->UnadviseSink(_compartmentSinkCookie);
+                source->Release();
+            }
+            _compartmentSinkCookie = TF_INVALID_COOKIE;
+        }
+        _openCloseCompartment->Release();
+        _openCloseCompartment = nullptr;
+    }
     if (_sessionActive) {
         _pipe.Call(R"({"method":"deactivate","callback":)" +
                    std::to_string(HwndToWire(_messageWindow)) + "}");
@@ -322,13 +371,15 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
     (void)previousFocus;
     // Presses answered under the old focus must not answer presses in the
     // new one, and their key-ups may never reach this thread.
-    _pendingVerdicts.clear();
-    _candidatesVisible = false;
-    _anchorForwardPending = false;
+    DiscardPressCaches();
     // A document focus change invalidates the backend session; re-activate
     // lazily on the next key (transient focus events are not trustworthy).
     if (focus != nullptr) {
         _sessionActive = false;
+        // Ops pulled for the old focus must not land in the new one, and
+        // the stale context must not receive mode ops either.
+        _pulledRender.clear();
+        TrackContext(nullptr);
     }
     return S_OK;
 }
@@ -345,10 +396,21 @@ void TextService::EnsureSessionActive() {
     auto reply = _pipe.Call(R"({"method":"activate","pid":)" +
                             std::to_string(GetCurrentProcessId()) +
                             R"(,"callback":)" +
-                            std::to_string(HwndToWire(_messageWindow)) + "}");
+                            std::to_string(HwndToWire(_messageWindow)) +
+                            R"(,"alphanumeric":)" +
+                            (_alphanumeric ? "true" : "false") + "}");
+    _backendReachable = reply.has_value();
     JsonValue parsed;
     _sessionActive =
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
+    if (_sessionActive) {
+        // The mode itself is this thread's to own; the reply only names
+        // the engine actually serving the session.
+        const std::string &engine = parsed.StringField("engine");
+        if (!engine.empty()) {
+            _engineId = engine;
+        }
+    }
 }
 
 TextService::KeyVerdict *TextService::FindVerdict(WPARAM wparam,
@@ -386,6 +448,7 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
     auto reply = _pipe.Call(KeyEventRequest(event));
+    _backendReachable = reply.has_value();
     if (!reply) {
         _sessionActive = false;
         return std::nullopt;
@@ -406,13 +469,32 @@ STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnTestKeyDown(ITfContext *, WPARAM wparam,
+STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
                                         LPARAM lparam, BOOL *eaten) {
     // Modifier presses are never queried; they must not disturb the
     // verdicts of keys still waiting for their down phase.
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
         return S_OK;
+    }
+    EnsureSessionActive();
+    if (_sessionActive && _alphanumeric && _composition != nullptr &&
+        _pulledRender.empty()) {
+        // The switch reply that should have ended this composition was
+        // lost; finalize locally so passthrough keys cannot land inside
+        // a live composition.
+        _pulledRender.push_back({RenderOp::Kind::End});
+    }
+    if (DirectInputIdle()) {
+        // Direct input: no per-key RPC.
+        *eaten = FALSE;
+        return S_OK;
+    }
+    if (_sessionActive && _alphanumeric) {
+        // The test phase must not write the document: nudge the async
+        // apply and let this key take the ordinary route (the engine
+        // declines it, so the key still passes).
+        RequestApplyPulled(context);
     }
     // An initial press may be tested more than once and the engine must
     // see it only once, so an already-answered press reuses its verdict.
@@ -454,6 +536,29 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         *eaten = FALSE;
         return S_OK;
     }
+    EnsureSessionActive();
+    if (!_pulledRender.empty()) {
+        // Pending ops (a mode switch's end op included) must land before
+        // this key reaches the app; the key stack may take a synchronous
+        // session, with the async path as the fallback.
+        std::vector<std::string> forwards;
+        bool applied = WithWriteSession(
+            context, _clientId, [this, context, &forwards](
+                                    TfEditCookie cookie) {
+                DrainPulled(context, cookie, &forwards);
+            });
+        for (const std::string &request : forwards) {
+            _pipe.Call(request);
+        }
+        if (!applied) {
+            Trace(L"pre-key drain fell back to async");
+            RequestApplyPulled(context);
+        }
+    }
+    if (DirectInputIdle()) {
+        *eaten = FALSE;
+        return S_OK;
+    }
     std::optional<KeyVerdict> verdict;
     if (KeyVerdict *pending = FindVerdict(wparam, lparam)) {
         verdict = std::move(*pending);
@@ -485,6 +590,158 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM,
 STDMETHODIMP TextService::OnPreservedKey(ITfContext *, REFGUID, BOOL *eaten) {
     *eaten = FALSE;
     return S_OK;
+}
+
+// Input mode ----------------------------------------------------------------------
+
+bool TextService::DirectInputIdle() const {
+    return _sessionActive && _alphanumeric && _composition == nullptr &&
+           _pulledRender.empty();
+}
+
+void TextService::DiscardPressCaches() {
+    _pendingVerdicts.clear();
+    _candidatesVisible = false;
+    _anchorForwardPending = false;
+}
+
+void TextService::RequestModeToggle(bool active, const wchar_t *source) {
+    ApplyModeReply(
+        _pipe.Call(ToggleAlphanumericRequest(active, _messageWindow)),
+        source);
+}
+
+long TextService::ReadOpenCloseValue() {
+    if (_openCloseCompartment == nullptr) {
+        return -1;
+    }
+    VARIANT value;
+    VariantInit(&value);
+    long result = -1;
+    if (SUCCEEDED(_openCloseCompartment->GetValue(&value)) &&
+        value.vt == VT_I4) {
+        result = value.lVal;
+    }
+    VariantClear(&value);
+    return result;
+}
+
+void TextService::WriteOpenCloseValue(long value) {
+    if (_openCloseCompartment == nullptr) {
+        return;
+    }
+    VARIANT variant;
+    VariantInit(&variant);
+    variant.vt = VT_I4;
+    variant.lVal = value;
+    _openCloseCompartment->SetValue(_clientId, &variant);
+}
+
+// A never-written compartment is a fresh window: default to direct input,
+// and write the value back so the system's first Ctrl+Space toggles away
+// from the state on display (it treats an empty compartment as open).
+void TextService::SeedMode() {
+    long value = ReadOpenCloseValue();
+    if (value < 0) {
+        _alphanumeric = true;
+        WriteOpenCloseValue(0);
+    } else {
+        _alphanumeric = value == 0;
+    }
+    Trace(L"mode seed %s (compartment=%ld)",
+          _alphanumeric ? L"alphanumeric" : L"chinese", value);
+}
+
+// The system's Ctrl+Space handler never reaches the key sink: it toggles
+// the thread's open/close compartment instead, and this sink is where the
+// press actually arrives.
+STDMETHODIMP TextService::OnChange(REFGUID rguid) {
+    if (!IsEqualGUID(rguid, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) {
+        return S_OK;
+    }
+    long value = ReadOpenCloseValue();
+    if (value < 0) {
+        return S_OK;
+    }
+    bool alphanumeric = value == 0;
+    if (alphanumeric == _alphanumeric) {
+        // The echo of our own write, or a same-value rewrite.
+        return S_OK;
+    }
+    BOOL threadFocus = FALSE;
+    if (_threadMgr != nullptr) {
+        _threadMgr->IsThreadFocus(&threadFocus);
+    }
+    Trace(L"openclose value=%ld threadFocus=%d", value, threadFocus);
+    _alphanumeric = alphanumeric;
+    if (threadFocus) {
+        RequestModeToggle(_alphanumeric, L"compartment");
+    } else {
+        // A background thread only keeps its own state current; the next
+        // activate realigns the session.
+        Trace(L"mode -> %s (source=compartment, background)",
+              _alphanumeric ? L"alphanumeric" : L"chinese");
+    }
+    return S_OK;
+}
+
+void TextService::ApplyModeReply(std::optional<std::string> reply,
+                                 const wchar_t *source) {
+    _backendReachable = reply.has_value();
+    if (!reply) {
+        // The session engine could not follow; the next key's activate
+        // realigns it (the mode itself already lives in this thread).
+        _sessionActive = false;
+        Trace(L"mode rpc unreachable (source=%s)", source);
+        return;
+    }
+    JsonValue parsed;
+    if (!ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
+        Trace(L"mode reply rejected (source=%s)", source);
+        return;
+    }
+    const std::string &engine = parsed.StringField("engine");
+    if (!engine.empty()) {
+        _engineId = engine;
+    }
+    _alphanumeric = parsed.BoolField("alphanumeric", _alphanumeric);
+    // The previous engine's per-press caches must not answer for the new
+    // one, and the window visibility flag is stale (the host hid the
+    // window in the session rebuild, with no renderId handshake).
+    DiscardPressCaches();
+    if (const JsonValue *render = parsed.Field("render");
+        render != nullptr) {
+        std::vector<RenderOp> ops = ParseRenderOps(*render);
+        _pulledRender.insert(_pulledRender.end(),
+                             std::make_move_iterator(ops.begin()),
+                             std::make_move_iterator(ops.end()));
+    }
+    if (!_pulledRender.empty()) {
+        if (_currentContext != nullptr) {
+            RequestApplyPulled(_currentContext);
+        } else if (_threadMgr != nullptr) {
+            // No key has passed through yet: borrow the focus context for
+            // the async apply (TrackContext would move the layout sink
+            // from a non-key stack).
+            ITfDocumentMgr *focusDocMgr = nullptr;
+            if (SUCCEEDED(_threadMgr->GetFocus(&focusDocMgr)) &&
+                focusDocMgr != nullptr) {
+                ITfContext *context = nullptr;
+                focusDocMgr->GetTop(&context);
+                focusDocMgr->Release();
+                if (context != nullptr) {
+                    RequestApplyPulled(context);
+                    context->Release();
+                }
+            }
+        }
+    }
+    long desired = _alphanumeric ? 0 : 1;
+    if (ReadOpenCloseValue() != desired) {
+        WriteOpenCloseValue(desired);
+    }
+    Trace(L"mode -> %s (source=%s)",
+          _alphanumeric ? L"alphanumeric" : L"chinese", source);
 }
 
 // Render application -------------------------------------------------------------
@@ -694,6 +951,14 @@ void TextService::OnRenderPending() {
 }
 
 void TextService::RequestApplyPulled(ITfContext *context) {
+    if (context == nullptr) {
+        context = _currentContext;
+    }
+    if (context == nullptr) {
+        // The ops stay queued; the next key (or doorbell) with a live
+        // context drains them.
+        return;
+    }
     context->AddRef();
     AddRef();
     auto *session = new EditSession([this, context](TfEditCookie cookie) {

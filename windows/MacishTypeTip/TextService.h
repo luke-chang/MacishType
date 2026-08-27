@@ -29,7 +29,8 @@ class TextService : public ITfTextInputProcessorEx,
                     public ITfKeyEventSink,
                     public ITfCompositionSink,
                     public ITfTextLayoutSink,
-                    public ITfDisplayAttributeProvider {
+                    public ITfDisplayAttributeProvider,
+                    public ITfCompartmentEventSink {
 public:
     TextService();
 
@@ -79,6 +80,10 @@ public:
     STDMETHODIMP GetDisplayAttributeInfo(REFGUID guid,
                                          ITfDisplayAttributeInfo **info) override;
 
+    // ITfCompartmentEventSink (the thread's keyboard open/close
+    // compartment: the per-thread input mode of record)
+    STDMETHODIMP OnChange(REFGUID rguid) override;
+
     // The backend rang the doorbell (message-only window, TSF thread):
     // pull the queued ops and apply them.
     void OnRenderPending();
@@ -108,6 +113,22 @@ private:
     // nullopt = backend unreachable; the key passes through.
     std::optional<KeyVerdict> QueryBackend(WPARAM wparam, LPARAM lparam);
     void EnsureSessionActive();
+
+    // -1 = the compartment is absent or was never written.
+    long ReadOpenCloseValue();
+    void WriteOpenCloseValue(long value);
+    void SeedMode();
+    // Settles a toggle/cycle reply: adopt the echoed state, drop the
+    // previous engine's per-press caches, queue the finalizing ops.
+    void ApplyModeReply(std::optional<std::string> reply,
+                        const wchar_t *source);
+    // The switch RPC round trip, one wrapper per method.
+    void RequestModeToggle(bool active, const wchar_t *source);
+    // Direct input with nothing left to flush: the per-key RPC is
+    // skippable.
+    bool DirectInputIdle() const;
+    // Per-press state that must not survive an engine or focus change.
+    void DiscardPressCaches();
 
     void ApplyRender(ITfContext *context, const JsonValue &reply);
     // Applies ops under one edit cookie; candidates ops become forward
@@ -158,6 +179,18 @@ private:
     bool _sessionActive = false;
     std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
+
+    // Per-thread input mode, mirroring the open/close compartment
+    // (1 = engine, 0 = alphanumeric).
+    bool _alphanumeric = false;
+    // Optimistic until a call fails, so a fresh activation does not
+    // flash the degraded (alphanumeric) badge before the first key.
+    bool _backendReachable = true;
+    ITfCompartment *_openCloseCompartment = nullptr;
+    DWORD _compartmentSinkCookie = TF_INVALID_COOKIE;
+    // The active engine's id as echoed by the backend (wire form); rides
+    // cycle requests so both ends step from the same position.
+    std::string _engineId;
 
     DWORD _layoutSinkCookie = TF_INVALID_COOKIE;
     // The latest candidates op, kept so OnLayoutChange can re-measure and
