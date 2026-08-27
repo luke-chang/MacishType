@@ -14,15 +14,17 @@
 
 namespace MacishType::Windows {
 
+class InputModeButton;
+
 // The MacishType text service. Thin by design: every keystroke is
 // translated to the web event shape and answered by the backend in one
 // synchronous pipe call from OnTestKeyDown; OnKeyDown applies the cached
 // reply inside an edit session. Candidate rendering lives in the backend:
 // the TIP measures the anchor and forwards the candidates op, re-measuring
 // on the app's layout notifications so the panel tracks late layout and
-// scrolling. A message-only window receives the backend's doorbell for
-// mouse-initiated ops (pulled via pullRender, applied in an async edit
-// session). When the backend is unreachable the TIP degrades to
+// scrolling. A hidden top-level window receives the backend's doorbell
+// for mouse-initiated ops (pulled via pullRender, applied in an async
+// edit session). When the backend is unreachable the TIP degrades to
 // passthrough.
 class TextService : public ITfTextInputProcessorEx,
                     public ITfThreadMgrEventSink,
@@ -84,9 +86,20 @@ public:
     // compartment: the per-thread input mode of record)
     STDMETHODIMP OnChange(REFGUID rguid) override;
 
-    // The backend rang the doorbell (message-only window, TSF thread):
-    // pull the queued ops and apply them.
+    // The backend rang the doorbell (TSF thread): pull the queued ops
+    // and apply them.
     void OnRenderPending();
+
+    // The taskbar mode button's left click, matching Ctrl+Space.
+    void OnModeButtonClicked();
+
+    // ImmersiveColorSet reached the callback window; the taskbar never
+    // re-pulls the mode icon on its own.
+    void OnThemeChanged();
+
+    // A display change (resolution or scale) invalidates the tray's
+    // drawn copy of the icon; re-pull at the new metrics.
+    void OnDisplayChanged();
 
 private:
     ~TextService();
@@ -113,6 +126,10 @@ private:
     // nullopt = backend unreachable; the key passes through.
     std::optional<KeyVerdict> QueryBackend(WPARAM wparam, LPARAM lparam);
     void EnsureSessionActive();
+    // Every backend call funnels through here: reachability feeds the
+    // mode badge, and a transparent reconnect voids whatever session the
+    // previous backend held, reply or no reply.
+    std::optional<std::string> CallBackend(const std::string &request);
 
     // -1 = the compartment is absent or was never written.
     long ReadOpenCloseValue();
@@ -132,14 +149,36 @@ private:
     // previous engine's per-press caches, queue the finalizing ops.
     void ApplyModeReply(std::optional<std::string> reply,
                         const wchar_t *source);
+    // The lightweight half shared with activate replies (key-path
+    // stacks): adopt the engine echo only — no verdict clearing, no ops,
+    // no edit sessions.
+    void SyncModeFromReply(const JsonValue &reply, const wchar_t *source);
     // The switch RPC round trip, one wrapper per method.
     void RequestModeToggle(bool active, const wchar_t *source);
     void RequestEngineCycle(const wchar_t *source);
+    // A live composition with nothing queued means the switch reply that
+    // should have ended it was lost; finalize locally.
+    void BackfillEndOp();
     // Direct input with nothing left to flush: the per-key RPC is
     // skippable.
     bool DirectInputIdle() const;
     // Per-press state that must not survive an engine or focus change.
     void DiscardPressCaches();
+    // Drains via _currentContext, borrowing the focus context when no key
+    // has passed through yet (without TrackContext: a non-key stack must
+    // not move the layout sink).
+    void ApplyPulledToBestContext();
+    void UpdateModeButton();
+    // An unreachable backend is passthrough typing, which is what the
+    // alphanumeric badge honestly describes.
+    bool DisplayedAlphanumeric() const {
+        return _alphanumeric || !_backendReachable;
+    }
+    // The alphanumeric letter is TIP-owned: the badge must render with
+    // the backend unreachable.
+    std::wstring DisplayedLabel() const {
+        return DisplayedAlphanumeric() ? std::wstring(L"A") : _engineLabel;
+    }
 
     void ApplyRender(ITfContext *context, const JsonValue &reply);
     // Applies ops under one edit cookie; candidates ops become forward
@@ -202,7 +241,14 @@ private:
     // The active engine's id as echoed by the backend (wire form); rides
     // cycle requests so both ends step from the same position.
     std::string _engineId;
+    // The active engine's badge text as echoed by the backend; the mode
+    // button draws it live.
+    std::wstring _engineLabel;
     bool _chordArmed = false;
+    InputModeButton *_button = nullptr;
+    // The taskbar theme, cached off the key path; ActivateEx seeds it and
+    // the ImmersiveColorSet broadcast refreshes it.
+    bool _lightTheme = true;
 
     DWORD _layoutSinkCookie = TF_INVALID_COOKIE;
     // The latest candidates op, kept so OnLayoutChange can re-measure and

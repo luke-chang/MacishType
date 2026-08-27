@@ -1,0 +1,73 @@
+#pragma once
+
+#include <ctfutb.h>
+#include <msctf.h>
+#include <windows.h>
+
+#include <string>
+
+namespace MacishType::Windows {
+
+class TextService;
+
+// The GUID_LBI_INPUTMODE langbar button: the taskbar's input indicator
+// draws it beside the language abbreviation, where the stock IMEs show
+// their mode letter. It carries its own copy of the displayed state
+// because the tray proxy can keep querying the item after RemoveItem;
+// only OnClick reaches back into the service, and Detach cuts that path.
+class InputModeButton : public ITfLangBarItemButton, public ITfSource {
+public:
+    InputModeButton(TextService *owner, bool alphanumeric, bool lightTheme,
+                    std::wstring label);
+
+    // IUnknown
+    STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
+    STDMETHODIMP_(ULONG) AddRef() override;
+    STDMETHODIMP_(ULONG) Release() override;
+
+    // ITfLangBarItem
+    STDMETHODIMP GetInfo(TF_LANGBARITEMINFO *info) override;
+    STDMETHODIMP GetStatus(DWORD *status) override;
+    STDMETHODIMP Show(BOOL show) override;
+    STDMETHODIMP GetTooltipString(BSTR *tooltip) override;
+
+    // ITfLangBarItemButton
+    STDMETHODIMP OnClick(TfLBIClick click, POINT point,
+                         const RECT *area) override;
+    STDMETHODIMP InitMenu(ITfMenu *menu) override;
+    STDMETHODIMP OnMenuSelect(UINT id) override;
+    STDMETHODIMP GetIcon(HICON *icon) override;
+    STDMETHODIMP GetText(BSTR *text) override;
+
+    // ITfSource -- the langbar advises its update sink through the item.
+    STDMETHODIMP AdviseSink(REFIID riid, IUnknown *unknown,
+                            DWORD *cookie) override;
+    STDMETHODIMP UnadviseSink(DWORD cookie) override;
+
+    // Adopts the displayed state and pings the langbar when it changed.
+    void UpdateState(bool alphanumeric, bool lightTheme,
+                     const std::wstring &label);
+    // Unconditional icon re-pull, for when the display metrics changed
+    // under an unchanged state.
+    void Refresh();
+    void Detach();
+
+private:
+    ~InputModeButton();
+
+    std::wstring ModeText() const;
+
+    LONG _refCount = 1;
+    TextService *_owner = nullptr;
+    ITfLangBarItemSink *_sink = nullptr;
+    bool _alphanumeric = false;
+    bool _lightTheme = true;
+    // The badge text the icon draws: one CJK glyph or up to two Latin
+    // letters (the engines contract's label vocabulary).
+    std::wstring _label;
+};
+
+// The taskbar follows SystemUsesLightTheme, not the apps value.
+bool TaskbarUsesLightTheme();
+
+} // namespace MacishType::Windows

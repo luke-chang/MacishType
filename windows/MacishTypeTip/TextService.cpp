@@ -7,6 +7,7 @@
 #include "../Common/StringConvert.h"
 #include "DisplayAttribute.h"
 #include "Guids.h"
+#include "InputModeButton.h"
 #include "Trace.h"
 #include "WebKeymap.h"
 
@@ -61,6 +62,9 @@ private:
 
 bool WithWriteSession(ITfContext *context, TfClientId clientId,
                       std::function<void(TfEditCookie)> body) {
+    if (context == nullptr) {
+        return false;
+    }
     auto *session = new EditSession(std::move(body));
     HRESULT sessionResult = S_OK;
     HRESULT hr = context->RequestEditSession(
@@ -101,6 +105,25 @@ std::string CycleEngineRequest(bool active, const std::string &engineId,
     json += std::to_string(HwndToWire(callback));
     json += '}';
     return json;
+}
+
+// The last chinese-engine badge label this process has seen: a fresh
+// per-thread activation that inherits an open compartment needs a badge
+// before its first backend contact.
+SRWLOCK g_chineseLabelLock = SRWLOCK_INIT;
+std::wstring g_chineseLabel;
+
+void StoreChineseLabel(const std::wstring &label) {
+    AcquireSRWLockExclusive(&g_chineseLabelLock);
+    g_chineseLabel = label;
+    ReleaseSRWLockExclusive(&g_chineseLabelLock);
+}
+
+std::wstring LoadChineseLabel() {
+    AcquireSRWLockShared(&g_chineseLabelLock);
+    std::wstring label = g_chineseLabel;
+    ReleaseSRWLockShared(&g_chineseLabelLock);
+    return label;
 }
 
 // The chord never needs to know which of the two arrived: held state
@@ -175,20 +198,39 @@ LPARAM KeyIdentity(LPARAM lparam) { return lparam & 0x01FF0000; }
 // A host that only ever tests would grow the verdict list without bound.
 constexpr size_t c_MaxPendingVerdicts = 8;
 
-// Doorbell receiver: a message-only window on the TSF thread.
 constexpr wchar_t c_CallbackWindowClass[] = L"MacishTypeTipCallback";
 
 LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
                                     LPARAM lparam) {
+    // The window's lifetime belongs to Deactivate alone; a top-level
+    // window is exposed to broadcast close requests DefWindowProc would
+    // otherwise honor.
+    if (message == WM_CLOSE) {
+        return 0;
+    }
     auto *service = reinterpret_cast<TextService *>(
         GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (service != nullptr && message == DoorbellMessage()) {
-        service->OnRenderPending();
-        return 0;
+    if (service != nullptr) {
+        if (message == DoorbellMessage()) {
+            service->OnRenderPending();
+            return 0;
+        }
+        if (message == WM_SETTINGCHANGE && lparam != 0 &&
+            wcscmp(reinterpret_cast<const wchar_t *>(lparam),
+                   L"ImmersiveColorSet") == 0) {
+            service->OnThemeChanged();
+            return 0;
+        }
+        if (message == WM_DISPLAYCHANGE) {
+            service->OnDisplayChanged();
+            return 0;
+        }
     }
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
+// A hidden top-level window, not a message-only one: theme changes only
+// broadcast to top-level windows, and the doorbell posts fine either way.
 HWND CreateCallbackWindow(TextService *service) {
     static bool registered = false;
     if (!registered) {
@@ -199,9 +241,9 @@ HWND CreateCallbackWindow(TextService *service) {
         RegisterClassW(&windowClass);
         registered = true;
     }
-    HWND window =
-        CreateWindowExW(0, c_CallbackWindowClass, L"", 0, 0, 0, 0, 0,
-                        HWND_MESSAGE, nullptr, g_module, nullptr);
+    HWND window = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, c_CallbackWindowClass, L"",
+        WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, g_module, nullptr);
     if (window != nullptr) {
         SetWindowLongPtrW(window, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(service));
@@ -322,12 +364,39 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
         }
     }
     SeedMode();
+    if (!_alphanumeric) {
+        _engineLabel = LoadChineseLabel();
+    }
     ResetChord();
+    _lightTheme = TaskbarUsesLightTheme();
+    ITfLangBarItemMgr *langBarMgr = nullptr;
+    if (SUCCEEDED(_threadMgr->QueryInterface(
+            IID_ITfLangBarItemMgr,
+            reinterpret_cast<void **>(&langBarMgr)))) {
+        _button = new (std::nothrow) InputModeButton(
+            this, DisplayedAlphanumeric(), _lightTheme, DisplayedLabel());
+        if (_button != nullptr) {
+            HRESULT hr = langBarMgr->AddItem(_button);
+            if (FAILED(hr)) {
+                Trace(L"langbar AddItem failed hr=0x%08x", hr);
+                _button->Release();
+                _button = nullptr;
+            }
+        }
+        langBarMgr->Release();
+    } else {
+        Trace(L"langbar item mgr unavailable");
+    }
     return S_OK;
 }
 
 STDMETHODIMP TextService::Deactivate() {
     Trace(L"Deactivate");
+    // Cut the window's path back in first: teardown must not re-enter
+    // through a broadcast or a queued doorbell.
+    if (_messageWindow != nullptr) {
+        SetWindowLongPtrW(_messageWindow, GWLP_USERDATA, 0);
+    }
     TrackContext(nullptr);
     ResetChord();
     // The compartment sink goes first so teardown cannot re-enter a
@@ -345,13 +414,30 @@ STDMETHODIMP TextService::Deactivate() {
         _openCloseCompartment->Release();
         _openCloseCompartment = nullptr;
     }
+    // The button goes before the thread manager teardown: RemoveItem needs
+    // a live ITfLangBarItemMgr, and a detached button answers the tray's
+    // late queries from its own state copy. The member drops first so a
+    // reentrant UpdateModeButton cannot ping a half-removed item.
+    if (_button != nullptr) {
+        InputModeButton *button = _button;
+        _button = nullptr;
+        button->Detach();
+        ITfLangBarItemMgr *langBarMgr = nullptr;
+        if (_threadMgr != nullptr &&
+            SUCCEEDED(_threadMgr->QueryInterface(
+                IID_ITfLangBarItemMgr,
+                reinterpret_cast<void **>(&langBarMgr)))) {
+            langBarMgr->RemoveItem(button);
+            langBarMgr->Release();
+        }
+        button->Release();
+    }
     if (_sessionActive) {
-        _pipe.Call(R"({"method":"deactivate","callback":)" +
+        CallBackend(R"({"method":"deactivate","callback":)" +
                    std::to_string(HwndToWire(_messageWindow)) + "}");
         _sessionActive = false;
     }
     if (_messageWindow != nullptr) {
-        SetWindowLongPtrW(_messageWindow, GWLP_USERDATA, 0);
         DestroyWindow(_messageWindow);
         _messageWindow = nullptr;
     }
@@ -379,6 +465,13 @@ STDMETHODIMP TextService::Deactivate() {
         _composition->Release();
         _composition = nullptr;
     }
+    // The same instance can be activated again: nothing from this
+    // activation may leak into the next one.
+    DiscardPressCaches();
+    _pulledRender.clear();
+    _backendReachable = true;
+    _engineId.clear();
+    _engineLabel.clear();
     _clientId = TF_CLIENTID_NULL;
     return S_OK;
 }
@@ -412,27 +505,57 @@ STDMETHODIMP TextService::OnPopContext(ITfContext *) { return S_OK; }
 
 // Keys ---------------------------------------------------------------------------
 
+std::optional<std::string>
+TextService::CallBackend(const std::string &request) {
+    auto reply = _pipe.Call(request);
+    if (_pipe.ConsumeReconnected()) {
+        // The fresh backend holds no session no matter what it replied.
+        _sessionActive = false;
+    }
+    bool reachable = reply.has_value();
+    if (reachable != _backendReachable) {
+        _backendReachable = reachable;
+        UpdateModeButton();
+    }
+    return reply;
+}
+
 void TextService::EnsureSessionActive() {
     if (_sessionActive) {
         return;
     }
-    auto reply = _pipe.Call(R"({"method":"activate","pid":)" +
-                            std::to_string(GetCurrentProcessId()) +
-                            R"(,"callback":)" +
-                            std::to_string(HwndToWire(_messageWindow)) +
-                            R"(,"alphanumeric":)" +
-                            (_alphanumeric ? "true" : "false") + "}");
-    _backendReachable = reply.has_value();
+    auto reply = CallBackend(R"({"method":"activate","pid":)" +
+                             std::to_string(GetCurrentProcessId()) +
+                             R"(,"callback":)" +
+                             std::to_string(HwndToWire(_messageWindow)) +
+                             R"(,"alphanumeric":)" +
+                             (_alphanumeric ? "true" : "false") + "}");
     JsonValue parsed;
     _sessionActive =
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
     if (_sessionActive) {
-        // The mode itself is this thread's to own; the reply only names
-        // the engine actually serving the session.
-        const std::string &engine = parsed.StringField("engine");
-        if (!engine.empty()) {
-            _engineId = engine;
-        }
+        SyncModeFromReply(parsed, L"activate");
+        UpdateModeButton();
+    }
+}
+
+void TextService::SyncModeFromReply(const JsonValue &reply,
+                                    const wchar_t *source) {
+    // The mode itself is this thread's to own; the reply only names the
+    // engine actually serving the session.
+    const std::string &engine = reply.StringField("engine");
+    if (!engine.empty() && engine != _engineId) {
+        _engineId = engine;
+        Trace(L"engine -> %hs (source=%s)", engine.c_str(), source);
+    }
+    // Only a chinese engine's echo names the badge: a background thread
+    // can flip to chinese with no RPC to fetch the label back, so the
+    // alphanumeric echo must not overwrite it.
+    const std::string &label = reply.StringField("label");
+    if (!label.empty() &&
+        !reply.BoolField("alphanumeric", _alphanumeric)) {
+        _engineLabel = Widen(label);
+        StoreChineseLabel(_engineLabel);
     }
 }
 
@@ -465,13 +588,13 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
     if (IsModifierOnlyKey(wparam)) {
         return std::nullopt;
     }
-    EnsureSessionActive();
+    // The key handlers already ran EnsureSessionActive; a still-inactive
+    // session means the backend is out of reach for this press.
     if (!_sessionActive) {
         return std::nullopt;
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
-    auto reply = _pipe.Call(KeyEventRequest(event));
-    _backendReachable = reply.has_value();
+    auto reply = CallBackend(KeyEventRequest(event));
     if (!reply) {
         _sessionActive = false;
         return std::nullopt;
@@ -504,13 +627,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
         return S_OK;
     }
     EnsureSessionActive();
-    if (_sessionActive && _alphanumeric && _composition != nullptr &&
-        _pulledRender.empty()) {
-        // The switch reply that should have ended this composition was
-        // lost; finalize locally so passthrough keys cannot land inside
-        // a live composition.
-        _pulledRender.push_back({RenderOp::Kind::End});
-    }
+    BackfillEndOp();
     if (DirectInputIdle()) {
         // Direct input: no per-key RPC.
         *eaten = FALSE;
@@ -567,6 +684,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         return S_OK;
     }
     EnsureSessionActive();
+    BackfillEndOp();
     if (!_pulledRender.empty()) {
         // Pending ops (a mode switch's end op included) must land before
         // this key reaches the app; the key stack may take a synchronous
@@ -578,7 +696,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                 DrainPulled(context, cookie, &forwards);
             });
         for (const std::string &request : forwards) {
-            _pipe.Call(request);
+            CallBackend(request);
         }
         if (!applied) {
             Trace(L"pre-key drain fell back to async");
@@ -661,6 +779,14 @@ bool TextService::ChordKeyUp(WPARAM wparam) {
 
 void TextService::ResetChord() { _chordArmed = false; }
 
+void TextService::BackfillEndOp() {
+    if (_sessionActive && _alphanumeric && _composition != nullptr &&
+        _pulledRender.empty()) {
+        Trace(L"local end op synthesized");
+        _pulledRender.push_back({RenderOp::Kind::End});
+    }
+}
+
 bool TextService::DirectInputIdle() const {
     return _sessionActive && _alphanumeric && _composition == nullptr &&
            _pulledRender.empty();
@@ -672,16 +798,61 @@ void TextService::DiscardPressCaches() {
     _anchorForwardPending = false;
 }
 
+void TextService::ApplyPulledToBestContext() {
+    if (_currentContext != nullptr) {
+        RequestApplyPulled(_currentContext);
+        return;
+    }
+    if (_threadMgr == nullptr) {
+        return;
+    }
+    ITfDocumentMgr *focusDocMgr = nullptr;
+    if (FAILED(_threadMgr->GetFocus(&focusDocMgr)) ||
+        focusDocMgr == nullptr) {
+        return;
+    }
+    ITfContext *context = nullptr;
+    focusDocMgr->GetTop(&context);
+    focusDocMgr->Release();
+    if (context != nullptr) {
+        RequestApplyPulled(context);
+        context->Release();
+    }
+}
+
+void TextService::UpdateModeButton() {
+    if (_button == nullptr) {
+        return;
+    }
+    _button->UpdateState(DisplayedAlphanumeric(), _lightTheme,
+                         DisplayedLabel());
+}
+
 void TextService::RequestModeToggle(bool active, const wchar_t *source) {
     ApplyModeReply(
-        _pipe.Call(ToggleAlphanumericRequest(active, _messageWindow)),
+        CallBackend(ToggleAlphanumericRequest(active, _messageWindow)),
         source);
 }
 
 void TextService::RequestEngineCycle(const wchar_t *source) {
-    ApplyModeReply(_pipe.Call(CycleEngineRequest(_alphanumeric, _engineId,
-                                                 _messageWindow)),
+    ApplyModeReply(CallBackend(CycleEngineRequest(_alphanumeric, _engineId,
+                                                  _messageWindow)),
                    source);
+}
+
+void TextService::OnModeButtonClicked() {
+    RequestModeToggle(!_alphanumeric, L"click");
+}
+
+void TextService::OnThemeChanged() {
+    _lightTheme = TaskbarUsesLightTheme();
+    UpdateModeButton();
+}
+
+void TextService::OnDisplayChanged() {
+    if (_button != nullptr) {
+        _button->Refresh();
+    }
 }
 
 void TextService::FireChord(const wchar_t *phase) {
@@ -737,9 +908,6 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     if (!IsEqualGUID(rguid, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) {
         return S_OK;
     }
-    // A compartment write is the earliest sign the system hotkey just
-    // consumed a key mid-chord.
-    ResetChord();
     long value = ReadOpenCloseValue();
     if (value < 0) {
         return S_OK;
@@ -749,6 +917,9 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
         // The echo of our own write, or a same-value rewrite.
         return S_OK;
     }
+    // An external value change is the earliest sign the system hotkey
+    // just consumed a key mid-chord.
+    ResetChord();
     BOOL threadFocus = FALSE;
     if (_threadMgr != nullptr) {
         _threadMgr->IsThreadFocus(&threadFocus);
@@ -763,13 +934,13 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
         // activate realigns the session.
         Trace(L"mode -> %s (source=compartment, background)",
               _alphanumeric ? L"alphanumeric" : L"chinese");
+        UpdateModeButton();
     }
     return S_OK;
 }
 
 void TextService::ApplyModeReply(std::optional<std::string> reply,
                                  const wchar_t *source) {
-    _backendReachable = reply.has_value();
     if (!reply) {
         // The session engine could not follow; the next key's activate
         // realigns it (the mode itself already lives in this thread).
@@ -782,11 +953,14 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
         Trace(L"mode reply rejected (source=%s)", source);
         return;
     }
-    const std::string &engine = parsed.StringField("engine");
-    if (!engine.empty()) {
-        _engineId = engine;
-    }
+    SyncModeFromReply(parsed, source);
     _alphanumeric = parsed.BoolField("alphanumeric", _alphanumeric);
+    if (!parsed.BoolField("rebuilt")) {
+        // The host did not know this caller (a fresh backend, or a stale
+        // registration): the echo is fine, the session is not.
+        _sessionActive = false;
+        Trace(L"mode reply without rebuild (source=%s)", source);
+    }
     // The previous engine's per-press caches must not answer for the new
     // one, and the window visibility flag is stale (the host hid the
     // window in the session rebuild, with no renderId handshake).
@@ -799,29 +973,13 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
                              std::make_move_iterator(ops.end()));
     }
     if (!_pulledRender.empty()) {
-        if (_currentContext != nullptr) {
-            RequestApplyPulled(_currentContext);
-        } else if (_threadMgr != nullptr) {
-            // No key has passed through yet: borrow the focus context for
-            // the async apply (TrackContext would move the layout sink
-            // from a non-key stack).
-            ITfDocumentMgr *focusDocMgr = nullptr;
-            if (SUCCEEDED(_threadMgr->GetFocus(&focusDocMgr)) &&
-                focusDocMgr != nullptr) {
-                ITfContext *context = nullptr;
-                focusDocMgr->GetTop(&context);
-                focusDocMgr->Release();
-                if (context != nullptr) {
-                    RequestApplyPulled(context);
-                    context->Release();
-                }
-            }
-        }
+        ApplyPulledToBestContext();
     }
     long desired = _alphanumeric ? 0 : 1;
     if (ReadOpenCloseValue() != desired) {
         WriteOpenCloseValue(desired);
     }
+    UpdateModeButton();
     Trace(L"mode -> %s (source=%s)",
           _alphanumeric ? L"alphanumeric" : L"chinese", source);
 }
@@ -1008,12 +1166,12 @@ void TextService::ApplyRender(ITfContext *context, const JsonValue &reply) {
                          ApplyRenderOps(context, cookie, ops, &forwards);
                      });
     for (const std::string &request : forwards) {
-        _pipe.Call(request);
+        CallBackend(request);
     }
 }
 
 void TextService::OnRenderPending() {
-    auto reply = _pipe.Call(R"({"method":"pullRender"})");
+    auto reply = CallBackend(R"({"method":"pullRender"})");
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed)) {
         return;
@@ -1047,7 +1205,7 @@ void TextService::RequestApplyPulled(ITfContext *context) {
         std::vector<std::string> forwards;
         DrainPulled(context, cookie, &forwards);
         for (const std::string &request : forwards) {
-            _pipe.Call(request);
+            CallBackend(request);
         }
         context->Release();
         Release();
@@ -1205,7 +1363,7 @@ STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
                     std::string request;
                     AppendCandidatesForwardJson(
                         request, _candidatesRenderId, true, &*anchor);
-                    _pipe.Call(request);
+                    CallBackend(request);
                 }
             }
         }
@@ -1229,7 +1387,7 @@ STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
 STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
                                                   ITfComposition *composition) {
     std::string staged;
-    if (auto reply = _pipe.Call(R"({"method":"focusOut"})")) {
+    if (auto reply = CallBackend(R"({"method":"focusOut"})")) {
         JsonValue parsed;
         if (ParseJson(*reply, &parsed)) {
             staged = parsed.StringField("staged");

@@ -275,6 +275,8 @@
   <ItemGroup>
     <ClCompile Include="DisplayAttribute.cpp" />
     <ClCompile Include="DllMain.cpp" />
+    <ClCompile Include="InputModeButton.cpp" />
+    <ClCompile Include="InputModeStrings.cpp" />
     <ClCompile Include="PipeClient.cpp" />
     <ClCompile Include="TextService.cpp" />
     <ClCompile Include="WebKeymap.cpp" />
@@ -282,6 +284,8 @@
   <ItemGroup>
     <ClInclude Include="DisplayAttribute.h" />
     <ClInclude Include="Guids.h" />
+    <ClInclude Include="InputModeButton.h" />
+    <ClInclude Include="InputModeStrings.h" />
     <ClInclude Include="PipeClient.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="TextService.h" />
@@ -289,6 +293,7 @@
     <ClInclude Include="WebKeymap.h" />
   </ItemGroup>
   <ItemGroup>
+    <ResourceCompile Include="InputModeStrings.rc" />
     <ResourceCompile Include="MacishTypeTip.rc" />
   </ItemGroup>
   <ItemGroup>
