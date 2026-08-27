@@ -77,6 +77,33 @@ bool WithWriteSession(ITfContext *context, TfClientId clientId,
     return SUCCEEDED(hr) && SUCCEEDED(sessionResult);
 }
 
+DWORD AdviseSinkOn(IUnknown *owner, REFIID sinkIid, IUnknown *sink) {
+    ITfSource *source = nullptr;
+    if (FAILED(owner->QueryInterface(IID_ITfSource,
+                                     reinterpret_cast<void **>(&source)))) {
+        return TF_INVALID_COOKIE;
+    }
+    DWORD cookie = TF_INVALID_COOKIE;
+    if (FAILED(source->AdviseSink(sinkIid, sink, &cookie))) {
+        cookie = TF_INVALID_COOKIE;
+    }
+    source->Release();
+    return cookie;
+}
+
+void UnadviseSinkOn(IUnknown *owner, DWORD *cookie) {
+    if (owner == nullptr || *cookie == TF_INVALID_COOKIE) {
+        return;
+    }
+    ITfSource *source = nullptr;
+    if (SUCCEEDED(owner->QueryInterface(
+            IID_ITfSource, reinterpret_cast<void **>(&source)))) {
+        source->UnadviseSink(*cookie);
+        source->Release();
+    }
+    *cookie = TF_INVALID_COOKIE;
+}
+
 std::string KeyEventRequest(const WebKeyEvent &event) {
     std::string json;
     json.reserve(256);
@@ -319,14 +346,9 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     _clientId = clientId;
     _messageWindow = CreateCallbackWindow(this);
 
-    ITfSource *source = nullptr;
-    if (SUCCEEDED(_threadMgr->QueryInterface(
-            IID_ITfSource, reinterpret_cast<void **>(&source)))) {
-        source->AdviseSink(IID_ITfThreadMgrEventSink,
-                           static_cast<ITfThreadMgrEventSink *>(this),
-                           &_threadMgrSinkCookie);
-        source->Release();
-    }
+    _threadMgrSinkCookie =
+        AdviseSinkOn(_threadMgr, IID_ITfThreadMgrEventSink,
+                     static_cast<ITfThreadMgrEventSink *>(this));
     ITfKeystrokeMgr *keystrokeMgr = nullptr;
     if (SUCCEEDED(_threadMgr->QueryInterface(
             IID_ITfKeystrokeMgr, reinterpret_cast<void **>(&keystrokeMgr)))) {
@@ -352,16 +374,9 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
         compartments->Release();
     }
     if (_openCloseCompartment != nullptr) {
-        ITfSource *compartmentSource = nullptr;
-        if (SUCCEEDED(_openCloseCompartment->QueryInterface(
-                IID_ITfSource,
-                reinterpret_cast<void **>(&compartmentSource)))) {
-            compartmentSource->AdviseSink(
-                IID_ITfCompartmentEventSink,
-                static_cast<ITfCompartmentEventSink *>(this),
-                &_compartmentSinkCookie);
-            compartmentSource->Release();
-        }
+        _compartmentSinkCookie =
+            AdviseSinkOn(_openCloseCompartment, IID_ITfCompartmentEventSink,
+                         static_cast<ITfCompartmentEventSink *>(this));
     }
     SeedMode();
     if (!_alphanumeric) {
@@ -402,15 +417,7 @@ STDMETHODIMP TextService::Deactivate() {
     // The compartment sink goes first so teardown cannot re-enter a
     // half-dismantled service.
     if (_openCloseCompartment != nullptr) {
-        if (_compartmentSinkCookie != TF_INVALID_COOKIE) {
-            ITfSource *source = nullptr;
-            if (SUCCEEDED(_openCloseCompartment->QueryInterface(
-                    IID_ITfSource, reinterpret_cast<void **>(&source)))) {
-                source->UnadviseSink(_compartmentSinkCookie);
-                source->Release();
-            }
-            _compartmentSinkCookie = TF_INVALID_COOKIE;
-        }
+        UnadviseSinkOn(_openCloseCompartment, &_compartmentSinkCookie);
         _openCloseCompartment->Release();
         _openCloseCompartment = nullptr;
     }
@@ -449,15 +456,7 @@ STDMETHODIMP TextService::Deactivate() {
             keystrokeMgr->UnadviseKeyEventSink(_clientId);
             keystrokeMgr->Release();
         }
-        if (_threadMgrSinkCookie != TF_INVALID_COOKIE) {
-            ITfSource *source = nullptr;
-            if (SUCCEEDED(_threadMgr->QueryInterface(
-                    IID_ITfSource, reinterpret_cast<void **>(&source)))) {
-                source->UnadviseSink(_threadMgrSinkCookie);
-                source->Release();
-            }
-            _threadMgrSinkCookie = TF_INVALID_COOKIE;
-        }
+        UnadviseSinkOn(_threadMgr, &_threadMgrSinkCookie);
         _threadMgr->Release();
         _threadMgr = nullptr;
     }
@@ -1314,27 +1313,13 @@ void TextService::TrackContext(ITfContext *context) {
 }
 
 void TextService::AdviseLayoutSink() {
-    ITfSource *source = nullptr;
-    if (SUCCEEDED(_currentContext->QueryInterface(
-            IID_ITfSource, reinterpret_cast<void **>(&source)))) {
-        source->AdviseSink(IID_ITfTextLayoutSink,
-                           static_cast<ITfTextLayoutSink *>(this),
-                           &_layoutSinkCookie);
-        source->Release();
-    }
+    _layoutSinkCookie =
+        AdviseSinkOn(_currentContext, IID_ITfTextLayoutSink,
+                     static_cast<ITfTextLayoutSink *>(this));
 }
 
 void TextService::UnadviseLayoutSink() {
-    if (_layoutSinkCookie == TF_INVALID_COOKIE) {
-        return;
-    }
-    ITfSource *source = nullptr;
-    if (SUCCEEDED(_currentContext->QueryInterface(
-            IID_ITfSource, reinterpret_cast<void **>(&source)))) {
-        source->UnadviseSink(_layoutSinkCookie);
-        source->Release();
-    }
-    _layoutSinkCookie = TF_INVALID_COOKIE;
+    UnadviseSinkOn(_currentContext, &_layoutSinkCookie);
 }
 
 // ITfTextLayoutSink ----------------------------------------------------------
