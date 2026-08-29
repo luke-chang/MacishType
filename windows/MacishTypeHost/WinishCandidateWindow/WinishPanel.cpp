@@ -665,11 +665,18 @@ void WinishPanel::Show(Snapshot snapshot) {
                         SelectionTooltipTopLeft(_snapshot.activeColumn,
                                                 _snapshot.highlight, width),
                         true);
+            _selectionTipCell = {_snapshot.activeColumn, _snapshot.highlight};
             selectionPopped = true;
         }
     }
     if (!generationChanged && !selectionPopped) {
-        FadeOutTooltip(_selectionTip);
+        if (_snapshot.selectedAbsolute != previousSelection) {
+            FadeOutTooltip(_selectionTip);
+        } else {
+            // Unchanged selection means a pure re-anchor: the panel may
+            // have moved under a tooltip that should stay.
+            RepositionSelectionTooltip();
+        }
     }
     ReviewTooltipTimer();
 }
@@ -1219,6 +1226,7 @@ void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
         return;
     }
     tip.autoPop = autoPop;
+    tip.shownAt = GetTickCount64();
     tip.phase = TooltipPhase::FadeIn;
     // Resume from the current opacity: a retarget mid-fade continues the
     // curve instead of restarting it.
@@ -1229,6 +1237,22 @@ void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
         SetTimer(_window, c_TimerTooltip, 16, nullptr);
         _tooltipTimer = true;
     }
+}
+
+void WinishPanel::RepositionSelectionTooltip() {
+    // A fading tooltip still shows the old cell's text, so re-aiming it
+    // at the current highlight would misplace it.
+    if (_selectionTip.phase != TooltipPhase::FadeIn &&
+        _selectionTip.phase != TooltipPhase::Shown) {
+        return;
+    }
+    if (_selectionTipCell !=
+        PanelCell{_snapshot.activeColumn, _snapshot.highlight}) {
+        return;
+    }
+    _selectionTip.flyout.MoveTo(
+        SelectionTooltipTopLeft(_snapshot.activeColumn, _snapshot.highlight,
+                                _selectionTip.flyout.ShownWidth()));
 }
 
 void WinishPanel::FadeOutTooltip(TooltipState &tip) {
@@ -1298,7 +1322,7 @@ void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
         }
     } else if (tip.phase == TooltipPhase::Shown) {
         if (tip.autoPop &&
-            now - tip.phaseStart >=
+            now - tip.shownAt >=
                 static_cast<ULONGLONG>(M::c_TooltipAutoPopMs)) {
             if (&tip == &_hoverTip) {
                 // The popped target stays quiet until the pointer leaves.
@@ -1649,9 +1673,16 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
             self->RenderFrame();
         }
         return 0;
-    // A drag relocates the panel: the tooltips' anchors are stale.
+    // Only the hover tooltip goes stale in a drag: the pointer is held
+    // on the panel, so its target no longer means anything. The
+    // selection one follows the panel via WM_MOVE.
     case WM_ENTERSIZEMOVE:
-        self->DropTooltips();
+        self->HideTooltipNow(self->_hoverTip);
+        self->_hoverArmed = false;
+        self->ReviewTooltipTimer();
+        return 0;
+    case WM_MOVE:
+        self->RepositionSelectionTooltip();
         return 0;
     // A drag can land the panel on a monitor whose WM_DPICHANGED was
     // ignored; settle the scale where the panel actually ended up,

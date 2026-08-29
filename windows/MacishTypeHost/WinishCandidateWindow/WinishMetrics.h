@@ -110,7 +110,7 @@ constexpr float c_TooltipShadowBlurStandardDeviation = 2.0f;
 constexpr float c_TooltipShadowOffsetY = 3.0f;
 constexpr float c_TooltipShadowOpacity = 0.12f;
 constexpr float c_TooltipHoverDelayMs = 800.0f;
-constexpr float c_TooltipAutoPopMs = 1800.0f;
+constexpr float c_TooltipAutoPopMs = 5000.0f;
 constexpr float c_TooltipFadeMs = 167.0f;
 
 // Positioning: hug the caret; keep the visible panel frame

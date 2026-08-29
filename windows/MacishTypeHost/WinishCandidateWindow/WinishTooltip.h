@@ -44,6 +44,9 @@ public:
     // Re-presents the current text at a new opacity.
     bool Render(const Devices &devices, const ThemeColors &theme,
                 float opacity);
+    // Unlike Show, leaves the text, size and fade state untouched.
+    void MoveTo(POINT topLeft);
+    float ShownWidth() const { return _visibleWidth; }
     void Hide();
     // Drops the swap chain and composition target (the devices belong to
     // the panel); the next Show rebuilds them lazily.

@@ -289,6 +289,15 @@ bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
     return true;
 }
 
+void WinishTooltip::MoveTo(POINT topLeft) {
+    if (_window == nullptr) {
+        return;
+    }
+    int margin = static_cast<int>(M::c_TooltipShadowMargin * _scale + 0.5f);
+    SetWindowPos(_window, nullptr, topLeft.x - margin, topLeft.y - margin, 0,
+                 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+}
+
 void WinishTooltip::Hide() {
     if (_window != nullptr) {
         ShowWindow(_window, SW_HIDE);

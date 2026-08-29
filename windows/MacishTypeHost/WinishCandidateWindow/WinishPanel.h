@@ -236,12 +236,14 @@ private:
         TooltipPhase phase = TooltipPhase::Idle;
         float opacity = 0.0f;
         ULONGLONG phaseStart = 0;
+        ULONGLONG shownAt = 0; // fade-in start; phaseStart tracks the phase
         bool autoPop = false;
     };
     WinishTooltip::Devices TooltipDevices();
     void ShowTooltip(TooltipState &tip, std::wstring text, POINT topLeft,
                      bool autoPop);
     void FadeOutTooltip(TooltipState &tip);
+    void RepositionSelectionTooltip();
     void HideTooltipNow(TooltipState &tip);
     // Renders a tooltip at its current opacity; a failed present is
     // device loss, so the tooltip hides rather than freeze on a stale
@@ -262,6 +264,7 @@ private:
     POINT ButtonTooltipTopLeft(int button, float width) const;
 
     TooltipState _selectionTip;
+    PanelCell _selectionTipCell; // which cell the visible one belongs to
     TooltipState _hoverTip;
     PanelCell _hoverTipCell; // target of the visible hover tooltip
     int _hoverTipButton = -1;
