@@ -4,6 +4,31 @@
      item definitions and resolves the Windows SDK properties in between, and
      the last definition wins. Everything here needs one or the other. -->
 <Project>
+  <!-- Release binaries are the ones that ship, so they carry no trace of the
+       machine that built them. The three settings are one decision:
+
+       /pathmap maps the repo root out of std::source_location and the debug
+       info, but cl.exe ignores it (D9007) without /experimental:deterministic.
+       That mode rejects /ZI, which is why this is release only: debug builds
+       keep edit-and-continue and their absolute paths.
+
+       It also cannot read back the cache incremental link time code
+       generation leaves behind, so any release build that recompiles anything
+       fails with C1354 (corrupt ipdb). The x86 toolset defaults to that
+       incremental mode where arm64 and arm64ec use the full one; asking for
+       full everywhere fixes the failure and makes the platforms consistent.
+
+       /pathmap does not reach the debug directory entry the linker writes,
+       which is otherwise an absolute path to the pdb. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <AdditionalOptions>/experimental:deterministic /pathmap:$(MacishTypeRepoRoot)=. %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
   <!-- The projects that log through ETW compile MacishType.man for the
        provider guid and the channel value. mc.exe output does not depend on
        the architecture it runs as, and x86 is the SDK tool flavor the rest of
