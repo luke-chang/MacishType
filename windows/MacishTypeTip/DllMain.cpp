@@ -7,18 +7,19 @@
 #include <new>
 #include <string>
 
+#include "../Common/EtwLogSink.h"
+#include "../Common/Log.h"
 #include "Guids.h"
 #include "Resource.h"
 #include "TextService.h"
-#include "Trace.h"
 
 LONG g_moduleRefCount = 0;
 HMODULE g_module = nullptr;
 
 namespace {
 
+using MacishType::Windows::LogHex;
 using MacishType::Windows::TextService;
-using MacishType::Windows::Trace;
 
 constexpr LANGID c_ProfileLangId = 0x0404; // zh-TW
 constexpr wchar_t c_ProfileDescription[] = L"MacishType";
@@ -206,10 +207,20 @@ HRESULT registerCategories(bool doRegister) {
 
 } // namespace
 
-BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = instance;
         DisableThreadLibraryCalls(instance);
+        // Only a pointer write; the ETW provider itself registers on the
+        // first logging call, because EventRegister must not run under the
+        // loader lock.
+        MacishType::Windows::InstallEtwLogSink();
+    } else if (reason == DLL_PROCESS_DETACH && reserved == nullptr) {
+        // A real unload rather than process exit; see EtwLogSink.h for why
+        // that distinction matters. EventUnregister, unlike EventRegister,
+        // is safe here, and DisableThreadLibraryCalls does not suppress
+        // this notification.
+        MacishType::Windows::ShutdownEtwLogSink();
     }
     return TRUE;
 }
@@ -238,10 +249,13 @@ STDAPI DllRegisterServer() {
     if (SUCCEEDED(hr)) {
         hr = registerCategories(true);
     }
-    Trace(L"DllRegisterServer hr=0x%08x%s", hr,
-          wowCopy ? L" (profile left to the native copy)" : L"");
     if (FAILED(hr)) {
+        MACISHTYPE_ERROR() << "DllRegisterServer failed hr=" << LogHex(hr);
         DllUnregisterServer();
+    } else {
+        MACISHTYPE_NOTICE() << "DllRegisterServer done"
+                            << (wowCopy ? " (profile left to the native copy)"
+                                        : "");
     }
     return hr;
 }
@@ -253,6 +267,6 @@ STDAPI DllUnregisterServer() {
         unregisterProfile();
     }
     unregisterComServer();
-    Trace(L"DllUnregisterServer done");
+    MACISHTYPE_NOTICE() << "DllUnregisterServer done";
     return S_OK;
 }

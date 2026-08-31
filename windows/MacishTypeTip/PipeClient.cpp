@@ -2,8 +2,9 @@
 
 #include "../Common/JsonReader.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/Log.h"
+#include "../Common/ProcessName.h"
 #include "../Common/StringConvert.h"
-#include "Trace.h"
 
 extern HMODULE g_module; // DllMain.cpp
 
@@ -81,7 +82,7 @@ std::optional<std::string> PipeClient::Transact(const std::string &request,
             // for it before they go.
             CancelIoEx(_pipe, &overlapped);
             GetOverlappedResult(_pipe, &overlapped, &replyBytes, TRUE);
-            Trace(L"pipe call timed out");
+            MACISHTYPE_ERROR() << "pipe call timed out";
             return std::nullopt;
         }
         ok = GetOverlappedResult(_pipe, &overlapped, &replyBytes, FALSE);
@@ -148,12 +149,13 @@ bool PipeClient::SpawnHost() {
     if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr,
                         FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup,
                         &process)) {
-        Trace(L"host spawn failed, error %lu", GetLastError());
+        MACISHTYPE_FAULT() << "host spawn failed, error "
+                           << GetLastError();
         return false;
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    Trace(L"spawned %s", exe.c_str());
+    MACISHTYPE_NOTICE() << "spawned " << Narrow(exe);
     return true;
 }
 
@@ -178,18 +180,18 @@ bool PipeClient::EnsureConnected() {
     std::string hello = R"({"method":"hello","protocol":)" +
                         std::to_string(c_ProtocolVersion) + R"(,"pid":)" +
                         std::to_string(GetCurrentProcessId()) +
-                        R"(,"exe":")" + Narrow(HostExeName()) + R"("})";
+                        R"(,"exe":")" + ProcessFileName() + R"("})";
     auto reply = Transact(hello, c_HandshakeTimeoutMs);
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
-        Trace(L"handshake failed");
+        MACISHTYPE_ERROR() << "handshake failed";
         Disconnect();
         return false;
     }
     // The cooldown guards against a backend that dies on startup; a
     // completed handshake closes that spawn's case.
     _lastSpawnTick = 0;
-    Trace(L"connected to backend");
+    MACISHTYPE_INFO() << "connected to backend";
     return true;
 }
 
@@ -222,8 +224,9 @@ std::optional<std::string> PipeClient::Call(const std::string &request) {
         _consecutiveFailures++;
         if (_consecutiveFailures >= c_CircuitBreakerThreshold) {
             _retryAfter = now + c_BreakerCooldown;
-            Trace(L"circuit breaker open (%d consecutive failures)",
-                  _consecutiveFailures);
+            MACISHTYPE_NOTICE() << "circuit breaker open ("
+                                << _consecutiveFailures
+                                << " consecutive failures)";
         }
         return std::nullopt;
     }

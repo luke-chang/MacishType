@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Imported at the end of every project in this tree, which is what
+     Directory.Build.props cannot offer: the platform toolset defines its own
+     item definitions and resolves the Windows SDK properties in between, and
+     the last definition wins. Everything here needs one or the other. -->
+<Project>
+  <!-- The projects that log through ETW compile MacishType.man for the
+       provider guid and the channel value. mc.exe output does not depend on
+       the architecture it runs as, and x86 is the SDK tool flavor the rest of
+       the VC toolchain reaches for. Letting -h and -r default to the working
+       directory sidesteps quoting a path that ends in a backslash. -->
+  <PropertyGroup>
+    <MacishTypeMessageCompiler>$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x86\mc.exe</MacishTypeMessageCompiler>
+  </PropertyGroup>
+  <Target Name="MacishTypeCompileEventManifest"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip'"
+          BeforeTargets="ClCompile;ResourceCompile"
+          Inputs="$(SolutionDir)MacishType.man"
+          Outputs="$(IntDir)MacishTypeEtw.h;$(IntDir)MacishTypeEtw.rc;$(IntDir)MacishTypeEtwTEMP.BIN">
+    <MakeDir Directories="$(IntDir)" />
+    <Exec WorkingDirectory="$(IntDir)"
+          Command="&quot;$(MacishTypeMessageCompiler)&quot; -um -z MacishTypeEtw &quot;$(SolutionDir)MacishType.man&quot;" />
+  </Target>
+</Project>

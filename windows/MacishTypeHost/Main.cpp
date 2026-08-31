@@ -4,14 +4,14 @@
 
 #include <windows.h>
 
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
 
-#include "../Common/DataDirectory.h"
+#include "../Common/EtwLogSink.h"
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
+#include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/Version.h"
 #include "AlphanumericEngine/AlphanumericEngine.h"
@@ -19,7 +19,6 @@
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
-#include "Log.h"
 #include "PipeServer.h"
 #include "UIThread.h"
 
@@ -261,11 +260,7 @@ std::string Dispatch(BackendState &state, const std::string &request) {
 } // namespace
 
 int wmain() {
-    const std::filesystem::path &dataDir = DataDirectory();
-    if (dataDir.empty()) {
-        return 1;
-    }
-    InitLog(dataDir / "host.log");
+    InstallEtwLogSink();
 
     MACISHTYPE_INFO() << "MacishTypeHost " << MACISHTYPE_VERSION
                       << " starting";

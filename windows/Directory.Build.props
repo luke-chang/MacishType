@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Shared compiler defaults, imported automatically by every project in
-     this tree. A project's own explicit setting overrides these. -->
+     this tree. A project's own explicit setting overrides these, so anything
+     that has to win over the platform toolset lives in
+     Directory.Build.targets instead. -->
 <Project>
   <!-- Collect all build output under build\ instead of the default
        solution-level exe/dll and per-project obj directories. -->
@@ -9,13 +11,27 @@
     <SolutionDir Condition="'$(SolutionDir)'==''">$(MSBuildThisFileDirectory)</SolutionDir>
     <OutDir>$(SolutionDir)build\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)build\obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <MacishTypeRepoRoot>$([System.IO.Path]::GetFullPath('$(SolutionDir)..'))</MacishTypeRepoRoot>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
       <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- IntDir carries the event manifest header Directory.Build.targets
+           generates. -->
+      <AdditionalIncludeDirectories>$(IntDir);$(MacishTypeRepoRoot)\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <!-- Acted on by MacishType/Log.h; a shipping build carries no debug
+       lines. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>MACISHTYPE_LOG_NO_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
 </Project>

@@ -4,11 +4,11 @@
 #include <functional>
 #include <iterator>
 
+#include "../Common/Log.h"
 #include "../Common/StringConvert.h"
 #include "DisplayAttribute.h"
 #include "Guids.h"
 #include "InputModeButton.h"
-#include "Trace.h"
 #include "WebKeymap.h"
 
 extern LONG g_moduleRefCount; // DllMain.cpp
@@ -17,6 +17,10 @@ extern HMODULE g_module;      // DllMain.cpp
 namespace MacishType::Windows {
 
 namespace {
+
+const char *ModeName(bool alphanumeric) {
+    return alphanumeric ? "alphanumeric" : "chinese";
+}
 
 // Wraps a lambda as an ITfEditSession; edits from key handlers run
 // synchronously (TF_ES_SYNC is legal there), pulled ops run
@@ -70,8 +74,8 @@ bool WithWriteSession(ITfContext *context, TfClientId clientId,
     HRESULT hr = context->RequestEditSession(
         clientId, session, TF_ES_SYNC | TF_ES_READWRITE, &sessionResult);
     if (FAILED(hr) || FAILED(sessionResult)) {
-        Trace(L"edit session failed hr=0x%08x session=0x%08x", hr,
-              sessionResult);
+        MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
+                           << " session=" << LogHex(sessionResult);
     }
     session->Release();
     return SUCCEEDED(hr) && SUCCEEDED(sessionResult);
@@ -340,7 +344,7 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr *threadMgr,
 
 STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
                                      TfClientId clientId, DWORD flags) {
-    Trace(L"ActivateEx flags=0x%08x", flags);
+    MACISHTYPE_INFO() << "ActivateEx flags=" << LogHex(flags);
     _threadMgr = threadMgr;
     _threadMgr->AddRef();
     _clientId = clientId;
@@ -393,20 +397,21 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
             if (FAILED(hr)) {
-                Trace(L"langbar AddItem failed hr=0x%08x", hr);
+                MACISHTYPE_ERROR()
+                    << "langbar AddItem failed hr=" << LogHex(hr);
                 _button->Release();
                 _button = nullptr;
             }
         }
         langBarMgr->Release();
     } else {
-        Trace(L"langbar item mgr unavailable");
+        MACISHTYPE_INFO() << "langbar item mgr unavailable";
     }
     return S_OK;
 }
 
 STDMETHODIMP TextService::Deactivate() {
-    Trace(L"Deactivate");
+    MACISHTYPE_INFO() << "Deactivate";
     // Cut the window's path back in first: teardown must not re-enter
     // through a broadcast or a queued doorbell.
     if (_messageWindow != nullptr) {
@@ -533,19 +538,20 @@ void TextService::EnsureSessionActive() {
     _sessionActive =
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
     if (_sessionActive) {
-        SyncModeFromReply(parsed, L"activate");
+        SyncModeFromReply(parsed, "activate");
         UpdateModeButton();
     }
 }
 
 void TextService::SyncModeFromReply(const JsonValue &reply,
-                                    const wchar_t *source) {
+                                    const char *source) {
     // The mode itself is this thread's to own; the reply only names the
     // engine actually serving the session.
     const std::string &engine = reply.StringField("engine");
     if (!engine.empty() && engine != _engineId) {
         _engineId = engine;
-        Trace(L"engine -> %hs (source=%s)", engine.c_str(), source);
+        MACISHTYPE_DEBUG() << "engine -> " << engine << " (source="
+                           << source << ")";
     }
     // Only a chinese engine's echo names the badge: a background thread
     // can flip to chinese with no RPC to fetch the label back, so the
@@ -602,7 +608,7 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
     verdict.wparam = wparam;
     verdict.identity = KeyIdentity(lparam);
     if (!ParseJson(*reply, &verdict.reply) || !verdict.reply.IsObject()) {
-        Trace(L"bad key reply");
+        MACISHTYPE_ERROR() << "bad key reply";
         return std::nullopt;
     }
     verdict.handled = verdict.reply.BoolField("handled");
@@ -663,7 +669,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
 STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
                                       BOOL *eaten) {
     if (ChordKeyUp(wparam)) {
-        FireChord(L"TU");
+        FireChord("TU");
     }
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
@@ -698,7 +704,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
             CallBackend(request);
         }
         if (!applied) {
-            Trace(L"pre-key drain fell back to async");
+            MACISHTYPE_DEBUG() << "pre-key drain fell back to async";
             RequestApplyPulled(context);
         }
     }
@@ -726,7 +732,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
 STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM,
                                   BOOL *eaten) {
     if (ChordKeyUp(wparam)) {
-        FireChord(L"KU");
+        FireChord("KU");
     }
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
@@ -781,7 +787,7 @@ void TextService::ResetChord() { _chordArmed = false; }
 void TextService::BackfillEndOp() {
     if (_sessionActive && _alphanumeric && _composition != nullptr &&
         _pulledRender.empty()) {
-        Trace(L"local end op synthesized");
+        MACISHTYPE_DEBUG() << "local end op synthesized";
         _pulledRender.push_back({RenderOp::Kind::End});
     }
 }
@@ -827,20 +833,20 @@ void TextService::UpdateModeButton() {
                          DisplayedLabel());
 }
 
-void TextService::RequestModeToggle(bool active, const wchar_t *source) {
+void TextService::RequestModeToggle(bool active, const char *source) {
     ApplyModeReply(
         CallBackend(ToggleAlphanumericRequest(active, _messageWindow)),
         source);
 }
 
-void TextService::RequestEngineCycle(const wchar_t *source) {
+void TextService::RequestEngineCycle(const char *source) {
     ApplyModeReply(CallBackend(CycleEngineRequest(_alphanumeric, _engineId,
                                                   _messageWindow)),
                    source);
 }
 
 void TextService::OnModeButtonClicked() {
-    RequestModeToggle(!_alphanumeric, L"click");
+    RequestModeToggle(!_alphanumeric, "click");
 }
 
 void TextService::OnThemeChanged() {
@@ -854,9 +860,9 @@ void TextService::OnDisplayChanged() {
     }
 }
 
-void TextService::FireChord(const wchar_t *phase) {
-    Trace(L"chord fired (phase=%s)", phase);
-    RequestEngineCycle(L"chord");
+void TextService::FireChord(const char *phase) {
+    MACISHTYPE_INFO() << "chord fired (phase=" << phase << ")";
+    RequestEngineCycle("chord");
 }
 
 long TextService::ReadOpenCloseValue() {
@@ -896,8 +902,8 @@ void TextService::SeedMode() {
     } else {
         _alphanumeric = value == 0;
     }
-    Trace(L"mode seed %s (compartment=%ld)",
-          _alphanumeric ? L"alphanumeric" : L"chinese", value);
+    MACISHTYPE_INFO() << "mode seed " << ModeName(_alphanumeric)
+                      << " (compartment=" << value << ")";
 }
 
 // The system's Ctrl+Space handler never reaches the key sink: it toggles
@@ -923,42 +929,46 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     if (_threadMgr != nullptr) {
         _threadMgr->IsThreadFocus(&threadFocus);
     }
-    Trace(L"openclose value=%ld threadFocus=%d", value,
-          threadFocus != FALSE ? 1 : 0);
+    MACISHTYPE_DEBUG() << "openclose value=" << value << " threadFocus="
+                       << (threadFocus != FALSE ? 1 : 0);
     _alphanumeric = alphanumeric;
     if (threadFocus) {
-        RequestModeToggle(_alphanumeric, L"compartment");
+        RequestModeToggle(_alphanumeric, "compartment");
     } else {
         // A background thread only keeps its own state current; the next
         // activate realigns the session.
-        Trace(L"mode -> %s (source=compartment, background)",
-              _alphanumeric ? L"alphanumeric" : L"chinese");
+        MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
+                           << " (source=compartment, background)";
         UpdateModeButton();
     }
     return S_OK;
 }
 
 void TextService::ApplyModeReply(std::optional<std::string> reply,
-                                 const wchar_t *source) {
+                                 const char *source) {
     if (!reply) {
         // The session engine could not follow; the next key's activate
         // realigns it (the mode itself already lives in this thread).
         _sessionActive = false;
-        Trace(L"mode rpc unreachable (source=%s)", source);
+        MACISHTYPE_ERROR() << "mode rpc unreachable (source=" << source
+                           << ")";
         return;
     }
     JsonValue parsed;
     if (!ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
-        Trace(L"mode reply rejected (source=%s)", source);
+        MACISHTYPE_ERROR() << "mode reply rejected (source=" << source
+                           << ")";
         return;
     }
     SyncModeFromReply(parsed, source);
     _alphanumeric = parsed.BoolField("alphanumeric", _alphanumeric);
     if (!parsed.BoolField("rebuilt")) {
-        // The host did not know this caller (a fresh backend, or a stale
-        // registration): the echo is fine, the session is not.
+        // The host does not know this caller: routine before the thread's
+        // first key, since activate runs from the key sink and the mode
+        // hotkey bypasses it. The echo is fine, the session is not.
         _sessionActive = false;
-        Trace(L"mode reply without rebuild (source=%s)", source);
+        MACISHTYPE_DEBUG() << "mode reply without rebuild (source="
+                           << source << ")";
     }
     // The previous engine's per-press caches must not answer for the new
     // one, and the window visibility flag is stale (the host hid the
@@ -979,8 +989,8 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
         WriteOpenCloseValue(desired);
     }
     UpdateModeButton();
-    Trace(L"mode -> %s (source=%s)",
-          _alphanumeric ? L"alphanumeric" : L"chinese", source);
+    MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
+                       << " (source=" << source << ")";
 }
 
 // Render application -------------------------------------------------------------
@@ -1037,7 +1047,8 @@ void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
         range->Release();
         if (FAILED(hr) || _composition == nullptr) {
             _composition = nullptr;
-            Trace(L"StartComposition failed hr=0x%08x", hr);
+            MACISHTYPE_ERROR() << "StartComposition failed hr="
+                               << LogHex(hr);
             return;
         }
     }
@@ -1215,7 +1226,8 @@ void TextService::RequestApplyPulled(ITfContext *context) {
         &sessionResult);
     session->Release();
     if (FAILED(hr)) {
-        Trace(L"pulled edit session failed hr=0x%08x", hr);
+        MACISHTYPE_ERROR() << "pulled edit session failed hr="
+                           << LogHex(hr);
         context->Release();
         Release();
     }
@@ -1378,7 +1390,8 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
             staged = parsed.StringField("staged");
         }
     }
-    Trace(L"composition terminated, staged length=%zu", staged.size());
+    MACISHTYPE_DEBUG() << "composition terminated, staged length="
+                       << staged.size();
     // The backend hid the window in focusOut; stop layout tracking.
     _candidatesVisible = false;
     _anchorForwardPending = false;

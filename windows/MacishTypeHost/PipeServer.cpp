@@ -6,8 +6,8 @@
 #include <mutex>
 #include <vector>
 
+#include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
-#include "Log.h"
 
 namespace MacishType::Windows {
 

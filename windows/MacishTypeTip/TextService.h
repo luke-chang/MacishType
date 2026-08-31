@@ -144,18 +144,18 @@ private:
     // True when a completed chord should cycle engines.
     bool ChordKeyUp(WPARAM wparam);
     void ResetChord();
-    void FireChord(const wchar_t *phase);
+    void FireChord(const char *phase);
     // Settles a toggle/cycle reply: adopt the echoed state, drop the
     // previous engine's per-press caches, queue the finalizing ops.
     void ApplyModeReply(std::optional<std::string> reply,
-                        const wchar_t *source);
+                        const char *source);
     // The lightweight half shared with activate replies (key-path
     // stacks): adopt the engine echo only — no verdict clearing, no ops,
     // no edit sessions.
-    void SyncModeFromReply(const JsonValue &reply, const wchar_t *source);
+    void SyncModeFromReply(const JsonValue &reply, const char *source);
     // The switch RPC round trip, one wrapper per method.
-    void RequestModeToggle(bool active, const wchar_t *source);
-    void RequestEngineCycle(const wchar_t *source);
+    void RequestModeToggle(bool active, const char *source);
+    void RequestEngineCycle(const char *source);
     // A live composition with nothing queued means the switch reply that
     // should have ended it was lost; finalize locally.
     void BackfillEndOp();

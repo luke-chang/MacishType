@@ -1,6 +1,6 @@
 #include "EngineSession.h"
 
-#include "Log.h"
+#include "../Common/Log.h"
 
 namespace MacishType::Windows {
 
@@ -84,13 +84,14 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             if (auto direction = NavigationDirectionFor(action.direction)) {
                 _window->HandleNavigation(*direction, action.wrapping);
             } else {
-                MACISHTYPE_WARN() << "session: unknown navigation direction "
-                                  << action.direction;
+                MACISHTYPE_NOTICE()
+                    << "session: unknown navigation direction "
+                    << action.direction;
             }
             break;
         default:
-            MACISHTYPE_WARN() << "session: unsupported action kind "
-                              << static_cast<int>(action.kind);
+            MACISHTYPE_NOTICE() << "session: unsupported action kind "
+                                << static_cast<int>(action.kind);
             break;
         }
     }

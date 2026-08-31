@@ -1,6 +1,6 @@
 #include "UIThread.h"
 
-#include "Log.h"
+#include "../Common/Log.h"
 
 namespace MacishType::Windows {
 
