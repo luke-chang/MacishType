@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "MacishType/Intl.h"
+
 #include "../Common/PipeProtocol.h"
 #include "CandidateWindow.h"
 #include "InputEngine.h"
@@ -24,7 +26,8 @@ public:
     using RenderIdSource = std::function<uint32_t()>;
 
     EngineSession(InputEngine *engine, CandidateWindow *window,
-                  RenderSink sink, RenderIdSource nextRenderId);
+                  MacishType::IntlCache *intl, RenderSink sink,
+                  RenderIdSource nextRenderId);
     ~EngineSession() override;
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
@@ -47,6 +50,7 @@ public:
 
 private:
     bool Composing() const { return !_markedText.empty(); }
+    EngineContext MakeContext() const;
 
     void ApplyActions(std::vector<EngineAction> actions);
     void DigestActions(std::vector<EngineAction> actions);
@@ -56,10 +60,13 @@ private:
 
     InputEngine *_engine;
     CandidateWindow *_window;
+    MacishType::IntlCache *_intl;
     RenderSink _sink;
     RenderIdSource _nextRenderId;
     CandidateWindowConfiguration _configuration;
     std::string _markedText;
+    // Leading prefix of the marked text already confirmed for commit.
+    std::string _stagedText;
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.
     KeyReply *_currentReply = nullptr;

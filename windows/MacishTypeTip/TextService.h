@@ -10,6 +10,7 @@
 #include "../Common/JsonReader.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/WebKeyEvent.h"
+#include "DisplayAttribute.h"
 #include "PipeClient.h"
 
 namespace MacishType::Windows {
@@ -195,14 +196,18 @@ private:
     void RequestApplyPulled(ITfContext *context);
 
     void SetCompositionText(ITfContext *context, TfEditCookie cookie,
-                            const std::wstring &text);
+                            const RenderOp &op);
     void CommitText(ITfContext *context, TfEditCookie cookie,
                     const std::wstring &text);
     void EndCompositionEmpty(TfEditCookie cookie);
     // Ends and drops the live composition; callers hold the write cookie.
     void EndComposition(TfEditCookie cookie);
-    void ApplyDisplayAttribute(ITfContext *context, TfEditCookie cookie,
-                               ITfRange *range, bool apply);
+    // `length` is the composition's UTF-16 length.
+    void PaintCompositionAttributes(ITfContext *context, TfEditCookie cookie,
+                                    ITfRange *range, LONG length,
+                                    const RenderOp &op);
+    void ClearDisplayAttribute(ITfContext *context, TfEditCookie cookie,
+                               ITfRange *range);
 
     // The line rectangle of the anchorAt position (UTF-16 units into the
     // composition) in physical screen pixels; nullopt when the app has
@@ -218,7 +223,8 @@ private:
     ITfThreadMgr *_threadMgr = nullptr;
     TfClientId _clientId = TF_CLIENTID_NULL;
     DWORD _threadMgrSinkCookie = TF_INVALID_COOKIE;
-    TfGuidAtom _displayAttributeAtom = TF_INVALID_GUIDATOM;
+    // Indexed like the DisplayAttribute.h descriptor table.
+    TfGuidAtom _displayAttributeAtoms[c_DisplayAttributeCount] = {};
     ITfComposition *_composition = nullptr;
     // The context the last key event targeted; pulled ops apply here.
     ITfContext *_currentContext = nullptr;

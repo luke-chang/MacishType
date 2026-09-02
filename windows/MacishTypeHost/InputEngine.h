@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../Common/WebKeyEvent.h"
@@ -30,6 +31,12 @@ struct EngineAction {
     Kind kind;
     std::string text;
     std::vector<Candidate> candidates;
+    // UpdateMarkedText options; all indices count grapheme clusters
+    // (contract vocabulary). cursor omitted = end of text, and 0 is
+    // distinct from omission; a negative staged stages the whole text.
+    std::optional<int> cursor;
+    std::optional<int> staged;
+    std::optional<std::pair<int, int>> emphasis;
     // UpdateCandidates options (contract vocabulary).
     int anchorAt = 0;
     int initialHighlight = 0;
@@ -38,9 +45,17 @@ struct EngineAction {
     bool wrapping = false;
     bool append = false;
 
-    static EngineAction UpdateMarkedText(std::string marked) {
+    static EngineAction
+    UpdateMarkedText(std::string marked,
+                     std::optional<int> cursor = std::nullopt,
+                     std::optional<int> staged = std::nullopt,
+                     std::optional<std::pair<int, int>> emphasis =
+                         std::nullopt) {
         EngineAction action{Kind::UpdateMarkedText};
         action.text = std::move(marked);
+        action.cursor = cursor;
+        action.staged = staged;
+        action.emphasis = emphasis;
         return action;
     }
     static EngineAction UpdateCandidates(std::vector<Candidate> items) {

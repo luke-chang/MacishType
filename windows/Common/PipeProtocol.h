@@ -44,12 +44,20 @@
 //   {"method":"focusOut"}    -> {"ok":true,"staged":"ab"}
 //   {"method":"reload"}      -> {"ok":true}
 //
-// Render ops, applied by the TIP in order:
-//   {"do":"composition","text":"HI"}       empty text = clear, stay open
+// Render ops, applied by the TIP in order. Every offset on the wire is in
+// UTF-16 code units — the engine contract's grapheme indices are converted
+// by the host, so the TIP never segments text itself:
+//   {"do":"composition","text":"HI","staged":1,"cursor":2,
+//    "emphasis":{"start":0,"end":1}}
+//     Empty text = clear, stay open. staged is the leading prefix already
+//     confirmed for commit (omitted/0 = none), cursor the caret offset
+//     (omitted = end of text), emphasis a sub-range rendered with its own
+//     attribute (omitted = none).
 //   {"do":"candidates","renderId":7,"anchorAt":0,"visible":true}
 //     The candidate list itself never crosses the pipe — it stays in the
-//     host; the TIP measures the anchorAt position (a grapheme index into
-//     the marked text) and forwards the op via the candidates method.
+//     host; the TIP measures the anchorAt position (a UTF-16 offset into
+//     the marked text, length = past the last character) and forwards the
+//     op via the candidates method.
 //   {"do":"commit","text":"哈囉"}           ends composition
 //   {"do":"end"}                            ends composition without committing
 
@@ -58,6 +66,7 @@
 #include <sddl.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -170,6 +179,11 @@ struct RenderOp {
     uint32_t renderId = 0;
     int anchorAt = 0;
     bool visible = false;
+    // Composition-only fields, all in UTF-16 code units.
+    int staged = 0;            // 0 = none
+    std::optional<int> cursor; // absent = end of text
+    int emphasisStart = 0;     // start >= end = no emphasis range
+    int emphasisEnd = 0;
 };
 
 inline void AppendRenderOpsJson(std::string &json,
@@ -185,7 +199,23 @@ inline void AppendRenderOpsJson(std::string &json,
         case RenderOp::Kind::Composition:
             json += R"({"do":"composition","text":")";
             AppendJsonEscaped(json, op.text);
-            json += R"("})";
+            json += '"';
+            if (op.staged > 0) {
+                json += R"(,"staged":)";
+                json += std::to_string(op.staged);
+            }
+            if (op.cursor) {
+                json += R"(,"cursor":)";
+                json += std::to_string(*op.cursor);
+            }
+            if (op.emphasisEnd > op.emphasisStart) {
+                json += R"(,"emphasis":{"start":)";
+                json += std::to_string(op.emphasisStart);
+                json += R"(,"end":)";
+                json += std::to_string(op.emphasisEnd);
+                json += '}';
+            }
+            json += '}';
             break;
         case RenderOp::Kind::Candidates:
             json += R"({"do":"candidates","renderId":)";
@@ -255,6 +285,15 @@ inline std::vector<RenderOp> ParseRenderOps(const JsonValue &render) {
         if (kind == "composition") {
             op.kind = RenderOp::Kind::Composition;
             op.text = value.StringField("text");
+            op.staged = value.IntField("staged");
+            if (value.Field("cursor") != nullptr) {
+                op.cursor = value.IntField("cursor");
+            }
+            if (const JsonValue *emphasis = value.Field("emphasis");
+                emphasis != nullptr && emphasis->IsObject()) {
+                op.emphasisStart = emphasis->IntField("start");
+                op.emphasisEnd = emphasis->IntField("end");
+            }
         } else if (kind == "commit") {
             op.kind = RenderOp::Kind::Commit;
             op.text = value.StringField("text");

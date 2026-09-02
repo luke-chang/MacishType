@@ -183,20 +183,45 @@ void ToPhysical(HWND reference, RECT *rect) {
     }
 }
 
-// Moves the selection to a collapsed caret at the range's end; without
-// this the selection stays at the composition start.
-void CollapseSelectionToEnd(ITfContext *context, TfEditCookie cookie,
-                            ITfRange *range) {
-    ITfRange *caret = nullptr;
-    if (SUCCEEDED(range->Clone(&caret)) && caret != nullptr) {
-        caret->Collapse(cookie, TF_ANCHOR_END);
-        TF_SELECTION selection;
-        selection.range = caret;
-        selection.style.ase = TF_AE_NONE;
-        selection.style.fInterimChar = FALSE;
-        context->SetSelection(cookie, 1, &selection);
-        caret->Release();
+// A clone spanning [from, to) in UTF-16 units from the range's start.
+// The end shifts first: ShiftStart cannot pass the end anchor.
+ITfRange *CloneSubRange(TfEditCookie cookie, ITfRange *range, LONG from,
+                        LONG to) {
+    ITfRange *clone = nullptr;
+    if (FAILED(range->Clone(&clone)) || clone == nullptr) {
+        return nullptr;
     }
+    clone->Collapse(cookie, TF_ANCHOR_START);
+    LONG moved = 0;
+    clone->ShiftEnd(cookie, to, &moved, nullptr);
+    if (from > 0) {
+        clone->ShiftStart(cookie, from, &moved, nullptr);
+    }
+    return clone;
+}
+
+// Moves the selection to a collapsed caret `offset` UTF-16 units from the
+// range's start (absent = the range's end); without this the selection
+// stays at the composition start.
+void CollapseSelectionAt(ITfContext *context, TfEditCookie cookie,
+                         ITfRange *range, std::optional<int> offset) {
+    ITfRange *caret = nullptr;
+    if (offset) {
+        caret = CloneSubRange(cookie, range, *offset, *offset);
+    } else if (FAILED(range->Clone(&caret)) || caret == nullptr) {
+        caret = nullptr;
+    } else {
+        caret->Collapse(cookie, TF_ANCHOR_END);
+    }
+    if (caret == nullptr) {
+        return;
+    }
+    TF_SELECTION selection;
+    selection.range = caret;
+    selection.style.ase = TF_AE_NONE;
+    selection.style.fInterimChar = FALSE;
+    context->SetSelection(cookie, 1, &selection);
+    caret->Release();
 }
 
 // Modifier-only presses never reach engines (contract parity: the
@@ -365,8 +390,10 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     if (SUCCEEDED(CoCreateInstance(CLSID_TF_CategoryMgr, nullptr,
                                    CLSCTX_INPROC_SERVER, IID_ITfCategoryMgr,
                                    reinterpret_cast<void **>(&categoryMgr)))) {
-        categoryMgr->RegisterGUID(c_DisplayAttributeGuid,
-                                  &_displayAttributeAtom);
+        for (size_t i = 0; i < c_DisplayAttributeCount; ++i) {
+            categoryMgr->RegisterGUID(*DisplayAttributeAt(i).guid,
+                                      &_displayAttributeAtoms[i]);
+        }
         categoryMgr->Release();
     }
     ITfCompartmentMgr *compartments = nullptr;
@@ -995,30 +1022,82 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
 
 // Render application -------------------------------------------------------------
 
-void TextService::ApplyDisplayAttribute(ITfContext *context,
-                                        TfEditCookie cookie, ITfRange *range,
-                                        bool apply) {
-    if (_displayAttributeAtom == TF_INVALID_GUIDATOM) {
-        return;
-    }
+namespace {
+
+ITfProperty *AttributeProperty(ITfContext *context) {
     ITfProperty *property = nullptr;
-    if (FAILED(context->GetProperty(GUID_PROP_ATTRIBUTE, &property)) ||
-        property == nullptr) {
+    if (FAILED(context->GetProperty(GUID_PROP_ATTRIBUTE, &property))) {
+        return nullptr;
+    }
+    return property;
+}
+
+} // namespace
+
+void TextService::PaintCompositionAttributes(ITfContext *context,
+                                             TfEditCookie cookie,
+                                             ITfRange *range, LONG length,
+                                             const RenderOp &op) {
+    ITfProperty *property = AttributeProperty(context);
+    if (property == nullptr) {
         return;
     }
-    if (apply) {
+    // Repaint from scratch: segment boundaries move between updates.
+    property->Clear(cookie, range);
+    LONG staged = std::clamp(static_cast<LONG>(op.staged), 0L, length);
+    LONG emphasisStart =
+        std::clamp(static_cast<LONG>(op.emphasisStart), 0L, length);
+    LONG emphasisEnd =
+        std::clamp(static_cast<LONG>(op.emphasisEnd), 0L, length);
+    if (emphasisEnd <= emphasisStart) {
+        emphasisStart = 0;
+        emphasisEnd = 0;
+    }
+    LONG cuts[] = {0, staged, emphasisStart, emphasisEnd, length};
+    std::sort(std::begin(cuts), std::end(cuts));
+    for (size_t i = 0; i + 1 < std::size(cuts); ++i) {
+        LONG from = cuts[i];
+        LONG to = cuts[i + 1];
+        if (from >= to) {
+            continue;
+        }
+        size_t attribute = c_ComposingAttribute;
+        if (from >= emphasisStart && from < emphasisEnd) {
+            attribute = c_EmphasisAttribute;
+        } else if (from < staged) {
+            attribute = c_StagedAttribute;
+        }
+        TfGuidAtom atom = _displayAttributeAtoms[attribute];
+        if (atom == TF_INVALID_GUIDATOM) {
+            continue;
+        }
+        ITfRange *segment = CloneSubRange(cookie, range, from, to);
+        if (segment == nullptr) {
+            continue;
+        }
         VARIANT value;
         value.vt = VT_I4;
-        value.lVal = static_cast<LONG>(_displayAttributeAtom);
-        property->SetValue(cookie, range, &value);
-    } else {
-        property->Clear(cookie, range);
+        value.lVal = static_cast<LONG>(atom);
+        property->SetValue(cookie, segment, &value);
+        segment->Release();
     }
     property->Release();
 }
 
+void TextService::ClearDisplayAttribute(ITfContext *context,
+                                        TfEditCookie cookie,
+                                        ITfRange *range) {
+    ITfProperty *property = AttributeProperty(context);
+    if (property == nullptr) {
+        return;
+    }
+    property->Clear(cookie, range);
+    property->Release();
+}
+
 void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
-                                     const std::wstring &text) {
+                                     const RenderOp &op) {
+    std::wstring text = Widen(op.text);
     if (_composition == nullptr) {
         ITfInsertAtSelection *insert = nullptr;
         if (FAILED(context->QueryInterface(
@@ -1057,8 +1136,9 @@ void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
         return;
     }
     range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size()));
-    ApplyDisplayAttribute(context, cookie, range, true);
-    CollapseSelectionToEnd(context, cookie, range);
+    PaintCompositionAttributes(context, cookie, range,
+                               static_cast<LONG>(text.size()), op);
+    CollapseSelectionAt(context, cookie, range, op.cursor);
     range->Release();
 }
 
@@ -1085,8 +1165,8 @@ void TextService::CommitText(ITfContext *context, TfEditCookie cookie,
     if (SUCCEEDED(_composition->GetRange(&range)) && range != nullptr) {
         range->SetText(cookie, 0, text.c_str(),
                        static_cast<LONG>(text.size()));
-        ApplyDisplayAttribute(context, cookie, range, false);
-        CollapseSelectionToEnd(context, cookie, range);
+        ClearDisplayAttribute(context, cookie, range);
+        CollapseSelectionAt(context, cookie, range, std::nullopt);
         range->Release();
     }
     EndComposition(cookie);
@@ -1116,7 +1196,7 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
     for (const RenderOp &op : ops) {
         switch (op.kind) {
         case RenderOp::Kind::Composition:
-            SetCompositionText(context, cookie, Widen(op.text));
+            SetCompositionText(context, cookie, op);
             break;
         case RenderOp::Kind::Commit:
             CommitText(context, cookie, Widen(op.text));
@@ -1252,18 +1332,12 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
         range->Release();
         return false;
     }
+    bool pastEnd = anchorAt >= static_cast<int>(length);
     int clamped = std::clamp(anchorAt, 0, static_cast<int>(length) - 1);
-    ITfRange *anchor = nullptr;
-    HRESULT hr = range->Clone(&anchor);
+    ITfRange *anchor = CloneSubRange(cookie, range, clamped, clamped + 1);
     range->Release();
-    if (FAILED(hr) || anchor == nullptr) {
+    if (anchor == nullptr) {
         return false;
-    }
-    anchor->Collapse(cookie, TF_ANCHOR_START);
-    LONG moved = 0;
-    anchor->ShiftEnd(cookie, clamped + 1, &moved, nullptr);
-    if (clamped > 0) {
-        anchor->ShiftStart(cookie, clamped, &moved, nullptr);
     }
     ITfContextView *view = nullptr;
     if (FAILED(context->GetActiveView(&view)) || view == nullptr) {
@@ -1277,6 +1351,12 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
     bool got = SUCCEEDED(view->GetTextExt(cookie, anchor, extent, &clipped)) &&
                extent->bottom > extent->top;
     if (got) {
+        if (pastEnd) {
+            // The contract allows anchoring past the last character; the
+            // measured cell is that character, so its right edge is the
+            // anchor position (macOS parity).
+            extent->left = extent->right;
+        }
         HWND reference = nullptr;
         view->GetWnd(&reference);
         ToPhysical(reference, extent);
@@ -1432,12 +1512,13 @@ TextService::GetDisplayAttributeInfo(REFGUID guid,
     if (info == nullptr) {
         return E_INVALIDARG;
     }
-    if (!IsEqualGUID(guid, c_DisplayAttributeGuid)) {
+    const DisplayAttributeDescriptor *descriptor = FindDisplayAttribute(guid);
+    if (descriptor == nullptr) {
         *info = nullptr;
         return E_INVALIDARG;
     }
     auto *result = new (std::nothrow)
-        MacishType::Windows::DisplayAttributeInfo();
+        MacishType::Windows::DisplayAttributeInfo(*descriptor);
     if (result == nullptr) {
         return E_OUTOFMEMORY;
     }

@@ -3,14 +3,38 @@
 #include <msctf.h>
 #include <windows.h>
 
-// TSF does not draw composition underlines by itself: the TIP declares an
-// attribute (dotted underline), tags the composition range with its GUID
-// atom, and the app renders it.
+#include <cstddef>
+
+// TSF does not draw composition styling by itself: the TIP declares its
+// attributes, tags each composition segment with the matching GUID atom,
+// and the app renders them.
 
 namespace MacishType::Windows {
 
+struct DisplayAttributeDescriptor {
+    const GUID *guid;
+    const wchar_t *description;
+    TF_DA_LINESTYLE lineStyle;
+    BOOL boldLine;
+    TF_DA_ATTR_INFO attribute;
+};
+
+// Indices into the descriptor table, in the composition op's wire order.
+inline constexpr size_t c_ComposingAttribute = 0;
+inline constexpr size_t c_StagedAttribute = 1;
+inline constexpr size_t c_EmphasisAttribute = 2;
+inline constexpr size_t c_DisplayAttributeCount = 3;
+
+const DisplayAttributeDescriptor &DisplayAttributeAt(size_t index);
+// nullptr when the GUID names none of ours.
+const DisplayAttributeDescriptor *FindDisplayAttribute(REFGUID guid);
+
 class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
 public:
+    explicit DisplayAttributeInfo(
+        const DisplayAttributeDescriptor &descriptor)
+        : _descriptor(descriptor) {}
+
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
     STDMETHODIMP_(ULONG) AddRef() override;
     STDMETHODIMP_(ULONG) Release() override;
@@ -25,6 +49,7 @@ public:
 
 private:
     virtual ~DisplayAttributeInfo() = default;
+    const DisplayAttributeDescriptor &_descriptor;
     LONG _refCount = 1;
 };
 
@@ -43,7 +68,7 @@ public:
 private:
     virtual ~EnumDisplayAttributeInfo() = default;
     LONG _refCount = 1;
-    ULONG _index = 0;
+    size_t _index = 0;
 };
 
 } // namespace MacishType::Windows

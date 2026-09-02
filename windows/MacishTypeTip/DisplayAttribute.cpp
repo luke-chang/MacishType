@@ -8,6 +8,33 @@ extern LONG g_moduleRefCount; // DllMain.cpp
 
 namespace MacishType::Windows {
 
+namespace {
+
+constexpr DisplayAttributeDescriptor
+    c_descriptors[c_DisplayAttributeCount] = {
+        {&c_DisplayAttributeGuid, L"MacishType composing text", TF_LS_DOT,
+         FALSE, TF_ATTR_INPUT},
+        {&c_StagedAttributeGuid, L"MacishType staged text", TF_LS_SOLID,
+         FALSE, TF_ATTR_CONVERTED},
+        {&c_EmphasisAttributeGuid, L"MacishType emphasized text",
+         TF_LS_SOLID, TRUE, TF_ATTR_TARGET_CONVERTED},
+};
+
+} // namespace
+
+const DisplayAttributeDescriptor &DisplayAttributeAt(size_t index) {
+    return c_descriptors[index];
+}
+
+const DisplayAttributeDescriptor *FindDisplayAttribute(REFGUID guid) {
+    for (const DisplayAttributeDescriptor &descriptor : c_descriptors) {
+        if (IsEqualGUID(guid, *descriptor.guid)) {
+            return &descriptor;
+        }
+    }
+    return nullptr;
+}
+
 // DisplayAttributeInfo ---------------------------------------------------------
 
 STDMETHODIMP DisplayAttributeInfo::QueryInterface(REFIID riid,
@@ -41,7 +68,7 @@ STDMETHODIMP DisplayAttributeInfo::GetGUID(GUID *guid) {
     if (guid == nullptr) {
         return E_INVALIDARG;
     }
-    *guid = c_DisplayAttributeGuid;
+    *guid = *_descriptor.guid;
     return S_OK;
 }
 
@@ -49,7 +76,7 @@ STDMETHODIMP DisplayAttributeInfo::GetDescription(BSTR *description) {
     if (description == nullptr) {
         return E_INVALIDARG;
     }
-    *description = SysAllocString(L"MacishType composing text");
+    *description = SysAllocString(_descriptor.description);
     return *description != nullptr ? S_OK : E_OUTOFMEMORY;
 }
 
@@ -59,11 +86,12 @@ DisplayAttributeInfo::GetAttributeInfo(TF_DISPLAYATTRIBUTE *attribute) {
         return E_INVALIDARG;
     }
     *attribute = {};
-    attribute->lsStyle = TF_LS_DOT;
+    attribute->lsStyle = _descriptor.lineStyle;
+    attribute->fBoldLine = _descriptor.boldLine;
     attribute->crLine.type = TF_CT_NONE;
     attribute->crText.type = TF_CT_NONE;
     attribute->crBk.type = TF_CT_NONE;
-    attribute->bAttr = TF_ATTR_INPUT;
+    attribute->bAttr = _descriptor.attribute;
     return S_OK;
 }
 
@@ -117,14 +145,21 @@ STDMETHODIMP EnumDisplayAttributeInfo::Next(ULONG count,
     if (info == nullptr) {
         return E_INVALIDARG;
     }
-    if (count > 0 && _index == 0) {
-        auto *attribute = new (std::nothrow) DisplayAttributeInfo();
+    while (copied < count && _index < c_DisplayAttributeCount) {
+        auto *attribute = new (std::nothrow)
+            DisplayAttributeInfo(DisplayAttributeAt(_index));
         if (attribute == nullptr) {
+            while (copied > 0) {
+                info[--copied]->Release();
+            }
+            if (fetched != nullptr) {
+                *fetched = 0;
+            }
             return E_OUTOFMEMORY;
         }
-        info[0] = attribute;
-        copied = 1;
-        _index = 1;
+        info[copied] = attribute;
+        ++copied;
+        ++_index;
     }
     if (fetched != nullptr) {
         *fetched = copied;
@@ -139,7 +174,7 @@ STDMETHODIMP EnumDisplayAttributeInfo::Reset() {
 
 STDMETHODIMP EnumDisplayAttributeInfo::Skip(ULONG count) {
     _index += count;
-    return _index <= 1 ? S_OK : S_FALSE;
+    return _index <= c_DisplayAttributeCount ? S_OK : S_FALSE;
 }
 
 } // namespace MacishType::Windows

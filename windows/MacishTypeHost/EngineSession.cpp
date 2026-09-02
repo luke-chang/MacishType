@@ -1,6 +1,9 @@
 #include "EngineSession.h"
 
+#include <algorithm>
+
 #include "../Common/Log.h"
+#include "GraphemeIndex.h"
 
 namespace MacishType::Windows {
 
@@ -9,11 +12,18 @@ constexpr int c_MaxApplyDepth = 8;
 } // namespace
 
 EngineSession::EngineSession(InputEngine *engine, CandidateWindow *window,
-                             RenderSink sink, RenderIdSource nextRenderId)
-    : _engine(engine), _window(window), _sink(std::move(sink)),
+                             MacishType::IntlCache *intl, RenderSink sink,
+                             RenderIdSource nextRenderId)
+    : _engine(engine), _window(window), _intl(intl), _sink(std::move(sink)),
       _nextRenderId(std::move(nextRenderId)) {
     _window->SetDelegate(this);
     _engine->Activate();
+}
+
+EngineContext EngineSession::MakeContext() const {
+    return {.markedText = _markedText,
+            .stagedText = _stagedText,
+            .isComposing = Composing()};
 }
 
 EngineSession::~EngineSession() {
@@ -40,7 +50,12 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
     uint32_t renderId = _nextRenderId();
     RenderOp op{RenderOp::Kind::Candidates};
     op.renderId = renderId;
-    op.anchorAt = anchorAt;
+    // The contract anchors at a grapheme index into the marked text (as
+    // already updated by this batch); the wire carries UTF-16.
+    op.anchorAt =
+        anchorAt <= 0
+            ? 0
+            : GraphemeIndex(*_intl, _markedText).Utf16Offset(anchorAt);
     op.visible = !items.empty();
     // Push before the window call-out: the window may notify the engine
     // synchronously, and the nested batch's ops must land after this op.
@@ -56,6 +71,33 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             _markedText = std::move(action.text);
             RenderOp op{RenderOp::Kind::Composition};
             op.text = _markedText;
+            if (!action.staged && !action.cursor && !action.emphasis) {
+                _stagedText.clear();
+            } else {
+                GraphemeIndex index(*_intl, _markedText);
+                int total = index.Count();
+                int stagedCount = 0;
+                if (action.staged) {
+                    stagedCount = *action.staged < 0
+                                      ? total
+                                      : std::clamp(*action.staged, 0, total);
+                }
+                _stagedText =
+                    _markedText.substr(0, index.ByteOffset(stagedCount));
+                op.staged = index.Utf16Offset(stagedCount);
+                if (action.cursor) {
+                    op.cursor = index.Utf16Offset(
+                        std::clamp(*action.cursor, 0, total));
+                }
+                if (action.emphasis) {
+                    int start = std::clamp(action.emphasis->first, 0, total);
+                    int end = std::clamp(action.emphasis->second, 0, total);
+                    if (end > start) {
+                        op.emphasisStart = index.Utf16Offset(start);
+                        op.emphasisEnd = index.Utf16Offset(end);
+                    }
+                }
+            }
             _ops->push_back(std::move(op));
             break;
         }
@@ -68,6 +110,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             op.text = std::move(action.text);
             _ops->push_back(std::move(op));
             _markedText.clear();
+            _stagedText.clear();
             if (_window->HasCandidates()) {
                 PublishCandidates({}, 0, 0);
             }
@@ -75,6 +118,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
         }
         case EngineAction::Kind::ResetContext:
             _markedText.clear();
+            _stagedText.clear();
             _ops->push_back(RenderOp{RenderOp::Kind::End});
             if (_window->HasCandidates()) {
                 PublishCandidates({}, 0, 0);
@@ -162,8 +206,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
         }
     }
 
-    EngineContext context{.markedText = _markedText,
-                          .isComposing = Composing()};
+    EngineContext context = MakeContext();
     CandidateWindowState windowState{_window->HasCandidates(),
                                      _configuration};
     EngineHandleResult result =
@@ -179,8 +222,7 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
         MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
         return;
     }
-    EngineContext context{.markedText = _markedText,
-                          .isComposing = Composing()};
+    EngineContext context = MakeContext();
     CandidateWindowState windowState{_window->HasCandidates(),
                                      _configuration};
     EngineHandleResult result = _engine->CandidateConfirmed(
@@ -202,8 +244,7 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
         MACISHTYPE_FAULT() << "session: candidate callback recursion capped";
         return;
     }
-    EngineContext context{.markedText = _markedText,
-                          .isComposing = Composing()};
+    EngineContext context = MakeContext();
     CandidateWindowState windowState{_window->HasCandidates(),
                                      _configuration};
     EngineHandleResult result = _engine->CandidateSelectionChanged(
@@ -217,6 +258,7 @@ std::string EngineSession::FocusOut() {
     // The native example stages nothing, so the whole composition drops;
     // engines with real staged text thread it through here.
     _markedText.clear();
+    _stagedText.clear();
     _window->Hide();
     return {};
 }

@@ -146,7 +146,7 @@ struct BackendState {
 
 void RebuildSession(BackendState &state, InputEngine *engine) {
     state.session.emplace(
-        engine, &state.window,
+        engine, &state.window, &state.intl,
         [&state](std::vector<RenderOp> ops) {
             for (RenderOp &op : ops) {
                 state.pendingRender.push_back(std::move(op));
