@@ -4,9 +4,13 @@
 
 #include <windows.h>
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
+
+#include "MacishType/AssociatedDictionary.h"
+#include "MacishType/Intl.h"
 
 #include "../Common/EtwLogSink.h"
 #include "../Common/JsonReader.h"
@@ -19,12 +23,39 @@
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
+#include "GraphemeIndex.h"
 #include "PipeServer.h"
 #include "UIThread.h"
 
 namespace {
 
 using namespace MacishType::Windows;
+
+std::filesystem::path ExecutableDirectory() {
+    wchar_t buffer[MAX_PATH];
+    DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+        return {};
+    }
+    return std::filesystem::path(buffer).parent_path();
+}
+
+// Per-language data tables ride beside the executable (dev-install stages
+// them into bin\tables). An empty path means no table for this language:
+// callers degrade instead of faulting.
+std::filesystem::path DataTablePath(const std::string &fileBase,
+                                    const std::string &language) {
+    if (language.empty()) {
+        return {};
+    }
+    std::filesystem::path candidate = ExecutableDirectory() / "tables" /
+                                      (fileBase + "." + language + ".txt");
+    std::error_code ignored;
+    if (!std::filesystem::is_regular_file(candidate, ignored)) {
+        return {};
+    }
+    return candidate;
+}
 
 std::string KeyReplyJson(const EngineSession::KeyReply &reply) {
     std::string json;
@@ -53,6 +84,14 @@ struct BackendState {
     UIThread uiThread;
     CandidateWindow window;
     std::optional<EngineSession> session;
+    // ICU handles for grapheme segmentation, shared by every session on
+    // the loop thread.
+    MacishType::IntlCache intl;
+    // Cached per-language dictionary handle: the refcounted store drops
+    // the parse when the last handle goes, so holding it here keeps one
+    // parsed copy alive across session rebuilds.
+    MacishType::AssociatedDictionary::Handle associatedDictionary;
+    std::optional<std::string> associatedDictionaryLanguage;
     // Render ops produced outside a keyEvent call stack (mouse paths);
     // drained by pullRender, or prepended into the next handled keyEvent
     // reply.
@@ -65,6 +104,21 @@ struct BackendState {
         return alphanumeric
                    ? static_cast<InputEngine *>(&alphanumericEngine)
                    : chineseEngines[selectedChinese];
+    }
+
+    const MacishType::AssociatedDictionary::Handle &
+    AssociatedDictionaryFor(const std::string &language) {
+        if (associatedDictionaryLanguage != language) {
+            associatedDictionaryLanguage = language;
+            // Lookups segment through ICU, so without the segmenter the
+            // dictionary must stay unloaded rather than fault per query.
+            associatedDictionary =
+                GraphemeSegmenterAvailable()
+                    ? MacishType::AssociatedDictionary::acquire(
+                          DataTablePath("AssociatedDictionary", language))
+                    : MacishType::AssociatedDictionary::Handle();
+        }
+        return associatedDictionary;
     }
 
     // Steps to the next engine in the rotation (the bucket in order, then
@@ -267,6 +321,15 @@ int wmain() {
 
     EventLoop loop;
     BackendState state(&loop);
+
+    // Also warms the segmenter, so the first keystroke pays no ICU data
+    // load.
+    if (ProbeGraphemeSegmenter(state.intl)) {
+        MACISHTYPE_INFO() << "grapheme segmenter ready";
+    } else {
+        MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
+                               "degrade to code points";
+    }
 
     PipeServer server(
         &loop,

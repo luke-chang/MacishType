@@ -6,7 +6,7 @@
   <Project Path="CandidateWindowPreview/CandidateWindowPreview.vcxproj" Id="53bee0ba-5404-41bd-9c4f-14b0dc225a29">
     <Build Project="false" />
   </Project>
-  <Project Path="Common/Common.vcxitems" />
+  <Project Path="Common/Common.vcxitems" Id="4121f9d5-b403-45f6-a629-331124df9068" />
   <Project Path="MacishTypeHost/MacishTypeHost.vcxproj" Id="8bf7b3b8-5282-4f8f-9c6b-c603f110020f" />
   <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
     <Platform Solution="*|ARM64" Project="ARM64EC" />

@@ -3,6 +3,11 @@
 #
 #   .\make.ps1 build          msbuild the solution (Debug, host arch)
 #   .\make.ps1 release        msbuild the solution (Release, host arch)
+#   .\make.ps1 prepare        sync the external resources the data tables are
+#                             built from to the lock state (incremental)
+#   .\make.ps1 update-resources
+#                             bump the pinned upstream SHAs in the lock and
+#                             re-prepare
 #   .\make.ps1 debug          build + dev-install + restart; reopen test
 #                             apps to pick up the new TIP DLL
 #   .\make.ps1 dev-install    copy binaries into the service dir, register
@@ -20,6 +25,9 @@
 #   .\make.ps1 log-history    print what the event log kept (notice and
 #                             above; no elevation needed)
 #   .\make.ps1 clean          remove the build tree
+#   .\make.ps1 clean-resources
+#                             remove the downloaded external resources
+#                             and their cache/stamp
 #
 # Builds target the host architecture unless -Platform says otherwise:
 # '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
@@ -35,9 +43,10 @@
 # ASCII-only (5.1 reads BOM-less files as ANSI) and avoid 7-only syntax.
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("help", "build", "release", "debug", "dev-install",
-                 "dev-uninstall", "install", "restart", "run-host",
-                 "preview", "log", "log-history", "clean")]
+    [ValidateSet("help", "build", "release", "prepare", "update-resources",
+                 "debug", "dev-install", "dev-uninstall", "install", "restart",
+                 "run-host", "preview", "log", "log-history", "clean",
+                 "clean-resources")]
     [string]$Target = "help",
     [ValidateSet("x64", "ARM64")]
     [string]$Platform
@@ -73,6 +82,7 @@ $installedManifest = Join-Path $binDir "MacishType.man"
 $eventChannel = ([xml](Get-Content $sourceManifest)).instrumentationManifest.
     instrumentation.events.provider.channels.channel.name
 if (-not $eventChannel) { throw "no channel declared in $sourceManifest" }
+$externalResources = Join-Path $windowsRoot "..\scripts\ExternalResources.py"
 $wevtutil = Join-Path $env:SystemRoot "System32\wevtutil.exe"
 $nativeRegsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
 $wowRegsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
@@ -114,7 +124,9 @@ function Find-VsRoot {
 }
 
 function Invoke-Build([string]$configuration = "Debug",
-                      [string]$project = "MacishType.slnx") {
+                      [string]$project = "MacishType.slnx",
+                      [switch]$SkipResources) {
+    if (-not $SkipResources) { Invoke-ExternalResources "--prepare" }
     # The machine's own MSBuild runs the compilers natively; the x86 one
     # in Bin picks x86-hosted ones, and switching rebuilds everything.
     $msbuildDir = if ($hostArch -eq "ARM64") { "arm64" } else { "amd64" }
@@ -122,6 +134,22 @@ function Invoke-Build([string]$configuration = "Debug",
     & $msbuild (Join-Path $windowsRoot $project) /m /v:m /nologo `
         /p:Configuration=$configuration /p:Platform=$Platform
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
+}
+
+# The data tables are produced by the repo-level pipeline shared with the
+# other platforms, which resolves its own paths and needs no working
+# directory. `python3` here would reach the App Execution Alias stub rather
+# than an interpreter, so name the one that resolves.
+function Invoke-ExternalResources([string]$command) {
+    & python $externalResources $command
+    if ($LASTEXITCODE -ne 0) { throw "external resources: $command failed" }
+}
+
+# Cheap and offline, unlike --prepare: it only compares the outputs against
+# the lock's stamp.
+function Test-ExternalResources {
+    & python $externalResources --check
+    return $LASTEXITCODE -eq 0
 }
 
 # Every process hosting the TIP keeps its DLL locked, and a running host
@@ -161,6 +189,26 @@ function Update-InstalledBinaries {
         if (Test-Path $pdb) { Copy-Item $pdb $binDir -Force }
         Write-Host "$name updated ($binDir)"
         $updated += $name
+    }
+    # No rename trick for the tables: they are read once and closed, never
+    # image-mapped like the binaries above. Staging a set that is missing or
+    # behind the lock has to stop the install rather than warn: the input
+    # method would otherwise serve whatever an older run left behind.
+    if (-not (Test-ExternalResources)) {
+        throw "data tables are missing or behind the lock; run '$usage prepare'"
+    }
+    $tablesDir = Join-Path $binDir "tables"
+    foreach ($name in @("AssociatedDictionary.zh-Hant.txt")) {
+        $source = Join-Path $windowsRoot "..\tables\$name"
+        $installed = Join-Path $tablesDir $name
+        if ((Test-Path $installed) -and
+            (Get-FileHash $installed).Hash -eq (Get-FileHash $source).Hash) {
+            Write-Host "$name is unchanged"
+            continue
+        }
+        New-Item -ItemType Directory -Force $tablesDir | Out-Null
+        Copy-Item $source $tablesDir -Force
+        Write-Host "$name updated ($tablesDir)"
     }
     return $updated
 }
@@ -316,6 +364,15 @@ switch ($Target) {
     "release" {
         Invoke-Build "Release"
     }
+    "prepare" {
+        Invoke-ExternalResources "--prepare"
+    }
+    "update-resources" {
+        Invoke-ExternalResources "--update"
+    }
+    "clean-resources" {
+        Invoke-ExternalResources "--clean"
+    }
     "debug" {
         Invoke-Build
         # Read both before the copy; see Install-Tip.
@@ -363,8 +420,9 @@ switch ($Target) {
         # is gone before the build starts.
         Get-Process CandidateWindowPreview -ErrorAction SilentlyContinue |
             Stop-Process -Force
-        # The solution build excludes this project; drive its vcxproj.
-        Invoke-Build "Debug" "CandidateWindowPreview\CandidateWindowPreview.vcxproj"
+        # The solution build excludes this project; drive its vcxproj. The
+        # data tables are an install-time dependency the preview never reads.
+        Invoke-Build "Debug" "CandidateWindowPreview\CandidateWindowPreview.vcxproj" -SkipResources
         Start-Process (Join-Path $outDir "CandidateWindowPreview.exe")
         Write-Host "preview launched"
     }
