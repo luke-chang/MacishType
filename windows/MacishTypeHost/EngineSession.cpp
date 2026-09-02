@@ -1,6 +1,7 @@
 #include "EngineSession.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "../Common/Log.h"
 #include "GraphemeIndex.h"
@@ -11,11 +12,12 @@ namespace {
 constexpr int c_MaxApplyDepth = 8;
 } // namespace
 
-EngineSession::EngineSession(InputEngine *engine, CandidateWindow *window,
-                             MacishType::IntlCache *intl, RenderSink sink,
-                             RenderIdSource nextRenderId)
-    : _engine(engine), _window(window), _intl(intl), _sink(std::move(sink)),
-      _nextRenderId(std::move(nextRenderId)) {
+EngineSession::EngineSession(
+    InputEngine *engine, CandidateWindow *window, MacishType::IntlCache *intl,
+    const MacishType::AssociatedDictionary::Handle *dictionary,
+    RenderSink sink, RenderIdSource nextRenderId)
+    : _engine(engine), _window(window), _intl(intl), _dictionary(dictionary),
+      _sink(std::move(sink)), _nextRenderId(std::move(nextRenderId)) {
     _window->SetDelegate(this);
     _engine->Activate();
 }
@@ -23,7 +25,26 @@ EngineSession::EngineSession(InputEngine *engine, CandidateWindow *window,
 EngineContext EngineSession::MakeContext() const {
     return {.markedText = _markedText,
             .stagedText = _stagedText,
-            .isComposing = Composing()};
+            .isComposing = Composing(),
+            .isAssociating = _isAssociating};
+}
+
+CandidateWindowState EngineSession::MakeWindowState() const {
+    return {_window->HasCandidates(), EffectiveConfiguration()};
+}
+
+CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
+    if (!_isAssociating) {
+        return _configuration;
+    }
+    // The contract's associated-mode expansion: digit selection with the
+    // page capped to match. Everything else — the expanded view included —
+    // behaves as in ordinary typing, a deliberate departure from the
+    // built-in IME, whose association window cannot expand.
+    CandidateWindowConfiguration config = _configuration;
+    config.indexLabels = "1234567890";
+    config.pageSize = std::min(config.pageSize, 10);
+    return config;
 }
 
 EngineSession::~EngineSession() {
@@ -61,7 +82,7 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
     // synchronously, and the nested batch's ops must land after this op.
     _ops->push_back(std::move(op));
     _window->UpdateCandidates(std::move(items), initialHighlight,
-                              _configuration, renderId);
+                              EffectiveConfiguration(), renderId);
 }
 
 void EngineSession::DigestActions(std::vector<EngineAction> actions) {
@@ -105,24 +126,24 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             PublishCandidates(std::move(action.candidates),
                               action.initialHighlight, action.anchorAt);
             break;
-        case EngineAction::Kind::Commit: {
-            RenderOp op{RenderOp::Kind::Commit};
-            op.text = std::move(action.text);
-            _ops->push_back(std::move(op));
-            _markedText.clear();
-            _stagedText.clear();
-            if (_window->HasCandidates()) {
-                PublishCandidates({}, 0, 0);
-            }
+        case EngineAction::Kind::Commit:
+            EndComposition(std::move(action.text));
             break;
-        }
         case EngineAction::Kind::ResetContext:
-            _markedText.clear();
-            _stagedText.clear();
-            _ops->push_back(RenderOp{RenderOp::Kind::End});
-            if (_window->HasCandidates()) {
-                PublishCandidates({}, 0, 0);
-            }
+            EndComposition({});
+            break;
+        case EngineAction::Kind::FlushStaged:
+            EndComposition(_stagedText + action.text);
+            break;
+        case EngineAction::Kind::EnterAssociatedMode:
+            EnterAssociated(std::move(action.text),
+                            std::move(action.associatedCandidates));
+            break;
+        case EngineAction::Kind::CommitSelectedCandidate:
+            _window->CommitSelectedCandidate();
+            break;
+        case EngineAction::Kind::CommitCandidateAtIndex:
+            _window->CommitCandidateAt(action.index);
             break;
         case EngineAction::Kind::NavigateCandidates:
             if (auto direction = NavigationDirectionFor(action.direction)) {
@@ -139,6 +160,67 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             break;
         }
     }
+}
+
+void EngineSession::ClearCompositionState() {
+    _markedText.clear();
+    _stagedText.clear();
+    _isAssociating = false;
+}
+
+void EngineSession::EndComposition(std::string insertion) {
+    if (insertion.empty()) {
+        _ops->push_back(RenderOp{RenderOp::Kind::End});
+    } else {
+        RenderOp op{RenderOp::Kind::Commit};
+        op.text = std::move(insertion);
+        _ops->push_back(std::move(op));
+    }
+    ClearCompositionState();
+    if (_window->HasCandidates()) {
+        PublishCandidates({}, 0, 0);
+    }
+}
+
+void EngineSession::EnterAssociated(
+    std::string heldText, std::optional<std::vector<Candidate>> candidates) {
+    // The held text is what keeps the composition, and with it the keyboard,
+    // under the follow-ups; with none there is no mode to enter.
+    if (heldText.empty()) {
+        if (candidates && !candidates->empty()) {
+            MACISHTYPE_NOTICE()
+                << _engine->Id()
+                << ": enterAssociatedMode with an empty held text: "
+                << candidates->size()
+                << " follow-ups dropped, composition ended";
+        }
+        EndComposition({});
+        return;
+    }
+    std::vector<Candidate> resolved;
+    if (candidates) {
+        resolved = std::move(*candidates);
+    } else if (_dictionary != nullptr && *_dictionary) {
+        for (std::string &text : _dictionary->followups(*_intl, heldText)) {
+            resolved.push_back({std::move(text), {}});
+        }
+    }
+    if (resolved.empty()) {
+        // heldText already carries the staged prefix, so commit it
+        // outright — FlushStaged would prepend the prefix a second time.
+        EndComposition(std::move(heldText));
+        return;
+    }
+    _isAssociating = true;
+    EngineAction update = EngineAction::UpdateCandidates(std::move(resolved));
+    // Past the held text's end; the publish clamps it there.
+    update.anchorAt = std::numeric_limits<int>::max();
+    update.initialHighlight = -1;
+    std::vector<EngineAction> actions;
+    actions.push_back(
+        EngineAction::UpdateMarkedText(std::move(heldText), std::nullopt, -1));
+    actions.push_back(std::move(update));
+    DigestActions(std::move(actions));
 }
 
 void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
@@ -172,7 +254,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
     } scope{this};
 
     if (_window->HasCandidates()) {
-        const CandidateWindowConfiguration &config = _configuration;
+        const CandidateWindowConfiguration config = EffectiveConfiguration();
         if (config.handleNavigationKeys) {
             if (auto direction = config.NavigationFor(event)) {
                 _window->HandleNavigation(*direction, true);
@@ -181,9 +263,14 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
             }
             if (!HasAnyModifier(event) &&
                 (event.code == "Enter" || event.code == "NumpadEnter")) {
-                _window->CommitSelectedCandidate();
-                reply.handled = true;
-                return reply;
+                // Contract exception: with nothing picked in associated
+                // mode there is no candidate to commit, so Enter falls
+                // through to dismiss instead.
+                if (_window->HasSelection() || !_isAssociating) {
+                    _window->CommitSelectedCandidate();
+                    reply.handled = true;
+                    return reply;
+                }
             }
             // Tab and Shift+Tab toggle the expanded view, which a window
             // that does not expand ignores; the engine never sees them.
@@ -206,9 +293,19 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
         }
     }
 
+    if (_isAssociating) {
+        EngineHandleResult result = _engine->HandleAssociatedKey(
+            MakeContext(), event, MakeWindowState());
+        ApplyActions(std::move(result.actions));
+        if (result.handled) {
+            reply.handled = true;
+            return reply;
+        }
+        ApplyActions({EngineAction::FlushStaged()});
+    }
+
     EngineContext context = MakeContext();
-    CandidateWindowState windowState{_window->HasCandidates(),
-                                     _configuration};
+    CandidateWindowState windowState = MakeWindowState();
     EngineHandleResult result =
         _engine->HandleKey(context, event, windowState);
     reply.handled = result.handled;
@@ -224,7 +321,7 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
     }
     EngineContext context = MakeContext();
     CandidateWindowState windowState{_window->HasCandidates(),
-                                     _configuration};
+                                     EffectiveConfiguration()};
     EngineHandleResult result = _engine->CandidateConfirmed(
         context, candidate, absoluteIndex, windowState);
     if (!result.handled) {
@@ -245,8 +342,7 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
         return;
     }
     EngineContext context = MakeContext();
-    CandidateWindowState windowState{_window->HasCandidates(),
-                                     _configuration};
+    CandidateWindowState windowState = MakeWindowState();
     EngineHandleResult result = _engine->CandidateSelectionChanged(
         context, candidate, absoluteIndex, windowState);
     // The actions apply whether or not the engine handled the change;
@@ -259,6 +355,7 @@ std::string EngineSession::FocusOut() {
     // engines with real staged text thread it through here.
     _markedText.clear();
     _stagedText.clear();
+    _isAssociating = false;
     _window->Hide();
     return {};
 }

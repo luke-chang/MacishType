@@ -84,6 +84,7 @@ public:
     // ran, before the anchor has shown them (the session's key gate must
     // not lag one round-trip behind).
     bool HasCandidates() const;
+    bool HasSelection() const;
     const CandidateWindowConfiguration &Configuration() const {
         return _configuration;
     }

@@ -245,6 +245,10 @@ bool CandidateWindow::HasCandidates() const {
     return _impl != nullptr && !_impl->candidates.empty();
 }
 
+bool CandidateWindow::HasSelection() const {
+    return _impl != nullptr && _impl->HasSelection();
+}
+
 void CandidateWindow::ViewClicked(int viewSlot, uint64_t generation) {
     if (generation != _generation || _delegate == nullptr ||
         !HasCandidates()) {

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "MacishType/AssociatedDictionary.h"
 #include "MacishType/Intl.h"
 
 #include "../Common/PipeProtocol.h"
@@ -25,9 +26,12 @@ public:
     using RenderSink = std::function<void(std::vector<RenderOp>)>;
     using RenderIdSource = std::function<uint32_t()>;
 
+    // `dictionary` is the associated-mode follow-up table (owned by the
+    // backend, null when the engine keeps the mode off).
     EngineSession(InputEngine *engine, CandidateWindow *window,
-                  MacishType::IntlCache *intl, RenderSink sink,
-                  RenderIdSource nextRenderId);
+                  MacishType::IntlCache *intl,
+                  const MacishType::AssociatedDictionary::Handle *dictionary,
+                  RenderSink sink, RenderIdSource nextRenderId);
     ~EngineSession() override;
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
@@ -51,6 +55,18 @@ public:
 private:
     bool Composing() const { return !_markedText.empty(); }
     EngineContext MakeContext() const;
+    CandidateWindowState MakeWindowState() const;
+    // Associated mode swaps in the contract's digit-selection expansion.
+    CandidateWindowConfiguration EffectiveConfiguration() const;
+    void ClearCompositionState();
+    // Commits `insertion` (empty = end without committing) and clears the
+    // whole composition state.
+    void EndComposition(std::string insertion);
+    // Enters associated mode holding `heldText`, or commits it outright
+    // when no follow-ups resolve; with nothing held, ends the composition
+    // and drops any follow-ups.
+    void EnterAssociated(std::string heldText,
+                         std::optional<std::vector<Candidate>> candidates);
 
     void ApplyActions(std::vector<EngineAction> actions);
     void DigestActions(std::vector<EngineAction> actions);
@@ -61,12 +77,14 @@ private:
     InputEngine *_engine;
     CandidateWindow *_window;
     MacishType::IntlCache *_intl;
+    const MacishType::AssociatedDictionary::Handle *_dictionary;
     RenderSink _sink;
     RenderIdSource _nextRenderId;
     CandidateWindowConfiguration _configuration;
     std::string _markedText;
     // Leading prefix of the marked text already confirmed for commit.
     std::string _stagedText;
+    bool _isAssociating = false;
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.
     KeyReply *_currentReply = nullptr;

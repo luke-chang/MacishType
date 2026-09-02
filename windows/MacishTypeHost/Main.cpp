@@ -145,8 +145,12 @@ struct BackendState {
 };
 
 void RebuildSession(BackendState &state, InputEngine *engine) {
+    const MacishType::AssociatedDictionary::Handle *dictionary =
+        engine->AssociatedModeEnabled()
+            ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
+            : nullptr;
     state.session.emplace(
-        engine, &state.window, &state.intl,
+        engine, &state.window, &state.intl, dictionary,
         [&state](std::vector<RenderOp> ops) {
             for (RenderOp &op : ops) {
                 state.pendingRender.push_back(std::move(op));

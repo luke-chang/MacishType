@@ -39,12 +39,6 @@ const char *KeyMapLookup(char letter) {
     return map[static_cast<size_t>(letter - 'A')];
 }
 
-bool IsEscapeKey(const WebKeyEvent &event) {
-    // Escape or keypad Clear (Clear's web code is "NumLock", so match by
-    // key).
-    return event.code == "Escape" || event.key == "Clear";
-}
-
 bool IsCompositionCharacter(const WebKeyEvent &event) {
     return event.key.size() == 1 && event.key[0] >= 'a' &&
            event.key[0] <= 'z';
@@ -101,7 +95,7 @@ ExampleEngine::HandleKey(const EngineContext &context,
     }
 
     if (context.isComposing) {
-        if (IsEscapeKey(event)) {
+        if (IsEscapeLikeKey(event)) {
             return EngineHandleResult::Handled(
                 {EngineAction::ResetContext()});
         }

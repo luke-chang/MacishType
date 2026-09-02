@@ -37,6 +37,8 @@ struct EngineAction {
     std::optional<int> cursor;
     std::optional<int> staged;
     std::optional<std::pair<int, int>> emphasis;
+    // EnterAssociatedMode follow-ups; nullopt = host dictionary lookup.
+    std::optional<std::vector<Candidate>> associatedCandidates;
     // UpdateCandidates options (contract vocabulary).
     int anchorAt = 0;
     int initialHighlight = 0;
@@ -70,6 +72,28 @@ struct EngineAction {
     }
     static EngineAction ResetContext() {
         return EngineAction{Kind::ResetContext};
+    }
+    static EngineAction FlushStaged(std::string append = {}) {
+        EngineAction action{Kind::FlushStaged};
+        action.text = std::move(append);
+        return action;
+    }
+    // An explicit empty list commits heldText without associating.
+    static EngineAction EnterAssociatedMode(
+        std::string heldText,
+        std::optional<std::vector<Candidate>> candidates = std::nullopt) {
+        EngineAction action{Kind::EnterAssociatedMode};
+        action.text = std::move(heldText);
+        action.associatedCandidates = std::move(candidates);
+        return action;
+    }
+    static EngineAction CommitSelectedCandidate() {
+        return EngineAction{Kind::CommitSelectedCandidate};
+    }
+    static EngineAction CommitCandidateAtIndex(int index) {
+        EngineAction action{Kind::CommitCandidateAtIndex};
+        action.index = index;
+        return action;
     }
     static EngineAction NavigateCandidates(std::string direction,
                                            bool wrapping = false) {
@@ -123,7 +147,7 @@ enum class NavigationDirection {
 // the session's key gate, the window, and the engines read one
 // vocabulary.
 struct CandidateWindowConfiguration {
-    std::string indexLabels = "123456789";
+    std::string indexLabels = "1234567890";
     int pageSize = 9;
     bool vertical = true;
     int fontSize = 14;
@@ -146,6 +170,11 @@ struct CandidateWindowConfiguration {
 // Contract vocabulary for `navigateCandidates` directions.
 std::optional<NavigationDirection>
 NavigationDirectionFor(const std::string &direction);
+
+// Escape or keypad Clear (whose web code is "NumLock", so match by key).
+inline bool IsEscapeLikeKey(const WebKeyEvent &event) {
+    return event.code == "Escape" || event.key == "Clear";
+}
 
 struct CandidateWindowState {
     bool isVisible = false;
@@ -172,6 +201,31 @@ public:
     virtual EngineHandleResult HandleKey(const EngineContext &context,
                                          const WebKeyEvent &event,
                                          const CandidateWindowState &window) = 0;
+
+    // Called in associated mode for keys the candidate window did not
+    // handle. Handled stops the key; NotHandled makes the session flush
+    // the held text and reprocess the key via HandleKey. The base body is
+    // the contract's host default for engines that do not override.
+    virtual EngineHandleResult
+    HandleAssociatedKey(const EngineContext &context,
+                        const WebKeyEvent &event,
+                        const CandidateWindowState &window) {
+        (void)context;
+        (void)window;
+        if (IsEscapeLikeKey(event)) {
+            return EngineHandleResult::Handled(
+                {EngineAction::FlushStaged()});
+        }
+        return EngineHandleResult::NotHandled();
+    }
+
+    // Language key for host data tables (the contract's intendedLanguage).
+    virtual std::string IntendedLanguage() const { return "zh-Hant"; }
+
+    // Whether a committed single character may open the associated-mode
+    // window from the host dictionary (the contract's
+    // enableAssociatedMode setting).
+    virtual bool AssociatedModeEnabled() const { return false; }
 
     // The window confirmed a candidate (index key, Enter, mouse click);
     // a null candidate (index -1) is a suspended highlight's empty
