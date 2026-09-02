@@ -16,6 +16,7 @@
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
+#include "../Common/ModulePath.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/Version.h"
 #include "AlphanumericEngine/AlphanumericEngine.h"
@@ -31,15 +32,6 @@ namespace {
 
 using namespace MacishType::Windows;
 
-std::filesystem::path ExecutableDirectory() {
-    wchar_t buffer[MAX_PATH];
-    DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH) {
-        return {};
-    }
-    return std::filesystem::path(buffer).parent_path();
-}
-
 // Per-language data tables ride beside the executable (dev-install stages
 // them into bin\tables). An empty path means no table for this language:
 // callers degrade instead of faulting.
@@ -48,7 +40,7 @@ std::filesystem::path DataTablePath(const std::string &fileBase,
     if (language.empty()) {
         return {};
     }
-    std::filesystem::path candidate = ExecutableDirectory() / "tables" /
+    std::filesystem::path candidate = ModuleDirectory() / "tables" /
                                       (fileBase + "." + language + ".txt");
     std::error_code ignored;
     if (!std::filesystem::is_regular_file(candidate, ignored)) {

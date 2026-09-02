@@ -1,8 +1,11 @@
 #include "PipeClient.h"
 
+#include <filesystem>
+
 #include "../Common/JsonReader.h"
-#include "../Common/PipeProtocol.h"
 #include "../Common/Log.h"
+#include "../Common/ModulePath.h"
+#include "../Common/PipeProtocol.h"
 #include "../Common/ProcessName.h"
 #include "../Common/StringConvert.h"
 
@@ -133,15 +136,11 @@ bool PipeClient::SpawnHost() {
         return false;
     }
     _lastSpawnTick = now;
-    wchar_t modulePath[MAX_PATH] = L"";
-    GetModuleFileNameW(g_module, modulePath, MAX_PATH);
-    std::wstring exe(modulePath);
-    size_t slash = exe.find_last_of(L'\\');
-    if (slash == std::wstring::npos) {
+    std::filesystem::path directory = ModuleDirectory(g_module);
+    if (directory.empty()) {
         return false;
     }
-    exe.resize(slash + 1);
-    exe += L"MacishTypeHost.exe";
+    std::wstring exe = (directory / L"MacishTypeHost.exe").wstring();
     // CreateProcess may rewrite the command-line buffer.
     std::wstring commandLine = L"\"" + exe + L"\"";
     STARTUPINFOW startup = {sizeof(startup)};

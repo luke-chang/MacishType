@@ -1,9 +1,8 @@
 #pragma once
 
-#include <windows.h>
-
 #include <string>
 
+#include "ModulePath.h"
 #include "StringConvert.h"
 
 // The executable this module is loaded into, cached on first use. The TIP
@@ -15,11 +14,7 @@ namespace MacishType::Windows {
 namespace Detail {
 
 inline std::wstring ExecutableBaseName() {
-    wchar_t path[MAX_PATH] = L"";
-    GetModuleFileNameW(nullptr, path, MAX_PATH);
-    std::wstring full(path);
-    size_t slash = full.find_last_of(L'\\');
-    return slash == std::wstring::npos ? full : full.substr(slash + 1);
+    return ModulePath().filename().wstring();
 }
 
 } // namespace Detail

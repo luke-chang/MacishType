@@ -14,6 +14,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonReader.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonWriter.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Log.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)ModulePath.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)PipeProtocol.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ProcessName.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)StringConvert.h" />
