@@ -686,6 +686,13 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     DropVerdict(wparam);
     if (auto verdict = QueryBackend(wparam, lparam)) {
         *eaten = verdict->handled ? TRUE : FALSE;
+        if (!verdict->handled) {
+            // An unhandled test often never reaches the down phase (the
+            // app takes the key itself), so ops riding the reply -- a
+            // dismissal flushing its held text before the key falls
+            // through -- must land here, ahead of the app's own handling.
+            ApplyVerdictRender(context, *verdict);
+        }
         StoreVerdict(std::move(*verdict));
     } else {
         *eaten = FALSE;
@@ -748,11 +755,14 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         verdict = QueryBackend(wparam, lparam);
     }
     if (!verdict || !verdict->handled) {
+        if (verdict) {
+            ApplyVerdictRender(context, *verdict);
+        }
         *eaten = FALSE;
         return S_OK;
     }
     *eaten = TRUE;
-    ApplyRender(context, verdict->reply);
+    ApplyVerdictRender(context, *verdict);
     return S_OK;
 }
 
@@ -1238,6 +1248,15 @@ void TextService::DrainPulled(ITfContext *context, TfEditCookie cookie,
     std::vector<RenderOp> ops = std::move(_pulledRender);
     _pulledRender.clear();
     ApplyRenderOps(context, cookie, ops, forwards);
+}
+
+void TextService::ApplyVerdictRender(ITfContext *context,
+                                     KeyVerdict &verdict) {
+    if (verdict.renderApplied) {
+        return;
+    }
+    verdict.renderApplied = true;
+    ApplyRender(context, verdict.reply);
 }
 
 void TextService::ApplyRender(ITfContext *context, const JsonValue &reply) {

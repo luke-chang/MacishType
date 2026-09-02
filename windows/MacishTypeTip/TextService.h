@@ -118,6 +118,9 @@ private:
         // later press of the key must query fresh.
         bool released = false;
         bool handled = false;
+        // Ops ride unhandled replies too (a dismissal falling through to
+        // the app); ApplyVerdictRender applies them exactly once.
+        bool renderApplied = false;
         JsonValue reply;
     };
 
@@ -208,6 +211,8 @@ private:
                                     const RenderOp &op);
     void ClearDisplayAttribute(ITfContext *context, TfEditCookie cookie,
                                ITfRange *range);
+    // Applies the verdict's render ops, exactly once per verdict.
+    void ApplyVerdictRender(ITfContext *context, KeyVerdict &verdict);
 
     // The line rectangle of the anchorAt position (UTF-16 units into the
     // composition) in physical screen pixels; nullopt when the app has
