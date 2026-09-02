@@ -126,9 +126,12 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             PublishCandidates(std::move(action.candidates),
                               action.initialHighlight, action.anchorAt);
             break;
-        case EngineAction::Kind::Commit:
-            EndComposition(std::move(action.text));
+        case EngineAction::Kind::Commit: {
+            // -1: no candidate-list index backs an engine-driven commit.
+            Candidate candidate{std::move(action.text), {}};
+            CandidateConfirmed(&candidate, -1);
             break;
+        }
         case EngineAction::Kind::ResetContext:
             EndComposition({});
             break;
@@ -230,19 +233,7 @@ void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
         ~DepthScope() { --session->_applyDepth; }
     } depth{this};
 
-    if (_ops != nullptr) {
-        DigestActions(std::move(actions));
-        return;
-    }
-    std::vector<RenderOp> ops;
-    _ops = &ops;
-    struct OpsScope {
-        EngineSession *session;
-        ~OpsScope() { session->_ops = nullptr; }
-    } scope{this};
-    DigestActions(std::move(actions));
-    _ops = nullptr;
-    EmitRender(std::move(ops));
+    RunInOps([&] { DigestActions(std::move(actions)); });
 }
 
 EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
@@ -320,19 +311,28 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
         return;
     }
     EngineContext context = MakeContext();
-    CandidateWindowState windowState{_window->HasCandidates(),
-                                     EffectiveConfiguration()};
+    CandidateWindowState windowState = MakeWindowState();
     EngineHandleResult result = _engine->CandidateConfirmed(
         context, candidate, absoluteIndex, windowState);
-    if (!result.handled) {
-        // Host default: commit the candidate's text, or end the
-        // composition empty for a suspended highlight's null confirm.
-        // TODO: the contract's staged/associated fallback branches land
-        // with staged text support.
-        result.actions.push_back(EngineAction::Commit(
-            candidate != nullptr ? candidate->text : std::string()));
-    }
-    ApplyActions(std::move(result.actions));
+    RunInOps([&] {
+        ApplyActions(std::move(result.actions));
+        if (result.handled) {
+            return;
+        }
+        // Host fallback, reading the state the engine's actions left
+        // behind: flush the staged prefix together with this candidate,
+        // detouring into associated mode when a lone grapheme committed.
+        std::string committed =
+            _stagedText +
+            (candidate != nullptr ? candidate->text : std::string());
+        if (_dictionary != nullptr && *_dictionary && !_isAssociating &&
+            candidate != nullptr &&
+            IsSingleGrapheme(*_intl, candidate->text)) {
+            EnterAssociated(std::move(committed), std::nullopt);
+        } else {
+            EndComposition(std::move(committed));
+        }
+    });
 }
 
 void EngineSession::CandidateSelectionChanged(const Candidate &candidate,

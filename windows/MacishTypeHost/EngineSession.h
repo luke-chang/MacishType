@@ -70,6 +70,23 @@ private:
 
     void ApplyActions(std::vector<EngineAction> actions);
     void DigestActions(std::vector<EngineAction> actions);
+    // Runs `body` inside an op-buffer scope: nested calls append to the
+    // outermost buffer, a fresh outermost scope flushes in one EmitRender.
+    template <typename Body> void RunInOps(Body body) {
+        if (_ops != nullptr) {
+            body();
+            return;
+        }
+        std::vector<RenderOp> ops;
+        _ops = &ops;
+        struct OpsScope {
+            EngineSession *session;
+            ~OpsScope() { session->_ops = nullptr; }
+        } scope{this};
+        body();
+        _ops = nullptr;
+        EmitRender(std::move(ops));
+    }
     void PublishCandidates(std::vector<Candidate> items,
                            int initialHighlight, int anchorAt);
     void EmitRender(std::vector<RenderOp> ops);
@@ -88,8 +105,7 @@ private:
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.
     KeyReply *_currentReply = nullptr;
-    // Non-null while ApplyActions is on the stack: nested action batches
-    // digest into the outermost buffer and flush in one EmitRender.
+    // Non-null while a RunInOps scope is on the stack.
     std::vector<RenderOp> *_ops = nullptr;
     int _applyDepth = 0;
 };
