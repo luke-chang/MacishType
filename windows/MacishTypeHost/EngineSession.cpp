@@ -48,6 +48,7 @@ CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
 }
 
 EngineSession::~EngineSession() {
+    _engine->CompositionEnded();
     _engine->Deactivate();
     _window->SetDelegate(nullptr);
     _window->Hide();
@@ -183,6 +184,10 @@ void EngineSession::EndComposition(std::string insertion) {
     if (_window->HasCandidates()) {
         PublishCandidates({}, 0, 0);
     }
+}
+
+void EngineSession::Terminate() {
+    RunInOps([&] { EndComposition(std::move(_stagedText)); });
 }
 
 void EngineSession::EnterAssociated(
@@ -351,13 +356,13 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
 }
 
 std::string EngineSession::FocusOut() {
-    // The native example stages nothing, so the whole composition drops;
-    // engines with real staged text thread it through here.
-    _markedText.clear();
-    _stagedText.clear();
-    _isAssociating = false;
+    // The staged prefix survives the termination (the TIP rewrites the
+    // composition to it); the composing rest drops.
+    std::string staged = std::move(_stagedText);
+    ClearCompositionState();
     _window->Hide();
-    return {};
+    _engine->CompositionEnded();
+    return staged;
 }
 
 } // namespace MacishType::Windows

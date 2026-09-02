@@ -45,6 +45,9 @@ public:
     // The app is terminating the composition: returns the staged prefix
     // the TIP rewrites to and resets the session.
     std::string FocusOut();
+    // Finalizes through the render sink ahead of teardown: commits the
+    // staged prefix, or ends the composition when nothing is staged.
+    void Terminate();
 
     // CandidateWindowDelegate
     void CandidateConfirmed(const Candidate *candidate,

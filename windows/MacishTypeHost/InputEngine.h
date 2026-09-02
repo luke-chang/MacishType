@@ -219,6 +219,13 @@ public:
         return EngineHandleResult::NotHandled();
     }
 
+    // The host ended the composition from outside the engine's own
+    // actions: an in-app termination (focus loss, mouse click elsewhere)
+    // or session teardown. Clear composing state held on the engine; the
+    // teardown path can fire with nothing composing, so keep it
+    // idempotent.
+    virtual void CompositionEnded() {}
+
     // Language key for host data tables (the contract's intendedLanguage).
     virtual std::string IntendedLanguage() const { return "zh-Hant"; }
 

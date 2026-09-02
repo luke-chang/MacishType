@@ -185,10 +185,10 @@ std::string SwitchReply(BackendState &state, HWND requestCallback,
                    requestCallback == state.callbackHwnd &&
                    state.session.has_value();
     if (rebuilt) {
-        // Queued mouse ops ride ahead of the end op so a pending click
-        // commit is not lost.
+        // Termination lands behind any queued mouse ops, so a pending
+        // click commit is not lost.
+        state.session->Terminate();
         render = std::exchange(state.pendingRender, {});
-        render.push_back({RenderOp::Kind::End});
         RebuildSession(state, engine);
     }
     std::string json = R"({"ok":true,"rebuilt":)";
