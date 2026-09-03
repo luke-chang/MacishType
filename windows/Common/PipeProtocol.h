@@ -5,8 +5,9 @@
 // Transport: a per-user duplex named pipe in message mode (one message =
 // one UTF-8 JSON object), strict request -> response per connection. The
 // pipe name carries the protocol version, the logon session id, and the
-// user's SID; the DACL grants access to the user and to ALL APPLICATION
-// PACKAGES so AppContainer hosts reach it.
+// user's SID; the DACL grants the user full access and ALL APPLICATION
+// PACKAGES client access, so AppContainer hosts reach it without being
+// able to add server instances.
 //
 // Requests:
 //   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
@@ -351,12 +352,16 @@ inline std::wstring PipeName() {
            L"-" + std::to_wstring(sessionId) + L"-" + sid;
 }
 
+// ALL APPLICATION PACKAGES gets FILE_GENERIC_READ | FILE_GENERIC_WRITE
+// minus FILE_CREATE_PIPE_INSTANCE: the generic GW would be stored as
+// 0x12019f, which lets any package add a server instance and take over
+// connections.
 inline std::wstring PipeSecurityDescriptor() {
     const std::wstring &sid = CurrentUserSid();
     if (sid.empty()) {
         return {};
     }
-    return L"D:(A;;GA;;;" + sid + L")(A;;GRGW;;;AC)";
+    return L"D:(A;;GA;;;" + sid + L")(A;;0x12019b;;;AC)";
 }
 
 } // namespace MacishType::Windows

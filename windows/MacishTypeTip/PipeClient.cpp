@@ -5,6 +5,7 @@
 #include "../Common/JsonReader.h"
 #include "../Common/Log.h"
 #include "../Common/ModulePath.h"
+#include "../Common/PipePeer.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/ProcessName.h"
 #include "../Common/StringConvert.h"
@@ -29,6 +30,10 @@ constexpr ULONGLONG c_SpawnCooldownMs = 5000;
 // thread, so keep it short.
 constexpr ULONGLONG c_SpawnWaitMs = 300;
 constexpr DWORD c_SpawnPollMs = 30;
+
+// Wait for a free instance when the pool is momentarily full (backend
+// evicting an idle connection). Blocks the input thread, so keep it short.
+constexpr DWORD c_BusyWaitMs = 50;
 
 } // namespace
 
@@ -112,11 +117,24 @@ bool PipeClient::OpenPipe() {
         SetLastError(ERROR_INVALID_NAME);
         return false;
     }
-    _pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                        nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED,
-                        nullptr);
-    if (_pipe == INVALID_HANDLE_VALUE) {
-        return false;
+    // A second attempt covers the brief window where every instance is taken
+    // while the backend evicts an idle one; wait rather than trip the breaker.
+    for (int attempt = 0;; ++attempt) {
+        // Identification-only: a server may otherwise impersonate its client
+        // at the SecurityImpersonation level, and the backend never needs to.
+        _pipe = CreateFileW(
+            name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT |
+                SECURITY_IDENTIFICATION | SECURITY_EFFECTIVE_ONLY,
+            nullptr);
+        if (_pipe != INVALID_HANDLE_VALUE) {
+            break;
+        }
+        if (attempt >= 1 || GetLastError() != ERROR_PIPE_BUSY ||
+            !WaitNamedPipeW(name.c_str(), c_BusyWaitMs)) {
+            return false;
+        }
     }
     DWORD mode = PIPE_READMODE_MESSAGE;
     if (!SetNamedPipeHandleState(_pipe, &mode, nullptr, nullptr)) {
@@ -126,21 +144,29 @@ bool PipeClient::OpenPipe() {
     return true;
 }
 
-// The host exe ships beside this DLL; revive it when its pipe is absent.
-// AppContainer processes cannot spawn — they stay degraded until a normal
-// process's TIP revives the backend. Concurrent spawns are settled by the
-// pipe's FILE_FLAG_FIRST_PIPE_INSTANCE (losers exit).
+// The host exe ships beside this DLL. Empty on failure.
+std::filesystem::path PipeClient::HostExecutable() const {
+    std::filesystem::path directory = ModuleDirectory(g_module);
+    if (directory.empty()) {
+        return {};
+    }
+    return directory / L"MacishTypeHost.exe";
+}
+
+// Revive the host when its pipe is absent. AppContainer processes cannot
+// spawn — they stay degraded until a normal process's TIP revives the
+// backend. Concurrent spawns are settled by the pipe's
+// FILE_FLAG_FIRST_PIPE_INSTANCE (losers exit).
 bool PipeClient::SpawnHost() {
     ULONGLONG now = GetTickCount64();
     if (_lastSpawnTick != 0 && now - _lastSpawnTick < c_SpawnCooldownMs) {
         return false;
     }
     _lastSpawnTick = now;
-    std::filesystem::path directory = ModuleDirectory(g_module);
-    if (directory.empty()) {
+    std::wstring exe = HostExecutable().wstring();
+    if (exe.empty()) {
         return false;
     }
-    std::wstring exe = (directory / L"MacishTypeHost.exe").wstring();
     // CreateProcess may rewrite the command-line buffer.
     std::wstring commandLine = L"\"" + exe + L"\"";
     STARTUPINFOW startup = {sizeof(startup)};
@@ -156,6 +182,31 @@ bool PipeClient::SpawnHost() {
     CloseHandle(process.hProcess);
     MACISHTYPE_NOTICE() << "spawned " << Narrow(exe);
     return true;
+}
+
+// A connection is trusted only once the serving process proves to be the
+// host installed beside this DLL; a stranger holding the name, or a server
+// that cannot be identified, is refused. The pid could be recycled after
+// the query, but a live connection is taken as proof the server is still
+// that process.
+bool PipeClient::ServerIsInstalledHost() {
+    if (_expectedHostPath.empty()) {
+        _expectedHostPath = FileNtPath(HostExecutable());
+    }
+    PipeServerIdentity server = PipeServerOf(_pipe);
+    if (!_expectedHostPath.empty() && !server.imagePath.empty() &&
+        SameNtPath(server.imagePath, _expectedHostPath)) {
+        return true;
+    }
+    // One line per stranger: the breaker probes every few seconds, and a
+    // persistent squatter must not flood the event log.
+    if (server.pid != _rejectedServerPid) {
+        _rejectedServerPid = server.pid;
+        MACISHTYPE_ERROR() << "unexpected pipe server: pid " << server.pid
+                           << ", image " << Narrow(server.imagePath)
+                           << ", expected " << Narrow(_expectedHostPath);
+    }
+    return false;
 }
 
 bool PipeClient::EnsureConnected() {
@@ -176,6 +227,10 @@ bool PipeClient::EnsureConnected() {
             Sleep(c_SpawnPollMs);
         }
     }
+    if (!ServerIsInstalledHost()) {
+        Disconnect();
+        return false;
+    }
     std::string hello = R"({"method":"hello","protocol":)" +
                         std::to_string(c_ProtocolVersion) + R"(,"pid":)" +
                         std::to_string(GetCurrentProcessId()) +
@@ -190,6 +245,7 @@ bool PipeClient::EnsureConnected() {
     // The cooldown guards against a backend that dies on startup; a
     // completed handshake closes that spawn's case.
     _lastSpawnTick = 0;
+    _rejectedServerPid = 0;
     MACISHTYPE_INFO() << "connected to backend";
     return true;
 }

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -31,7 +32,9 @@ public:
 private:
     bool EnsureConnected();
     bool OpenPipe();
+    bool ServerIsInstalledHost();
     bool SpawnHost();
+    std::filesystem::path HostExecutable() const;
     void Disconnect();
     // connectionLost (optional) reports whether the failure means the
     // pipe itself died — the one failure class a retry may replay.
@@ -45,6 +48,9 @@ private:
     // The reply buffer, held while connected.
     std::unique_ptr<char[]> _reply;
     bool _reconnected = false;
+    // NT path of the host beside this DLL, resolved on first use.
+    std::wstring _expectedHostPath;
+    DWORD _rejectedServerPid = 0;
     ULONGLONG _lastSpawnTick = 0;
     int _consecutiveFailures = 0;
     // Breaker-open window: calls fail fast until it elapses, then one
