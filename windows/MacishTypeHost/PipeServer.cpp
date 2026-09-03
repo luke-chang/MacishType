@@ -1,55 +1,208 @@
 #include "PipeServer.h"
 
+#include <aclapi.h>
 #include <sddl.h>
 
 #include <condition_variable>
+#include <limits>
 #include <mutex>
-#include <vector>
 
 #include "../Common/Log.h"
+#include "../Common/PipePeer.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/StringConvert.h"
 
 namespace MacishType::Windows {
 
+// One reserved slot. lastActivity/serving/inRequest are read by the eviction
+// scan on another thread while this instance's own thread writes them.
+struct PipeInstance {
+    HANDLE pipe = INVALID_HANDLE_VALUE;
+    std::atomic<ULONGLONG> lastActivity{0};
+    std::atomic<bool> serving{false};
+    std::atomic<bool> inRequest{false};
+};
+
 namespace {
 
-// One pipe instance with the per-user DACL; `first` claims the name so a
-// squatter fails loudly.
-HANDLE CreatePipeInstance(bool first) {
+// The whole pool. Holding all of them is the security property; the count
+// also caps concurrent hot connections (the LRU keeps typing working past
+// it). Two slots are kept free so a new client does not race the eviction
+// it triggers.
+constexpr int c_PipeInstances = 32;
+constexpr int c_FreeInstances = 2;
+
+// Heap-held so an abandoned request (host stopping mid-call) cannot leave the
+// loop thread writing into a serve thread's dead stack.
+struct PendingReply {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::string reply;
+    bool ready = false;
+};
+
+// Sandboxed TIPs (AppContainer, restricted tokens) verify this server by
+// its image path, which takes PROCESS_QUERY_LIMITED_INFORMATION on the
+// process; the default DACL grants a sandbox nothing.
+void GrantSandboxedClientQueryAccess() {
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    DWORD error = GetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT,
+                                  DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                                  &dacl, nullptr, &descriptor);
+    if (error != ERROR_SUCCESS) {
+        MACISHTYPE_ERROR() << "pipe server: cannot read the process DACL, "
+                              "error "
+                           << error;
+        return;
+    }
+    if (dacl == nullptr) {
+        // A null DACL already grants everyone everything; merging into it
+        // would instead lock the process down to the two entries below.
+        LocalFree(descriptor);
+        return;
+    }
+    BYTE packages[SECURITY_MAX_SID_SIZE];
+    BYTE restricted[SECURITY_MAX_SID_SIZE];
+    DWORD packagesSize = sizeof(packages);
+    DWORD restrictedSize = sizeof(restricted);
+    if (!CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, packages,
+                            &packagesSize) ||
+        !CreateWellKnownSid(WinRestrictedCodeSid, nullptr, restricted,
+                            &restrictedSize)) {
+        MACISHTYPE_ERROR() << "pipe server: cannot build the sandbox SIDs, "
+                              "error "
+                           << GetLastError();
+        LocalFree(descriptor);
+        return;
+    }
+    EXPLICIT_ACCESS_W entries[2] = {};
+    for (EXPLICIT_ACCESS_W &entry : entries) {
+        entry.grfAccessPermissions = PROCESS_QUERY_LIMITED_INFORMATION;
+        entry.grfAccessMode = GRANT_ACCESS;
+        entry.grfInheritance = NO_INHERITANCE;
+        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        entry.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    }
+    entries[0].Trustee.ptstrName = reinterpret_cast<LPWSTR>(packages);
+    entries[1].Trustee.ptstrName = reinterpret_cast<LPWSTR>(restricted);
+    PACL merged = nullptr;
+    error = SetEntriesInAclW(2, entries, dacl, &merged);
+    if (error == ERROR_SUCCESS) {
+        error = SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT,
+                                DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                                merged, nullptr);
+        LocalFree(merged);
+    }
+    LocalFree(descriptor);
+    if (error != ERROR_SUCCESS) {
+        MACISHTYPE_ERROR() << "pipe server: cannot open the process to "
+                              "sandboxed clients, error "
+                           << error;
+        return;
+    }
+    MACISHTYPE_INFO() << "pipe server: process opened to sandboxed clients";
+}
+
+// One overlapped pipe instance with the per-user DACL; `first` claims the
+// name. The pipe is local, so remote clients are refused. On failure the
+// last error describes it and the caller emits the one log line.
+HANDLE CreatePipeHandle(bool first) {
     std::wstring name = PipeName();
     std::wstring sddl = PipeSecurityDescriptor();
     if (name.empty() || sddl.empty()) {
-        MACISHTYPE_ERROR() << "pipe server: cannot resolve the user SID";
+        SetLastError(ERROR_INVALID_NAME);
         return INVALID_HANDLE_VALUE;
     }
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr)) {
-        MACISHTYPE_ERROR() << "pipe server: bad SDDL";
-        return INVALID_HANDLE_VALUE;
+        return INVALID_HANDLE_VALUE; // last error set by the API
     }
     SECURITY_ATTRIBUTES attributes = {sizeof(attributes), descriptor, FALSE};
-    DWORD openMode = PIPE_ACCESS_DUPLEX;
+    DWORD openMode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
     if (first) {
         openMode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
     }
     HANDLE pipe = CreateNamedPipeW(
         name.c_str(), openMode,
-        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
-        PIPE_UNLIMITED_INSTANCES, c_MaxMessageBytes, c_MaxMessageBytes, 0,
-        &attributes);
+        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
+            PIPE_REJECT_REMOTE_CLIENTS,
+        c_PipeInstances, c_MaxMessageBytes, c_MaxMessageBytes, 0, &attributes);
+    DWORD error = pipe == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     LocalFree(descriptor);
+    SetLastError(error);
+    return pipe;
+}
+
+// Who holds the name when the first instance cannot be claimed: another copy
+// of this host racing to start (routine), or something else that squatted it
+// (worth a persistent record). Nothing is sent over the connection.
+void ReportPipeOwner() {
+    HANDLE pipe = CreateFileW(PipeName().c_str(), GENERIC_READ | GENERIC_WRITE,
+                              0, nullptr, OPEN_EXISTING,
+                              SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION |
+                                  SECURITY_EFFECTIVE_ONLY,
+                              nullptr);
     if (pipe == INVALID_HANDLE_VALUE) {
-        if (first && GetLastError() == ERROR_ACCESS_DENIED) {
-            // FILE_FLAG_FIRST_PIPE_INSTANCE: a concurrent instance owns the
-            // name — routine when several TIPs revive the backend at once.
-            MACISHTYPE_INFO() << "pipe server: another instance owns the pipe";
-        } else {
-            MACISHTYPE_ERROR() << "pipe server: create failed, error "
-                               << GetLastError();
+        MACISHTYPE_INFO() << "pipe server: another instance owns the pipe "
+                             "(owner not reachable, error "
+                          << GetLastError() << ")";
+        return;
+    }
+    PipeServerIdentity owner = PipeServerOf(pipe);
+    CloseHandle(pipe);
+    std::wstring self = ProcessImageNtPath(GetCurrentProcessId());
+    if (!owner.imagePath.empty() && !self.empty() &&
+        SameNtPath(owner.imagePath, self)) {
+        MACISHTYPE_INFO() << "pipe server: another instance owns the pipe";
+        return;
+    }
+    MACISHTYPE_NOTICE() << "pipe server: pipe name held by another program, "
+                           "pid "
+                        << owner.pid << ", image " << Narrow(owner.imagePath);
+}
+
+// Issues an overlapped pipe op and waits for it or the stop event. The
+// OVERLAPPED lives here for the whole op, so a stop can never leave a pending
+// op writing into a caller's dead stack; on stop the op is canceled and
+// drained first. `issue(&ov)` runs the Win32 call; ConnectNamedPipe's
+// synchronous "already connected" (ERROR_PIPE_CONNECTED) counts as success.
+// Returns false on stop or failure alike — the caller reads _stopping to tell
+// them apart. *bytes receives the transferred count when given.
+template <typename Issue>
+bool PerformOverlapped(HANDLE pipe, HANDLE ioEvent, HANDLE stopEvent,
+                       Issue &&issue, DWORD *bytes = nullptr) {
+    OVERLAPPED ov = {};
+    ov.hEvent = ioEvent;
+    ResetEvent(ioEvent);
+    BOOL ok = issue(&ov);
+    if (!ok) {
+        DWORD error = GetLastError();
+        if (error == ERROR_PIPE_CONNECTED) {
+            return true; // connect: already connected, no I/O queued
+        }
+        if (error != ERROR_IO_PENDING) {
+            return false; // synchronous failure
+        }
+        HANDLE handles[2] = {stopEvent, ioEvent};
+        if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) !=
+            WAIT_OBJECT_0 + 1) {
+            CancelIoEx(pipe, &ov);
+            DWORD drained = 0;
+            GetOverlappedResult(pipe, &ov, &drained, TRUE);
+            return false;
         }
     }
-    return pipe;
+    // Completed: synchronously (ok) or after the pending wait.
+    DWORD transferred = 0;
+    if (!GetOverlappedResult(pipe, &ov, &transferred, FALSE)) {
+        return false;
+    }
+    if (bytes != nullptr) {
+        *bytes = transferred;
+    }
+    return true;
 }
 
 } // namespace
@@ -62,14 +215,49 @@ PipeServer::PipeServer(EventLoop *loop, Handler handler,
 PipeServer::~PipeServer() { Stop(); }
 
 bool PipeServer::Start() {
-    // The first instance is created up front so a squatted name fails
-    // Start() loudly instead of dying silently on the accept thread.
-    HANDLE first = CreatePipeInstance(true);
-    if (first == INVALID_HANDLE_VALUE) {
+    GrantSandboxedClientQueryAccess();
+    _stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (_stopEvent == nullptr) {
+        MACISHTYPE_ERROR() << "pipe server: cannot create the stop event, "
+                              "error "
+                           << GetLastError();
         return false;
     }
-    _pendingPipe.store(first);
-    _acceptThread = std::thread([this]() { AcceptLoop(); });
+    // Reserve every slot before serving: once this host holds all of them,
+    // nMaxInstances stops anyone else from adding one. Losing the race for
+    // any slot means another program already joined the name.
+    for (int i = 0; i < c_PipeInstances; ++i) {
+        HANDLE pipe = CreatePipeHandle(i == 0);
+        if (pipe == INVALID_HANDLE_VALUE) {
+            DWORD error = GetLastError();
+            // A server already on the name denies the first instance, or
+            // turns it away as busy once it holds every slot.
+            if (i == 0 &&
+                (error == ERROR_ACCESS_DENIED || error == ERROR_PIPE_BUSY)) {
+                ReportPipeOwner();
+            } else {
+                MACISHTYPE_FAULT() << "pipe server: could not reserve instance "
+                                   << i << " of " << c_PipeInstances
+                                   << ", error " << error;
+            }
+            for (auto &inst : _instances) {
+                CloseHandle(inst->pipe);
+            }
+            _instances.clear();
+            CloseHandle(_stopEvent);
+            _stopEvent = nullptr;
+            return false;
+        }
+        auto inst = std::make_unique<PipeInstance>();
+        inst->pipe = pipe;
+        _instances.push_back(std::move(inst));
+    }
+    for (auto &inst : _instances) {
+        PipeInstance *raw = inst.get();
+        _threads.emplace_back([this, raw]() { InstanceLoop(raw); });
+    }
+    MACISHTYPE_INFO() << "pipe server: reserved " << c_PipeInstances
+                      << " instances";
     return true;
 }
 
@@ -77,98 +265,169 @@ void PipeServer::Stop() {
     if (_stopping.exchange(true)) {
         return;
     }
-    HANDLE pending = _pendingPipe.exchange(INVALID_HANDLE_VALUE);
-    if (pending != INVALID_HANDLE_VALUE) {
-        // Breaks a parked ConnectNamedPipe.
-        CloseHandle(pending);
+    if (_stopEvent != nullptr) {
+        // Breaks the overlapped waits; serve threads waiting on a loop reply
+        // notice _stopping on their next poll.
+        SetEvent(_stopEvent);
     }
-    if (_acceptThread.joinable()) {
-        _acceptThread.join();
+    for (auto &thread : _threads) {
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+    _threads.clear();
+    for (auto &inst : _instances) {
+        if (inst->pipe != INVALID_HANDLE_VALUE) {
+            DisconnectNamedPipe(inst->pipe);
+            CloseHandle(inst->pipe);
+            inst->pipe = INVALID_HANDLE_VALUE;
+        }
+    }
+    _instances.clear();
+    if (_stopEvent != nullptr) {
+        CloseHandle(_stopEvent);
+        _stopEvent = nullptr;
     }
 }
 
-void PipeServer::AcceptLoop() {
+void PipeServer::InstanceLoop(PipeInstance *inst) {
+    HANDLE ioEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (ioEvent == nullptr) {
+        return;
+    }
     while (!_stopping.load()) {
-        HANDLE pipe = _pendingPipe.load();
-        if (pipe == INVALID_HANDLE_VALUE) {
-            pipe = CreatePipeInstance(false);
-            if (pipe == INVALID_HANDLE_VALUE) {
-                return;
+        if (!PerformOverlapped(
+                inst->pipe, ioEvent, _stopEvent,
+                [&](OVERLAPPED *ov) { return ConnectNamedPipe(inst->pipe, ov); })) {
+            if (_stopping.load()) {
+                break;
             }
-            _pendingPipe.store(pipe);
-        }
-        BOOL connected = ConnectNamedPipe(pipe, nullptr) ||
-                         GetLastError() == ERROR_PIPE_CONNECTED;
-        if (_stopping.load()) {
-            if (_pendingPipe.exchange(INVALID_HANDLE_VALUE) !=
-                INVALID_HANDLE_VALUE) {
-                CloseHandle(pipe);
-            }
-            return;
-        }
-        _pendingPipe.store(INVALID_HANDLE_VALUE);
-        if (!connected) {
-            CloseHandle(pipe);
+            DisconnectNamedPipe(inst->pipe); // failed connect: recycle the slot
             continue;
         }
+
         ULONG clientPid = 0;
-        GetNamedPipeClientProcessId(pipe, &clientPid);
-        MACISHTYPE_INFO() << "pipe server: client connected, pid "
+        GetNamedPipeClientProcessId(inst->pipe, &clientPid);
+        inst->lastActivity.store(GetTickCount64());
+        inst->serving.store(true);
+        _serving.fetch_add(1);
+        MACISHTYPE_INFO() << "pipe server: client connected, pid " << clientPid;
+        MaybeEvict(inst);
+
+        ServeConnection(inst, ioEvent);
+
+        inst->inRequest.store(false);
+        inst->serving.store(false);
+        _serving.fetch_sub(1);
+        FlushFileBuffers(inst->pipe);
+        DisconnectNamedPipe(inst->pipe);
+        MACISHTYPE_INFO() << "pipe server: client disconnected, pid "
                           << clientPid;
-        // Detached: bounded by the client's lifetime, and teardown only
-        // happens after Stop() silenced the accept loop.
-        std::thread(&PipeServer::ServeConnection, this, pipe,
-                    static_cast<DWORD>(clientPid))
-            .detach();
+        if (_disconnected) {
+            _loop->Post([handler = _disconnected,
+                         pid = static_cast<DWORD>(clientPid)]() {
+                handler(pid);
+            });
+        }
+    }
+    CloseHandle(ioEvent);
+}
+
+void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent) {
+    // Held only while a client is connected, so the idle instances waiting
+    // for one do not each pin a message-sized buffer.
+    std::vector<char> buffer(c_MaxMessageBytes);
+    for (;;) {
+        if (_stopping.load()) {
+            break;
+        }
+        DWORD bytes = 0;
+        // A false here can mean stop, the client disconnecting, or eviction
+        // (MaybeEvict on another thread breaking this read).
+        if (!PerformOverlapped(
+                inst->pipe, ioEvent, _stopEvent,
+                [&](OVERLAPPED *ov) {
+                    return ReadFile(inst->pipe, buffer.data(),
+                                    c_MaxMessageBytes, nullptr, ov);
+                },
+                &bytes)) {
+            break;
+        }
+        if (bytes == 0) {
+            break;
+        }
+
+        inst->lastActivity.store(GetTickCount64());
+        inst->inRequest.store(true);
+        auto pending = std::make_shared<PendingReply>();
+        std::string request(buffer.data(), bytes);
+        _loop->Post([pending, request = std::move(request),
+                     handler = _handler]() {
+            std::string result = handler(request);
+            {
+                std::lock_guard<std::mutex> lock(pending->mutex);
+                pending->reply = std::move(result);
+                pending->ready = true;
+            }
+            pending->cv.notify_all();
+        });
+        std::string reply;
+        {
+            std::unique_lock<std::mutex> lock(pending->mutex);
+            while (!pending->ready && !_stopping.load()) {
+                pending->cv.wait_for(lock, std::chrono::milliseconds(50));
+            }
+            if (!pending->ready) {
+                break; // stopping; abandon the reply
+            }
+            reply = std::move(pending->reply);
+        }
+
+        if (!PerformOverlapped(inst->pipe, ioEvent, _stopEvent,
+                               [&](OVERLAPPED *ov) {
+                                   return WriteFile(
+                                       inst->pipe, reply.data(),
+                                       static_cast<DWORD>(reply.size()),
+                                       nullptr, ov);
+                               })) {
+            break;
+        }
+        // Idle again: eligible for eviction until the next request.
+        inst->inRequest.store(false);
     }
 }
 
-void PipeServer::ServeConnection(HANDLE pipe, DWORD clientPid) {
-    std::vector<char> buffer(c_MaxMessageBytes);
-    for (;;) {
-        DWORD bytes = 0;
-        if (!ReadFile(pipe, buffer.data(), c_MaxMessageBytes, &bytes,
-                      nullptr) ||
-            bytes == 0) {
-            break;
+void PipeServer::MaybeEvict(PipeInstance *justConnected) {
+    if (_serving.load() <= c_PipeInstances - c_FreeInstances) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(_evictMutex);
+    // The least-recently-used idle connection. The focus application is the
+    // one typing, so its activity is the most recent and it is never chosen.
+    // inRequest is checked to avoid disconnecting mid-reply, but it is set
+    // without this lock, so a victim that begins a request in the same
+    // instant still loses its reply; the client replays on the broken pipe
+    // (Call's connectionLost path), which is safe because an evicted client
+    // is by definition not the one typing.
+    PipeInstance *victim = nullptr;
+    ULONGLONG oldest = (std::numeric_limits<ULONGLONG>::max)();
+    for (auto &inst : _instances) {
+        PipeInstance *raw = inst.get();
+        if (raw == justConnected || !raw->serving.load() ||
+            raw->inRequest.load()) {
+            continue;
         }
-        std::string request(buffer.data(), bytes);
-
-        // Blocking this connection thread is the intended backpressure:
-        // the protocol is synchronous RPC.
-        std::mutex mutex;
-        std::condition_variable done;
-        std::string reply;
-        bool ready = false;
-        _loop->Post([&]() {
-            std::string result = _handler(request);
-            {
-                std::lock_guard<std::mutex> lock(mutex);
-                reply = std::move(result);
-                ready = true;
-            }
-            done.notify_all();
-        });
-        {
-            std::unique_lock<std::mutex> lock(mutex);
-            done.wait(lock, [&]() { return ready; });
-        }
-
-        DWORD written = 0;
-        if (!WriteFile(pipe, reply.data(), static_cast<DWORD>(reply.size()),
-                       &written, nullptr)) {
-            break;
+        ULONGLONG activity = raw->lastActivity.load();
+        if (activity < oldest) {
+            oldest = activity;
+            victim = raw;
         }
     }
-    FlushFileBuffers(pipe);
-    DisconnectNamedPipe(pipe);
-    CloseHandle(pipe);
-    MACISHTYPE_INFO() << "pipe server: client disconnected, pid "
-                      << clientPid;
-    if (_disconnected) {
-        _loop->Post([handler = _disconnected, clientPid]() {
-            handler(clientPid);
-        });
+    if (victim != nullptr) {
+        MACISHTYPE_INFO() << "pipe server: evicting an idle client to free a "
+                             "slot";
+        // Breaks the victim's parked ReadFile; its thread recycles the slot.
+        DisconnectNamedPipe(victim->pipe);
     }
 }
 

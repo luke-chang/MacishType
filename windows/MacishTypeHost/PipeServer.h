@@ -4,16 +4,25 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "EventLoop.h"
 
 namespace MacishType::Windows {
 
-// The backend's end of the TIP pipe: one accept thread, one short-lived
-// thread per connection reading one JSON request at a time, marshaling it
-// onto the loop thread through the handler, and writing the reply back.
+struct PipeInstance;
+
+// The backend's end of the TIP pipe. A fixed pool of instances is reserved
+// up front and never released: holding every slot is what stops another
+// program from adding a listening instance and impersonating the host.
+// Each instance runs one thread cycling connect -> serve -> disconnect;
+// when the pool runs low on free slots a new connection evicts the
+// least-recently-used idle one, so an unbounded number of applications can
+// still type (the evicted one reconnects on its next key).
 class PipeServer {
 public:
     // Returns the UTF-8 JSON reply. Runs on the loop thread.
@@ -28,22 +37,28 @@ public:
     PipeServer(const PipeServer &) = delete;
     PipeServer &operator=(const PipeServer &) = delete;
 
-    // False when the pipe could not be created (name squatted, bad SDDL).
+    // False when the pool could not be reserved (name squatted, joined by
+    // another program, bad SDDL).
     bool Start();
     void Stop();
 
 private:
-    void AcceptLoop();
-    void ServeConnection(HANDLE pipe, DWORD clientPid);
+    void InstanceLoop(PipeInstance *inst);
+    void ServeConnection(PipeInstance *inst, HANDLE ioEvent);
+    void MaybeEvict(PipeInstance *justConnected);
 
     EventLoop *_loop;
     Handler _handler;
     DisconnectHandler _disconnected;
     std::atomic<bool> _stopping{false};
-    // The instance parked in ConnectNamedPipe, closed by Stop() to break
-    // the wait.
-    std::atomic<HANDLE> _pendingPipe{INVALID_HANDLE_VALUE};
-    std::thread _acceptThread;
+    // Signaled by Stop() to break every instance thread out of its
+    // overlapped wait.
+    HANDLE _stopEvent = nullptr;
+    std::vector<std::unique_ptr<PipeInstance>> _instances;
+    std::vector<std::thread> _threads;
+    std::atomic<int> _serving{0};
+    // Serializes eviction so two connections cannot pick the same victim.
+    std::mutex _evictMutex;
 };
 
 } // namespace MacishType::Windows
