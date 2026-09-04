@@ -184,6 +184,7 @@
     <ClInclude Include="ThemeMode.h" />
     <ClInclude Include="UIThread.h" />
     <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
+    <ClInclude Include="WinishCandidateWindow\WinishBand.h" />
     <ClInclude Include="WinishCandidateWindow\WinishMetrics.h" />
     <ClInclude Include="WinishCandidateWindow\WinishPanel.h" />
     <ClInclude Include="WinishCandidateWindow\WinishStrings.h" />

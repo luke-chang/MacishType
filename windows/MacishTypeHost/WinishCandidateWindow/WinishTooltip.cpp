@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "WinishBand.h"
 #include "WinishMetrics.h"
 
 namespace MacishType::Windows {
@@ -66,27 +67,26 @@ void WinishTooltip::EnsureWindow(HWND owner) {
     if (_window != nullptr) {
         return;
     }
-    static bool registered = false;
-    if (!registered) {
+    static ATOM classAtom = 0;
+    if (classAtom == 0) {
         WNDCLASSW windowClass = {};
         windowClass.lpfnWndProc = &WinishTooltip::WindowProc;
         windowClass.hInstance = GetModuleHandleW(nullptr);
         windowClass.lpszClassName = c_TooltipClass;
-        RegisterClassW(&windowClass);
-        registered = true;
+        classAtom = RegisterClassW(&windowClass);
     }
     // Owned by the panel so the window manager keeps it above; see
-    // WM_NCHITTEST for the mouse pass-through.
-    // The flyout rides the panel's z-order band: topmost only when the
-    // panel is.
+    // WM_NCHITTEST for the mouse pass-through. The flyout follows the panel
+    // in both orderings that matter: topmost only when the panel is, and in
+    // the panel's z-order band -- without the band it would be left behind
+    // the shell surface the panel has climbed past.
     DWORD exStyle =
         WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP;
     if ((GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) {
         exStyle |= WS_EX_TOPMOST;
     }
-    _window = CreateWindowExW(exStyle, c_TooltipClass, L"", WS_POPUP, 0, 0,
-                              10, 10, owner, nullptr,
-                              GetModuleHandleW(nullptr), nullptr);
+    _window = CreateBandedWindow(exStyle, classAtom, WS_POPUP, 0, 0, 10, 10,
+                                 owner, WindowBand(owner));
 }
 
 bool WinishTooltip::EnsureComposition(const Devices &devices, SIZE size) {

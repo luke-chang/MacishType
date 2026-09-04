@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "WinishBand.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
 
@@ -86,15 +87,14 @@ void WinishPanel::EnsureWindow() {
     if (_window != nullptr) {
         return;
     }
-    static bool registered = false;
-    if (!registered) {
+    static ATOM classAtom = 0;
+    if (classAtom == 0) {
         WNDCLASSW windowClass = {};
         windowClass.lpfnWndProc = &WinishPanel::WindowProc;
         windowClass.hInstance = GetModuleHandleW(nullptr);
         windowClass.lpszClassName = c_WindowClass;
         windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        RegisterClassW(&windowClass);
-        registered = true;
+        classAtom = RegisterClassW(&windowClass);
     }
     // An owner window keeps the panel above it and raises them together;
     // ownerless, the panel floats above everything on its own.
@@ -103,9 +103,12 @@ void WinishPanel::EnsureWindow() {
     if (_ownerWindow == nullptr) {
         exStyle |= WS_EX_TOPMOST;
     }
-    _window = CreateWindowExW(exStyle, c_WindowClass, L"", WS_POPUP, 0, 0,
-                              10, 10, _ownerWindow, nullptr,
-                              GetModuleHandleW(nullptr), nullptr);
+    // An owned panel follows its owner's band; only the free-floating one
+    // has to climb past the shell.
+    DWORD band = _ownerWindow == nullptr ? c_CandidateBand
+                                         : WindowBand(_ownerWindow);
+    _window = CreateBandedWindow(exStyle, classAtom, WS_POPUP, 0, 0, 10, 10,
+                                 _ownerWindow, band);
     if (_window != nullptr) {
         SetWindowLongPtrW(_window, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(this));
