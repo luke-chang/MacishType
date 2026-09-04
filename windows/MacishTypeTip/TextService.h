@@ -3,6 +3,7 @@
 #include <msctf.h>
 #include <windows.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,8 +30,10 @@ class InputModeButton;
 // passthrough.
 class TextService : public ITfTextInputProcessorEx,
                     public ITfThreadMgrEventSink,
+                    public ITfThreadFocusSink,
                     public ITfKeyEventSink,
                     public ITfCompositionSink,
+                    public ITfTextEditSink,
                     public ITfTextLayoutSink,
                     public ITfDisplayAttributeProvider,
                     public ITfCompartmentEventSink {
@@ -56,6 +59,13 @@ public:
     STDMETHODIMP OnPushContext(ITfContext *context) override;
     STDMETHODIMP OnPopContext(ITfContext *context) override;
 
+    // ITfThreadFocusSink (the OS-level keyboard focus, as opposed to the
+    // logical document focus ITfThreadMgrEventSink reports: candidates
+    // left showing when the thread loses the keyboard have nothing to
+    // attach to)
+    STDMETHODIMP OnSetThreadFocus() override;
+    STDMETHODIMP OnKillThreadFocus() override;
+
     // ITfKeyEventSink
     STDMETHODIMP OnSetFocus(BOOL foreground) override;
     STDMETHODIMP OnTestKeyDown(ITfContext *context, WPARAM wparam,
@@ -72,6 +82,11 @@ public:
     // ITfCompositionSink
     STDMETHODIMP OnCompositionTerminated(TfEditCookie ecWrite,
                                          ITfComposition *composition) override;
+
+    // ITfTextEditSink (a host emptying the composition's range in an edit
+    // of its own is the one trace of a text field taken away)
+    STDMETHODIMP OnEndEdit(ITfContext *context, TfEditCookie cookie,
+                           ITfEditRecord *record) override;
 
     // ITfTextLayoutSink
     STDMETHODIMP OnLayoutChange(ITfContext *context, TfLayoutCode lcode,
@@ -102,7 +117,57 @@ public:
     // drawn copy of the icon; re-pull at the new metrics.
     void OnDisplayChanged();
 
+    void OnAnchorRetryTimer(UINT_PTR id);
+
+    // Sends the hide an abandoned session posted for itself, off the
+    // callback that abandoned it.
+    void OnHideForward(uint32_t renderId);
+
+    // Why the anchor is re-measured outside the edit session the first
+    // measurement was taken in; decides what an unusable answer means.
+    enum class AnchorPass {
+        // Posted after the session, or a retry with more behind it.
+        Settle,
+        // The ladder's end: a show still owed takes the host's answer
+        // unchecked, so a host that never settles gets a window rather
+        // than none.
+        LastRetry,
+        // The host's own layout notification.
+        Layout,
+    };
+    // Re-measures in a read session of its own and forwards what it finds.
+    void RemeasureAnchor(AnchorPass pass);
+
 private:
+    // One backend call collected inside an edit session and sent once it
+    // has released the document lock. A show is held back as its measured
+    // anchor rather than a request: the sinks that fire during the session
+    // may place the panel first, and a stale show sent after theirs would
+    // win.
+    struct Forward {
+        std::string request;
+        std::optional<RECT> showAnchor;
+    };
+    void SendForwards(const std::vector<Forward> &forwards);
+    // Forwards the current candidates op at anchor and records it as the
+    // one the host holds; a retry ladder waiting on it is done.
+    void ForwardAnchor(const RECT &anchor);
+    // True when the host holds no anchor for the current op, or one that
+    // places the panel elsewhere.
+    bool AnchorForwardDue(const RECT &measured) const;
+    void ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
+                         AnchorPass pass);
+    void PostSettleAnchor();
+    void ScheduleAnchorRetries();
+    void CancelAnchorRetries();
+    void StopCandidateTracking();
+    void AbandonCandidates(const char *source);
+    // Runs body in an asynchronous edit session, keeping the context and
+    // this service alive until it has run; the body runs before this
+    // returns when the document is unlocked.
+    void RequestAsyncSession(ITfContext *context, DWORD flags,
+                             std::function<void(TfEditCookie)> body);
+
     ~TextService();
 
     // One physical press's backend verdict, produced by the first query
@@ -185,17 +250,16 @@ private:
     }
 
     void ApplyRender(ITfContext *context, const JsonValue &reply);
-    // Applies ops under one edit cookie; candidates ops become forward
-    // requests (measured anchor included) collected into `forwards` and
-    // sent after the ops landed.
+    // Applies ops under one edit cookie; candidates ops become forwards
+    // collected into `forwards` and sent after the ops landed.
     void ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
                         const std::vector<RenderOp> &ops,
-                        std::vector<std::string> *forwards);
+                        std::vector<Forward> *forwards);
     // Absorbs _pulledRender under the given cookie (both the key path's
     // sync session and the pull path's async session drain first —
     // whichever wins the document lock applies the mouse ops).
     void DrainPulled(ITfContext *context, TfEditCookie cookie,
-                     std::vector<std::string> *forwards);
+                     std::vector<Forward> *forwards);
     void RequestApplyPulled(ITfContext *context);
 
     void SetCompositionText(ITfContext *context, TfEditCookie cookie,
@@ -214,20 +278,34 @@ private:
     // Applies the verdict's render ops, exactly once per verdict.
     void ApplyVerdictRender(ITfContext *context, KeyVerdict &verdict);
 
+    // Why there is no anchor decides what the caller does: a layout that
+    // is merely not ready yet is worth waiting for, an emptied
+    // composition never will be.
+    struct AnchorMeasurement {
+        std::optional<RECT> rect;
+        bool fieldGone = false;
+    };
+
     // The line rectangle of the anchorAt position (UTF-16 units into the
-    // composition) in physical screen pixels; nullopt when the app has
-    // no usable layout yet (the caller defers to OnLayoutChange).
-    std::optional<RECT> MeasureAnchor(ITfContext *context,
-                                      TfEditCookie cookie, int anchorAt);
+    // composition) in physical screen pixels; no rectangle when the app
+    // has no usable layout yet (a later re-measure owes the forward).
+    // strict rejects a rectangle that cannot belong to the focused view.
+    AnchorMeasurement MeasureAnchor(ITfContext *context, TfEditCookie cookie,
+                                    int anchorAt, bool strict);
+    // True when the composition is live and its range is empty: the host
+    // took the field away without ending the composition. Nothing
+    // composing means nothing to anchor a candidate window to either.
+    bool CompositionEmptied(TfEditCookie cookie);
     void TrackContext(ITfContext *context);
-    // The layout sink follows _currentContext.
-    void AdviseLayoutSink();
-    void UnadviseLayoutSink();
+    // Both context sinks follow _currentContext.
+    void AdviseContextSinks();
+    void UnadviseContextSinks();
 
     LONG _refCount = 1;
     ITfThreadMgr *_threadMgr = nullptr;
     TfClientId _clientId = TF_CLIENTID_NULL;
     DWORD _threadMgrSinkCookie = TF_INVALID_COOKIE;
+    DWORD _threadFocusSinkCookie = TF_INVALID_COOKIE;
     // Indexed like the DisplayAttribute.h descriptor table.
     TfGuidAtom _displayAttributeAtoms[c_DisplayAttributeCount] = {};
     ITfComposition *_composition = nullptr;
@@ -262,15 +340,17 @@ private:
     bool _lightTheme = true;
 
     DWORD _layoutSinkCookie = TF_INVALID_COOKIE;
-    // The latest candidates op, kept so OnLayoutChange can re-measure and
-    // re-forward it; the backend treats a repeat of the current renderId
-    // as a reposition.
+    DWORD _textEditSinkCookie = TF_INVALID_COOKIE;
+    // The latest candidates op, kept so a later re-measure can re-forward
+    // it; the backend treats a repeat of the current renderId as a
+    // reposition.
     uint32_t _candidatesRenderId = 0;
     int _candidatesAnchorAt = 0;
     bool _candidatesVisible = false;
-    // The show could not be measured yet; OnLayoutChange owes a forward.
-    bool _anchorForwardPending = false;
-    RECT _forwardedAnchor = {};
+    // The anchor the host was last given for the current op; empty while
+    // one is owed, whether not measured yet or measured from a layout the
+    // host has since replaced.
+    std::optional<RECT> _sentAnchor;
 };
 
 } // namespace MacishType::Windows

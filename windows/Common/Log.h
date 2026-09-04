@@ -1,6 +1,7 @@
 #pragma once
 
 #include <MacishType/Log.h>
+#include <windows.h>
 
 #include <cstdio>
 #include <string>
@@ -20,6 +21,13 @@ inline std::string LogHex(unsigned long value) {
 // HRESULT is long where DWORD is unsigned long; both reach the same output.
 inline std::string LogHex(long value) {
     return LogHex(static_cast<unsigned long>(value));
+}
+
+inline std::string LogRect(const RECT &rect) {
+    char text[64];
+    std::snprintf(text, sizeof(text), "%ld,%ld,%ld,%ld", rect.left, rect.top,
+                  rect.right, rect.bottom);
+    return text;
 }
 
 } // namespace MacishType::Windows

@@ -256,6 +256,15 @@ constexpr size_t c_MaxPendingVerdicts = 8;
 
 constexpr wchar_t c_CallbackWindowClass[] = L"MacishTypeTipCallback";
 
+// Posted to the callback window rather than registered: the sender and the
+// receiver are the same process, and the class is this TIP's alone. wparam
+// carries the renderId the hide belongs to.
+constexpr UINT c_HideForwardMessage = WM_APP + 1;
+
+// Carries the re-measure out of the edit session the first measurement
+// was taken in, on the next turn of the message loop.
+constexpr UINT c_SettleAnchorMessage = WM_APP + 2;
+
 LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
                                     LPARAM lparam) {
     // The window's lifetime belongs to Deactivate alone; a top-level
@@ -271,6 +280,14 @@ LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
             service->OnRenderPending();
             return 0;
         }
+        if (message == c_HideForwardMessage) {
+            service->OnHideForward(static_cast<uint32_t>(wparam));
+            return 0;
+        }
+        if (message == c_SettleAnchorMessage) {
+            service->RemeasureAnchor(TextService::AnchorPass::Settle);
+            return 0;
+        }
         if (message == WM_SETTINGCHANGE && lparam != 0 &&
             wcscmp(reinterpret_cast<const wchar_t *>(lparam),
                    L"ImmersiveColorSet") == 0) {
@@ -279,6 +296,10 @@ LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
         }
         if (message == WM_DISPLAYCHANGE) {
             service->OnDisplayChanged();
+            return 0;
+        }
+        if (message == WM_TIMER) {
+            service->OnAnchorRetryTimer(wparam);
             return 0;
         }
     }
@@ -330,10 +351,14 @@ STDMETHODIMP TextService::QueryInterface(REFIID riid, void **object) {
         *object = static_cast<ITfTextInputProcessorEx *>(this);
     } else if (IsEqualIID(riid, IID_ITfThreadMgrEventSink)) {
         *object = static_cast<ITfThreadMgrEventSink *>(this);
+    } else if (IsEqualIID(riid, IID_ITfThreadFocusSink)) {
+        *object = static_cast<ITfThreadFocusSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfKeyEventSink)) {
         *object = static_cast<ITfKeyEventSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfCompositionSink)) {
         *object = static_cast<ITfCompositionSink *>(this);
+    } else if (IsEqualIID(riid, IID_ITfTextEditSink)) {
+        *object = static_cast<ITfTextEditSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfTextLayoutSink)) {
         *object = static_cast<ITfTextLayoutSink *>(this);
     } else if (IsEqualIID(riid, IID_ITfDisplayAttributeProvider)) {
@@ -378,6 +403,9 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     _threadMgrSinkCookie =
         AdviseSinkOn(_threadMgr, IID_ITfThreadMgrEventSink,
                      static_cast<ITfThreadMgrEventSink *>(this));
+    _threadFocusSinkCookie =
+        AdviseSinkOn(_threadMgr, IID_ITfThreadFocusSink,
+                     static_cast<ITfThreadFocusSink *>(this));
     ITfKeystrokeMgr *keystrokeMgr = nullptr;
     if (SUCCEEDED(_threadMgr->QueryInterface(
             IID_ITfKeystrokeMgr, reinterpret_cast<void **>(&keystrokeMgr)))) {
@@ -488,6 +516,7 @@ STDMETHODIMP TextService::Deactivate() {
             keystrokeMgr->UnadviseKeyEventSink(_clientId);
             keystrokeMgr->Release();
         }
+        UnadviseSinkOn(_threadMgr, &_threadFocusSinkCookie);
         UnadviseSinkOn(_threadMgr, &_threadMgrSinkCookie);
         _threadMgr->Release();
         _threadMgr = nullptr;
@@ -528,6 +557,19 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
         TrackContext(nullptr);
     }
     ResetChord();
+    return S_OK;
+}
+
+STDMETHODIMP TextService::OnSetThreadFocus() {
+    MACISHTYPE_DEBUG() << "OnSetThreadFocus visible="
+                       << (_candidatesVisible ? 1 : 0);
+    return S_OK;
+}
+
+STDMETHODIMP TextService::OnKillThreadFocus() {
+    MACISHTYPE_DEBUG() << "OnKillThreadFocus visible="
+                       << (_candidatesVisible ? 1 : 0);
+    AbandonCandidates("focus");
     return S_OK;
 }
 
@@ -728,15 +770,13 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         // Pending ops (a mode switch's end op included) must land before
         // this key reaches the app; the key stack may take a synchronous
         // session, with the async path as the fallback.
-        std::vector<std::string> forwards;
+        std::vector<Forward> forwards;
         bool applied = WithWriteSession(
             context, _clientId, [this, context, &forwards](
                                     TfEditCookie cookie) {
                 DrainPulled(context, cookie, &forwards);
             });
-        for (const std::string &request : forwards) {
-            CallBackend(request);
-        }
+        SendForwards(forwards);
         if (!applied) {
             MACISHTYPE_DEBUG() << "pre-key drain fell back to async";
             RequestApplyPulled(context);
@@ -836,8 +876,7 @@ bool TextService::DirectInputIdle() const {
 
 void TextService::DiscardPressCaches() {
     _pendingVerdicts.clear();
-    _candidatesVisible = false;
-    _anchorForwardPending = false;
+    StopCandidateTracking();
 }
 
 void TextService::ApplyPulledToBestContext() {
@@ -1202,7 +1241,7 @@ void TextService::EndComposition(TfEditCookie cookie) {
 
 void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
                                  const std::vector<RenderOp> &ops,
-                                 std::vector<std::string> *forwards) {
+                                 std::vector<Forward> *forwards) {
     for (const RenderOp &op : ops) {
         switch (op.kind) {
         case RenderOp::Kind::Composition:
@@ -1218,22 +1257,39 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
             _candidatesRenderId = op.renderId;
             _candidatesAnchorAt = op.anchorAt;
             _candidatesVisible = op.visible;
-            _anchorForwardPending = false;
-            std::optional<RECT> anchor;
-            if (op.visible) {
-                anchor = MeasureAnchor(context, cookie, op.anchorAt);
-                if (!anchor) {
-                    // The app has not laid the text out yet: defer the
-                    // show to OnLayoutChange rather than guess a position.
-                    _anchorForwardPending = true;
-                    break;
-                }
-                _forwardedAnchor = *anchor;
+            _sentAnchor.reset();
+            if (!op.visible) {
+                Forward hide;
+                AppendCandidatesForwardJson(hide.request, op.renderId, false,
+                                            nullptr);
+                forwards->push_back(std::move(hide));
+                break;
             }
-            std::string request;
-            AppendCandidatesForwardJson(request, op.renderId, op.visible,
-                                        anchor ? &*anchor : nullptr);
-            forwards->push_back(std::move(request));
+            AnchorMeasurement measured =
+                MeasureAnchor(context, cookie, op.anchorAt, true);
+            if (measured.fieldGone) {
+                AbandonCandidates("show");
+                break;
+            }
+            // Some hosts answer a measurement taken inside the session
+            // that wrote the text from the layout they held before that
+            // write, and never report the layout change that would
+            // correct it; leaving the session is what corrects it.
+            PostSettleAnchor();
+            if (!measured.rect) {
+                // The host answered for a field it no longer shows. The
+                // layout sink cannot rescue this one -- it fires with that
+                // same answer -- and the message loop's turn can still land
+                // before the host has switched fields; the timers cover
+                // that.
+                MACISHTYPE_DEBUG() << "anchor deferred, anchorAt="
+                                   << op.anchorAt;
+                ScheduleAnchorRetries();
+                break;
+            }
+            MACISHTYPE_DEBUG() << "anchor measured, anchorAt=" << op.anchorAt
+                               << " " << LogRect(*measured.rect);
+            forwards->push_back({std::string(), measured.rect});
             break;
         }
         }
@@ -1241,7 +1297,7 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
 }
 
 void TextService::DrainPulled(ITfContext *context, TfEditCookie cookie,
-                              std::vector<std::string> *forwards) {
+                              std::vector<Forward> *forwards) {
     if (_pulledRender.empty()) {
         return;
     }
@@ -1268,15 +1324,13 @@ void TextService::ApplyRender(ITfContext *context, const JsonValue &reply) {
     if (ops.empty() && _pulledRender.empty()) {
         return;
     }
-    std::vector<std::string> forwards;
+    std::vector<Forward> forwards;
     WithWriteSession(context, _clientId,
                      [this, context, &ops, &forwards](TfEditCookie cookie) {
                          DrainPulled(context, cookie, &forwards);
                          ApplyRenderOps(context, cookie, ops, &forwards);
                      });
-    for (const std::string &request : forwards) {
-        CallBackend(request);
-    }
+    SendForwards(forwards);
 }
 
 void TextService::OnRenderPending() {
@@ -1308,28 +1362,12 @@ void TextService::RequestApplyPulled(ITfContext *context) {
         // context drains them.
         return;
     }
-    context->AddRef();
-    AddRef();
-    auto *session = new EditSession([this, context](TfEditCookie cookie) {
-        std::vector<std::string> forwards;
-        DrainPulled(context, cookie, &forwards);
-        for (const std::string &request : forwards) {
-            CallBackend(request);
-        }
-        context->Release();
-        Release();
-    });
-    HRESULT sessionResult = S_OK;
-    HRESULT hr = context->RequestEditSession(
-        _clientId, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
-        &sessionResult);
-    session->Release();
-    if (FAILED(hr)) {
-        MACISHTYPE_ERROR() << "pulled edit session failed hr="
-                           << LogHex(hr);
-        context->Release();
-        Release();
-    }
+    RequestAsyncSession(context, TF_ES_READWRITE,
+                        [this, context](TfEditCookie cookie) {
+                            std::vector<Forward> forwards;
+                            DrainPulled(context, cookie, &forwards);
+                            SendForwards(forwards);
+                        });
 }
 
 namespace {
@@ -1338,16 +1376,19 @@ namespace {
 // measure unreliably in some apps; the shift clamps anchorAt naturally),
 // converted to physical pixels.
 bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
-                             TfEditCookie cookie, int anchorAt,
+                             TfEditCookie cookie, int anchorAt, bool strict,
                              RECT *extent) {
     ITfRange *range = nullptr;
     if (FAILED(composition->GetRange(&range)) || range == nullptr) {
+        MACISHTYPE_DEBUG() << "anchor unmeasurable: no composition range";
         return false;
     }
     wchar_t text[256] = L"";
     ULONG length = 0;
-    range->GetText(cookie, 0, text, 255, &length);
+    HRESULT textResult = range->GetText(cookie, 0, text, 255, &length);
     if (length == 0) {
+        MACISHTYPE_DEBUG() << "anchor unmeasurable: empty composition hr="
+                           << LogHex(textResult);
         range->Release();
         return false;
     }
@@ -1356,19 +1397,25 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
     ITfRange *anchor = CloneSubRange(cookie, range, clamped, clamped + 1);
     range->Release();
     if (anchor == nullptr) {
+        MACISHTYPE_DEBUG() << "anchor unmeasurable: subrange clone failed";
         return false;
     }
     ITfContextView *view = nullptr;
     if (FAILED(context->GetActiveView(&view)) || view == nullptr) {
+        MACISHTYPE_DEBUG() << "anchor unmeasurable: no active view";
         anchor->Release();
         return false;
     }
     BOOL clipped = FALSE;
+    HRESULT extentResult = view->GetTextExt(cookie, anchor, extent, &clipped);
     // Apps that answer before their layout is current hand back a
     // degenerate box (screen corner, zero height); the line height is
     // what places the panel, so require it.
-    bool got = SUCCEEDED(view->GetTextExt(cookie, anchor, extent, &clipped)) &&
-               extent->bottom > extent->top;
+    bool got = SUCCEEDED(extentResult) && extent->bottom > extent->top;
+    if (!got) {
+        MACISHTYPE_DEBUG() << "anchor unmeasurable: GetTextExt hr="
+                           << LogHex(extentResult) << " " << LogRect(*extent);
+    }
     if (got) {
         if (pastEnd) {
             // The contract allows anchoring past the last character; the
@@ -1378,7 +1425,35 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
         }
         HWND reference = nullptr;
         view->GetWnd(&reference);
-        ToPhysical(reference, extent);
+        RECT referenceRect = {};
+        RECT overlap = {};
+        // A host that answers for a text field other than the focused one
+        // hands back a caret that cannot belong to this view: the start
+        // menu reports its taskbar search box for the first key after the
+        // flyout opens. Both rects are in the host's coordinate space
+        // until ToPhysical runs, so the mismatch is visible here. The log
+        // names the two cases where no comparison happened rather than
+        // printing a zeroed rectangle for both.
+        if (reference != nullptr && strict) {
+            GetWindowRect(reference, &referenceRect);
+            // A caret is legitimately zero-width -- anchoring past the last
+            // character collapses it on purpose -- and IntersectRect calls
+            // any empty rect no intersection at all, so give it an extent.
+            RECT probe = *extent;
+            probe.right = std::max(probe.right, probe.left + 1);
+            probe.bottom = std::max(probe.bottom, probe.top + 1);
+            got = IntersectRect(&overlap, &probe, &referenceRect) != FALSE;
+        }
+        MACISHTYPE_DEBUG() << "GetTextExt " << LogRect(*extent)
+                           << " clipped=" << (clipped != FALSE ? 1 : 0)
+                           << " view="
+                           << (reference == nullptr  ? std::string("none")
+                               : strict              ? LogRect(referenceRect)
+                                                     : std::string("unchecked"))
+                           << (got ? "" : " REJECTED");
+        if (got) {
+            ToPhysical(reference, extent);
+        }
     }
     view->Release();
     anchor->Release();
@@ -1387,15 +1462,19 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
 
 } // namespace
 
-std::optional<RECT> TextService::MeasureAnchor(ITfContext *context,
-                                               TfEditCookie cookie,
-                                               int anchorAt) {
+TextService::AnchorMeasurement
+TextService::MeasureAnchor(ITfContext *context, TfEditCookie cookie,
+                           int anchorAt, bool strict) {
+    AnchorMeasurement measured;
     RECT extent = {};
     if (_composition != nullptr && context != nullptr &&
-        CompositionAnchorExtent(_composition, context, cookie, anchorAt,
+        CompositionAnchorExtent(_composition, context, cookie, anchorAt, strict,
                                 &extent)) {
-        return extent;
+        measured.rect = extent;
+        return measured;
     }
+    // A host with a caret still places a window, emptied composition or
+    // not: console-class hosts answer nothing else.
     GUITHREADINFO info = {sizeof(info)};
     if (GetGUIThreadInfo(GetCurrentThreadId(), &info) &&
         info.hwndCaret != nullptr) {
@@ -1403,9 +1482,25 @@ std::optional<RECT> TextService::MeasureAnchor(ITfContext *context,
         MapWindowPoints(info.hwndCaret, nullptr,
                         reinterpret_cast<POINT *>(&extent), 2);
         ToPhysical(info.hwndCaret, &extent);
-        return extent;
+        measured.rect = extent;
+        return measured;
     }
-    return std::nullopt;
+    measured.fieldGone = CompositionEmptied(cookie);
+    return measured;
+}
+
+bool TextService::CompositionEmptied(TfEditCookie cookie) {
+    if (_composition == nullptr) {
+        return false;
+    }
+    ITfRange *range = nullptr;
+    if (FAILED(_composition->GetRange(&range)) || range == nullptr) {
+        return false;
+    }
+    BOOL empty = FALSE;
+    HRESULT hr = range->IsEmpty(cookie, &empty);
+    range->Release();
+    return SUCCEEDED(hr) && empty != FALSE;
 }
 
 void TextService::TrackContext(ITfContext *context) {
@@ -1413,67 +1508,258 @@ void TextService::TrackContext(ITfContext *context) {
         return;
     }
     if (_currentContext != nullptr) {
-        UnadviseLayoutSink();
+        UnadviseContextSinks();
         _currentContext->Release();
     }
     _currentContext = context;
     if (_currentContext != nullptr) {
         _currentContext->AddRef();
-        AdviseLayoutSink();
+        AdviseContextSinks();
     }
 }
 
-void TextService::AdviseLayoutSink() {
+void TextService::AdviseContextSinks() {
     _layoutSinkCookie =
         AdviseSinkOn(_currentContext, IID_ITfTextLayoutSink,
                      static_cast<ITfTextLayoutSink *>(this));
+    _textEditSinkCookie =
+        AdviseSinkOn(_currentContext, IID_ITfTextEditSink,
+                     static_cast<ITfTextEditSink *>(this));
 }
 
-void TextService::UnadviseLayoutSink() {
+void TextService::UnadviseContextSinks() {
+    UnadviseSinkOn(_currentContext, &_textEditSinkCookie);
     UnadviseSinkOn(_currentContext, &_layoutSinkCookie);
 }
 
 // ITfTextLayoutSink ----------------------------------------------------------
 
+namespace {
+
+// A host that answered for a field it no longer shows corrects itself
+// within a few tens of milliseconds and announces nothing, and the
+// layout sink fires with that same answer, so only a re-measure of our
+// own catches it. The posted settle is the first attempt and carries the
+// show in practice; these cover it landing before the host switched.
+// Ending the ladder with nothing measurable at all means the layout
+// never settled, which is not the field having gone -- ITfTextEditSink
+// reports that -- so the panel is left where it stands.
+constexpr UINT_PTR c_AnchorRetryTimerBase = 0xB1;
+constexpr UINT c_AnchorRetryDelaysMs[] = {25, 50};
+constexpr size_t c_AnchorRetryCount = std::size(c_AnchorRetryDelaysMs);
+
+} // namespace
+
+void TextService::SendForwards(const std::vector<Forward> &forwards) {
+    for (const Forward &forward : forwards) {
+        if (!forward.showAnchor) {
+            MACISHTYPE_DEBUG() << "forward " << forward.request;
+            CallBackend(forward.request);
+        } else if (_candidatesVisible && !_sentAnchor) {
+            // A sink that fired during the session may have placed the
+            // panel already, and a later op may have hidden it.
+            ForwardAnchor(*forward.showAnchor);
+        }
+    }
+}
+
+void TextService::ForwardAnchor(const RECT &anchor) {
+    _sentAnchor = anchor;
+    CancelAnchorRetries();
+    std::string request;
+    AppendCandidatesForwardJson(request, _candidatesRenderId, true, &anchor);
+    MACISHTYPE_DEBUG() << "forward " << request;
+    CallBackend(request);
+}
+
+// Only the anchor's position moves the panel: the protocol's anchor is
+// where the window's edge sits, and the right edge reaches that only
+// through the collapse past the last character, which moves the left edge
+// with it. Ignoring it keeps an ordinary keystroke -- whose measurement
+// lags the composition by one edit in some hosts, in the right edge alone
+// -- from re-sending an anchor that places identically.
+bool TextService::AnchorForwardDue(const RECT &measured) const {
+    return !_sentAnchor || measured.left != _sentAnchor->left ||
+           measured.top != _sentAnchor->top ||
+           measured.bottom != _sentAnchor->bottom;
+}
+
+void TextService::PostSettleAnchor() {
+    if (_messageWindow != nullptr) {
+        PostMessageW(_messageWindow, c_SettleAnchorMessage, 0, 0);
+    }
+}
+
+void TextService::ScheduleAnchorRetries() {
+    if (_messageWindow == nullptr) {
+        return;
+    }
+    for (size_t i = 0; i < c_AnchorRetryCount; ++i) {
+        SetTimer(_messageWindow, c_AnchorRetryTimerBase + i,
+                 c_AnchorRetryDelaysMs[i], nullptr);
+    }
+}
+
+void TextService::CancelAnchorRetries() {
+    if (_messageWindow == nullptr) {
+        return;
+    }
+    for (size_t i = 0; i < c_AnchorRetryCount; ++i) {
+        KillTimer(_messageWindow, c_AnchorRetryTimerBase + i);
+    }
+}
+
+void TextService::StopCandidateTracking() {
+    CancelAnchorRetries();
+    _candidatesVisible = false;
+    _sentAnchor.reset();
+}
+
+// The host took its text field away without ending the composition: hide
+// the panel and drop the session, so the next key starts clean instead of
+// appending to what the vanished field held.
+void TextService::AbandonCandidates(const char *source) {
+    if (!_candidatesVisible) {
+        return;
+    }
+    MACISHTYPE_NOTICE() << "candidate surface gone, dropping the session"
+                        << " (source=" << source << ")";
+    // The next key re-activates, and the backend rebuilds its session on
+    // activate.
+    _sessionActive = false;
+    DiscardPressCaches();
+    // Every caller runs inside someone else's callback -- the host's own
+    // edit transaction for the edit sink -- where a synchronous pipe call
+    // would stall it. The state above is already consistent, so the hide
+    // can leave on the next turn of the message loop.
+    if (_messageWindow != nullptr) {
+        PostMessageW(_messageWindow, c_HideForwardMessage,
+                     static_cast<WPARAM>(_candidatesRenderId), 0);
+    }
+}
+
+void TextService::OnHideForward(uint32_t renderId) {
+    std::string request;
+    AppendCandidatesForwardJson(request, renderId, false, nullptr);
+    CallBackend(request);
+}
+
+void TextService::OnAnchorRetryTimer(UINT_PTR id) {
+    if (id < c_AnchorRetryTimerBase ||
+        id >= c_AnchorRetryTimerBase + c_AnchorRetryCount) {
+        return;
+    }
+    KillTimer(_messageWindow, id);
+    bool last = id - c_AnchorRetryTimerBase == c_AnchorRetryCount - 1;
+    RemeasureAnchor(last ? AnchorPass::LastRetry : AnchorPass::Settle);
+}
+
+// Leaving the first measurement's session matters more than the delay: a
+// host answers a measurement inside the session that wrote the text from
+// the layout it had before that write.
+void TextService::RemeasureAnchor(AnchorPass pass) {
+    if (!_candidatesVisible || _currentContext == nullptr) {
+        CancelAnchorRetries();
+        return;
+    }
+    ITfContext *context = _currentContext;
+    RequestAsyncSession(context, TF_ES_READ,
+                        [this, context, pass](TfEditCookie cookie) {
+                            ReconcileAnchor(context, cookie, pass);
+                        });
+}
+
+void TextService::ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
+                                  AnchorPass pass) {
+    if (!_candidatesVisible) {
+        return;
+    }
+    bool owed = !_sentAnchor;
+    bool strict = !(owed && pass == AnchorPass::LastRetry);
+    AnchorMeasurement measured =
+        MeasureAnchor(context, cookie, _candidatesAnchorAt, strict);
+    if (measured.fieldGone) {
+        // The edit sink normally reports this first; a host that empties
+        // the field without an edit record ends up here.
+        AbandonCandidates(pass == AnchorPass::Layout ? "layout" : "retry");
+        return;
+    }
+    if (measured.rect) {
+        bool due = AnchorForwardDue(*measured.rect);
+        MACISHTYPE_DEBUG() << "anchor re-measured " << LogRect(*measured.rect)
+                           << (due ? " -> forwarded" : " -> same")
+                           << (owed ? " (show owed)" : "")
+                           << (strict ? "" : " (unchecked)");
+        if (due) {
+            ForwardAnchor(*measured.rect);
+        }
+        return;
+    }
+    if (pass == AnchorPass::Layout) {
+        // Unmeasurable on the host's own notification, so the anchor it
+        // holds is stale too: owe the forward again and let the ladder
+        // deliver it.
+        MACISHTYPE_DEBUG() << "layout re-measure unmeasurable";
+        _sentAnchor.reset();
+        ScheduleAnchorRetries();
+    } else if (!strict) {
+        MACISHTYPE_DEBUG() << "anchor retries exhausted";
+    }
+}
+
+void TextService::RequestAsyncSession(ITfContext *context, DWORD flags,
+                                      std::function<void(TfEditCookie)> body) {
+    context->AddRef();
+    AddRef();
+    auto *session = new EditSession(
+        [this, context, body = std::move(body)](TfEditCookie cookie) {
+            body(cookie);
+            context->Release();
+            Release();
+        });
+    HRESULT sessionResult = S_OK;
+    HRESULT hr = context->RequestEditSession(
+        _clientId, session, TF_ES_ASYNCDONTCARE | flags, &sessionResult);
+    session->Release();
+    if (FAILED(hr)) {
+        MACISHTYPE_ERROR() << "edit session request failed hr="
+                           << LogHex(hr);
+        context->Release();
+        Release();
+    }
+}
+
 STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
                                          TfLayoutCode lcode,
                                          ITfContextView *view) {
     (void)view;
-    if (lcode != TF_LC_CHANGE || context != _currentContext ||
-        !_candidatesVisible) {
+    MACISHTYPE_DEBUG() << "OnLayoutChange lcode=" << lcode << " current="
+                       << (context == _currentContext ? 1 : 0)
+                       << " visible=" << (_candidatesVisible ? 1 : 0)
+                       << " owed=" << (_sentAnchor ? 0 : 1);
+    if (lcode != TF_LC_CHANGE || context != _currentContext) {
         return S_OK;
     }
-    // Re-measure in a read-only session: reposition when the anchor
-    // moved (this is what makes the panel follow scrolling) and deliver
-    // a show that was deferred for lack of layout.
-    context->AddRef();
-    AddRef();
-    auto *session = new EditSession([this, context](TfEditCookie cookie) {
-        if (_candidatesVisible) {
-            if (auto anchor =
-                    MeasureAnchor(context, cookie, _candidatesAnchorAt)) {
-                if (_anchorForwardPending ||
-                    !EqualRect(&*anchor, &_forwardedAnchor)) {
-                    _anchorForwardPending = false;
-                    _forwardedAnchor = *anchor;
-                    std::string request;
-                    AppendCandidatesForwardJson(
-                        request, _candidatesRenderId, true, &*anchor);
-                    CallBackend(request);
-                }
-            }
-        }
-        context->Release();
-        Release();
-    });
-    HRESULT sessionResult = S_OK;
-    HRESULT hr = context->RequestEditSession(
-        _clientId, session, TF_ES_ASYNCDONTCARE | TF_ES_READ,
-        &sessionResult);
-    session->Release();
-    if (FAILED(hr)) {
-        context->Release();
-        Release();
+    // Advising this sink is what makes the panel follow scrolling.
+    RemeasureAnchor(AnchorPass::Layout);
+    return S_OK;
+}
+
+// ITfTextEditSink -----------------------------------------------------------
+
+// A host can take its text field away without ending the composition
+// (the start menu dismissed by mouse): it empties the composition's
+// range in an edit session of its own, and that edit is the only thing
+// it reports. Neither thread nor document focus moves, the view window
+// stays visible, and the context's status does not change.
+STDMETHODIMP TextService::OnEndEdit(ITfContext *context, TfEditCookie cookie,
+                                    ITfEditRecord *record) {
+    (void)record;
+    if (context != _currentContext || !_candidatesVisible) {
+        return S_OK;
+    }
+    if (CompositionEmptied(cookie)) {
+        AbandonCandidates("edit");
     }
     return S_OK;
 }
@@ -1492,8 +1778,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
     MACISHTYPE_DEBUG() << "composition terminated, staged length="
                        << staged.size();
     // The backend hid the window in focusOut; stop layout tracking.
-    _candidatesVisible = false;
-    _anchorForwardPending = false;
+    StopCandidateTracking();
     ITfRange *range = nullptr;
     if (composition != nullptr && SUCCEEDED(composition->GetRange(&range)) &&
         range != nullptr) {
