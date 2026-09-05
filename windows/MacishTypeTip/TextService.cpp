@@ -967,19 +967,20 @@ void TextService::WriteOpenCloseValue(long value) {
     _openCloseCompartment->SetValue(_clientId, &variant);
 }
 
-// A never-written compartment is a fresh window: default to direct input,
-// and write the value back so the system's first Ctrl+Space toggles away
+// The open/close compartment is shared with every other text service on
+// the thread, so whatever it holds on activation is their state, not this
+// one's -- an IME that was active in between leaves it open. The mode this
+// service was left in is the authority; the compartment is brought in line
+// with it, which is also what keeps the system's Ctrl+Space toggling away
 // from the state on display (it treats an empty compartment as open).
 void TextService::SeedMode() {
-    long value = ReadOpenCloseValue();
-    if (value < 0) {
-        _alphanumeric = true;
-        WriteOpenCloseValue(0);
-    } else {
-        _alphanumeric = value == 0;
+    long observed = ReadOpenCloseValue();
+    long desired = _alphanumeric ? 0 : 1;
+    if (observed != desired) {
+        WriteOpenCloseValue(desired);
     }
     MACISHTYPE_INFO() << "mode seed " << ModeName(_alphanumeric)
-                      << " (compartment=" << value << ")";
+                      << " (compartment was " << observed << ")";
 }
 
 // The system's Ctrl+Space handler never reaches the key sink: it toggles

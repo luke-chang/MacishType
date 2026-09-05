@@ -319,9 +319,11 @@ private:
     std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
 
-    // Per-thread input mode, mirroring the open/close compartment
-    // (1 = engine, 0 = alphanumeric).
-    bool _alphanumeric = false;
+    // This thread's input mode and the authority for it: the shared
+    // open/close compartment is written to match, never read back as
+    // state. Survives deactivation, so a window returns to the mode it was
+    // left in; a service that never ran starts alphanumeric.
+    bool _alphanumeric = true;
     // Optimistic until a call fails, so a fresh activation does not
     // flash the degraded (alphanumeric) badge before the first key.
     bool _backendReachable = true;
