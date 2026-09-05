@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "WinishBand.h"
+#include "WinishComposition.h"
 #include "WinishMetrics.h"
 
 namespace MacishType::Windows {
@@ -298,10 +299,14 @@ void WinishTooltip::MoveTo(POINT topLeft) {
                  0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
 }
 
-void WinishTooltip::Hide() {
+// Dropping the swap chain is what keeps the previous text off the next
+// reveal: a window carries its last presented frame across a hide.
+void WinishTooltip::Hide(const Devices &devices) {
     if (_window != nullptr) {
         ShowWindow(_window, SW_HIDE);
     }
+    DropSwapChain(devices.dcomp, _dcompVisual.Get(), _swapChain,
+                  _swapChainSize);
 }
 
 void WinishTooltip::ReleaseDeviceResources() {

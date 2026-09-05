@@ -12,6 +12,7 @@
 #include <cstdlib>
 
 #include "WinishBand.h"
+#include "WinishComposition.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
 
@@ -694,6 +695,13 @@ void WinishPanel::Hide() {
         }
         DropTooltips();
         ShowWindow(_window, SW_HIDE);
+        // A window carries the last frame presented into its swap chain
+        // across a hide, so the next reveal would show the previous
+        // session's panel until the new frame arrives. With no swap chain
+        // there is nothing to composite: the panel appears with its own
+        // frame or not at all.
+        DropSwapChain(_dcompDevice.Get(), _dcompVisual.Get(), _swapChain,
+                      _swapChainSize);
     }
 }
 
@@ -1276,7 +1284,7 @@ void WinishPanel::FadeOutTooltip(TooltipState &tip) {
 void WinishPanel::HideTooltipNow(TooltipState &tip) {
     tip.phase = TooltipPhase::Idle;
     tip.opacity = 0.0f;
-    tip.flyout.Hide();
+    tip.flyout.Hide(TooltipDevices());
     if (&tip == &_hoverTip) {
         _hoverTipCell = {};
         _hoverTipButton = -1;

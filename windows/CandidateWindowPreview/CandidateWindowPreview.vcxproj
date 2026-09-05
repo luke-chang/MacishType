@@ -157,6 +157,7 @@
     <ClInclude Include="..\MacishTypeHost\ThemeMode.h" />
     <ClInclude Include="..\MacishTypeHost\UIThread.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.h" />
+    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishComposition.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishMetrics.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.h" />

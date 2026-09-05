@@ -47,7 +47,8 @@ public:
     // Unlike Show, leaves the text, size and fade state untouched.
     void MoveTo(POINT topLeft);
     float ShownWidth() const { return _visibleWidth; }
-    void Hide();
+    // Borrows the devices to drop the swap chain along with the window.
+    void Hide(const Devices &devices);
     // Drops the swap chain and composition target (the devices belong to
     // the panel); the next Show rebuilds them lazily.
     void ReleaseDeviceResources();
