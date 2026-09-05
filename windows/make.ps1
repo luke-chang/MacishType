@@ -1,33 +1,19 @@
 # Make-style dev task runner for the Windows platform (no external make
 # dependency), mirroring the fcitx5 Makefile's workflow. Run from windows\:
 #
-#   .\make.ps1 build          msbuild the solution (Debug, host arch)
-#   .\make.ps1 release        msbuild the solution (Release, host arch)
-#   .\make.ps1 prepare        sync the external resources the data tables are
-#                             built from to the lock state (incremental)
-#   .\make.ps1 update-resources
-#                             bump the pinned upstream SHAs in the lock and
-#                             re-prepare
-#   .\make.ps1 debug          build + dev-install + restart; reopen test
-#                             apps to pick up the new TIP DLL
-#   .\make.ps1 dev-install    copy binaries into the service dir, register
-#                             the TIP and import the event log channel
-#                             (one UAC on first install)
-#   .\make.ps1 dev-uninstall  unregister the TIP and the event log channel,
-#                             stop the host, and remove the service dir
-#   .\make.ps1 restart        restart the host
-#   .\make.ps1 run-host       restart the host in the foreground (Ctrl+C
-#                             stops it)
-#   .\make.ps1 preview        build and launch the candidate window
-#                             preview app (style iteration, no TSF)
-#   .\make.ps1 log            follow the live log at every level (starts
-#                             a trace session; elevates once if needed)
-#   .\make.ps1 log-history    print what the event log kept (notice and
-#                             above; no elevation needed)
-#   .\make.ps1 clean          remove the build tree
-#   .\make.ps1 clean-resources
-#                             remove the downloaded external resources
-#                             and their cache/stamp
+#   .\make.ps1 prepare           Sync external resources to lock state (incremental; auto-run by builds)
+#   .\make.ps1 update-resources  Bump pinned upstream SHAs in lock and re-prepare
+#   .\make.ps1 build             Build Debug version (host architecture)
+#   .\make.ps1 debug             Build, deploy, register when stale, and restart the host
+#   .\make.ps1 debug-register    Same as debug, forcing a re-register (unregister + register)
+#   .\make.ps1 debug-remove      Remove the dev install (unregister, stop the host, delete the service dir)
+#   .\make.ps1 restart           Restart the host process
+#   .\make.ps1 release           Build Release version (host architecture)
+#   .\make.ps1 clean             Clean build artifacts
+#   .\make.ps1 clean-resources   Remove downloaded external resources and cache/stamp
+#   .\make.ps1 log               Follow the live log at every level (starts a trace session)
+#   .\make.ps1 log-history       Show recent log history (notice and above; no elevation)
+#   .\make.ps1 preview           Build and run CandidateWindow preview app
 #
 # Builds target the host architecture unless -Platform says otherwise:
 # '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
@@ -43,10 +29,10 @@
 # ASCII-only (5.1 reads BOM-less files as ANSI) and avoid 7-only syntax.
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("help", "build", "release", "prepare", "update-resources",
-                 "debug", "dev-install", "dev-uninstall", "install", "restart",
-                 "run-host", "preview", "log", "log-history", "clean",
-                 "clean-resources")]
+    [ValidateSet("help", "prepare", "update-resources", "build", "debug",
+                 "debug-register", "debug-remove", "restart", "release",
+                 "install", "clean", "clean-resources", "log",
+                 "log-history", "preview")]
     [string]$Target = "help",
     [ValidateSet("x64", "ARM64")]
     [string]$Platform
@@ -74,9 +60,24 @@ if ($Platform -eq "ARM64") {
 $x86TipOutDir = Join-Path $windowsRoot "build\Win32\Debug"
 $dataDir = Join-Path $env:LOCALAPPDATA "MacishType"
 $binDir = Join-Path $dataDir "bin"
+# What this run renames an image it replaces to, so that Install-Tip finds
+# the TIP it replaced.
+$asideSuffix = ".locked-" + (Get-Date -Format "HHmmss")
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
 $installedTipX86 = Join-Path $binDir "MacishTypeTip.x86.dll"
 $installedHost = Join-Path $binDir "MacishTypeHost.exe"
+# Mirrors c_TipClsid in MacishTypeTip\Guids.h.
+$c_TipClsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
+# What the TIP declares to the system: the category list, the profile's
+# fields and the CLSID keys all come out of these three files, so the
+# registry holds something else once any of them changed. The stamp is
+# written beside the binaries it was built from, so what gets deployed and
+# what the stamp describes cannot drift apart.
+$c_RegistrationSources = @("MacishTypeTip\DllMain.cpp",
+                          "MacishTypeTip\Guids.h",
+                          "MacishTypeTip\Resource.h")
+$builtStamp = Join-Path $tipOutDir "MacishTypeTip.registration"
+$registeredStamp = Join-Path $binDir "registered.stamp"
 $sourceManifest = Join-Path $windowsRoot "MacishType.man"
 $installedManifest = Join-Path $binDir "MacishType.man"
 $eventChannel = ([xml](Get-Content $sourceManifest)).instrumentationManifest.
@@ -123,6 +124,22 @@ function Find-VsRoot {
     throw "Visual Studio 2026 not found"
 }
 
+function Write-RegistrationStamp {
+    $hashes = foreach ($name in $c_RegistrationSources) {
+        (Get-FileHash (Join-Path $windowsRoot $name)).Hash
+    }
+    New-Item -ItemType Directory -Force (Split-Path $builtStamp) | Out-Null
+    Set-Content -Path $builtStamp -Value ($hashes -join " ") -Encoding ascii
+}
+
+# True when the registry already holds what this build declares.
+function Test-RegistrationCurrent {
+    if (-not (Test-Path $builtStamp) -or -not (Test-Path $registeredStamp)) {
+        return $false
+    }
+    return (Get-Content $builtStamp -Raw) -eq (Get-Content $registeredStamp -Raw)
+}
+
 function Invoke-Build([string]$configuration = "Debug",
                       [string]$project = "MacishType.slnx",
                       [switch]$SkipResources) {
@@ -134,6 +151,7 @@ function Invoke-Build([string]$configuration = "Debug",
     & $msbuild (Join-Path $windowsRoot $project) /m /v:m /nologo `
         /p:Configuration=$configuration /p:Platform=$Platform
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
+    Write-RegistrationStamp
 }
 
 # The data tables are produced by the repo-level pipeline shared with the
@@ -143,13 +161,6 @@ function Invoke-Build([string]$configuration = "Debug",
 function Invoke-ExternalResources([string]$command) {
     & python $externalResources $command
     if ($LASTEXITCODE -ne 0) { throw "external resources: $command failed" }
-}
-
-# Cheap and offline, unlike --prepare: it only compares the outputs against
-# the lock's stamp.
-function Test-ExternalResources {
-    & python $externalResources --check
-    return $LASTEXITCODE -eq 0
 }
 
 # Every process hosting the TIP keeps its DLL locked, and a running host
@@ -162,7 +173,6 @@ function Update-InstalledBinaries {
     New-Item -ItemType Directory -Force $binDir | Out-Null
     Get-ChildItem "$binDir\*.locked-*" -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
-    $stamp = Get-Date -Format "HHmmss"
     $updated = @()
     $payload = @(
         @{ Name = "MacishTypeTip.dll";     From = $tipOutDir },
@@ -181,7 +191,7 @@ function Update-InstalledBinaries {
             continue
         }
         if (Test-Path $installed) {
-            try { Rename-Item $installed "$name.locked-$stamp" -ErrorAction Stop }
+            try { Rename-Item $installed "$name$asideSuffix" -ErrorAction Stop }
             catch { }
         }
         Copy-Item $source $binDir -Force
@@ -191,15 +201,14 @@ function Update-InstalledBinaries {
         $updated += $name
     }
     # No rename trick for the tables: they are read once and closed, never
-    # image-mapped like the binaries above. Staging a set that is missing or
-    # behind the lock has to stop the install rather than warn: the input
-    # method would otherwise serve whatever an older run left behind.
-    if (-not (Test-ExternalResources)) {
-        throw "data tables are missing or behind the lock; run '$usage prepare'"
-    }
+    # image-mapped like the binaries above.
     $tablesDir = Join-Path $binDir "tables"
     foreach ($name in @("AssociatedDictionary.zh-Hant.txt")) {
         $source = Join-Path $windowsRoot "..\tables\$name"
+        # Builds prepare the tables, so a missing one is not a first run.
+        if (-not (Test-Path $source)) {
+            throw "$name is missing; run '$usage prepare'"
+        }
         $installed = Join-Path $tablesDir $name
         if ((Test-Path $installed) -and
             (Get-FileHash $installed).Hash -eq (Get-FileHash $source).Hash) {
@@ -222,12 +231,11 @@ function Invoke-Elevated([string[]]$steps) {
     if ($process.ExitCode -ne 0) { throw "elevated step failed ($($process.ExitCode))" }
 }
 
-# CLSID mirrors c_TipClsid in MacishTypeTip\Guids.h. Both copies register
-# under it, each into the registry view processes of its bitness see.
+# Both copies register under the CLSID, each into the registry view
+# processes of its bitness see.
 function Test-TipRegistered {
-    $clsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
-    $native = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
-    $wow = "HKLM:\SOFTWARE\Classes\Wow6432Node\CLSID\$clsid\InprocServer32"
+    $native = "HKLM:\SOFTWARE\Classes\CLSID\$c_TipClsid\InprocServer32"
+    $wow = "HKLM:\SOFTWARE\Classes\Wow6432Node\CLSID\$c_TipClsid\InprocServer32"
     return ((Get-ItemProperty $native -ErrorAction SilentlyContinue).'(default)' -eq $installedTip) -and
            ((Get-ItemProperty $wow -ErrorAction SilentlyContinue).'(default)' -eq $installedTipX86)
 }
@@ -236,7 +244,7 @@ function Test-TipRegistered {
 # channel exists only while that manifest is registered. Registering is a
 # machine-wide change behind a UAC prompt, so it is left alone unless the
 # manifest changed. The service dir copy is the one registered, which keeps
-# `dev-uninstall` working after the build tree is gone.
+# `debug-remove` working after the build tree is gone.
 function Test-EventManifestCurrent {
     if (-not (Test-Path $installedManifest)) { return $false }
     if ((Get-FileHash $installedManifest).Hash -ne
@@ -259,12 +267,14 @@ function Test-BinDirAccess {
     return $true
 }
 
-# True when the TIP is registered against the service dir, that dir grants the
-# reads it owes and the event manifest is up to date. Lets `debug` skip the
-# elevation prompt.
-function Test-TipInstalled {
-    return (Test-TipRegistered) -and (Test-EventManifestCurrent) -and
-           (Test-BinDirAccess)
+# True when `debug` can skip the elevation prompt: the TIP is registered
+# against the service dir and declares what the sources declare, the event
+# channel is current and the dir grants the reads it owes. The manifest
+# verdict is the caller's, read before the copy that would hide it; it goes
+# first so the ACL read never runs against a service dir that is not there.
+function Test-TipInstalled([bool]$manifestStale) {
+    return -not $manifestStale -and (Test-TipRegistered) -and
+           (Test-RegistrationCurrent) -and (Test-BinDirAccess)
 }
 
 # A string literal for an elevated command: a path in single quotes, any
@@ -286,10 +296,11 @@ function Regsvr32Statement([string]$exe, [string]$dll, [string]$flags) {
 
 # A CLSID has one entry per registry view, so the 32-bit copy has to go
 # through the 32-bit regsvr32. Both run under a single elevation.
-function Get-TipRegistrations([string]$flags) {
-    $statements = @(Regsvr32Statement $nativeRegsvr $installedTip $flags)
-    if (Test-Path $installedTipX86) {
-        $statements += Regsvr32Statement $wowRegsvr $installedTipX86 $flags
+function Get-TipRegistrations([string]$flags, [string]$tip = $installedTip,
+                              [string]$tipX86 = $installedTipX86) {
+    $statements = @(Regsvr32Statement $nativeRegsvr $tip $flags)
+    if (Test-Path $tipX86) {
+        $statements += Regsvr32Statement $wowRegsvr $tipX86 $flags
     }
     return ($statements -join "; ")
 }
@@ -308,9 +319,8 @@ function Get-EventManifestRegistration {
            "if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }"
 }
 
-# Whether the channel needs importing is the caller's to read, and it has to
-# be read before Update-InstalledBinaries runs: that copy makes the installed
-# manifest match the source, which hides the very change this looks for.
+# Whether the channel needs importing is the caller's to read; see
+# Invoke-DebugCycle.
 function Install-Tip([bool]$manifestStale) {
     $grants = ($binDirReaders |
         ForEach-Object { "/grant '*$($_.Sid):$($_.Rights)'" }) -join " "
@@ -319,8 +329,18 @@ function Install-Tip([bool]$manifestStale) {
     # nowhere to land if the channel came afterwards.
     $steps = @("icacls $(Format-Literal $binDir) $grants | Out-Null")
     if ($manifestStale) { $steps += Get-EventManifestRegistration }
+    # The build being replaced unregisters first, from the copy
+    # Update-InstalledBinaries moved aside where there is one, so it takes
+    # away what it registered, whatever this build declares
+    # (DllUnregisterServer succeeds with nothing to remove, so a first
+    # install passes through).
+    $replaced = @($installedTip, $installedTipX86) | ForEach-Object {
+        if (Test-Path -LiteralPath "$_$asideSuffix") { "$_$asideSuffix" } else { $_ }
+    }
+    $steps += Get-TipRegistrations "'/s','/u'" $replaced[0] $replaced[1]
     $steps += Get-TipRegistrations "'/s'"
     Invoke-Elevated $steps
+    if (Test-Path $builtStamp) { Copy-Item $builtStamp $registeredStamp -Force }
     Write-Host "registered $installedTip"
     if (Test-Path $installedTipX86) { Write-Host "registered $installedTipX86" }
     if ($manifestStale) { Write-Host "imported $eventChannel" }
@@ -335,13 +355,36 @@ function Uninstall-Tip {
     Stop-HostProcess
 }
 
+# The installed-keyboards list is per user and survives unregistration, so
+# removing the dev install takes our entry out of it too. Windows keeps at
+# least one keyboard per language, so a lone entry is left in place.
+function Remove-InstalledKeyboard {
+    $list = Get-WinUserLanguageList
+    $changed = $false
+    foreach ($language in $list) {
+        $ours = @($language.InputMethodTips |
+            Where-Object { $_ -like "*$c_TipClsid*" })
+        if ($ours.Count -eq 0) { continue }
+        if ($ours.Count -ge $language.InputMethodTips.Count) {
+            Write-Host "$($language.LanguageTag): kept, it is the only keyboard"
+            continue
+        }
+        foreach ($tip in $ours) { [void]$language.InputMethodTips.Remove($tip) }
+        $changed = $true
+    }
+    if ($changed) {
+        Set-WinUserLanguageList $list -Force
+        Write-Host "removed from the installed keyboards"
+    }
+}
+
 function Stop-HostProcess {
     Get-Process MacishTypeHost -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 
-function Restart-HostProcess([switch]$Foreground) {
+function Restart-HostProcess {
     if (-not (Test-Path $installedHost)) {
-        throw "host is not installed ('$usage dev-install' first)"
+        throw "host is not installed ('$usage debug' first)"
     }
     Stop-HostProcess
     Start-Sleep -Milliseconds 300
@@ -349,11 +392,24 @@ function Restart-HostProcess([switch]$Foreground) {
     # the TIP's, which the next update sweeps instead.
     Get-ChildItem "$binDir\*.locked-*" -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
-    if ($Foreground) {
-        & $installedHost
-    } else {
-        Start-Process -WindowStyle Hidden $installedHost
-        Write-Host "host restarted (hidden; '$usage run-host' runs it in the foreground)"
+    Start-Process -WindowStyle Hidden $installedHost
+    Write-Host "host restarted"
+}
+
+# debug and debug-register run the same cycle; the latter registers even
+# when nothing says it has to. The manifest verdict is read before the
+# copy, which makes the installed manifest match the source and would hide
+# the very change it looks for.
+function Invoke-DebugCycle([bool]$forceRegister) {
+    Invoke-Build
+    $manifestStale = -not (Test-EventManifestCurrent)
+    $register = $forceRegister -or -not (Test-TipInstalled $manifestStale)
+    $updated = Update-InstalledBinaries
+    if ($register) { Install-Tip $manifestStale }
+    else { Write-Host "registration is current; left alone" }
+    Restart-HostProcess
+    if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
+        Write-Host "reopen test apps to pick up the new TIP DLL"
     }
 }
 
@@ -374,26 +430,14 @@ switch ($Target) {
         Invoke-ExternalResources "--clean"
     }
     "debug" {
-        Invoke-Build
-        # Read both before the copy; see Install-Tip.
-        $manifestStale = -not (Test-EventManifestCurrent)
-        $installed = Test-TipInstalled
-        $updated = Update-InstalledBinaries
-        if ($installed) { Write-Host "TIP already registered; skipping dev-install" }
-        else { Install-Tip $manifestStale }
-        Restart-HostProcess
-        if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
-            Write-Host "reopen test apps to pick up the new TIP DLL"
-        }
+        Invoke-DebugCycle $false
     }
-    "dev-install" {
-        if (-not (Test-Path (Join-Path $tipOutDir "MacishTypeTip.dll"))) { Invoke-Build }
-        $manifestStale = -not (Test-EventManifestCurrent)
-        Update-InstalledBinaries | Out-Null
-        Install-Tip $manifestStale
+    "debug-register" {
+        Invoke-DebugCycle $true
     }
-    "dev-uninstall" {
+    "debug-remove" {
         Uninstall-Tip
+        Remove-InstalledKeyboard
         Remove-Item -Recurse -Force $binDir -ErrorAction SilentlyContinue
         Write-Host "unregistered and host stopped"
         # Applications that loaded the TIP keep its image mapped until they are
@@ -406,14 +450,11 @@ switch ($Target) {
         }
     }
     "install" {
-        Write-Host "not implemented yet (reserved for the release install; use dev-install)"
+        Write-Host "not implemented yet (reserved for the release install; use $usage debug)"
         exit 1
     }
     "restart" {
         Restart-HostProcess
-    }
-    "run-host" {
-        Restart-HostProcess -Foreground
     }
     "preview" {
         # A running preview holds its own image, so the link fails unless it
@@ -442,13 +483,18 @@ switch ($Target) {
         Write-Host "$([char]0x2713) Clean complete"
     }
     default {
-        # The usage lines are picked out of the header comment by shape
-        # (target lines and their indented continuations), so edits there
-        # never desync the help. Same-width prefix replacement keeps the
-        # description column aligned.
+        # The usage lines are picked out of the header comment by shape, so
+        # edits there never desync the help. Same-width prefix replacement
+        # keeps the description column aligned.
         $prefix = $usage.PadRight(".\make.ps1".Length)
+        Write-Host "MacishType (Windows) - Available Commands:"
+        Write-Host ""
         Get-Content $PSCommandPath |
-            Where-Object { $_ -match '^#   (\.\\make\.ps1 |    )' } |
+            Where-Object { $_ -match '^#   \.\\make\.ps1 ' } |
             ForEach-Object { ($_ -replace "^# ?", "") -replace [regex]::Escape(".\make.ps1"), $prefix }
+        Write-Host ""
+        Write-Host "Quick Start:"
+        Write-Host "  $usage debug"
+        Write-Host "  Then pick MacishType from the input switcher (Win+Space)"
     }
 }

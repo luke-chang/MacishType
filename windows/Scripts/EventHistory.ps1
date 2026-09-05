@@ -16,7 +16,7 @@ $levelLetter = @{ 1 = "F"; 2 = "E"; 3 = "N"; 4 = "I"; 5 = "D" }
 try {
     $records = Get-WinEvent -LogName $Channel -Oldest -ErrorAction Stop
 } catch [System.Diagnostics.Eventing.Reader.EventLogNotFoundException] {
-    throw "$Channel is not registered ('make dev-install' first)"
+    throw "$Channel is not registered ('make debug' first)"
 }
 
 foreach ($record in $records) {

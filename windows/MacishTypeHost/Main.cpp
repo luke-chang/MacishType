@@ -32,8 +32,8 @@ namespace {
 
 using namespace MacishType::Windows;
 
-// Per-language data tables ride beside the executable (dev-install stages
-// them into bin\tables). An empty path means no table for this language:
+// Per-language data tables ride beside the executable (the dev install
+// stages them into bin\tables). An empty path means no table for this language:
 // callers degrade instead of faulting.
 std::filesystem::path DataTablePath(const std::string &fileBase,
                                     const std::string &language) {
