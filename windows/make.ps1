@@ -163,6 +163,12 @@ function Invoke-ExternalResources([string]$command) {
     if ($LASTEXITCODE -ne 0) { throw "external resources: $command failed" }
 }
 
+# Content compare; a file that is not there counts as different.
+function Test-SameFile([string]$left, [string]$right) {
+    if (-not (Test-Path $left) -or -not (Test-Path $right)) { return $false }
+    return (Get-FileHash $left).Hash -eq (Get-FileHash $right).Hash
+}
+
 # Every process hosting the TIP keeps its DLL locked, and a running host
 # locks its exe; renaming live files is allowed and lets fresh copies
 # land. Running processes keep the renamed old image until restarted.
@@ -185,8 +191,7 @@ function Update-InstalledBinaries {
         $from = $item.From
         $source = Join-Path $from $name
         $installed = Join-Path $binDir $name
-        if ((Test-Path $installed) -and
-            (Get-FileHash $installed).Hash -eq (Get-FileHash $source).Hash) {
+        if (Test-SameFile $installed $source) {
             Write-Host "$name is unchanged"
             continue
         }
@@ -210,8 +215,7 @@ function Update-InstalledBinaries {
             throw "$name is missing; run '$usage prepare'"
         }
         $installed = Join-Path $tablesDir $name
-        if ((Test-Path $installed) -and
-            (Get-FileHash $installed).Hash -eq (Get-FileHash $source).Hash) {
+        if (Test-SameFile $installed $source) {
             Write-Host "$name is unchanged"
             continue
         }
@@ -246,9 +250,9 @@ function Test-TipRegistered {
 # manifest changed. The service dir copy is the one registered, which keeps
 # `debug-remove` working after the build tree is gone.
 function Test-EventManifestCurrent {
-    if (-not (Test-Path $installedManifest)) { return $false }
-    if ((Get-FileHash $installedManifest).Hash -ne
-        (Get-FileHash $sourceManifest).Hash) { return $false }
+    if (-not (Test-SameFile $installedManifest $sourceManifest)) {
+        return $false
+    }
     $channels = "SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels"
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
         "$channels\$eventChannel")
