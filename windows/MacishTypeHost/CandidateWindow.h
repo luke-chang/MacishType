@@ -122,6 +122,10 @@ private:
     std::unique_ptr<CandidateWindowImpl> _impl;
     CandidateWindowConfiguration _configuration;
     uint32_t _currentRenderId = 0;
+    // The renderId the window is currently showing. A ShowAt repeating it
+    // carries a new anchor for the same candidates, which the protocol
+    // defines as a reposition.
+    uint32_t _shownRenderId = 0;
     uint64_t _generation = 0;
     RECT _lastAnchor = {};
 };
@@ -151,6 +155,10 @@ public:
     virtual void UpdateCandidates(std::vector<Candidate> /*items*/,
                                   int /*initialHighlight*/) {}
     virtual void ShowNear(const RECT & /*anchor*/) {}
+    // The anchor moved under an unchanged candidate set, so the drawn
+    // content is already current. Impls that gain nothing from the
+    // distinction inherit a full show.
+    virtual void RepositionTo(const RECT &anchor) { ShowNear(anchor); }
     virtual void Hide() {}
     virtual void HandleNavigation(NavigationDirection /*direction*/,
                                   bool /*wrapping*/) {}

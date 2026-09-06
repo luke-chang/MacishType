@@ -491,6 +491,8 @@ bool WinishPanel::Relayout(UINT dpi, const RECT &workArea) {
         return false;
     }
     _layout = ComputeLayout(dpi, workArea);
+    _layoutDpi = dpi;
+    _layoutWorkArea = workArea;
     return true;
 }
 
@@ -683,6 +685,44 @@ void WinishPanel::Show(Snapshot snapshot) {
         }
     }
     ReviewTooltipTimer();
+}
+
+// Same candidates at a new anchor: the drawn frame is already current, so
+// only the window moves. Show takes over whenever reuse would be wrong --
+// a monitor the layout was not computed against, a flip between above and
+// below the caret (the reserve shifts, so the panel has to be drawn
+// again), or live mouse state, whose highlight points at the cell the
+// pointer was over before the move.
+void WinishPanel::Reposition(RECT anchor) {
+    _snapshot.anchor = anchor;
+    HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    bool reusable =
+        _window != nullptr && !_snapshot.columns.empty() &&
+        DpiForMonitor(monitor) == _layoutDpi &&
+        EqualRect(&info.rcWork, &_layoutWorkArea) && !_hoverCell.IsValid() &&
+        !_pressedCell.IsValid() && _hoverButton < 0 && _pressedButton < 0;
+    Placement placement;
+    if (reusable) {
+        placement = PositionPanel(_layout, info.rcWork);
+        reusable = placement.bottomAnchored == _bottomAnchored;
+    }
+    if (!reusable) {
+        Show(_snapshot);
+        return;
+    }
+    POINT origin = WindowOriginFor(placement);
+    RECT current = {};
+    GetWindowRect(_window, &current);
+    if (current.left != origin.x || current.top != origin.y) {
+        SetWindowPos(_window,
+                     _ownerWindow != nullptr ? HWND_TOP : HWND_TOPMOST,
+                     origin.x, origin.y, 0, 0,
+                     SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    }
+    // The panel may have moved out from under a tooltip that should stay.
+    RepositionSelectionTooltip();
 }
 
 void WinishPanel::Hide() {

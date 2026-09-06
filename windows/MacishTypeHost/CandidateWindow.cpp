@@ -185,8 +185,18 @@ void CandidateWindow::ShowAt(uint32_t renderId, const RECT &anchor) {
     if (renderId != _currentRenderId || !HasCandidates()) {
         return;
     }
+    // Every content change pushes its own snapshot, so a window already
+    // showing this renderId is drawn from the current candidates and only
+    // needs moving.
+    bool reposition = _impl != nullptr && _impl->IsVisible() &&
+                      _shownRenderId == renderId;
+    _shownRenderId = renderId;
     _lastAnchor = anchor;
-    ActiveImpl().ShowNear(anchor);
+    if (reposition) {
+        ActiveImpl().RepositionTo(anchor);
+    } else {
+        ActiveImpl().ShowNear(anchor);
+    }
 }
 
 void CandidateWindow::HideAt(uint32_t renderId) {

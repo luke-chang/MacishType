@@ -189,6 +189,18 @@ void WinishCandidateWindow::ShowNear(const RECT &anchor) {
     PushSnapshot();
 }
 
+// Skips the snapshot: the panel keeps the one it is drawn from and moves
+// itself. A panel that is not up yet has nothing to move.
+void WinishCandidateWindow::RepositionTo(const RECT &anchor) {
+    if (!_shown || _view == nullptr) {
+        ShowNear(anchor);
+        return;
+    }
+    WinishPanel *view = _view;
+    RECT target = owner->LastAnchor();
+    owner->Ui()->Post([view, target]() { view->Reposition(target); });
+}
+
 void WinishCandidateWindow::Hide() {
     _shown = false;
     if (_view != nullptr) {

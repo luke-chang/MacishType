@@ -18,6 +18,7 @@ public:
     void UpdateCandidates(std::vector<Candidate> items,
                           int initialHighlight) override;
     void ShowNear(const RECT &anchor) override;
+    void RepositionTo(const RECT &anchor) override;
     void Hide() override;
     void HandleNavigation(NavigationDirection direction,
                           bool wrapping) override;

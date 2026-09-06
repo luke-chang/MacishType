@@ -91,6 +91,9 @@ public:
 
     // Lays out, renders, positions, and shows the panel for the snapshot.
     void Show(Snapshot snapshot);
+    // Same candidates at a new anchor: reuses the layout and the drawn
+    // frame where it can, and falls back to Show where it cannot.
+    void Reposition(RECT anchor);
     void Hide();
 
 private:
@@ -196,6 +199,10 @@ private:
     HWND _window = nullptr;
     Snapshot _snapshot;
     Layout _layout;
+    // What _layout was computed against; Reposition may only reuse it on
+    // a monitor that still matches.
+    UINT _layoutDpi = 0;
+    RECT _layoutWorkArea = {};
 
     // Mouse visuals live on the UI thread only and never reach the loop.
     // Keyboard-driven snapshots suppress hover until the mouse truly
