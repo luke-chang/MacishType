@@ -139,6 +139,16 @@ public:
     void RemeasureAnchor(AnchorPass pass);
 
 private:
+    struct CandidateGeometry {
+        RECT anchor = {};
+        std::optional<CompositionExtent> composition;
+
+        bool operator==(const CandidateGeometry &other) const {
+            return EqualRect(&anchor, &other.anchor) &&
+                   composition == other.composition;
+        }
+    };
+
     // One backend call collected inside an edit session and sent once it
     // has released the document lock. A show is held back as its measured
     // anchor rather than a request: the sinks that fire during the session
@@ -146,15 +156,15 @@ private:
     // win.
     struct Forward {
         std::string request;
-        std::optional<RECT> showAnchor;
+        std::optional<CandidateGeometry> show;
     };
     void SendForwards(const std::vector<Forward> &forwards);
     // Forwards the current candidates op at anchor and records it as the
     // one the host holds; a retry ladder waiting on it is done.
-    void ForwardAnchor(const RECT &anchor);
+    void ForwardAnchor(const CandidateGeometry &geometry);
     // True when the host holds no anchor for the current op, or one that
     // places the panel elsewhere.
-    bool AnchorForwardDue(const RECT &measured) const;
+    bool AnchorForwardDue(const CandidateGeometry &measured) const;
     void ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
                          AnchorPass pass);
     void PostSettleAnchor();
@@ -282,7 +292,7 @@ private:
     // is merely not ready yet is worth waiting for, an emptied
     // composition never will be.
     struct AnchorMeasurement {
-        std::optional<RECT> rect;
+        std::optional<CandidateGeometry> geometry;
         bool fieldGone = false;
     };
 
@@ -352,7 +362,7 @@ private:
     // The anchor the host was last given for the current op; empty while
     // one is owed, whether not measured yet or measured from a layout the
     // host has since replaced.
-    std::optional<RECT> _sentAnchor;
+    std::optional<CandidateGeometry> _sentGeometry;
 };
 
 } // namespace MacishType::Windows

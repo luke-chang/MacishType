@@ -36,6 +36,7 @@ using MacishType::Windows::Candidate;
 using MacishType::Windows::CandidateWindow;
 using MacishType::Windows::CandidateWindowConfiguration;
 using MacishType::Windows::CandidateWindowDelegate;
+using MacishType::Windows::CompositionExtent;
 using MacishType::Windows::EventLoop;
 using MacishType::Windows::HasAnyModifier;
 using MacishType::Windows::Narrow;
@@ -206,6 +207,16 @@ RECT CurrentAnchor() {
     return window;
 }
 
+// Auto mode's anchor is a bare caret, widened so the side placements can
+// be told apart; interactive mode sends nothing, which is the path a host
+// the span could not be measured on takes.
+std::optional<CompositionExtent> CompositionFor(const RECT &anchor) {
+    if (g_autoMode) {
+        return CompositionExtent{anchor.left, anchor.left + 200};
+    }
+    return std::nullopt;
+}
+
 // Rebuilds the model from every control and re-shows the panel; an empty
 // candidate set hides it (the macOS preview's applyCandidates).
 void ApplyAll() {
@@ -216,12 +227,13 @@ void ApplyAll() {
     std::vector<Candidate> candidates = ParseCandidates();
     CandidateWindowConfiguration config = ReadConfiguration();
     RECT anchor = CurrentAnchor();
+    std::optional<CompositionExtent> composition = CompositionFor(anchor);
     uint32_t renderId = ++g_renderId;
     int initialHighlight =
         SendMessageW(g_suspendCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? -1
                                                                        : 0;
     g_loop->Post([candidates = std::move(candidates), config, anchor,
-                  renderId, initialHighlight]() mutable {
+                  composition, renderId, initialHighlight]() mutable {
         if (candidates.empty()) {
             g_candidateWindow->Hide();
             return;
@@ -229,7 +241,7 @@ void ApplyAll() {
         g_candidateWindow->UpdateCandidates(std::move(candidates),
                                             initialHighlight, config,
                                             renderId);
-        g_candidateWindow->ShowAt(renderId, anchor);
+        g_candidateWindow->ShowAt(renderId, anchor, composition);
     });
 }
 
@@ -637,9 +649,11 @@ void ReanchorPanel() {
         return;
     }
     RECT anchor = CurrentAnchor();
+    std::optional<CompositionExtent> composition = CompositionFor(anchor);
     uint32_t renderId = g_renderId;
-    g_loop->Post(
-        [anchor, renderId]() { g_candidateWindow->ShowAt(renderId, anchor); });
+    g_loop->Post([anchor, composition, renderId]() {
+        g_candidateWindow->ShowAt(renderId, anchor, composition);
+    });
 }
 
 COLORREF ToColorRef(const D2D1_COLOR_F &color) {

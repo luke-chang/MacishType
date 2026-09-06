@@ -4,9 +4,11 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "../Common/PipeProtocol.h"
 #include "../Common/WebKeyEvent.h"
 #include "EventLoop.h"
 #include "InputEngine.h"
@@ -63,7 +65,8 @@ public:
     // Anchor is in physical screen pixels. A renderId other than the
     // latest is stale: ignored (a background app's late forward must not
     // move or hide the foreground app's window).
-    void ShowAt(uint32_t renderId, const RECT &anchor);
+    void ShowAt(uint32_t renderId, const RECT &anchor,
+                const std::optional<CompositionExtent> &composition);
     void HideAt(uint32_t renderId);
     // Lifecycle hide (session or connection went away); clears the model,
     // no renderId check.
@@ -97,6 +100,9 @@ public:
     ThemeMode ThemeOverride() const { return _themeOverride; }
     uint64_t Generation() const { return _generation; }
     const RECT &LastAnchor() const { return _lastAnchor; }
+    const std::optional<CompositionExtent> &LastComposition() const {
+        return _lastComposition;
+    }
 
     // A view reported a click; already marshaled to the loop thread. The
     // slot is presenter-relative (the impl interprets it against its own
@@ -122,12 +128,10 @@ private:
     std::unique_ptr<CandidateWindowImpl> _impl;
     CandidateWindowConfiguration _configuration;
     uint32_t _currentRenderId = 0;
-    // The renderId the window is currently showing. A ShowAt repeating it
-    // carries a new anchor for the same candidates, which the protocol
-    // defines as a reposition.
-    uint32_t _shownRenderId = 0;
+    bool _currentShown = false;
     uint64_t _generation = 0;
     RECT _lastAnchor = {};
+    std::optional<CompositionExtent> _lastComposition;
 };
 
 // Style controller base: impls own the candidates and the selection;
@@ -156,8 +160,7 @@ public:
                                   int /*initialHighlight*/) {}
     virtual void ShowNear(const RECT & /*anchor*/) {}
     // The anchor moved under an unchanged candidate set, so the drawn
-    // content is already current. Impls that gain nothing from the
-    // distinction inherit a full show.
+    // content is already current.
     virtual void RepositionTo(const RECT &anchor) { ShowNear(anchor); }
     virtual void Hide() {}
     virtual void HandleNavigation(NavigationDirection /*direction*/,

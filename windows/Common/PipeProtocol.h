@@ -37,9 +37,12 @@
 //   {"method":"keyEvent","event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
 //   {"method":"candidates","renderId":7,"visible":true,
-//    "anchor":{"left":..,"top":..,"right":..,"bottom":..}} -> {"ok":true}
+//    "anchor":{"left":..,"top":..,"right":..,"bottom":..},
+//    "composition":{"left":..,"right":..}} -> {"ok":true}
 //     The TIP forwards a candidates op back after measuring the anchor
-//     (required only when visible; physical screen pixels).
+//     (required only when visible; physical screen pixels). composition
+//     spans the composing text, for placements that sit beside it; the
+//     TIP omits it when the host answered for it unreliably.
 //   {"method":"pullRender"}  -> {"ok":true,"render":[...]}
 //     Drains the ops the host queued for a doorbell (mouse selection).
 //   {"method":"focusOut"}    -> {"ok":true,"staged":"ab"}
@@ -240,10 +243,19 @@ inline void AppendRenderOpsJson(std::string &json,
     json += ']';
 }
 
+// The composing text's horizontal span, in the anchor's space.
+struct CompositionExtent {
+    LONG left = 0;
+    LONG right = 0;
+
+    bool operator==(const CompositionExtent &) const = default;
+};
+
 // The TIP's candidates forward: the op's identity plus the measured
 // anchor (only when visible; physical screen pixels).
-inline void AppendCandidatesForwardJson(std::string &json, uint32_t renderId,
-                                        bool visible, const RECT *anchor) {
+inline void AppendCandidatesForwardJson(
+    std::string &json, uint32_t renderId, bool visible, const RECT *anchor,
+    const std::optional<CompositionExtent> &composition = {}) {
     json += R"({"method":"candidates","renderId":)";
     json += std::to_string(renderId);
     json += R"(,"visible":)";
@@ -259,7 +271,24 @@ inline void AppendCandidatesForwardJson(std::string &json, uint32_t renderId,
         json += std::to_string(anchor->bottom);
         json += '}';
     }
+    if (composition) {
+        json += R"(,"composition":{"left":)";
+        json += std::to_string(composition->left);
+        json += R"(,"right":)";
+        json += std::to_string(composition->right);
+        json += '}';
+    }
     json += '}';
+}
+
+inline std::optional<CompositionExtent>
+ParseCompositionExtent(const JsonValue &object) {
+    const JsonValue *field = object.Field("composition");
+    if (field == nullptr || !field->IsObject()) {
+        return std::nullopt;
+    }
+    return CompositionExtent{field->IntField("left"),
+                             field->IntField("right")};
 }
 
 inline RECT ParseAnchorRect(const JsonValue &object) {

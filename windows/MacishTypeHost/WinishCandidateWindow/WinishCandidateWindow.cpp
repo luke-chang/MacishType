@@ -155,6 +155,7 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.expandShown = config.expandable;
     snapshot.expandEnabled = CanToggleExpanded();
     snapshot.anchor = owner->LastAnchor();
+    snapshot.composition = owner->LastComposition();
     snapshot.generation = owner->Generation();
     snapshot.themeMode = owner->ThemeOverride();
     snapshot.fontSize = config.fontSize;
@@ -190,15 +191,16 @@ void WinishCandidateWindow::ShowNear(const RECT &anchor) {
 }
 
 // Skips the snapshot: the panel keeps the one it is drawn from and moves
-// itself. A panel that is not up yet has nothing to move.
+// itself.
 void WinishCandidateWindow::RepositionTo(const RECT &anchor) {
-    if (!_shown || _view == nullptr) {
+    if (_view == nullptr) {
         ShowNear(anchor);
         return;
     }
     WinishPanel *view = _view;
-    RECT target = owner->LastAnchor();
-    owner->Ui()->Post([view, target]() { view->Reposition(target); });
+    std::optional<CompositionExtent> span = owner->LastComposition();
+    owner->Ui()->Post(
+        [view, anchor, span]() { view->Reposition(anchor, span); });
 }
 
 void WinishCandidateWindow::Hide() {

@@ -11,8 +11,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "../../Common/PipeProtocol.h"
 
 #include "WinishTheme.h"
 #include "WinishTooltip.h"
@@ -61,6 +64,7 @@ public:
         int highlight = -1;          // row within the active column
         int selectedAbsolute = -1;   // selection identity across snapshots
         RECT anchor = {};   // caret rectangle in physical screen pixels
+        std::optional<CompositionExtent> composition;
         uint64_t generation = 0;
         int fontSize = 14;
         // Dots mirror the display unit: collapsed = pages, expanded =
@@ -91,9 +95,9 @@ public:
 
     // Lays out, renders, positions, and shows the panel for the snapshot.
     void Show(Snapshot snapshot);
-    // Same candidates at a new anchor: reuses the layout and the drawn
-    // frame where it can, and falls back to Show where it cannot.
-    void Reposition(RECT anchor);
+    // Same candidates at a new anchor; falls back to Show where the drawn
+    // frame cannot be kept.
+    void Reposition(RECT anchor, std::optional<CompositionExtent> composition);
     void Hide();
 
 private:
@@ -199,9 +203,8 @@ private:
     HWND _window = nullptr;
     Snapshot _snapshot;
     Layout _layout;
-    // What _layout was computed against; Reposition may only reuse it on
-    // a monitor that still matches.
-    UINT _layoutDpi = 0;
+    // The work area _layout was computed against; the DPI half of that
+    // question is _formatDpi, which device loss also clears.
     RECT _layoutWorkArea = {};
 
     // Mouse visuals live on the UI thread only and never reach the loop.

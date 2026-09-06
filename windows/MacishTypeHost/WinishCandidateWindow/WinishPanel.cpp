@@ -409,12 +409,20 @@ WinishPanel::PositionPanel(const Layout &layout,
             placement.bottomAnchored = true;
             placement.bottom = flippedBottom;
         } else {
-            float sideLeft = static_cast<float>(anchor.left) -
+            // Beside the composing text, not beside the anchor: the
+            // anchor marks a point inside that text, so its own edges
+            // would drop the panel over the rest of it.
+            LONG textLeft = _snapshot.composition ? _snapshot.composition->left
+                                                  : anchor.left;
+            LONG textRight = _snapshot.composition
+                                 ? _snapshot.composition->right
+                                 : anchor.right;
+            float sideLeft = static_cast<float>(textLeft) -
                              M::c_CaretGapX * scale - width;
             if (sideLeft >= static_cast<float>(workArea.left) + pad) {
                 placement.left = sideLeft;
             } else {
-                placement.left = static_cast<float>(anchor.right) +
+                placement.left = static_cast<float>(textRight) +
                                  M::c_CaretGapX * scale;
             }
             float topLimit = static_cast<float>(workArea.top) + pad;
@@ -491,7 +499,6 @@ bool WinishPanel::Relayout(UINT dpi, const RECT &workArea) {
         return false;
     }
     _layout = ComputeLayout(dpi, workArea);
-    _layoutDpi = dpi;
     _layoutWorkArea = workArea;
     return true;
 }
@@ -687,41 +694,42 @@ void WinishPanel::Show(Snapshot snapshot) {
     ReviewTooltipTimer();
 }
 
-// Same candidates at a new anchor: the drawn frame is already current, so
-// only the window moves. Show takes over whenever reuse would be wrong --
-// a monitor the layout was not computed against, a flip between above and
-// below the caret (the reserve shifts, so the panel has to be drawn
-// again), or live mouse state, whose highlight points at the cell the
-// pointer was over before the move.
-void WinishPanel::Reposition(RECT anchor) {
+void WinishPanel::Reposition(RECT anchor,
+                             std::optional<CompositionExtent> composition) {
     _snapshot.anchor = anchor;
-    HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info = {sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    bool reusable =
-        _window != nullptr && !_snapshot.columns.empty() &&
-        DpiForMonitor(monitor) == _layoutDpi &&
-        EqualRect(&info.rcWork, &_layoutWorkArea) && !_hoverCell.IsValid() &&
-        !_pressedCell.IsValid() && _hoverButton < 0 && _pressedButton < 0;
-    Placement placement;
-    if (reusable) {
-        placement = PositionPanel(_layout, info.rcWork);
-        reusable = placement.bottomAnchored == _bottomAnchored;
-    }
-    if (!reusable) {
+    _snapshot.composition = composition;
+    // Mouse visuals are painted into the frame against cell positions the
+    // move invalidates, so a live one has to be redrawn.
+    if (_window == nullptr || _swapChain == nullptr ||
+        _hoverCell.IsValid() || _pressedCell.IsValid() || _hoverButton >= 0 ||
+        _pressedButton >= 0) {
         Show(_snapshot);
         return;
     }
+    HMONITOR monitor = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    if (DpiForMonitor(monitor) != _formatDpi ||
+        !EqualRect(&info.rcWork, &_layoutWorkArea)) {
+        Show(_snapshot);
+        return;
+    }
+    Placement placement = PositionPanel(_layout, info.rcWork);
+    if (placement.bottomAnchored != _bottomAnchored) {
+        // Flipping across the caret shifts the reserve the panel is drawn
+        // inside, so the frame no longer aligns.
+        Show(_snapshot);
+        return;
+    }
+    // Same flags as Show, including the reassert on an unchanged rect.
     POINT origin = WindowOriginFor(placement);
     RECT current = {};
     GetWindowRect(_window, &current);
-    if (current.left != origin.x || current.top != origin.y) {
-        SetWindowPos(_window,
-                     _ownerWindow != nullptr ? HWND_TOP : HWND_TOPMOST,
-                     origin.x, origin.y, 0, 0,
-                     SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    }
-    // The panel may have moved out from under a tooltip that should stay.
+    bool moved = current.left != origin.x || current.top != origin.y;
+    SetWindowPos(_window, _ownerWindow != nullptr ? HWND_TOP : HWND_TOPMOST,
+                 origin.x, origin.y, 0, 0,
+                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW |
+                     (moved ? 0 : SWP_NOMOVE));
     RepositionSelectionTooltip();
 }
 

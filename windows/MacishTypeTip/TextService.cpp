@@ -1258,7 +1258,7 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
             _candidatesRenderId = op.renderId;
             _candidatesAnchorAt = op.anchorAt;
             _candidatesVisible = op.visible;
-            _sentAnchor.reset();
+            _sentGeometry.reset();
             if (!op.visible) {
                 Forward hide;
                 AppendCandidatesForwardJson(hide.request, op.renderId, false,
@@ -1277,7 +1277,7 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
             // write, and never report the layout change that would
             // correct it; leaving the session is what corrects it.
             PostSettleAnchor();
-            if (!measured.rect) {
+            if (!measured.geometry) {
                 // The host answered for a field it no longer shows. The
                 // layout sink cannot rescue this one -- it fires with that
                 // same answer -- and the message loop's turn can still land
@@ -1289,8 +1289,8 @@ void TextService::ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
                 break;
             }
             MACISHTYPE_DEBUG() << "anchor measured, anchorAt=" << op.anchorAt
-                               << " " << LogRect(*measured.rect);
-            forwards->push_back({std::string(), measured.rect});
+                               << " " << LogRect(measured.geometry->anchor);
+            forwards->push_back({std::string(), measured.geometry});
             break;
         }
         }
@@ -1373,12 +1373,40 @@ void TextService::RequestApplyPulled(ITfContext *context) {
 
 namespace {
 
+// A wrapped composition reads start-of-first-line to end-of-last, and that
+// end is where the newest text is -- exactly what the window should keep
+// clear of -- so an end to the left of the anchor is deliberately allowed.
+std::optional<CompositionExtent>
+CompositionSpan(ITfContextView *view, TfEditCookie cookie, ITfRange *range,
+                const RECT &anchor, HWND reference) {
+    RECT whole = {};
+    BOOL clipped = FALSE;
+    HRESULT hr = view->GetTextExt(cookie, range, &whole, &clipped);
+    if (FAILED(hr)) {
+        MACISHTYPE_DEBUG() << "composition span unmeasurable hr=" << LogHex(hr);
+        return std::nullopt;
+    }
+    if (whole.right <= whole.left) {
+        MACISHTYPE_DEBUG() << "composition span rejected, no width "
+                           << LogRect(whole);
+        return std::nullopt;
+    }
+    if (whole.left > anchor.left) {
+        MACISHTYPE_DEBUG() << "composition span rejected, starts after the "
+                              "anchor " << LogRect(whole);
+        return std::nullopt;
+    }
+    ToPhysical(reference, &whole);
+    return CompositionExtent{whole.left, whole.right};
+}
+
 // The line rect of a one-code-unit range at anchorAt (collapsed ranges
 // measure unreliably in some apps; the shift clamps anchorAt naturally),
 // converted to physical pixels.
 bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
                              TfEditCookie cookie, int anchorAt, bool strict,
-                             RECT *extent) {
+                             RECT *extent,
+                             std::optional<CompositionExtent> *span) {
     ITfRange *range = nullptr;
     if (FAILED(composition->GetRange(&range)) || range == nullptr) {
         MACISHTYPE_DEBUG() << "anchor unmeasurable: no composition range";
@@ -1396,14 +1424,15 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
     bool pastEnd = anchorAt >= static_cast<int>(length);
     int clamped = std::clamp(anchorAt, 0, static_cast<int>(length) - 1);
     ITfRange *anchor = CloneSubRange(cookie, range, clamped, clamped + 1);
-    range->Release();
     if (anchor == nullptr) {
         MACISHTYPE_DEBUG() << "anchor unmeasurable: subrange clone failed";
+        range->Release();
         return false;
     }
     ITfContextView *view = nullptr;
     if (FAILED(context->GetActiveView(&view)) || view == nullptr) {
         MACISHTYPE_DEBUG() << "anchor unmeasurable: no active view";
+        range->Release();
         anchor->Release();
         return false;
     }
@@ -1453,10 +1482,14 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
                                                      : std::string("unchecked"))
                            << (got ? "" : " REJECTED");
         if (got) {
+            // Measured against the anchor before either is converted, so
+            // both are still in the host's space.
+            *span = CompositionSpan(view, cookie, range, *extent, reference);
             ToPhysical(reference, extent);
         }
     }
     view->Release();
+    range->Release();
     anchor->Release();
     return got;
 }
@@ -1468,10 +1501,11 @@ TextService::MeasureAnchor(ITfContext *context, TfEditCookie cookie,
                            int anchorAt, bool strict) {
     AnchorMeasurement measured;
     RECT extent = {};
+    std::optional<CompositionExtent> span;
     if (_composition != nullptr && context != nullptr &&
         CompositionAnchorExtent(_composition, context, cookie, anchorAt, strict,
-                                &extent)) {
-        measured.rect = extent;
+                                &extent, &span)) {
+        measured.geometry = CandidateGeometry{extent, span};
         return measured;
     }
     // A host with a caret still places a window, emptied composition or
@@ -1483,7 +1517,7 @@ TextService::MeasureAnchor(ITfContext *context, TfEditCookie cookie,
         MapWindowPoints(info.hwndCaret, nullptr,
                         reinterpret_cast<POINT *>(&extent), 2);
         ToPhysical(info.hwndCaret, &extent);
-        measured.rect = extent;
+        measured.geometry = CandidateGeometry{extent, std::nullopt};
         return measured;
     }
     measured.fieldGone = CompositionEmptied(cookie);
@@ -1553,36 +1587,32 @@ constexpr size_t c_AnchorRetryCount = std::size(c_AnchorRetryDelaysMs);
 
 void TextService::SendForwards(const std::vector<Forward> &forwards) {
     for (const Forward &forward : forwards) {
-        if (!forward.showAnchor) {
+        if (!forward.show) {
             MACISHTYPE_DEBUG() << "forward " << forward.request;
             CallBackend(forward.request);
-        } else if (_candidatesVisible && !_sentAnchor) {
+        } else if (_candidatesVisible && !_sentGeometry) {
             // A sink that fired during the session may have placed the
             // panel already, and a later op may have hidden it.
-            ForwardAnchor(*forward.showAnchor);
+            ForwardAnchor(*forward.show);
         }
     }
 }
 
-void TextService::ForwardAnchor(const RECT &anchor) {
-    _sentAnchor = anchor;
+void TextService::ForwardAnchor(const CandidateGeometry &geometry) {
+    _sentGeometry = geometry;
     CancelAnchorRetries();
     std::string request;
-    AppendCandidatesForwardJson(request, _candidatesRenderId, true, &anchor);
+    AppendCandidatesForwardJson(request, _candidatesRenderId, true,
+                                &geometry.anchor, geometry.composition);
     MACISHTYPE_DEBUG() << "forward " << request;
     CallBackend(request);
 }
 
-// Only the anchor's position moves the panel: the protocol's anchor is
-// where the window's edge sits, and the right edge reaches that only
-// through the collapse past the last character, which moves the left edge
-// with it. Ignoring it keeps an ordinary keystroke -- whose measurement
-// lags the composition by one edit in some hosts, in the right edge alone
-// -- from re-sending an anchor that places identically.
-bool TextService::AnchorForwardDue(const RECT &measured) const {
-    return !_sentAnchor || measured.left != _sentAnchor->left ||
-           measured.top != _sentAnchor->top ||
-           measured.bottom != _sentAnchor->bottom;
+// Which fields move the window is the host's to know, so any difference
+// counts. The composing text's span grows with every keystroke, which is
+// why the host has a path that moves the panel without redrawing it.
+bool TextService::AnchorForwardDue(const CandidateGeometry &measured) const {
+    return _sentGeometry != measured;
 }
 
 void TextService::PostSettleAnchor() {
@@ -1613,7 +1643,7 @@ void TextService::CancelAnchorRetries() {
 void TextService::StopCandidateTracking() {
     CancelAnchorRetries();
     _candidatesVisible = false;
-    _sentAnchor.reset();
+    _sentGeometry.reset();
 }
 
 // The host took its text field away without ending the composition: hide
@@ -1675,7 +1705,7 @@ void TextService::ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
     if (!_candidatesVisible) {
         return;
     }
-    bool owed = !_sentAnchor;
+    bool owed = !_sentGeometry;
     bool strict = !(owed && pass == AnchorPass::LastRetry);
     AnchorMeasurement measured =
         MeasureAnchor(context, cookie, _candidatesAnchorAt, strict);
@@ -1685,14 +1715,15 @@ void TextService::ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
         AbandonCandidates(pass == AnchorPass::Layout ? "layout" : "retry");
         return;
     }
-    if (measured.rect) {
-        bool due = AnchorForwardDue(*measured.rect);
-        MACISHTYPE_DEBUG() << "anchor re-measured " << LogRect(*measured.rect)
+    if (measured.geometry) {
+        bool due = AnchorForwardDue(*measured.geometry);
+        MACISHTYPE_DEBUG() << "anchor re-measured "
+                           << LogRect(measured.geometry->anchor)
                            << (due ? " -> forwarded" : " -> same")
                            << (owed ? " (show owed)" : "")
                            << (strict ? "" : " (unchecked)");
         if (due) {
-            ForwardAnchor(*measured.rect);
+            ForwardAnchor(*measured.geometry);
         }
         return;
     }
@@ -1701,7 +1732,7 @@ void TextService::ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
         // holds is stale too: owe the forward again and let the ladder
         // deliver it.
         MACISHTYPE_DEBUG() << "layout re-measure unmeasurable";
-        _sentAnchor.reset();
+        _sentGeometry.reset();
         ScheduleAnchorRetries();
     } else if (!strict) {
         MACISHTYPE_DEBUG() << "anchor retries exhausted";
@@ -1737,7 +1768,7 @@ STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
     MACISHTYPE_DEBUG() << "OnLayoutChange lcode=" << lcode << " current="
                        << (context == _currentContext ? 1 : 0)
                        << " visible=" << (_candidatesVisible ? 1 : 0)
-                       << " owed=" << (_sentAnchor ? 0 : 1);
+                       << " owed=" << (_sentGeometry ? 0 : 1);
     if (lcode != TF_LC_CHANGE || context != _currentContext) {
         return S_OK;
     }

@@ -276,7 +276,8 @@ std::string Dispatch(BackendState &state, const std::string &request) {
     if (method == "candidates") {
         uint32_t renderId = parsed.Uint32Field("renderId");
         if (parsed.BoolField("visible")) {
-            state.window.ShowAt(renderId, ParseAnchorRect(parsed));
+            state.window.ShowAt(renderId, ParseAnchorRect(parsed),
+                                ParseCompositionExtent(parsed));
         } else {
             state.window.HideAt(renderId);
         }

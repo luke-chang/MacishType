@@ -172,6 +172,7 @@ void CandidateWindow::UpdateCandidates(
     const CandidateWindowConfiguration &configuration, uint32_t renderId) {
     _configuration = configuration;
     _currentRenderId = renderId;
+    _currentShown = false;
     ++_generation;
     CandidateWindowImpl &impl = ActiveImpl();
     impl.Apply(_configuration);
@@ -181,17 +182,19 @@ void CandidateWindow::UpdateCandidates(
     impl.NotifySelectionChanged();
 }
 
-void CandidateWindow::ShowAt(uint32_t renderId, const RECT &anchor) {
+void CandidateWindow::ShowAt(
+    uint32_t renderId, const RECT &anchor,
+    const std::optional<CompositionExtent> &composition) {
     if (renderId != _currentRenderId || !HasCandidates()) {
         return;
     }
     // Every content change pushes its own snapshot, so a window already
     // showing this renderId is drawn from the current candidates and only
     // needs moving.
-    bool reposition = _impl != nullptr && _impl->IsVisible() &&
-                      _shownRenderId == renderId;
-    _shownRenderId = renderId;
+    bool reposition = _currentShown && _impl != nullptr && _impl->IsVisible();
+    _currentShown = true;
     _lastAnchor = anchor;
+    _lastComposition = composition;
     if (reposition) {
         ActiveImpl().RepositionTo(anchor);
     } else {
