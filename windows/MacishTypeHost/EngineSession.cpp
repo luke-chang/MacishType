@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <limits>
 
+#include "MacishType/GraphemeIndex.h"
+
 #include "../Common/Log.h"
-#include "GraphemeIndex.h"
 
 namespace MacishType::Windows {
 
@@ -77,7 +78,7 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
     op.anchorAt =
         anchorAt <= 0
             ? 0
-            : GraphemeIndex(*_intl, _markedText).Utf16Offset(anchorAt);
+            : GraphemeIndex(*_intl, _markedText).utf16Offset(anchorAt);
     op.visible = !items.empty();
     // Push before the window call-out: the window may notify the engine
     // synchronously, and the nested batch's ops must land after this op.
@@ -97,7 +98,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
                 _stagedText.clear();
             } else {
                 GraphemeIndex index(*_intl, _markedText);
-                int total = index.Count();
+                int total = index.count();
                 int stagedCount = 0;
                 if (action.staged) {
                     stagedCount = *action.staged < 0
@@ -105,18 +106,18 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
                                       : std::clamp(*action.staged, 0, total);
                 }
                 _stagedText =
-                    _markedText.substr(0, index.ByteOffset(stagedCount));
-                op.staged = index.Utf16Offset(stagedCount);
+                    _markedText.substr(0, index.byteOffset(stagedCount));
+                op.staged = index.utf16Offset(stagedCount);
                 if (action.cursor) {
-                    op.cursor = index.Utf16Offset(
+                    op.cursor = index.utf16Offset(
                         std::clamp(*action.cursor, 0, total));
                 }
                 if (action.emphasis) {
                     int start = std::clamp(action.emphasis->first, 0, total);
                     int end = std::clamp(action.emphasis->second, 0, total);
                     if (end > start) {
-                        op.emphasisStart = index.Utf16Offset(start);
-                        op.emphasisEnd = index.Utf16Offset(end);
+                        op.emphasisStart = index.utf16Offset(start);
+                        op.emphasisEnd = index.utf16Offset(end);
                     }
                 }
             }
@@ -332,7 +333,7 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
             (candidate != nullptr ? candidate->text : std::string());
         if (_dictionary != nullptr && *_dictionary && !_isAssociating &&
             candidate != nullptr &&
-            IsSingleGrapheme(*_intl, candidate->text)) {
+            isSingleGrapheme(*_intl, candidate->text)) {
             EnterAssociated(std::move(committed), std::nullopt);
         } else {
             EndComposition(std::move(committed));

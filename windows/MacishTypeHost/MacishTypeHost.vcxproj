@@ -152,6 +152,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\shared\src\AssociatedDictionary.cpp" />
+    <ClCompile Include="..\..\shared\src\GraphemeIndex.cpp" />
     <ClCompile Include="..\..\shared\src\IntlCache.cpp" />
     <ClCompile Include="..\..\shared\src\RefCountedDictionary.cpp" />
     <ClCompile Include="..\..\shared\src\TableFile.cpp" />
@@ -161,7 +162,7 @@
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="EventLoop.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
-    <ClCompile Include="GraphemeIndex.cpp" />
+    <ClCompile Include="IcuProbe.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
     <ClCompile Include="UIThread.cpp" />
@@ -177,7 +178,7 @@
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EventLoop.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
-    <ClInclude Include="GraphemeIndex.h" />
+    <ClInclude Include="IcuProbe.h" />
     <ClInclude Include="InputEngine.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="Resource.h" />

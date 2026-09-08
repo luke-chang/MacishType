@@ -24,7 +24,7 @@
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
-#include "GraphemeIndex.h"
+#include "IcuProbe.h"
 #include "PipeServer.h"
 #include "UIThread.h"
 
@@ -102,10 +102,9 @@ struct BackendState {
     AssociatedDictionaryFor(const std::string &language) {
         if (associatedDictionaryLanguage != language) {
             associatedDictionaryLanguage = language;
-            // Lookups segment through ICU, so without the segmenter the
-            // dictionary must stay unloaded rather than fault per query.
+            // Without ICU every lookup is empty, so skip the whole table.
             associatedDictionary =
-                GraphemeSegmenterAvailable()
+                MacishType::isIcuUsable()
                     ? MacishType::AssociatedDictionary::acquire(
                           DataTablePath("AssociatedDictionary", language))
                     : MacishType::AssociatedDictionary::Handle();
@@ -321,7 +320,7 @@ int wmain() {
 
     // Also warms the segmenter, so the first keystroke pays no ICU data
     // load.
-    if (ProbeGraphemeSegmenter(state.intl)) {
+    if (ProbeIcu(state.intl)) {
         MACISHTYPE_INFO() << "grapheme segmenter ready";
     } else {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
