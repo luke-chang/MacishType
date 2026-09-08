@@ -68,6 +68,18 @@ void EngineSession::EmitRender(std::vector<RenderOp> ops) {
     }
 }
 
+void EngineSession::SetMarkedText(std::string text) {
+    _markedIndex.reset();
+    _markedText = std::move(text);
+}
+
+const GraphemeIndex &EngineSession::MarkedIndex() {
+    if (!_markedIndex) {
+        _markedIndex.emplace(*_intl, _markedText);
+    }
+    return *_markedIndex;
+}
+
 void EngineSession::PublishCandidates(std::vector<Candidate> items,
                                       int initialHighlight, int anchorAt) {
     uint32_t renderId = _nextRenderId();
@@ -75,10 +87,7 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
     op.renderId = renderId;
     // The contract anchors at a grapheme index into the marked text (as
     // already updated by this batch); the wire carries UTF-16.
-    op.anchorAt =
-        anchorAt <= 0
-            ? 0
-            : GraphemeIndex(*_intl, _markedText).utf16Offset(anchorAt);
+    op.anchorAt = anchorAt <= 0 ? 0 : MarkedIndex().utf16Offset(anchorAt);
     op.visible = !items.empty();
     // Push before the window call-out: the window may notify the engine
     // synchronously, and the nested batch's ops must land after this op.
@@ -91,13 +100,13 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
     for (EngineAction &action : actions) {
         switch (action.kind) {
         case EngineAction::Kind::UpdateMarkedText: {
-            _markedText = std::move(action.text);
+            SetMarkedText(std::move(action.text));
             RenderOp op{RenderOp::Kind::Composition};
             op.text = _markedText;
             if (!action.staged && !action.cursor && !action.emphasis) {
                 _stagedText.clear();
             } else {
-                GraphemeIndex index(*_intl, _markedText);
+                const GraphemeIndex &index = MarkedIndex();
                 int total = index.count();
                 int stagedCount = 0;
                 if (action.staged) {
@@ -168,7 +177,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
 }
 
 void EngineSession::ClearCompositionState() {
-    _markedText.clear();
+    SetMarkedText({});
     _stagedText.clear();
     _isAssociating = false;
 }

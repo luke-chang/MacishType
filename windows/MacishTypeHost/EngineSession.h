@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "MacishType/AssociatedDictionary.h"
+#include "MacishType/GraphemeIndex.h"
 #include "MacishType/Intl.h"
 
 #include "../Common/PipeProtocol.h"
@@ -57,6 +59,9 @@ public:
 
 private:
     bool Composing() const { return !_markedText.empty(); }
+    // The one writer for _markedText, so the cached index cannot go stale.
+    void SetMarkedText(std::string text);
+    const GraphemeIndex &MarkedIndex();
     EngineContext MakeContext() const;
     CandidateWindowState MakeWindowState() const;
     // Associated mode swaps in the contract's digit-selection expansion.
@@ -102,6 +107,7 @@ private:
     RenderIdSource _nextRenderId;
     CandidateWindowConfiguration _configuration;
     std::string _markedText;
+    std::optional<GraphemeIndex> _markedIndex;
     // Leading prefix of the marked text already confirmed for commit.
     std::string _stagedText;
     bool _isAssociating = false;
