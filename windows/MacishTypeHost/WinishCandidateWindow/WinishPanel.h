@@ -67,6 +67,10 @@ public:
         std::optional<CompositionExtent> composition;
         uint64_t generation = 0;
         int fontSize = 14;
+        // Whether the index column keeps its slot. Not the same question
+        // as whether a row carries a label: preview columns are unlabeled
+        // but still hold the slot to stay aligned with the active column.
+        bool indexColumn = true;
         // Dots mirror the display unit: collapsed = pages, expanded =
         // views.
         int dotCount = 1;
@@ -106,6 +110,9 @@ private:
         float rowHeight = 0.0f;
         std::vector<float> columnLeft; // panel-local, one per column
         std::vector<float> columnWidth;
+        // Column-local, scaled; both follow the index slot.
+        float textStartX = 0.0f;
+        float columnMinWidth = 0.0f;
         float panelWidth = 0.0f;
         float panelHeight = 0.0f;
         // Panel-local chrome, derived once so painting and hit-testing

@@ -254,6 +254,15 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     // Width follows the rows on screen: the original resizes per page and
     // sizes every expanded column by its own content.
     float chromeEdge = (M::c_BorderThickness + M::c_ListPadding) * scale;
+    // Dropping the index slot takes its width off the column minimum too,
+    // so an unlabeled panel is not padded out to the labeled width.
+    float textStartX = _snapshot.indexColumn ? M::c_TextStartX
+                                             : M::c_TextStartXUnlabeled;
+    layout.textStartX = textStartX * scale;
+    layout.columnMinWidth =
+        ((_snapshot.expanded ? M::c_ColumnMinWidthExpanded
+                             : M::c_ColumnMinWidthCollapsed) -
+         (M::c_TextStartX - textStartX)) * scale;
     float columnsWidth = 0.0f;
     for (const Column &column : _snapshot.columns) {
         float textWidth = 0.0f;
@@ -275,13 +284,12 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         }
         float columnWidth =
             _snapshot.expanded
-                ? std::max(M::c_ColumnMinWidthExpanded * scale,
-                           (M::c_TextStartX + M::c_TailPadding) * scale +
+                ? std::max(layout.columnMinWidth,
+                           layout.textStartX + M::c_TailPadding * scale +
                                contentWidth)
-                : std::max(M::c_ColumnMinWidthCollapsed * scale,
-                           (M::c_TextStartX + M::c_TailPadding +
-                            M::c_DotsGutter) *
-                                   scale +
+                : std::max(layout.columnMinWidth,
+                           layout.textStartX +
+                               (M::c_TailPadding + M::c_DotsGutter) * scale +
                                contentWidth);
         layout.columnWidth.push_back(columnWidth);
         columnsWidth += columnWidth;
@@ -312,11 +320,9 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
                 widest = i;
             }
         }
-        float minimum = (_snapshot.expanded ? M::c_ColumnMinWidthExpanded
-                                            : M::c_ColumnMinWidthCollapsed) *
-                        scale;
         float take = std::min(columnsWidth - target,
-                              layout.columnWidth[widest] - minimum);
+                              layout.columnWidth[widest] -
+                                  layout.columnMinWidth);
         if (take <= 0.0f) {
             // Every column is at its minimum already; stop shrinking.
             break;
@@ -925,7 +931,7 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
                             : (M::c_TailPadding + M::c_DotsGutter) * scale;
     ComPtr<IDWriteTextLayout> annotationLayout;
     float annotationLeft = 0.0f; // column-local
-    float textMaxWidth = columnWidth - M::c_TextStartX * scale - tailReserve;
+    float textMaxWidth = columnWidth - layout.textStartX - tailReserve;
     if (!_snapshot.expanded && !cell.annotation.empty() &&
         MakeTrimmedLayout(cell.annotation, _annotationFormat.Get(), 1e6f,
                           layout.rowHeight, annotationLayout)) {
@@ -935,8 +941,8 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
         // between candidate and radical instead of after the radical.
         annotationLeft =
             columnWidth - M::c_DotsGutter * scale - metrics.width;
-        textMaxWidth = annotationLeft - M::c_AnnotationGap * scale -
-                       M::c_TextStartX * scale;
+        textMaxWidth =
+            annotationLeft - M::c_AnnotationGap * scale - layout.textStartX;
     }
     ComPtr<IDWriteTextLayout> textLayout;
     if (!MakeTrimmedLayout(cell.text, _candidateFormat.Get(), textMaxWidth,
@@ -960,7 +966,8 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
     };
 
     ComPtr<IDWriteTextLayout> labelLayout;
-    if (MakeTrimmedLayout(cell.label, _indexFormat.Get(),
+    if (_snapshot.indexColumn &&
+        MakeTrimmedLayout(cell.label, _indexFormat.Get(),
                           M::c_TextStartX * scale, layout.rowHeight,
                           labelLayout)) {
         DWRITE_TEXT_METRICS metrics = {};
@@ -974,7 +981,7 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
 
     // A pressed unselected cell dims its text.
     drawAtBaseline(textLayout.Get(),
-                   originX + columnLeft + M::c_TextStartX * scale,
+                   originX + columnLeft + layout.textStartX,
                    (!selected && pressed) ? theme.textSecondary
                                           : theme.textPrimary);
 

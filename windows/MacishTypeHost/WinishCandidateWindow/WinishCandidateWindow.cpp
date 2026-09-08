@@ -159,6 +159,7 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.generation = owner->Generation();
     snapshot.themeMode = owner->ThemeOverride();
     snapshot.fontSize = config.fontSize;
+    snapshot.indexColumn = !config.indexLabels.empty();
     snapshot.prompt = Widen(config.prompt);
     WinishPanel *view = _view;
     owner->Ui()->Post([view, snapshot = std::move(snapshot)]() mutable {

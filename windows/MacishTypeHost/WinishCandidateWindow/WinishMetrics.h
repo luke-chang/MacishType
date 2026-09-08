@@ -27,6 +27,10 @@ constexpr float c_ColumnMinWidthCollapsed = 136.0f;
 constexpr float c_ColumnMinWidthExpanded = 100.0f;
 constexpr float c_TextStartX = 29.0f;   // candidate text origin, column-local
 constexpr float c_IndexCenterX = 17.0f; // index digit center, column-local
+// Text origin when no index slot is reserved: the indicator's right edge
+// (c_IndicatorX + c_IndicatorWidth) plus the padding the tail leaves
+// inside the highlight box (c_TailPadding - c_RowInset).
+constexpr float c_TextStartXUnlabeled = 12.0f;
 constexpr float c_TailPadding = 9.0f;   // gap after the content
 constexpr float c_DotsGutter = 28.0f;   // page-dot lane, collapsed mode only
 constexpr float c_AnnotationGap = 18.0f; // candidate-to-annotation spacing
