@@ -59,7 +59,7 @@ public:
 
 private:
     bool Composing() const { return !_markedText.empty(); }
-    // The one writer for _markedText, so the cached index cannot go stale.
+    // The only writer of _markedText, and it rewrites ill-formed UTF-8.
     void SetMarkedText(std::string text);
     const GraphemeIndex &MarkedIndex();
     EngineContext MakeContext() const;

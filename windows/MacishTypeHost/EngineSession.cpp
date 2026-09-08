@@ -4,8 +4,10 @@
 #include <limits>
 
 #include "MacishType/GraphemeIndex.h"
+#include "MacishType/Utf8.h"
 
 #include "../Common/Log.h"
+#include "../Common/StringConvert.h"
 
 namespace MacishType::Windows {
 
@@ -70,7 +72,9 @@ void EngineSession::EmitRender(std::vector<RenderOp> ops) {
 
 void EngineSession::SetMarkedText(std::string text) {
     _markedIndex.reset();
-    _markedText = std::move(text);
+    // The TIP applies our UTF-16 offsets to Widen()'s output, so
+    // ill-formed input has to become whatever Widen would produce.
+    _markedText = isStrictUtf8(text) ? std::move(text) : Narrow(Widen(text));
 }
 
 const GraphemeIndex &EngineSession::MarkedIndex() {

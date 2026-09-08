@@ -50,7 +50,10 @@
 //
 // Render ops, applied by the TIP in order. Every offset on the wire is in
 // UTF-16 code units — the engine contract's grapheme indices are converted
-// by the host, so the TIP never segments text itself:
+// by the host, so the TIP never segments text itself. Text carrying offsets
+// must be well-formed UTF-8 — the host counts units from lead bytes, the
+// TIP widens through MultiByteToWideChar, and ill-formed input makes those
+// two disagree:
 //   {"do":"composition","text":"HI","staged":1,"cursor":2,
 //    "emphasis":{"start":0,"end":1}}
 //     Empty text = clear, stay open. staged is the leading prefix already
