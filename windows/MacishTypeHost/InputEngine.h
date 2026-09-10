@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -128,6 +129,18 @@ struct EngineContext {
     bool isAssociating = false;
 };
 
+// The engine's own per-session state, created by InputEngine::CreateState
+// and handed to every hook of that session. Engines that carry composing
+// state between calls subclass this; the base serves engines that derive
+// everything from the context.
+class EngineState {
+public:
+    virtual ~EngineState() = default;
+    // Fires on every composition end, teardown included; keep it
+    // idempotent.
+    virtual void Reset() {}
+};
+
 enum class NavigationDirection {
     Up,
     Down,
@@ -182,7 +195,8 @@ struct CandidateWindowState {
 };
 
 // The native engine interface: single-layer HandleKey returning a
-// declarative action list. Engines are singletons; the session serializes
+// declarative action list. Engines are singletons and per-session state
+// lives in the EngineState they create; the session serializes
 // Activate/Deactivate, and the candidate window owns paging and
 // selection.
 class InputEngine {
@@ -195,10 +209,15 @@ public:
     // letters (the engines contract's label vocabulary).
     virtual std::string Label() const = 0;
 
-    virtual void Activate() {}
-    virtual void Deactivate() {}
+    virtual std::unique_ptr<EngineState> CreateState() {
+        return std::make_unique<EngineState>();
+    }
+
+    virtual void Activate(EngineState &state) { (void)state; }
+    virtual void Deactivate(EngineState &state) { (void)state; }
 
     virtual EngineHandleResult HandleKey(const EngineContext &context,
+                                         EngineState &state,
                                          const WebKeyEvent &event,
                                          const CandidateWindowState &window) = 0;
 
@@ -207,10 +226,11 @@ public:
     // the held text and reprocess the key via HandleKey. The base body is
     // the contract's host default for engines that do not override.
     virtual EngineHandleResult
-    HandleAssociatedKey(const EngineContext &context,
+    HandleAssociatedKey(const EngineContext &context, EngineState &state,
                         const WebKeyEvent &event,
                         const CandidateWindowState &window) {
         (void)context;
+        (void)state;
         (void)window;
         if (IsEscapeLikeKey(event)) {
             return EngineHandleResult::Handled(
@@ -221,10 +241,10 @@ public:
 
     // The host ended the composition from outside the engine's own
     // actions: an in-app termination (focus loss, mouse click elsewhere)
-    // or session teardown. Clear composing state held on the engine; the
+    // or session teardown. Clear the session's composing state; the
     // teardown path can fire with nothing composing, so keep it
     // idempotent.
-    virtual void CompositionEnded() {}
+    virtual void CompositionEnded(EngineState &state) { (void)state; }
 
     // Language key for host data tables (the contract's intendedLanguage).
     virtual std::string IntendedLanguage() const { return "zh-Hant"; }
@@ -239,10 +259,11 @@ public:
     // commit. NotHandled = the host layers its default commit on the
     // returned actions.
     virtual EngineHandleResult
-    CandidateConfirmed(const EngineContext &context,
+    CandidateConfirmed(const EngineContext &context, EngineState &state,
                        const Candidate *candidate, int absoluteIndex,
                        const CandidateWindowState &window) {
         (void)context;
+        (void)state;
         (void)candidate;
         (void)absoluteIndex;
         (void)window;
@@ -253,10 +274,11 @@ public:
     // declared its initial highlight. NotHandled = no host reaction; the
     // returned actions apply either way.
     virtual EngineHandleResult
-    CandidateSelectionChanged(const EngineContext &context,
+    CandidateSelectionChanged(const EngineContext &context, EngineState &state,
                               const Candidate &candidate, int absoluteIndex,
                               const CandidateWindowState &window) {
         (void)context;
+        (void)state;
         (void)candidate;
         (void)absoluteIndex;
         (void)window;

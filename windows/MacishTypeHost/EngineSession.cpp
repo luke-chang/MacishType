@@ -20,9 +20,10 @@ EngineSession::EngineSession(
     const MacishType::AssociatedDictionary::Handle *dictionary,
     RenderSink sink, RenderIdSource nextRenderId)
     : _engine(engine), _window(window), _intl(intl), _dictionary(dictionary),
-      _sink(std::move(sink)), _nextRenderId(std::move(nextRenderId)) {
+      _sink(std::move(sink)), _nextRenderId(std::move(nextRenderId)),
+      _state(engine->CreateState()) {
     _window->SetDelegate(this);
-    _engine->Activate();
+    _engine->Activate(*_state);
 }
 
 EngineContext EngineSession::MakeContext() const {
@@ -51,8 +52,8 @@ CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
 }
 
 EngineSession::~EngineSession() {
-    _engine->CompositionEnded();
-    _engine->Deactivate();
+    _engine->CompositionEnded(*_state);
+    _engine->Deactivate(*_state);
     _window->SetDelegate(nullptr);
     _window->Hide();
 }
@@ -184,6 +185,7 @@ void EngineSession::ClearCompositionState() {
     SetMarkedText({});
     _stagedText.clear();
     _isAssociating = false;
+    _state->Reset();
 }
 
 void EngineSession::EndComposition(std::string insertion) {
@@ -305,7 +307,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
 
     if (_isAssociating) {
         EngineHandleResult result = _engine->HandleAssociatedKey(
-            MakeContext(), event, MakeWindowState());
+            MakeContext(), *_state, event, MakeWindowState());
         ApplyActions(std::move(result.actions));
         if (result.handled) {
             reply.handled = true;
@@ -317,7 +319,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
     EngineContext context = MakeContext();
     CandidateWindowState windowState = MakeWindowState();
     EngineHandleResult result =
-        _engine->HandleKey(context, event, windowState);
+        _engine->HandleKey(context, *_state, event, windowState);
     reply.handled = result.handled;
     ApplyActions(std::move(result.actions));
     return reply;
@@ -332,7 +334,7 @@ void EngineSession::CandidateConfirmed(const Candidate *candidate,
     EngineContext context = MakeContext();
     CandidateWindowState windowState = MakeWindowState();
     EngineHandleResult result = _engine->CandidateConfirmed(
-        context, candidate, absoluteIndex, windowState);
+        context, *_state, candidate, absoluteIndex, windowState);
     RunInOps([&] {
         ApplyActions(std::move(result.actions));
         if (result.handled) {
@@ -363,7 +365,7 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
     EngineContext context = MakeContext();
     CandidateWindowState windowState = MakeWindowState();
     EngineHandleResult result = _engine->CandidateSelectionChanged(
-        context, candidate, absoluteIndex, windowState);
+        context, *_state, candidate, absoluteIndex, windowState);
     // The actions apply whether or not the engine handled the change;
     // there is no host default to layer on top.
     ApplyActions(std::move(result.actions));
@@ -375,7 +377,7 @@ std::string EngineSession::FocusOut() {
     std::string staged = std::move(_stagedText);
     ClearCompositionState();
     _window->Hide();
-    _engine->CompositionEnded();
+    _engine->CompositionEnded(*_state);
     return staged;
 }
 

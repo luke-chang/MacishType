@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -105,6 +106,7 @@ private:
     const MacishType::AssociatedDictionary::Handle *_dictionary;
     RenderSink _sink;
     RenderIdSource _nextRenderId;
+    std::unique_ptr<EngineState> _state;
     CandidateWindowConfiguration _configuration;
     std::string _markedText;
     std::optional<GraphemeIndex> _markedIndex;

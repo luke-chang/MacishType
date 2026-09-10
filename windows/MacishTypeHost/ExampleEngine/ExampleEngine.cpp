@@ -82,7 +82,7 @@ ExampleEngine::ComposingActions(std::string marked) const {
 }
 
 EngineHandleResult
-ExampleEngine::HandleKey(const EngineContext &context,
+ExampleEngine::HandleKey(const EngineContext &context, EngineState &,
                          const WebKeyEvent &event,
                          const CandidateWindowState &window) {
     (void)window;

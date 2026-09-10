@@ -14,7 +14,7 @@ public:
     std::string Label() const override { return "A"; }
 
     EngineHandleResult HandleKey(const EngineContext &context,
-                                 const WebKeyEvent &event,
+                                 EngineState &state, const WebKeyEvent &event,
                                  const CandidateWindowState &window) override;
 };
 
