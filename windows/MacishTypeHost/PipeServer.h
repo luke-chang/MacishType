@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -25,11 +26,18 @@ struct PipeInstance;
 // still type (the evicted one reconnects on its next key).
 class PipeServer {
 public:
-    // Returns the UTF-8 JSON reply. Runs on the loop thread.
-    using Handler = std::function<std::string(const std::string &request)>;
+    // Returns the UTF-8 JSON reply. Runs on the loop thread. connection
+    // names the client connection the request arrived on — one id per
+    // accepted connection, never reused — so the handler can tell which
+    // clients a later disconnect takes with it.
+    using Handler = std::function<std::string(const std::string &request,
+                                              uint64_t connection)>;
     // Runs on the loop thread after a client connection ended; carries
-    // the departed client's pid (0 when unknown).
-    using DisconnectHandler = std::function<void(DWORD pid)>;
+    // the connection id and whether this server evicted it (the client is
+    // alive and reconnects on its next call) rather than the peer closing
+    // (the client is gone).
+    using DisconnectHandler =
+        std::function<void(uint64_t connection, bool evictedByHost)>;
 
     PipeServer(EventLoop *loop, Handler handler,
                DisconnectHandler disconnected = {});
@@ -57,6 +65,7 @@ private:
     std::vector<std::unique_ptr<PipeInstance>> _instances;
     std::vector<std::thread> _threads;
     std::atomic<int> _serving{0};
+    std::atomic<uint64_t> _nextConnection{1};
     // Serializes eviction so two connections cannot pick the same victim.
     std::mutex _evictMutex;
 };

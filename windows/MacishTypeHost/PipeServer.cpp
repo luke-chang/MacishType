@@ -21,6 +21,12 @@ struct PipeInstance {
     std::atomic<ULONGLONG> lastActivity{0};
     std::atomic<bool> serving{false};
     std::atomic<bool> inRequest{false};
+    // Set by MaybeEvict before it breaks the connection, so the disconnect
+    // that follows is reported as an eviction, not as the peer leaving.
+    std::atomic<bool> evictedByHost{false};
+    // The current connection's id: written on accept by the instance's own
+    // thread, copied into the request and disconnect posts.
+    uint64_t connection = 0;
 };
 
 namespace {
@@ -308,6 +314,8 @@ void PipeServer::InstanceLoop(PipeInstance *inst) {
 
         ULONG clientPid = 0;
         GetNamedPipeClientProcessId(inst->pipe, &clientPid);
+        inst->connection = _nextConnection.fetch_add(1);
+        inst->evictedByHost.store(false);
         inst->lastActivity.store(GetTickCount64());
         inst->serving.store(true);
         _serving.fetch_add(1);
@@ -321,12 +329,13 @@ void PipeServer::InstanceLoop(PipeInstance *inst) {
         _serving.fetch_sub(1);
         FlushFileBuffers(inst->pipe);
         DisconnectNamedPipe(inst->pipe);
+        bool evicted = inst->evictedByHost.load();
         MACISHTYPE_INFO() << "pipe server: client disconnected, pid "
-                          << clientPid;
+                          << clientPid << (evicted ? " (evicted)" : "");
         if (_disconnected) {
             _loop->Post([handler = _disconnected,
-                         pid = static_cast<DWORD>(clientPid)]() {
-                handler(pid);
+                         connection = inst->connection, evicted]() {
+                handler(connection, evicted);
             });
         }
     }
@@ -362,8 +371,8 @@ void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent) {
         auto pending = std::make_shared<PendingReply>();
         std::string request(buffer.data(), bytes);
         _loop->Post([pending, request = std::move(request),
-                     handler = _handler]() {
-            std::string result = handler(request);
+                     handler = _handler, connection = inst->connection]() {
+            std::string result = handler(request, connection);
             {
                 std::lock_guard<std::mutex> lock(pending->mutex);
                 pending->reply = std::move(result);
@@ -427,6 +436,7 @@ void PipeServer::MaybeEvict(PipeInstance *justConnected) {
         MACISHTYPE_INFO() << "pipe server: evicting an idle client to free a "
                              "slot";
         // Breaks the victim's parked ReadFile; its thread recycles the slot.
+        victim->evictedByHost.store(true);
         DisconnectNamedPipe(victim->pipe);
     }
 }
