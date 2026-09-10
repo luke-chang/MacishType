@@ -6,6 +6,7 @@
 
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
+#include "../Common/VersionStamp.h"
 #include "DisplayAttribute.h"
 #include "Guids.h"
 #include "InputModeButton.h"
@@ -421,8 +422,8 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr *threadMgr,
 
 STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
                                      TfClientId clientId, DWORD flags) {
-    MACISHTYPE_INFO() << "ActivateEx flags=" << LogHex(flags) << ' '
-                      << ProcessTag();
+    MACISHTYPE_INFO() << "ActivateEx " << VersionFull()
+                      << " flags=" << LogHex(flags) << ' ' << ProcessTag();
     _threadMgr = threadMgr;
     _threadMgr->AddRef();
     _clientId = clientId;

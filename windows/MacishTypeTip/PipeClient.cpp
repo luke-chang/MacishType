@@ -248,7 +248,8 @@ bool PipeClient::EnsureConnected() {
     // completed handshake closes that spawn's case.
     _lastSpawnTick = 0;
     _rejectedServerPid = 0;
-    MACISHTYPE_INFO() << "connected to backend";
+    MACISHTYPE_INFO() << "connected to backend "
+                      << parsed.StringField("version");
     return true;
 }
 

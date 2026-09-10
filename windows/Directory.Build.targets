@@ -46,4 +46,50 @@
     <Exec WorkingDirectory="$(IntDir)"
           Command="&quot;$(MacishTypeMessageCompiler)&quot; -um -z MacishTypeEtw &quot;$(SolutionDir)MacishType.man&quot;" />
   </Target>
+  <!-- The two shipping binaries carry the commit and day they were built
+       from: VersionInfo.rc2 and VersionStamp.cpp read the stamp from this
+       header. It is rewritten only when the stamp changes, so a clean tree
+       relinks nothing and a dirty tree pays one small translation unit and
+       a relink per minute. Without git on PATH (a bare VS install) the hash
+       reads "unknown" instead of failing the build. MacishTypeVersionStamp
+       set on the command line wins, so packaging can hand the binaries and
+       the package one value. git's stderr is dropped because ConsoleOutput
+       would otherwise fold it into the hash. -->
+  <Target Name="MacishTypeWriteBuildInfo"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip'"
+          BeforeTargets="ClCompile;ResourceCompile">
+    <Exec Condition="'$(MacishTypeVersionStamp)'==''"
+          Command="git -C &quot;$(MacishTypeRepoRoot)&quot; rev-parse --short=7 HEAD 2&gt;nul"
+          ConsoleToMSBuild="true" IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_MacishTypeGitHash" />
+      <Output TaskParameter="ExitCode" PropertyName="_MacishTypeGitHashExit" />
+    </Exec>
+    <Exec Condition="'$(MacishTypeVersionStamp)'=='' and '$(_MacishTypeGitHashExit)'=='0'"
+          Command="git -C &quot;$(MacishTypeRepoRoot)&quot; diff --quiet HEAD 2&gt;nul"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_MacishTypeGitDirtyExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(MacishTypeVersionStamp)'==''">
+      <_MacishTypeGitHash Condition="'$(_MacishTypeGitHashExit)'!='0'">unknown</_MacishTypeGitHash>
+      <_MacishTypeDirty Condition="'$(_MacishTypeGitDirtyExit)'=='1'">.dirty.$([System.DateTime]::Now.ToString('HHmm'))</_MacishTypeDirty>
+      <MacishTypeVersionStamp>$([System.DateTime]::Now.ToString('yyyyMMdd')).$(_MacishTypeGitHash)$(_MacishTypeDirty)</MacishTypeVersionStamp>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_MacishTypeBuildDebug>0</_MacishTypeBuildDebug>
+      <_MacishTypeBuildDebug Condition="'$(Configuration)'=='Debug'">1</_MacishTypeBuildDebug>
+    </PropertyGroup>
+    <ItemGroup>
+      <_MacishTypeBuildInfoLine Include="// Generated at build time by Directory.Build.targets. Do not edit." />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_STAMP &quot;$(MacishTypeVersionStamp)&quot;" />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_DEBUG $(_MacishTypeBuildDebug)" />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_TARGET_FILENAME &quot;$(TargetFileName)&quot;" />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_INTERNAL_NAME &quot;$(ProjectName)&quot;" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(IntDir)BuildInfo.h" Lines="@(_MacishTypeBuildInfoLine)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>

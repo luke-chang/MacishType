@@ -21,7 +21,7 @@
 #include "../Common/Log.h"
 #include "../Common/ModulePath.h"
 #include "../Common/PipeProtocol.h"
-#include "../Common/Version.h"
+#include "../Common/VersionStamp.h"
 #include "CandidateWindow.h"
 #include "EngineSession.h"
 #include "EventLoop.h"
@@ -448,7 +448,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         }
         MACISHTYPE_INFO() << "hello from " << parsed.StringField("exe")
                           << " pid " << parsed.IntField("pid");
-        return std::string(R"({"ok":true,"version":")") + MACISHTYPE_VERSION +
+        return std::string(R"({"ok":true,"version":")") + VersionFull() +
                R"(","instance":)" + std::to_string(state.instance) + "}";
     }
     if (method == "activate") {
@@ -566,7 +566,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
 int wmain() {
     InstallEtwLogSink();
 
-    MACISHTYPE_INFO() << "MacishTypeHost " << MACISHTYPE_VERSION
+    MACISHTYPE_INFO() << "MacishTypeHost " << VersionFull()
                       << " starting";
 
     EventLoop loop;

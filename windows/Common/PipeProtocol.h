@@ -12,7 +12,7 @@
 // Requests. The host keeps one session per context; only the context
 // that activated last drives the engine and the candidate window.
 //   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
-//     -> {"ok":true,"version":"0.2.0","instance":987654}
+//     -> {"ok":true,"version":"0.4.0+20260911.302eff0","instance":987654}
 //     instance names the host process; a TIP that sees it change drops
 //     the context ids it holds (they belonged to the previous host).
 //   {"method":"activate","context":0,"pid":123,"callback":123456,

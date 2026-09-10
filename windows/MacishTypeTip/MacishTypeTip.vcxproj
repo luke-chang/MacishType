@@ -306,7 +306,7 @@
   <Target Name="BuildX86Tip" AfterTargets="Build"
           Condition="'$(Platform)'!='Win32' and '$(BuildingX86Tip)'!='true'">
     <MSBuild Projects="$(MSBuildProjectFullPath)"
-             Properties="Platform=Win32;Configuration=$(Configuration);BuildingX86Tip=true" />
+             Properties="Platform=Win32;Configuration=$(Configuration);BuildingX86Tip=true;MacishTypeVersionStamp=$(MacishTypeVersionStamp)" />
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

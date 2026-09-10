@@ -9,6 +9,7 @@
 
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
+#include "../Common/VersionStamp.h"
 #include "Guids.h"
 #include "Resource.h"
 #include "TextService.h"
@@ -20,6 +21,7 @@ namespace {
 
 using MacishType::Windows::LogHex;
 using MacishType::Windows::TextService;
+using MacishType::Windows::VersionFull;
 
 constexpr LANGID c_ProfileLangId = 0x0404; // zh-TW
 constexpr wchar_t c_ProfileDescription[] = L"MacishType";
@@ -253,7 +255,7 @@ STDAPI DllRegisterServer() {
         MACISHTYPE_ERROR() << "DllRegisterServer failed hr=" << LogHex(hr);
         DllUnregisterServer();
     } else {
-        MACISHTYPE_NOTICE() << "DllRegisterServer done"
+        MACISHTYPE_NOTICE() << "DllRegisterServer done " << VersionFull()
                             << (wowCopy ? " (profile left to the native copy)"
                                         : "");
     }

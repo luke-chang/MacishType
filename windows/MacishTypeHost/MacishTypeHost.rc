@@ -5,3 +5,10 @@
 #include "Resource.h"
 
 IDI_APPICON ICON "..\\Resources\\AppIcon.ico"
+
+#ifndef APSTUDIO_INVOKED
+#include "..\Common\Version.h"
+#define MACISHTYPE_FILE_DESCRIPTION "MacishType Host"
+#define MACISHTYPE_FILETYPE VFT_APP
+#include "..\Common\VersionInfo.rc2"
+#endif

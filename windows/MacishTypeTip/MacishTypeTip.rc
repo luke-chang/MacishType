@@ -5,3 +5,10 @@
 #include "Resource.h"
 
 IDI_PROFILE ICON "Resources\\ProfileIcon.ico"
+
+#ifndef APSTUDIO_INVOKED
+#include "..\Common\Version.h"
+#define MACISHTYPE_FILE_DESCRIPTION "MacishType Text Service"
+#define MACISHTYPE_FILETYPE VFT_DLL
+#include "..\Common\VersionInfo.rc2"
+#endif
