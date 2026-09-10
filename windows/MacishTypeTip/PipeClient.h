@@ -25,9 +25,10 @@ public:
     // passes the key through.
     std::optional<std::string> Call(const std::string &request);
 
-    // True once when the last Call replaced the connection: whatever
-    // session the previous backend held is gone, reply or no reply.
-    bool ConsumeReconnected();
+    // The host process the connection last handshaked with (0 before the
+    // first handshake). A change means a different host: whatever the
+    // previous one held for this client is gone.
+    uint32_t HostInstance() const { return _hostInstance; }
 
 private:
     bool EnsureConnected();
@@ -47,7 +48,7 @@ private:
     HANDLE _transactEvent = nullptr;
     // The reply buffer, held while connected.
     std::unique_ptr<char[]> _reply;
-    bool _reconnected = false;
+    uint32_t _hostInstance = 0;
     // NT path of the host beside this DLL, resolved on first use.
     std::wstring _expectedHostPath;
     DWORD _rejectedServerPid = 0;

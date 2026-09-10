@@ -97,6 +97,7 @@ std::optional<std::string> PipeClient::Transact(const std::string &request,
         error = ok ? ERROR_SUCCESS : GetLastError();
     }
     if (!ok) {
+        MACISHTYPE_DEBUG() << "pipe transact failed, error " << error;
         if (connectionLost != nullptr) {
             // A handle whose server has since exited answers
             // ERROR_BAD_PIPE, not one of the classic disconnect codes.
@@ -242,6 +243,7 @@ bool PipeClient::EnsureConnected() {
         Disconnect();
         return false;
     }
+    _hostInstance = parsed.Uint32Field("instance");
     // The cooldown guards against a backend that dies on startup; a
     // completed handshake closes that spawn's case.
     _lastSpawnTick = 0;
@@ -268,7 +270,6 @@ std::optional<std::string> PipeClient::Call(const std::string &request) {
         // (which may spawn a fresh host) lets the call that discovered
         // the corpse still land. Only a lost connection may replay —
         // anything else risks double-processing on a live backend.
-        _reconnected = true;
         Disconnect();
         if (EnsureConnected()) {
             reply = Transact(request, c_CallTimeoutMs);
@@ -287,12 +288,6 @@ std::optional<std::string> PipeClient::Call(const std::string &request) {
     }
     _consecutiveFailures = 0;
     return reply;
-}
-
-bool PipeClient::ConsumeReconnected() {
-    bool reconnected = _reconnected;
-    _reconnected = false;
-    return reconnected;
 }
 
 } // namespace MacishType::Windows

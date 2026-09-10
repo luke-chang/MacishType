@@ -5,7 +5,10 @@
 #include <windows.h>
 
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 
@@ -60,66 +63,103 @@ std::string KeyReplyJson(const EngineSession::KeyReply &reply) {
     return json;
 }
 
-// One implicit session per the protocol design (the pipe serializes
-// everything onto the loop thread); the session's engine is chosen by
-// the activate/switch request, so the host holds no mode state of its
-// own.
+// One session per TIP context. The TIP names its context on every
+// request and the pipe serializes them onto the loop thread; only the
+// context that activated last drives the engine and the window, the rest
+// keep their state and wait. Alphanumeric is the TIP's per-thread mode and
+// rides every activate, so the host holds no mode state of its own.
+struct Client {
+    uint32_t context = 0;
+    HWND callbackHwnd = nullptr;
+    DWORD pid = 0;
+    size_t chineseIndex = 0;
+    std::unique_ptr<EngineSession> session;
+};
+
 struct BackendState {
-    explicit BackendState(EventLoop *loop) : window(loop, &uiThread) {}
+    explicit BackendState(EventLoop *loop)
+        : window(loop, &uiThread), instance(FreshInstance()) {}
 
     ExampleEngine engine;
     AlphanumericEngine alphanumericEngine;
     std::vector<InputEngine *> chineseEngines{&engine};
-    size_t selectedChinese = 0;
     // Declared before the window: reverse destruction keeps the UI thread
     // alive to run the window's posted teardown.
     UIThread uiThread;
     CandidateWindow window;
-    std::optional<EngineSession> session;
+    std::map<uint32_t, Client> clients;
+    Client *active = nullptr;
+    // Context ids start at random, so one an earlier host issued is
+    // unlikely to name a context of this host; 0 stays "none".
+    uint32_t nextContext = FreshInstance();
+    // Names this host process to the TIPs: a context id issued by an
+    // earlier host must not pass for one of ours after a restart.
+    uint32_t instance;
     // ICU handles for grapheme segmentation, shared by every session on
     // the loop thread.
     MacishType::IntlCache intl;
-    // Cached per-language dictionary handle: the refcounted store drops
-    // the parse when the last handle goes, so holding it here keeps one
-    // parsed copy alive across session rebuilds.
-    MacishType::AssociatedDictionary::Handle associatedDictionary;
-    std::optional<std::string> associatedDictionaryLanguage;
-    // Render ops produced outside a keyEvent call stack (mouse paths);
-    // drained by pullRender, or prepended into the next handled keyEvent
-    // reply.
+    // Per-language dictionary handles: the refcounted store drops the
+    // parse when the last handle goes, so holding them here keeps one
+    // parsed copy per language alive across session rebuilds and engine
+    // switches.
+    std::map<std::string, MacishType::AssociatedDictionary::Handle>
+        associatedDictionaries;
+    // Render ops produced outside a keyEvent call stack (mouse paths),
+    // always the active client's; drained by pullRender, or prepended
+    // into the next handled keyEvent reply.
     std::vector<RenderOp> pendingRender;
-    HWND callbackHwnd = nullptr;
-    DWORD activePid = 0;
     uint32_t renderIdCounter = 0;
 
-    InputEngine *EngineFor(bool alphanumeric) {
+    static uint32_t FreshInstance() {
+        uint32_t value = std::random_device{}();
+        return value != 0 ? value : 1;
+    }
+
+    uint32_t IssueContext() {
+        uint32_t issued = nextContext++;
+        if (nextContext == 0) {
+            nextContext = 1;
+        }
+        return issued;
+    }
+
+    InputEngine *EngineFor(bool alphanumeric, size_t chineseIndex) {
         return alphanumeric
                    ? static_cast<InputEngine *>(&alphanumericEngine)
-                   : chineseEngines[selectedChinese];
+                   : chineseEngines[chineseIndex];
+    }
+
+    Client *Find(uint32_t context) {
+        auto found = clients.find(context);
+        return found != clients.end() ? &found->second : nullptr;
     }
 
     const MacishType::AssociatedDictionary::Handle &
     AssociatedDictionaryFor(const std::string &language) {
-        if (associatedDictionaryLanguage != language) {
-            associatedDictionaryLanguage = language;
+        auto found = associatedDictionaries.find(language);
+        if (found == associatedDictionaries.end()) {
             // Without ICU every lookup is empty, so skip the whole table.
-            associatedDictionary =
-                MacishType::isIcuUsable()
-                    ? MacishType::AssociatedDictionary::acquire(
-                          DataTablePath("AssociatedDictionary", language))
-                    : MacishType::AssociatedDictionary::Handle();
+            found = associatedDictionaries
+                        .emplace(language,
+                                 intl.icuUsable()
+                                     ? MacishType::AssociatedDictionary::acquire(
+                                           DataTablePath("AssociatedDictionary",
+                                                         language))
+                                     : MacishType::AssociatedDictionary::Handle())
+                        .first;
         }
-        return associatedDictionary;
+        return found->second;
     }
 
-    // Steps to the next engine in the rotation (the bucket in order, then
-    // alphanumeric, wrap), starting from the caller's reported position;
-    // returns whether the result is alphanumeric.
-    bool CycleFrom(bool active, const std::string &engineId) {
+    // Steps `chineseIndex` to the next engine in the rotation (the bucket
+    // in order, then alphanumeric, wrap), starting from the caller's
+    // reported position; returns whether the result is alphanumeric.
+    bool CycleFrom(size_t &chineseIndex, bool alphanumeric,
+                   const std::string &engineId) {
         size_t count = chineseEngines.size();
         size_t position = count;
-        if (!active) {
-            position = selectedChinese;
+        if (!alphanumeric) {
+            position = chineseIndex;
             for (size_t i = 0; i < count; ++i) {
                 if (chineseEngines[i]->Id() == engineId) {
                     position = i;
@@ -129,28 +169,48 @@ struct BackendState {
         }
         size_t next = (position + 1) % (count + 1);
         if (next < count) {
-            selectedChinese = next;
+            chineseIndex = next;
         }
         return next == count;
     }
 };
 
-void RebuildSession(BackendState &state, InputEngine *engine) {
+// Builds (or rebuilds) the client's session on `engine`; the caller
+// activates it when the client is the active one.
+void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
     const MacishType::AssociatedDictionary::Handle *dictionary =
         engine->AssociatedModeEnabled()
             ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
             : nullptr;
-    state.session.emplace(
+    client.session = std::make_unique<EngineSession>(
         engine, &state.window, &state.intl, dictionary,
         [&state](std::vector<RenderOp> ops) {
             for (RenderOp &op : ops) {
                 state.pendingRender.push_back(std::move(op));
             }
-            if (state.callbackHwnd != nullptr) {
-                PostMessageW(state.callbackHwnd, DoorbellMessage(), 0, 0);
+            // Only the active session renders through the doorbell, and
+            // its TIP is the one to ring.
+            if (state.active != nullptr &&
+                state.active->callbackHwnd != nullptr) {
+                PostMessageW(state.active->callbackHwnd, DoorbellMessage(), 0,
+                             0);
             }
         },
         [&state]() { return ++state.renderIdCounter; });
+}
+
+// Starts a fresh session on `client`: whoever was active is deactivated
+// first (an activate of the active client itself restarts it), and
+// nothing queued for the previous owner may reach the new one.
+void ActivateClient(BackendState &state, Client &client) {
+    if (state.active != nullptr && state.active != &client &&
+        state.active->session) {
+        state.active->session->Deactivate();
+    }
+    client.session->Deactivate();
+    state.pendingRender.clear();
+    state.active = &client;
+    client.session->Activate();
 }
 
 void AppendEngineStateJson(std::string &json, InputEngine *engine,
@@ -164,23 +224,28 @@ void AppendEngineStateJson(std::string &json, InputEngine *engine,
 }
 
 // The reply echoes the resulting state and carries the ops that finalize
-// the previous session's composition. Only the registered callback owner
-// gets its session rebuilt (rebuilt says whether that happened — a caller
-// the host does not know must re-activate rather than trust the echo);
-// the switch itself has already been applied by the caller.
-std::string SwitchReply(BackendState &state, HWND requestCallback,
+// the previous session's composition. rebuilt says whether the host knew
+// the context and rebuilt its session on the new engine — a caller it
+// does not know must re-activate rather than trust the echo; the switch
+// itself has already been applied by the caller.
+std::string SwitchReply(BackendState &state, Client *client,
                         bool alphanumeric) {
-    InputEngine *engine = state.EngineFor(alphanumeric);
+    size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
+    InputEngine *engine = state.EngineFor(alphanumeric, chineseIndex);
     std::vector<RenderOp> render;
-    bool rebuilt = requestCallback != nullptr &&
-                   requestCallback == state.callbackHwnd &&
-                   state.session.has_value();
+    bool rebuilt = client != nullptr && client->session != nullptr;
     if (rebuilt) {
-        // Termination lands behind any queued mouse ops, so a pending
-        // click commit is not lost.
-        state.session->Terminate();
-        render = std::exchange(state.pendingRender, {});
-        RebuildSession(state, engine);
+        bool wasActive = state.active == client;
+        if (wasActive) {
+            // Termination lands behind any queued mouse ops, so a pending
+            // click commit is not lost.
+            client->session->Terminate();
+            render = std::exchange(state.pendingRender, {});
+        }
+        BuildSession(state, *client, engine);
+        if (wasActive) {
+            client->session->Activate();
+        }
     }
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
@@ -198,6 +263,8 @@ std::string Dispatch(BackendState &state, const std::string &request) {
         return R"({"ok":false,"error":"bad-json"})";
     }
     const std::string &method = parsed.StringField("method");
+    // Every per-session method names its context; 0 = none issued yet.
+    uint32_t context = parsed.Uint32Field("context");
 
     if (method == "hello") {
         if (parsed.IntField("protocol") != c_ProtocolVersion) {
@@ -206,60 +273,100 @@ std::string Dispatch(BackendState &state, const std::string &request) {
         MACISHTYPE_INFO() << "hello from " << parsed.StringField("exe")
                           << " pid " << parsed.IntField("pid");
         return std::string(R"({"ok":true,"version":")") + MACISHTYPE_VERSION +
-               R"("})";
+               R"(","instance":)" + std::to_string(state.instance) + "}";
     }
     if (method == "activate") {
-        // A new focus owner: whatever the previous one left behind must
-        // not leak into it.
-        state.pendingRender.clear();
-        state.window.Hide();
-        state.callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
-        state.activePid = parsed.Uint32Field("pid");
+        Client *client = state.Find(context);
+        if (client == nullptr) {
+            // A context this host never issued belongs to a previous
+            // host; the TIP gets a fresh one either way.
+            if (context != 0) {
+                MACISHTYPE_INFO() << "activate names unknown context "
+                                  << context << "; issuing a new one";
+            }
+            uint32_t issued = state.IssueContext();
+            client = &state.clients[issued];
+            client->context = issued;
+        }
+        client->callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
+        client->pid = parsed.Uint32Field("pid");
+        // The TIP carries its thread's engine choice as it does the mode;
+        // the client's index is the resolved mirror. An id the rotation
+        // does not know (the alphanumeric echo included) leaves it alone.
+        if (const std::string &engineId = parsed.StringField("engine");
+            !engineId.empty()) {
+            for (size_t i = 0; i < state.chineseEngines.size(); ++i) {
+                if (state.chineseEngines[i]->Id() == engineId) {
+                    client->chineseIndex = i;
+                    break;
+                }
+            }
+        }
         bool alphanumeric = parsed.BoolField("alphanumeric");
-        InputEngine *engine = state.EngineFor(alphanumeric);
-        RebuildSession(state, engine);
-        std::string json = R"({"ok":true,)";
+        InputEngine *engine =
+            state.EngineFor(alphanumeric, client->chineseIndex);
+        if (!client->session || client->session->Engine() != engine) {
+            BuildSession(state, *client, engine);
+        }
+        ActivateClient(state, *client);
+        std::string json = R"({"ok":true,"context":)" +
+                           std::to_string(client->context) + ',';
         AppendEngineStateJson(json, engine, alphanumeric);
         json += "}";
         return json;
     }
     if (method == "toggleAlphanumeric") {
-        return SwitchReply(state,
-                           HwndFromWire(parsed.Uint32Field("callback")),
+        return SwitchReply(state, state.Find(context),
                            parsed.BoolField("active"));
     }
     if (method == "cycleEngine") {
         // The request carries the caller's current position; correct ours
         // from it before stepping, so both ends converge on one action.
-        bool alphanumeric = state.CycleFrom(parsed.BoolField("active"),
-                                            parsed.StringField("engine"));
-        return SwitchReply(state,
-                           HwndFromWire(parsed.Uint32Field("callback")),
-                           alphanumeric);
+        Client *client = state.Find(context);
+        size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
+        bool alphanumeric =
+            state.CycleFrom(chineseIndex, parsed.BoolField("active"),
+                            parsed.StringField("engine"));
+        if (client != nullptr) {
+            client->chineseIndex = chineseIndex;
+        }
+        return SwitchReply(state, client, alphanumeric);
     }
     if (method == "deactivate") {
-        // Only the registered TIP tears its session down: a stale
-        // deactivate must not unhook a fresh activate, nor take from it
-        // the session, the queued ops and the window it still owns.
-        if (HwndFromWire(parsed.Uint32Field("callback")) ==
-            state.callbackHwnd) {
-            state.session.reset();
-            state.pendingRender.clear();
-            state.callbackHwnd = nullptr;
-            state.activePid = 0;
+        // Ends the context's session; with release the TIP is going away
+        // and the context is forgotten. The staged prefix rides the reply
+        // the way focusOut returns it: no doorbell reaches a context that
+        // is no longer active.
+        std::string json = R"({"ok":true,"staged":")";
+        if (Client *client = state.Find(context)) {
+            if (client->session) {
+                AppendJsonEscaped(json, client->session->Deactivate());
+            }
+            if (state.active == client) {
+                state.active = nullptr;
+                state.pendingRender.clear();
+            }
+            if (parsed.BoolField("release")) {
+                state.clients.erase(context);
+            }
         }
-        return R"({"ok":true})";
+        json += R"("})";
+        return json;
     }
     if (method == "keyEvent") {
-        if (!state.session) {
-            return R"({"handled":false,"render":[]})";
+        // A key from a context other than the active one must neither
+        // reach another context's session nor fall through to the
+        // application: the TIP re-activates and sends it again.
+        if (state.active == nullptr || state.active->context != context ||
+            !state.active->session) {
+            return R"({"handled":false,"inactive":true,"render":[]})";
         }
         const JsonValue *eventValue = parsed.Field("event");
         if (eventValue == nullptr || !eventValue->IsObject()) {
             return R"({"handled":false,"render":[]})";
         }
         EngineSession::KeyReply reply =
-            state.session->HandleKey(ParseWebKeyEvent(*eventValue));
+            state.active->session->HandleKey(ParseWebKeyEvent(*eventValue));
         // Undelivered mouse ops ride the next reply the TIP will apply;
         // an unhandled reply is discarded by the TIP, so those keep
         // waiting for the doorbell's pullRender instead.
@@ -291,17 +398,17 @@ std::string Dispatch(BackendState &state, const std::string &request) {
     }
     if (method == "focusOut") {
         std::string json = R"({"ok":true,"staged":")";
-        if (state.session) {
-            AppendJsonEscaped(json, state.session->FocusOut());
+        if (Client *client = state.Find(context);
+            client != nullptr && client->session) {
+            AppendJsonEscaped(json, client->session->FocusOut());
         }
         json += R"("})";
         return json;
     }
     if (method == "reload") {
-        state.session.reset();
+        state.active = nullptr;
+        state.clients.clear();
         state.pendingRender.clear();
-        state.callbackHwnd = nullptr;
-        state.activePid = 0;
         return R"({"ok":true})";
     }
     return R"({"ok":false,"error":"unknown-method"})";
@@ -333,20 +440,22 @@ int wmain() {
         [&state](DWORD pid) {
             // The active app went away (crash included): no doorbell can
             // reach it, and its window must not linger on screen.
-            if (pid == 0 || pid != state.activePid) {
+            if (pid == 0 || state.active == nullptr ||
+                state.active->pid != pid) {
                 return;
             }
-            state.activePid = 0;
-            state.callbackHwnd = nullptr;
+            if (state.active->session) {
+                state.active->session->Deactivate();
+            }
+            state.active = nullptr;
             state.pendingRender.clear();
-            state.window.Hide();
         });
     if (!server.Start()) {
         return 1;
     }
     MACISHTYPE_INFO() << "pipe server up, engines: "
-                      << state.EngineFor(false)->Id() << ' '
-                      << state.EngineFor(true)->Id();
+                      << state.EngineFor(false, 0)->Id() << ' '
+                      << state.EngineFor(true, 0)->Id();
 
     // The host runs until it is terminated: a Windows-subsystem process has
     // no console to stop it from, and nothing asks it to wind down.

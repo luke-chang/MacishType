@@ -205,9 +205,19 @@ private:
     // nullopt = backend unreachable; the key passes through.
     std::optional<KeyVerdict> QueryBackend(WPARAM wparam, LPARAM lparam);
     void EnsureSessionActive();
+    // The focus side of the session: a document gaining focus starts a
+    // session on the host, losing it ends the session (the context
+    // stays); TSF deactivation releases the context.
+    void FocusGained(ITfDocumentMgr *document);
+    void FocusLost();
+    void ReleaseContext();
+    // Holds a reference so the pointer cannot be reused by another
+    // document while it is the comparison key; returns whether it changed.
+    bool TrackFocusedDocument(ITfDocumentMgr *document);
     // Every backend call funnels through here: reachability feeds the
-    // mode badge, and a transparent reconnect voids whatever session the
-    // previous backend held, reply or no reply.
+    // mode badge, and a reconnect that lands on a different host instance
+    // voids the context and session the previous one held, reply or no
+    // reply.
     std::optional<std::string> CallBackend(const std::string &request);
 
     // -1 = the compartment is absent or was never written.
@@ -326,6 +336,14 @@ private:
 
     PipeClient _pipe;
     bool _sessionActive = false;
+    // The host's name for this thread's session, 0 until the first
+    // activate; survives focus changes and reconnects to the same host.
+    uint32_t _context = 0;
+    // The host instance _context was issued by.
+    uint32_t _hostInstance = 0;
+    // The document whose focus the session follows; hosts report the
+    // same one more than once per focus change (Edge: five times).
+    ITfDocumentMgr *_focusedDocument = nullptr;
     std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
 

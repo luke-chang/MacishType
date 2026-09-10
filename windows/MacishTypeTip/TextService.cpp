@@ -22,6 +22,11 @@ const char *ModeName(bool alphanumeric) {
     return alphanumeric ? "alphanumeric" : "chinese";
 }
 
+std::string ProcessTag() {
+    return "pid=" + std::to_string(GetCurrentProcessId()) +
+           " tid=" + std::to_string(GetCurrentThreadId());
+}
+
 // Wraps a lambda as an ITfEditSession; edits from key handlers run
 // synchronously (TF_ES_SYNC is legal there), pulled ops run
 // TF_ES_ASYNCDONTCARE with the body holding its data by value.
@@ -108,34 +113,51 @@ void UnadviseSinkOn(IUnknown *owner, DWORD *cookie) {
     *cookie = TF_INVALID_COOKIE;
 }
 
-std::string KeyEventRequest(const WebKeyEvent &event) {
+std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context) {
     std::string json;
     json.reserve(256);
-    json += R"({"method":"keyEvent","event":)";
+    json += R"({"method":"keyEvent","context":)";
+    json += std::to_string(context);
+    json += R"(,"event":)";
     AppendWebKeyEventJson(json, event);
     json += '}';
     return json;
 }
 
-std::string ToggleAlphanumericRequest(bool active, HWND callback) {
-    std::string json = R"({"method":"toggleAlphanumeric","active":)";
+std::string ToggleAlphanumericRequest(bool active, uint32_t context) {
+    std::string json = R"({"method":"toggleAlphanumeric","context":)";
+    json += std::to_string(context);
+    json += R"(,"active":)";
     json += active ? "true" : "false";
-    json += R"(,"callback":)";
-    json += std::to_string(HwndToWire(callback));
     json += '}';
     return json;
 }
 
 std::string CycleEngineRequest(bool active, const std::string &engineId,
-                               HWND callback) {
-    std::string json = R"({"method":"cycleEngine","active":)";
+                               uint32_t context) {
+    std::string json = R"({"method":"cycleEngine","context":)";
+    json += std::to_string(context);
+    json += R"(,"active":)";
     json += active ? "true" : "false";
     json += R"(,"engine":")";
     AppendJsonEscaped(json, engineId);
-    json += R"(","callback":)";
-    json += std::to_string(HwndToWire(callback));
+    json += R"("})";
+    return json;
+}
+
+std::string DeactivateRequest(uint32_t context, bool release = false) {
+    std::string json = R"({"method":"deactivate","context":)";
+    json += std::to_string(context);
+    if (release) {
+        json += R"(,"release":true)";
+    }
     json += '}';
     return json;
+}
+
+std::string FocusOutRequest(uint32_t context) {
+    return R"({"method":"focusOut","context":)" + std::to_string(context) +
+           '}';
 }
 
 // The last chinese-engine badge label this process has seen: a fresh
@@ -394,7 +416,8 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr *threadMgr,
 
 STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
                                      TfClientId clientId, DWORD flags) {
-    MACISHTYPE_INFO() << "ActivateEx flags=" << LogHex(flags);
+    MACISHTYPE_INFO() << "ActivateEx flags=" << LogHex(flags) << ' '
+                      << ProcessTag();
     _threadMgr = threadMgr;
     _threadMgr->AddRef();
     _clientId = clientId;
@@ -462,11 +485,19 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     } else {
         MACISHTYPE_INFO() << "langbar item mgr unavailable";
     }
+    // A document already focused at activation never reports itself
+    // through OnSetFocus (Win+Space back into this service is the
+    // everyday case), so ask for it.
+    ITfDocumentMgr *focus = nullptr;
+    if (SUCCEEDED(_threadMgr->GetFocus(&focus)) && focus != nullptr) {
+        FocusGained(focus);
+        focus->Release();
+    }
     return S_OK;
 }
 
 STDMETHODIMP TextService::Deactivate() {
-    MACISHTYPE_INFO() << "Deactivate";
+    MACISHTYPE_INFO() << "Deactivate " << ProcessTag();
     // Cut the window's path back in first: teardown must not re-enter
     // through a broadcast or a queued doorbell.
     if (_messageWindow != nullptr) {
@@ -499,11 +530,8 @@ STDMETHODIMP TextService::Deactivate() {
         }
         button->Release();
     }
-    if (_sessionActive) {
-        CallBackend(R"({"method":"deactivate","callback":)" +
-                   std::to_string(HwndToWire(_messageWindow)) + "}");
-        _sessionActive = false;
-    }
+    TrackFocusedDocument(nullptr);
+    ReleaseContext();
     if (_messageWindow != nullptr) {
         DestroyWindow(_messageWindow);
         _messageWindow = nullptr;
@@ -543,32 +571,91 @@ STDMETHODIMP TextService::OnUninitDocumentMgr(ITfDocumentMgr *) { return S_OK; }
 
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
                                      ITfDocumentMgr *previousFocus) {
-    (void)previousFocus;
+    MACISHTYPE_DEBUG() << "OnSetFocus focus=" << (focus != nullptr ? 1 : 0)
+                       << " previous=" << (previousFocus != nullptr ? 1 : 0)
+                       << ' ' << ProcessTag();
     // Presses answered under the old focus must not answer presses in the
     // new one, and their key-ups may never reach this thread.
     DiscardPressCaches();
-    // A document focus change invalidates the backend session; re-activate
-    // lazily on the next key (transient focus events are not trustworthy).
-    if (focus != nullptr) {
-        _sessionActive = false;
-        // Ops pulled for the old focus must not land in the new one, and
-        // the stale context must not receive mode ops either.
-        _pulledRender.clear();
-        TrackContext(nullptr);
-    }
     ResetChord();
+    if (focus != nullptr) {
+        FocusGained(focus);
+    } else {
+        FocusLost();
+    }
     return S_OK;
+}
+
+// A document gaining focus starts the session right away, as the
+// contract specifies activate(); the host serializes activates, so
+// another thread's late deactivate cannot take this one down. The
+// session is per thread: another document on the same thread keeps it.
+void TextService::FocusGained(ITfDocumentMgr *document) {
+    if (!TrackFocusedDocument(document)) {
+        return;
+    }
+    // Ops pulled for the old focus must not land in the new one, and the
+    // stale context must not receive mode ops either.
+    _pulledRender.clear();
+    TrackContext(nullptr);
+    EnsureSessionActive();
+}
+
+void TextService::FocusLost() {
+    TrackFocusedDocument(nullptr);
+    if (_sessionActive) {
+        // The composition is already gone: the app terminated it ahead of
+        // the focus change and focusOut took the staged prefix, so the
+        // reply's staged text has nowhere to go.
+        auto reply = CallBackend(R"({"method":"deactivate","context":)" +
+                                 std::to_string(_context) + "}");
+        JsonValue parsed;
+        if (reply && ParseJson(*reply, &parsed) &&
+            !parsed.StringField("staged").empty()) {
+            MACISHTYPE_DEBUG() << "deactivate returned staged text with "
+                                  "no composition to rewrite";
+        }
+    }
+    _sessionActive = false;
+}
+
+void TextService::ReleaseContext() {
+    if (_context != 0) {
+        CallBackend(DeactivateRequest(_context, true));
+    }
+    _context = 0;
+    _sessionActive = false;
+}
+
+bool TextService::TrackFocusedDocument(ITfDocumentMgr *document) {
+    if (_focusedDocument == document) {
+        return false;
+    }
+    if (_focusedDocument != nullptr) {
+        _focusedDocument->Release();
+    }
+    _focusedDocument = document;
+    if (_focusedDocument != nullptr) {
+        _focusedDocument->AddRef();
+    }
+    return true;
 }
 
 STDMETHODIMP TextService::OnSetThreadFocus() {
     MACISHTYPE_DEBUG() << "OnSetThreadFocus visible="
-                       << (_candidatesVisible ? 1 : 0);
+                       << (_candidatesVisible ? 1 : 0) << ' ' << ProcessTag();
+    // Trails the document focus by ~100 ms: a focused thread whose
+    // activate did not land (the backend was mid-restart) gets a second
+    // chance before the first key.
+    if (_focusedDocument != nullptr) {
+        EnsureSessionActive();
+    }
     return S_OK;
 }
 
 STDMETHODIMP TextService::OnKillThreadFocus() {
     MACISHTYPE_DEBUG() << "OnKillThreadFocus visible="
-                       << (_candidatesVisible ? 1 : 0);
+                       << (_candidatesVisible ? 1 : 0) << ' ' << ProcessTag();
     AbandonCandidates("focus");
     return S_OK;
 }
@@ -581,8 +668,12 @@ STDMETHODIMP TextService::OnPopContext(ITfContext *) { return S_OK; }
 std::optional<std::string>
 TextService::CallBackend(const std::string &request) {
     auto reply = _pipe.Call(request);
-    if (_pipe.ConsumeReconnected()) {
-        // The fresh backend holds no session no matter what it replied.
+    if (uint32_t instance = _pipe.HostInstance();
+        instance != _hostInstance) {
+        // A different host process: the context it issued is not ours,
+        // and it holds no session for us no matter what it replied.
+        _hostInstance = instance;
+        _context = 0;
         _sessionActive = false;
     }
     bool reachable = reply.has_value();
@@ -597,15 +688,27 @@ void TextService::EnsureSessionActive() {
     if (_sessionActive) {
         return;
     }
-    auto reply = CallBackend(R"({"method":"activate","pid":)" +
-                             std::to_string(GetCurrentProcessId()) +
-                             R"(,"callback":)" +
-                             std::to_string(HwndToWire(_messageWindow)) +
-                             R"(,"alphanumeric":)" +
-                             (_alphanumeric ? "true" : "false") + "}");
+    // The thread's engine choice rides along like its mode: the host
+    // mirrors it per context, so a host restart does not reset it.
+    std::string request = R"({"method":"activate","context":)" +
+                          std::to_string(_context) + R"(,"pid":)" +
+                          std::to_string(GetCurrentProcessId()) +
+                          R"(,"callback":)" +
+                          std::to_string(HwndToWire(_messageWindow)) +
+                          R"(,"alphanumeric":)" +
+                          (_alphanumeric ? "true" : "false") +
+                          R"(,"engine":")";
+    AppendJsonEscaped(request, _engineId);
+    request += R"("})";
+    auto reply = CallBackend(request);
     JsonValue parsed;
     _sessionActive =
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
+    if (_sessionActive) {
+        _context = parsed.Uint32Field("context", _context);
+    }
+    MACISHTYPE_DEBUG() << "activate sent ok=" << (_sessionActive ? 1 : 0)
+                       << " context=" << _context << ' ' << ProcessTag();
     if (_sessionActive) {
         SyncModeFromReply(parsed, "activate");
         UpdateModeButton();
@@ -668,15 +771,30 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
         return std::nullopt;
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
-    auto reply = CallBackend(KeyEventRequest(event));
+    auto reply = CallBackend(KeyEventRequest(event, _context));
+    KeyVerdict verdict;
+    verdict.wparam = wparam;
+    verdict.identity = KeyIdentity(lparam);
+    bool parsed = reply && ParseJson(*reply, &verdict.reply);
+    if (parsed && verdict.reply.BoolField("inactive")) {
+        // Another context is active on the host (a focus change this
+        // thread never saw): re-activate and send the same key once more,
+        // so it neither reaches that session nor falls through.
+        MACISHTYPE_DEBUG() << "key answered inactive, re-activating "
+                           << ProcessTag();
+        _sessionActive = false;
+        EnsureSessionActive();
+        reply = _sessionActive
+                    ? CallBackend(KeyEventRequest(event, _context))
+                    : std::nullopt;
+        verdict.reply = {};
+        parsed = reply && ParseJson(*reply, &verdict.reply);
+    }
     if (!reply) {
         _sessionActive = false;
         return std::nullopt;
     }
-    KeyVerdict verdict;
-    verdict.wparam = wparam;
-    verdict.identity = KeyIdentity(lparam);
-    if (!ParseJson(*reply, &verdict.reply) || !verdict.reply.IsObject()) {
+    if (!parsed || !verdict.reply.IsObject()) {
         MACISHTYPE_ERROR() << "bad key reply";
         return std::nullopt;
     }
@@ -910,15 +1028,14 @@ void TextService::UpdateModeButton() {
 }
 
 void TextService::RequestModeToggle(bool active, const char *source) {
-    ApplyModeReply(
-        CallBackend(ToggleAlphanumericRequest(active, _messageWindow)),
-        source);
+    ApplyModeReply(CallBackend(ToggleAlphanumericRequest(active, _context)),
+                   source);
 }
 
 void TextService::RequestEngineCycle(const char *source) {
-    ApplyModeReply(CallBackend(CycleEngineRequest(_alphanumeric, _engineId,
-                                                  _messageWindow)),
-                   source);
+    ApplyModeReply(
+        CallBackend(CycleEngineRequest(_alphanumeric, _engineId, _context)),
+        source);
 }
 
 void TextService::OnModeButtonClicked() {
@@ -1040,9 +1157,9 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
     SyncModeFromReply(parsed, source);
     _alphanumeric = parsed.BoolField("alphanumeric", _alphanumeric);
     if (!parsed.BoolField("rebuilt")) {
-        // The host does not know this caller: routine before the thread's
-        // first key, since activate runs from the key sink and the mode
-        // hotkey bypasses it. The echo is fine, the session is not.
+        // The host does not know this context (a host restart, or a
+        // thread that never activated). The echo is fine, the session is
+        // not: the next activate is issued a context.
         _sessionActive = false;
         MACISHTYPE_DEBUG() << "mode reply without rebuild (source="
                            << source << ")";
@@ -1064,6 +1181,11 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
     long desired = _alphanumeric ? 0 : 1;
     if (ReadOpenCloseValue() != desired) {
         WriteOpenCloseValue(desired);
+    }
+    // A focused thread does not wait for a key to get its session back;
+    // the activate carries the mode just adopted.
+    if (!_sessionActive && _focusedDocument != nullptr) {
+        EnsureSessionActive();
     }
     UpdateModeButton();
     MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
@@ -1801,7 +1923,7 @@ STDMETHODIMP TextService::OnEndEdit(ITfContext *context, TfEditCookie cookie,
 STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
                                                   ITfComposition *composition) {
     std::string staged;
-    if (auto reply = CallBackend(R"({"method":"focusOut"})")) {
+    if (auto reply = CallBackend(FocusOutRequest(_context))) {
         JsonValue parsed;
         if (ParseJson(*reply, &parsed)) {
             staged = parsed.StringField("staged");

@@ -9,33 +9,49 @@
 // PACKAGES client access, so AppContainer hosts reach it without being
 // able to add server instances.
 //
-// Requests:
+// Requests. The host keeps one session per context; only the context
+// that activated last drives the engine and the candidate window.
 //   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
-//     -> {"ok":true,"version":"0.2.0"}
-//   {"method":"activate","pid":123,"callback":123456,"alphanumeric":false}
-//     -> {"ok":true,"engine":"...","label":"...","alphanumeric":false}
-//     alphanumeric picks the direct-input engine for the session; label
-//     is the engine's badge text (one CJK glyph or up to two Latin
-//     letters), which the TIP draws as the mode icon. The
-//     mode itself lives per thread in the TIP, the host only obeys. pid
-//     identifies the focus owner: a disconnect from that process drops
-//     the registered callback.
-//   {"method":"deactivate","callback":123456} -> {"ok":true}
+//     -> {"ok":true,"version":"0.2.0","instance":987654}
+//     instance names the host process; a TIP that sees it change drops
+//     the context ids it holds (they belonged to the previous host).
+//   {"method":"activate","context":0,"pid":123,"callback":123456,
+//    "alphanumeric":false,"engine":"..."}
+//     -> {"ok":true,"context":7,"engine":"...","label":"...",
+//         "alphanumeric":false}
+//     context 0 (or one the host does not know) asks for a new one; the
+//     reply names the context the session runs under. An activate always
+//     starts the session afresh and makes it the active one, deactivating
+//     whichever context was active before. alphanumeric picks the
+//     direct-input engine for the session and engine names the thread's
+//     chinese engine (the host mirrors it per context, so both survive a
+//     host restart); label is the engine's badge text (one CJK glyph or
+//     up to two Latin letters), which the TIP draws as the mode icon. The
+//     mode itself lives per thread in the TIP, the host only obeys.
 //     callback is the TIP's doorbell hwnd as uint32 (window handles are
-//     32-bit significant); deactivate clears the host's copy only when
-//     it matches, so a stale deactivate cannot unhook a fresh activate.
-//   {"method":"toggleAlphanumeric","active":true,"callback":123456}
-//   {"method":"cycleEngine","active":false,"engine":"...","callback":123456}
+//     32-bit significant).
+//   {"method":"deactivate","context":7,"release":true}
+//     -> {"ok":true,"staged":"ab"}
+//     Ends the context's session: focus left, or with release the TIP is
+//     going away and the host forgets the context. staged is the prefix
+//     the TIP rewrites the composition to (as in focusOut); it rides the
+//     reply because no doorbell reaches a context that is not active.
+//   {"method":"toggleAlphanumeric","context":7,"active":true}
+//   {"method":"cycleEngine","context":7,"active":false,"engine":"..."}
 //     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...",
 //         "alphanumeric":true,"render":[...]}
 //     active is an absolute value (the toggle target / the cycler's
 //     current state), never a flip. The reply echoes the resulting state;
 //     render finalizes the previous session's composition (an end op,
-//     preceded by any queued mouse ops). Only the caller whose callback
-//     matches the registered one gets its session rebuilt; rebuilt=false
-//     tells the caller to re-activate instead of trusting the echo.
-//   {"method":"keyEvent","event":{...web KeyboardEvent fields...}}
+//     preceded by any queued mouse ops). rebuilt=false means the host
+//     does not know the context: the caller re-activates instead of
+//     trusting the echo.
+//   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
+//     A key from a context other than the active one answers
+//     {"handled":false,"inactive":true}: the TIP re-activates and sends
+//     the key again, so it neither reaches another context's session nor
+//     falls through to the application.
 //   {"method":"candidates","renderId":7,"visible":true,
 //    "anchor":{"left":..,"top":..,"right":..,"bottom":..},
 //    "composition":{"left":..,"right":..}} -> {"ok":true}
@@ -45,7 +61,7 @@
 //     TIP omits it when the host answered for it unreliably.
 //   {"method":"pullRender"}  -> {"ok":true,"render":[...]}
 //     Drains the ops the host queued for a doorbell (mouse selection).
-//   {"method":"focusOut"}    -> {"ok":true,"staged":"ab"}
+//   {"method":"focusOut","context":7} -> {"ok":true,"staged":"ab"}
 //   {"method":"reload"}      -> {"ok":true}
 //
 // Render ops, applied by the TIP in order. Every offset on the wire is in

@@ -39,6 +39,18 @@ public:
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
 
+    // Takes the window over and starts the engine's session. Hides
+    // whatever the previous owner left showing: its own deactivate, if
+    // it arrives after this, no longer hides (see Deactivate).
+    void Activate();
+    // Ends the engine's session and the composition; returns the staged
+    // prefix the TIP rewrites the composition to. Hides the window only
+    // while this session still owns it, so a deactivate that lands after
+    // another session took over cannot take down what that one shows.
+    // Idempotent.
+    std::string Deactivate();
+    InputEngine *Engine() const { return _engine; }
+
     struct KeyReply {
         bool handled = false;
         std::vector<RenderOp> render;
@@ -119,6 +131,7 @@ private:
     // Non-null while a RunInOps scope is on the stack.
     std::vector<RenderOp> *_ops = nullptr;
     int _applyDepth = 0;
+    bool _activated = false;
 };
 
 } // namespace MacishType::Windows

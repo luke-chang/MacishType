@@ -21,10 +21,7 @@ EngineSession::EngineSession(
     RenderSink sink, RenderIdSource nextRenderId)
     : _engine(engine), _window(window), _intl(intl), _dictionary(dictionary),
       _sink(std::move(sink)), _nextRenderId(std::move(nextRenderId)),
-      _state(engine->CreateState()) {
-    _window->SetDelegate(this);
-    _engine->Activate(*_state);
-}
+      _state(engine->CreateState()) {}
 
 EngineContext EngineSession::MakeContext() const {
     return {.markedText = _markedText,
@@ -51,11 +48,28 @@ CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
     return config;
 }
 
-EngineSession::~EngineSession() {
-    _engine->CompositionEnded(*_state);
-    _engine->Deactivate(*_state);
-    _window->SetDelegate(nullptr);
+EngineSession::~EngineSession() { Deactivate(); }
+
+void EngineSession::Activate() {
     _window->Hide();
+    _window->SetDelegate(this);
+    _engine->Activate(*_state);
+    _activated = true;
+}
+
+std::string EngineSession::Deactivate() {
+    std::string staged = std::move(_stagedText);
+    ClearCompositionState();
+    if (_window->Delegate() == this) {
+        _window->Hide();
+        _window->SetDelegate(nullptr);
+    }
+    if (_activated) {
+        _engine->CompositionEnded(*_state);
+        _engine->Deactivate(*_state);
+        _activated = false;
+    }
+    return staged;
 }
 
 void EngineSession::EmitRender(std::vector<RenderOp> ops) {
@@ -376,7 +390,9 @@ std::string EngineSession::FocusOut() {
     // composition to it); the composing rest drops.
     std::string staged = std::move(_stagedText);
     ClearCompositionState();
-    _window->Hide();
+    if (_window->Delegate() == this) {
+        _window->Hide();
+    }
     _engine->CompositionEnded(*_state);
     return staged;
 }
