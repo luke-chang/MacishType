@@ -433,6 +433,13 @@ int wmain() {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
                                "degrade to code points";
     }
+    // The default engine's follow-up table is parsed here, off every
+    // user-visible path; left to the first activate it stalls that
+    // thread's focus change (about 450 ms on the development VM).
+    if (InputEngine *engine = state.EngineFor(false, 0);
+        engine->AssociatedModeEnabled()) {
+        state.AssociatedDictionaryFor(engine->IntendedLanguage());
+    }
 
     PipeServer server(
         &loop,
