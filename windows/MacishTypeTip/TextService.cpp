@@ -1357,6 +1357,9 @@ void TextService::CommitText(ITfContext *context, TfEditCookie cookie,
                                           static_cast<LONG>(text.size()),
                                           &range);
             if (range != nullptr) {
+                // The insertion leaves the selection where it was, so the
+                // next commit from idle would land ahead of this one.
+                CollapseSelectionAt(context, cookie, range, std::nullopt);
                 range->Release();
             }
             insert->Release();
@@ -1962,6 +1965,13 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie ecWrite,
         std::wstring stagedWide = Widen(staged);
         range->SetText(ecWrite, 0, stagedWide.c_str(),
                        static_cast<LONG>(stagedWide.size()));
+        // Where the caret lands after SetText is the application's call;
+        // pin it past the staged text as CommitText does.
+        ITfContext *context = nullptr;
+        if (SUCCEEDED(range->GetContext(&context)) && context != nullptr) {
+            CollapseSelectionAt(context, ecWrite, range, std::nullopt);
+            context->Release();
+        }
         range->Release();
     }
     if (_composition != nullptr) {
