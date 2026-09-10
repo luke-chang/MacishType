@@ -234,29 +234,33 @@ private:
     bool ChordKeyUp(WPARAM wparam);
     void ResetChord();
     void FireChord(const char *phase);
-    // Settles a toggle/cycle reply: adopt the echoed state, drop the
-    // previous engine's per-press caches, queue the finalizing ops.
+    // Settles a cycle reply: adopt the echoed state, drop the previous
+    // engine's per-press caches, queue the finalizing ops.
     void ApplyModeReply(std::optional<std::string> reply,
                         const char *source);
     // The lightweight half shared with activate replies (key-path
     // stacks): adopt the engine echo only — no verdict clearing, no ops,
     // no edit sessions.
     void SyncModeFromReply(const JsonValue &reply, const char *source);
-    // The switch RPC round trip, one wrapper per method.
-    void RequestModeToggle(bool active, const char *source);
+    // Switches this thread's mode. Alphanumeric has no backend session:
+    // entering it ends the session (the reply carries the ops that
+    // finalize the composition), leaving it starts one.
+    void SwitchMode(bool alphanumeric, const char *source);
+    // The tail every mode change shares once the bit is set and the
+    // session's fate decided: queued ops land, the compartment and badge
+    // follow, a focused thread gets its session back.
+    void AdoptMode(const char *source);
     void RequestEngineCycle(const char *source);
     // A live composition with nothing queued means the switch reply that
     // should have ended it was lost; finalize locally.
     void BackfillEndOp();
-    // Direct input with nothing left to flush: the per-key RPC is
-    // skippable.
-    bool DirectInputIdle() const;
     // Per-press state that must not survive an engine or focus change.
     void DiscardPressCaches();
     // Drains via _currentContext, borrowing the focus context when no key
     // has passed through yet (without TrackContext: a non-key stack must
     // not move the layout sink).
     void ApplyPulledToBestContext();
+    void QueueRenderOps(const JsonValue &reply);
     void UpdateModeButton();
     // An unreachable backend is passthrough typing, which is what the
     // alphanumeric badge honestly describes.

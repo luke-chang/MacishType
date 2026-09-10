@@ -57,8 +57,7 @@ void EngineSession::Activate() {
     _activated = true;
 }
 
-std::string EngineSession::Deactivate() {
-    std::string staged = std::move(_stagedText);
+void EngineSession::Deactivate() {
     ClearCompositionState();
     if (_window->Delegate() == this) {
         _window->Hide();
@@ -69,7 +68,6 @@ std::string EngineSession::Deactivate() {
         _engine->Deactivate(*_state);
         _activated = false;
     }
-    return staged;
 }
 
 void EngineSession::EmitRender(std::vector<RenderOp> ops) {
@@ -217,6 +215,10 @@ void EngineSession::EndComposition(std::string insertion) {
 }
 
 void EngineSession::Terminate() {
+    if (!Composing() && !_isAssociating && !_window->HasCandidates() &&
+        !_window->HasMessage()) {
+        return;
+    }
     RunInOps([&] { EndComposition(std::move(_stagedText)); });
 }
 

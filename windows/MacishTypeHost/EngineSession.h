@@ -39,16 +39,14 @@ public:
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
 
-    // Takes the window over and starts the engine's session. Hides
-    // whatever the previous owner left showing: its own deactivate, if
-    // it arrives after this, no longer hides (see Deactivate).
+    // Takes the window over and starts the engine's session.
     void Activate();
-    // Ends the engine's session and the composition; returns the staged
-    // prefix the TIP rewrites the composition to. Hides the window only
+    // Ends the engine's session and clears the composition (Terminate
+    // first when its finalizing ops are wanted). Hides the window only
     // while this session still owns it, so a deactivate that lands after
     // another session took over cannot take down what that one shows.
     // Idempotent.
-    std::string Deactivate();
+    void Deactivate();
     InputEngine *Engine() const { return _engine; }
 
     struct KeyReply {
@@ -61,7 +59,9 @@ public:
     // the TIP rewrites to and resets the session.
     std::string FocusOut();
     // Finalizes through the render sink ahead of teardown: commits the
-    // staged prefix, or ends the composition when nothing is staged.
+    // staged prefix, or ends the composition when nothing is staged, and
+    // closes the window. A window shown with nothing composing closes
+    // the same way, so the TIP stops tracking it.
     void Terminate();
 
     // CandidateWindowDelegate

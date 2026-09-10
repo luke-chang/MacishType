@@ -22,7 +22,6 @@
 #include "../Common/ModulePath.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/Version.h"
-#include "AlphanumericEngine/AlphanumericEngine.h"
 #include "CandidateWindow.h"
 #include "EngineSession.h"
 #include "EventLoop.h"
@@ -63,11 +62,16 @@ std::string KeyReplyJson(const EngineSession::KeyReply &reply) {
     return json;
 }
 
-// One session per TIP context. The TIP names its context on every
-// request and the pipe serializes them onto the loop thread; only the
-// context that activated last drives the engine and the window, the rest
-// keep their state and wait. Alphanumeric is the TIP's per-thread mode and
-// rides every activate, so the host holds no mode state of its own.
+std::string RenderReplyJson(const std::vector<RenderOp> &render) {
+    std::string json = R"({"ok":true,"render":)";
+    AppendRenderOpsJson(json, render);
+    json += "}";
+    return json;
+}
+
+// One session per TIP context; the pipe serializes requests onto the
+// loop thread. Only the context that activated last drives the engine
+// and the window, the rest keep their state and wait.
 struct Client {
     uint32_t context = 0;
     HWND callbackHwnd = nullptr;
@@ -119,7 +123,6 @@ struct BackendState {
 
     EventLoop *loop;
     ExampleEngine engine;
-    AlphanumericEngine alphanumericEngine;
     std::vector<InputEngine *> chineseEngines{&engine};
     // Declared before the window: reverse destruction keeps the UI thread
     // alive to run the window's posted teardown.
@@ -172,10 +175,13 @@ struct BackendState {
         return issued;
     }
 
-    InputEngine *EngineFor(bool alphanumeric, size_t chineseIndex) {
-        return alphanumeric
-                   ? static_cast<InputEngine *>(&alphanumericEngine)
-                   : chineseEngines[chineseIndex];
+    std::optional<size_t> IndexOfEngine(const std::string &engineId) const {
+        for (size_t i = 0; i < chineseEngines.size(); ++i) {
+            if (chineseEngines[i]->Id() == engineId) {
+                return i;
+            }
+        }
+        return std::nullopt;
     }
 
     Client *Find(uint32_t context) {
@@ -248,13 +254,7 @@ struct BackendState {
         size_t count = chineseEngines.size();
         size_t position = count;
         if (!alphanumeric) {
-            position = chineseIndex;
-            for (size_t i = 0; i < count; ++i) {
-                if (chineseEngines[i]->Id() == engineId) {
-                    position = i;
-                    break;
-                }
-            }
+            position = IndexOfEngine(engineId).value_or(chineseIndex);
         }
         size_t next = (position + 1) % (count + 1);
         if (next < count) {
@@ -302,8 +302,23 @@ void ActivateClient(BackendState &state, Client &client) {
     client.session->Activate();
 }
 
-// Drops the client, deactivating it first if it is the active one.
-// Returns the iterator after it.
+// Ends the client's session and hands back the ops that finalize its
+// composition (a commit of the staged prefix, or an end), queued behind
+// whatever mouse ops were still waiting for it: no doorbell reaches a
+// context that is no longer active, so they ride the reply. Only the
+// active client has any; another client's composition is long gone.
+std::vector<RenderOp> EndClientSession(BackendState &state, Client &client) {
+    std::vector<RenderOp> render;
+    if (state.active == &client) {
+        client.session->Terminate();
+        render = std::exchange(state.pendingRender, {});
+        state.active = nullptr;
+    }
+    client.session->Deactivate();
+    return render;
+}
+
+// Returns the iterator after the erased client.
 std::map<uint32_t, Client>::iterator
 ForgetClient(BackendState &state, std::map<uint32_t, Client>::iterator it) {
     Client &client = it->second;
@@ -371,44 +386,42 @@ void Touch(Client &client, uint64_t connection) {
     client.lastUsed = GetTickCount64();
 }
 
-void AppendEngineStateJson(std::string &json, InputEngine *engine,
-                           bool alphanumeric) {
+void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
     json += R"("engine":")";
     AppendJsonEscaped(json, engine->Id());
     json += R"(","label":")";
     AppendJsonEscaped(json, engine->Label());
-    json += R"(","alphanumeric":)";
-    json += alphanumeric ? "true" : "false";
+    json += '"';
 }
 
-// The reply echoes the resulting state and carries the ops that finalize
-// the previous session's composition. rebuilt says whether the host knew
-// the context and rebuilt its session on the new engine — a caller it
-// does not know must re-activate rather than trust the echo; the switch
-// itself has already been applied by the caller.
+// rebuilt says whether the host knew the context and acted on its
+// session; the switch itself has already been applied by the caller.
 std::string SwitchReply(BackendState &state, Client *client,
                         bool alphanumeric) {
-    size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
-    InputEngine *engine = state.EngineFor(alphanumeric, chineseIndex);
     std::vector<RenderOp> render;
     bool rebuilt = client != nullptr && client->session != nullptr;
-    if (rebuilt) {
-        bool wasActive = state.active == client;
-        if (wasActive) {
-            // Termination lands behind any queued mouse ops, so a pending
-            // click commit is not lost.
-            client->session->Terminate();
-            render = std::exchange(state.pendingRender, {});
-        }
-        BuildSession(state, *client, engine);
-        if (wasActive) {
-            client->session->Activate();
-        }
-    }
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
-    json += ',';
-    AppendEngineStateJson(json, engine, alphanumeric);
+    if (alphanumeric) {
+        if (rebuilt) {
+            render = EndClientSession(state, *client);
+        }
+        json += R"(,"alphanumeric":true)";
+    } else {
+        size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
+        InputEngine *engine = state.chineseEngines[chineseIndex];
+        if (rebuilt) {
+            bool wasActive = state.active == client;
+            render = EndClientSession(state, *client);
+            BuildSession(state, *client, engine);
+            if (wasActive) {
+                ActivateClient(state, *client);
+            }
+        }
+        json += ',';
+        AppendEngineStateJson(json, engine);
+        json += R"(,"alphanumeric":false)";
+    }
     json += R"(,"render":)";
     AppendRenderOpsJson(json, render);
     json += "}";
@@ -458,36 +471,20 @@ std::string Dispatch(BackendState &state, const std::string &request,
         }
         client->callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
         // The TIP carries its thread's engine choice as it does the mode;
-        // the client's index is the resolved mirror. An id the rotation
-        // does not know (the alphanumeric echo included) leaves it alone.
-        if (const std::string &engineId = parsed.StringField("engine");
-            !engineId.empty()) {
-            for (size_t i = 0; i < state.chineseEngines.size(); ++i) {
-                if (state.chineseEngines[i]->Id() == engineId) {
-                    client->chineseIndex = i;
-                    break;
-                }
-            }
+        // the client's index is the resolved mirror.
+        if (auto index = state.IndexOfEngine(parsed.StringField("engine"))) {
+            client->chineseIndex = *index;
         }
-        bool alphanumeric = parsed.BoolField("alphanumeric");
-        InputEngine *engine =
-            state.EngineFor(alphanumeric, client->chineseIndex);
+        InputEngine *engine = state.chineseEngines[client->chineseIndex];
         if (!client->session || client->session->Engine() != engine) {
             BuildSession(state, *client, engine);
         }
         ActivateClient(state, *client);
         std::string json = R"({"ok":true,"context":)" +
                            std::to_string(client->context) + ',';
-        AppendEngineStateJson(json, engine, alphanumeric);
+        AppendEngineStateJson(json, engine);
         json += "}";
         return json;
-    }
-    if (method == "toggleAlphanumeric") {
-        Client *client = state.Find(context);
-        if (client != nullptr) {
-            Touch(*client, connection);
-        }
-        return SwitchReply(state, client, parsed.BoolField("active"));
     }
     if (method == "cycleEngine") {
         // The request carries the caller's current position; correct ours
@@ -501,28 +498,16 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return SwitchReply(state, client, alphanumeric);
     }
     if (method == "deactivate") {
-        // Ends the context's session; with release the TIP is going away
-        // and the context is forgotten. The staged prefix rides the reply
-        // the way focusOut returns it: no doorbell reaches a context that
-        // is no longer active.
-        std::string json = R"({"ok":true,"staged":")";
-        if (auto found = state.clients.find(context);
-            found != state.clients.end()) {
-            Client &client = found->second;
-            Touch(client, connection);
-            if (client.session) {
-                AppendJsonEscaped(json, client.session->Deactivate());
-            }
-            if (state.active == &client) {
-                state.active = nullptr;
-                state.pendingRender.clear();
+        std::vector<RenderOp> render;
+        if (client != nullptr) {
+            if (client->session) {
+                render = EndClientSession(state, *client);
             }
             if (parsed.BoolField("release")) {
-                ForgetClient(state, found);
+                ForgetClient(state, state.clients.find(context));
             }
         }
-        json += R"("})";
-        return json;
+        return RenderReplyJson(render);
     }
     if (method == "keyEvent") {
         if (client == nullptr || client != state.active || !client->session) {
@@ -557,10 +542,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return R"({"ok":true})";
     }
     if (method == "pullRender") {
-        std::string json = R"({"ok":true,"render":)";
-        AppendRenderOpsJson(json, state.pendingRender);
+        std::string json = RenderReplyJson(state.pendingRender);
         state.pendingRender.clear();
-        json += "}";
         return json;
     }
     if (method == "focusOut") {
@@ -597,14 +580,6 @@ int wmain() {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
                                "degrade to code points";
     }
-    // The default engine's follow-up table is parsed here, off every
-    // user-visible path; left to the first activate it stalls that
-    // thread's focus change (about 450 ms on the development VM).
-    if (InputEngine *engine = state.EngineFor(false, 0);
-        engine->AssociatedModeEnabled()) {
-        state.AssociatedDictionaryFor(engine->IntendedLanguage());
-    }
-
     PipeServer server(
         &loop,
         [&](const std::string &request, uint64_t connection) {
@@ -632,10 +607,22 @@ int wmain() {
     if (!server.Start()) {
         return 1;
     }
-    MACISHTYPE_INFO() << "pipe server up, engines: "
-                      << state.EngineFor(false, 0)->Id() << ' '
-                      << state.EngineFor(true, 0)->Id();
+    std::string engineIds;
+    for (InputEngine *engine : state.chineseEngines) {
+        engineIds += engineIds.empty() ? "" : " ";
+        engineIds += engine->Id();
+    }
+    MACISHTYPE_INFO() << "pipe server up, engines: " << engineIds;
 
+    // The follow-up tables are parsed here, off every user-visible path;
+    // left to the first activate they stall that thread's focus change.
+    // The pipe is already listening, so a TIP that just spawned this host
+    // finds it in time and only its handshake waits for the parse.
+    for (InputEngine *engine : state.chineseEngines) {
+        if (engine->AssociatedModeEnabled()) {
+            state.AssociatedDictionaryFor(engine->IntendedLanguage());
+        }
+    }
     // The host runs until it is terminated: a Windows-subsystem process has
     // no console to stop it from, and nothing asks it to wind down.
     for (;;) {

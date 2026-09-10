@@ -113,6 +113,20 @@ void UnadviseSinkOn(IUnknown *owner, DWORD *cookie) {
     *cookie = TF_INVALID_COOKIE;
 }
 
+std::string ActivateRequest(uint32_t context, HWND callback,
+                            const std::string &engineId) {
+    std::string json = R"({"method":"activate","context":)";
+    json += std::to_string(context);
+    json += R"(,"pid":)";
+    json += std::to_string(GetCurrentProcessId());
+    json += R"(,"callback":)";
+    json += std::to_string(HwndToWire(callback));
+    json += R"(,"engine":")";
+    AppendJsonEscaped(json, engineId);
+    json += R"("})";
+    return json;
+}
+
 std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context) {
     std::string json;
     json.reserve(256);
@@ -120,15 +134,6 @@ std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context) {
     json += std::to_string(context);
     json += R"(,"event":)";
     AppendWebKeyEventJson(json, event);
-    json += '}';
-    return json;
-}
-
-std::string ToggleAlphanumericRequest(bool active, uint32_t context) {
-    std::string json = R"({"method":"toggleAlphanumeric","context":)";
-    json += std::to_string(context);
-    json += R"(,"active":)";
-    json += active ? "true" : "false";
     json += '}';
     return json;
 }
@@ -606,14 +611,16 @@ void TextService::FocusLost() {
     if (_sessionActive) {
         // The composition is already gone: the app terminated it ahead of
         // the focus change and focusOut took the staged prefix, so the
-        // reply's staged text has nowhere to go.
-        auto reply = CallBackend(R"({"method":"deactivate","context":)" +
-                                 std::to_string(_context) + "}");
+        // reply's ops have nowhere to land. The context still tracked is
+        // the one that just lost focus; they must not be applied there.
+        auto reply = CallBackend(DeactivateRequest(_context));
         JsonValue parsed;
-        if (reply && ParseJson(*reply, &parsed) &&
-            !parsed.StringField("staged").empty()) {
-            MACISHTYPE_DEBUG() << "deactivate returned staged text with "
-                                  "no composition to rewrite";
+        if (reply && ParseJson(*reply, &parsed)) {
+            const JsonValue *render = parsed.Field("render");
+            if (render != nullptr && !render->items.empty()) {
+                MACISHTYPE_DEBUG() << "deactivate on focus loss returned "
+                                      "ops with nowhere to apply them";
+            }
         }
     }
     _sessionActive = false;
@@ -685,22 +692,14 @@ TextService::CallBackend(const std::string &request) {
 }
 
 void TextService::EnsureSessionActive() {
-    if (_sessionActive) {
+    // Alphanumeric has no session to start.
+    if (_sessionActive || _alphanumeric) {
         return;
     }
-    // The thread's engine choice rides along like its mode: the host
-    // mirrors it per context, so a host restart does not reset it.
-    std::string request = R"({"method":"activate","context":)" +
-                          std::to_string(_context) + R"(,"pid":)" +
-                          std::to_string(GetCurrentProcessId()) +
-                          R"(,"callback":)" +
-                          std::to_string(HwndToWire(_messageWindow)) +
-                          R"(,"alphanumeric":)" +
-                          (_alphanumeric ? "true" : "false") +
-                          R"(,"engine":")";
-    AppendJsonEscaped(request, _engineId);
-    request += R"("})";
-    auto reply = CallBackend(request);
+    // The thread's engine choice rides along: the host mirrors it per
+    // context, so a host restart does not reset it.
+    auto reply =
+        CallBackend(ActivateRequest(_context, _messageWindow, _engineId));
     JsonValue parsed;
     _sessionActive =
         reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
@@ -725,12 +724,8 @@ void TextService::SyncModeFromReply(const JsonValue &reply,
         MACISHTYPE_DEBUG() << "engine -> " << engine << " (source="
                            << source << ")";
     }
-    // Only a chinese engine's echo names the badge: a background thread
-    // can flip to chinese with no RPC to fetch the label back, so the
-    // alphanumeric echo must not overwrite it.
     const std::string &label = reply.StringField("label");
-    if (!label.empty() &&
-        !reply.BoolField("alphanumeric", _alphanumeric)) {
+    if (!label.empty()) {
         _engineLabel = Widen(label);
         StoreChineseLabel(_engineLabel);
     }
@@ -820,16 +815,16 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     }
     EnsureSessionActive();
     BackfillEndOp();
-    if (DirectInputIdle()) {
-        // Direct input: no per-key RPC.
+    if (_alphanumeric) {
+        // Direct input never reaches the backend. Whatever is left to
+        // flush (a switch's end op, mouse ops) goes through the async
+        // apply -- the test phase must not write the document -- and the
+        // key itself passes untouched.
+        if (!_pulledRender.empty()) {
+            RequestApplyPulled(context);
+        }
         *eaten = FALSE;
         return S_OK;
-    }
-    if (_sessionActive && _alphanumeric) {
-        // The test phase must not write the document: nudge the async
-        // apply and let this key take the ordinary route (the engine
-        // declines it, so the key still passes).
-        RequestApplyPulled(context);
     }
     // An initial press may be tested more than once and the engine must
     // see it only once, so an already-answered press reuses its verdict.
@@ -876,7 +871,6 @@ STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
 
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                                     LPARAM lparam, BOOL *eaten) {
-    TrackContext(context);
     ChordKeyDown(wparam);
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
@@ -900,10 +894,15 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
             RequestApplyPulled(context);
         }
     }
-    if (DirectInputIdle()) {
+    if (_alphanumeric) {
+        // Direct input: the drain above already landed anything queued,
+        // and no sink follows a context that only sees passthrough keys.
         *eaten = FALSE;
         return S_OK;
     }
+    // Pulled ops and layout tracking follow the context of the last key
+    // the engine saw.
+    TrackContext(context);
     std::optional<KeyVerdict> verdict;
     if (KeyVerdict *pending = FindVerdict(wparam, lparam)) {
         verdict = std::move(*pending);
@@ -980,21 +979,26 @@ bool TextService::ChordKeyUp(WPARAM wparam) {
 void TextService::ResetChord() { _chordArmed = false; }
 
 void TextService::BackfillEndOp() {
-    if (_sessionActive && _alphanumeric && _composition != nullptr &&
-        _pulledRender.empty()) {
+    if (_alphanumeric && _composition != nullptr && _pulledRender.empty()) {
         MACISHTYPE_DEBUG() << "local end op synthesized";
         _pulledRender.push_back({RenderOp::Kind::End});
     }
 }
 
-bool TextService::DirectInputIdle() const {
-    return _sessionActive && _alphanumeric && _composition == nullptr &&
-           _pulledRender.empty();
-}
-
 void TextService::DiscardPressCaches() {
     _pendingVerdicts.clear();
     StopCandidateTracking();
+}
+
+void TextService::QueueRenderOps(const JsonValue &reply) {
+    const JsonValue *render = reply.Field("render");
+    if (render == nullptr) {
+        return;
+    }
+    std::vector<RenderOp> ops = ParseRenderOps(*render);
+    _pulledRender.insert(_pulledRender.end(),
+                         std::make_move_iterator(ops.begin()),
+                         std::make_move_iterator(ops.end()));
 }
 
 void TextService::ApplyPulledToBestContext() {
@@ -1027,9 +1031,51 @@ void TextService::UpdateModeButton() {
                          DisplayedLabel());
 }
 
-void TextService::RequestModeToggle(bool active, const char *source) {
-    ApplyModeReply(CallBackend(ToggleAlphanumericRequest(active, _context)),
-                   source);
+void TextService::SwitchMode(bool alphanumeric, const char *source) {
+    _alphanumeric = alphanumeric;
+    if (alphanumeric && _sessionActive) {
+        // An unreachable host leaves the composition to BackfillEndOp on
+        // the next key.
+        auto reply = CallBackend(DeactivateRequest(_context));
+        _sessionActive = false;
+        JsonValue parsed;
+        if (reply && ParseJson(*reply, &parsed)) {
+            QueueRenderOps(parsed);
+        }
+    }
+    AdoptMode(source);
+}
+
+void TextService::AdoptMode(const char *source) {
+    // The previous mode's per-press caches must not answer for the new
+    // one, and the window visibility flag is stale (the host hides the
+    // window when the session ends, with no renderId handshake).
+    DiscardPressCaches();
+    if (!_pulledRender.empty()) {
+        ApplyPulledToBestContext();
+    }
+    if (_alphanumeric) {
+        // Direct input has no use for the context's layout and edit
+        // sinks; the ops just queued hold their own reference to the
+        // context they apply to.
+        TrackContext(nullptr);
+    } else {
+        // The badge needs a label before the first backend contact; a
+        // thread without a focused document does not activate here.
+        if (_engineLabel.empty()) {
+            _engineLabel = LoadChineseLabel();
+        }
+        if (_focusedDocument != nullptr) {
+            EnsureSessionActive();
+        }
+    }
+    long desired = _alphanumeric ? 0 : 1;
+    if (ReadOpenCloseValue() != desired) {
+        WriteOpenCloseValue(desired);
+    }
+    UpdateModeButton();
+    MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
+                       << " (source=" << source << ")";
 }
 
 void TextService::RequestEngineCycle(const char *source) {
@@ -1039,7 +1085,7 @@ void TextService::RequestEngineCycle(const char *source) {
 }
 
 void TextService::OnModeButtonClicked() {
-    RequestModeToggle(!_alphanumeric, "click");
+    SwitchMode(!_alphanumeric, "click");
 }
 
 void TextService::OnThemeChanged() {
@@ -1125,12 +1171,16 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     }
     MACISHTYPE_DEBUG() << "openclose value=" << value << " threadFocus="
                        << (threadFocus != FALSE ? 1 : 0);
-    _alphanumeric = alphanumeric;
     if (threadFocus) {
-        RequestModeToggle(_alphanumeric, "compartment");
+        SwitchMode(alphanumeric, "compartment");
     } else {
-        // A background thread only keeps its own state current; the next
-        // activate realigns the session.
+        // A background thread has no session to end or start (losing
+        // focus ended it); it only keeps its own state current, and the
+        // next focus gain acts on it.
+        _alphanumeric = alphanumeric;
+        if (alphanumeric) {
+            TrackContext(nullptr);
+        }
         MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
                            << " (source=compartment, background)";
         UpdateModeButton();
@@ -1156,7 +1206,11 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
     }
     SyncModeFromReply(parsed, source);
     _alphanumeric = parsed.BoolField("alphanumeric", _alphanumeric);
-    if (!parsed.BoolField("rebuilt")) {
+    if (_alphanumeric) {
+        // The rotation's alphanumeric stop: the host ended the session,
+        // and the reply carries the ops that finalize the composition.
+        _sessionActive = false;
+    } else if (!parsed.BoolField("rebuilt")) {
         // The host does not know this context (a host restart, or a
         // thread that never activated). The echo is fine, the session is
         // not: the next activate is issued a context.
@@ -1164,32 +1218,8 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
         MACISHTYPE_DEBUG() << "mode reply without rebuild (source="
                            << source << ")";
     }
-    // The previous engine's per-press caches must not answer for the new
-    // one, and the window visibility flag is stale (the host hid the
-    // window in the session rebuild, with no renderId handshake).
-    DiscardPressCaches();
-    if (const JsonValue *render = parsed.Field("render");
-        render != nullptr) {
-        std::vector<RenderOp> ops = ParseRenderOps(*render);
-        _pulledRender.insert(_pulledRender.end(),
-                             std::make_move_iterator(ops.begin()),
-                             std::make_move_iterator(ops.end()));
-    }
-    if (!_pulledRender.empty()) {
-        ApplyPulledToBestContext();
-    }
-    long desired = _alphanumeric ? 0 : 1;
-    if (ReadOpenCloseValue() != desired) {
-        WriteOpenCloseValue(desired);
-    }
-    // A focused thread does not wait for a key to get its session back;
-    // the activate carries the mode just adopted.
-    if (!_sessionActive && _focusedDocument != nullptr) {
-        EnsureSessionActive();
-    }
-    UpdateModeButton();
-    MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
-                       << " (source=" << source << ")";
+    QueueRenderOps(parsed);
+    AdoptMode(source);
 }
 
 // Render application -------------------------------------------------------------
@@ -1462,14 +1492,7 @@ void TextService::OnRenderPending() {
     if (!reply || !ParseJson(*reply, &parsed)) {
         return;
     }
-    const JsonValue *render = parsed.Field("render");
-    if (render == nullptr) {
-        return;
-    }
-    std::vector<RenderOp> ops = ParseRenderOps(*render);
-    for (RenderOp &op : ops) {
-        _pulledRender.push_back(std::move(op));
-    }
+    QueueRenderOps(parsed);
     if (_pulledRender.empty() || _currentContext == nullptr) {
         return;
     }

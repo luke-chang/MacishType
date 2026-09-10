@@ -16,34 +16,37 @@
 //     instance names the host process; a TIP that sees it change drops
 //     the context ids it holds (they belonged to the previous host).
 //   {"method":"activate","context":0,"pid":123,"callback":123456,
-//    "alphanumeric":false,"engine":"..."}
-//     -> {"ok":true,"context":7,"engine":"...","label":"...",
-//         "alphanumeric":false}
-//     context 0 (or one the host does not know) asks for a new one; the
-//     reply names the context the session runs under. An activate always
-//     starts the session afresh and makes it the active one, deactivating
-//     whichever context was active before. alphanumeric picks the
-//     direct-input engine for the session and engine names the thread's
-//     chinese engine (the host mirrors it per context, so both survive a
-//     host restart); label is the engine's badge text (one CJK glyph or
-//     up to two Latin letters), which the TIP draws as the mode icon. The
-//     mode itself lives per thread in the TIP, the host only obeys.
-//     callback is the TIP's doorbell hwnd as uint32 (window handles are
-//     32-bit significant).
+//    "engine":"..."}
+//     -> {"ok":true,"context":7,"engine":"...","label":"..."}
+//     Sent only in chinese mode: alphanumeric is the TIP's own per-thread
+//     mode with no session behind it, so a thread typing English never
+//     reaches the host. context 0 (or one the host does not know) asks
+//     for a new one; the reply names the context the session runs under.
+//     An activate always starts the session afresh and makes it the
+//     active one, deactivating whichever context was active before.
+//     engine names the thread's chinese engine (the host mirrors it per
+//     context, so it survives a host restart); label is the engine's
+//     badge text (one CJK glyph or up to two Latin letters), which the
+//     TIP draws as the mode icon. callback is the TIP's doorbell hwnd as
+//     uint32 (window handles are 32-bit significant).
 //   {"method":"deactivate","context":7,"release":true}
-//     -> {"ok":true,"staged":"ab"}
-//     Ends the context's session: focus left, or with release the TIP is
-//     going away and the host forgets the context. staged is the prefix
-//     the TIP rewrites the composition to (as in focusOut); it rides the
-//     reply because no doorbell reaches a context that is not active.
-//   {"method":"toggleAlphanumeric","context":7,"active":true}
+//     -> {"ok":true,"render":[...]}
+//     Ends the context's session: focus left, the thread switched to
+//     alphanumeric, or with release the TIP is going away and the host
+//     forgets the context. render finalizes the composition (a commit of
+//     the staged prefix or an end op, behind any mouse ops still queued);
+//     it rides the reply because no doorbell reaches a context that is no
+//     longer active. Empty once focusOut has already taken the
+//     composition.
 //   {"method":"cycleEngine","context":7,"active":false,"engine":"..."}
 //     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...",
-//         "alphanumeric":true,"render":[...]}
-//     active is an absolute value (the toggle target / the cycler's
-//     current state), never a flip. The reply echoes the resulting state;
-//     render finalizes the previous session's composition (an end op,
-//     preceded by any queued mouse ops). rebuilt=false means the host
+//         "alphanumeric":false,"render":[...]}
+//     active is the cycler's current state (alphanumeric or not) and
+//     engine its current engine, never a flip. The reply echoes the
+//     resulting state and render finalizes the previous session's
+//     composition. alphanumeric=true is the rotation's alphanumeric stop:
+//     the host ended the session, the reply names no engine, and the TIP
+//     is on its own until its next activate. rebuilt=false means the host
 //     does not know the context: the caller re-activates instead of
 //     trusting the echo.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
