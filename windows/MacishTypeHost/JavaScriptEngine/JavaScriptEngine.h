@@ -1,0 +1,85 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <quickjs.h>
+
+#include "MacishType/EngineHost.h"
+#include "MacishType/Intl.h"
+
+#include "../InputEngine.h"
+#include "EngineDiscovery.h"
+
+namespace MacishType::Windows {
+
+class JsEngineState;
+
+// The manifest was read at discovery, so identity and configuration never
+// wait for the runtime; that loads on the engine's first session.
+class JavaScriptEngine : public InputEngine {
+public:
+    JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
+                     MacishType::IntlCache *intl,
+                     std::vector<std::string> languages);
+    ~JavaScriptEngine() override;
+    JavaScriptEngine(const JavaScriptEngine &) = delete;
+    JavaScriptEngine &operator=(const JavaScriptEngine &) = delete;
+
+    std::string Id() const override;
+    std::string Label() const override;
+    std::string IntendedLanguage() const override;
+    bool AssociatedModeEnabled() const override;
+    CandidateWindowConfiguration WindowConfiguration() const override;
+
+    std::unique_ptr<EngineState> CreateState() override;
+    bool HasInstance(const EngineState &state) const override;
+    void Activate(EngineState &state) override;
+    void Deactivate(EngineState &state) override;
+    void CompositionEnded(EngineState &state) override;
+
+    EngineHandleResult HandleKey(const EngineContext &context,
+                                 EngineState &state, const WebKeyEvent &event,
+                                 const CandidateWindowState &window) override;
+    EngineHandleResult
+    HandleAssociatedKey(const EngineContext &context, EngineState &state,
+                        const WebKeyEvent &event,
+                        const CandidateWindowState &window) override;
+    EngineHandleResult
+    CandidateConfirmed(const EngineContext &context, EngineState &state,
+                       const Candidate *candidate, int absoluteIndex,
+                       const CandidateWindowState &window) override;
+    EngineHandleResult
+    CandidateSelectionChanged(const EngineContext &context, EngineState &state,
+                              const Candidate &candidate, int absoluteIndex,
+                              const CandidateWindowState &window) override;
+
+private:
+    bool EnsureLoaded();
+    JsEngineState *Instance(EngineState &state) const;
+    void ReportUnavailable();
+    // `argument` is consumed.
+    EngineHandleResult InvokeHook(const char *hook, JsEngineState &instance,
+                                  JSValue argument);
+    // The contract event for a key or candidate hook; either may be null.
+    JSValue MakeEvent(const EngineContext &context, const WebKeyEvent *key,
+                      const Candidate *candidate, int absoluteIndex,
+                      const CandidateWindowState &window);
+    // Lifecycle hooks return nothing to the session, so their mutators
+    // have nowhere to go.
+    void RunLifecycleHook(const char *hook, JsEngineState &instance);
+
+    JsEngineInfo _info;
+    std::string _id;
+    MacishType::IntlCache *_intl;
+    std::vector<std::string> _languages;
+    MacishType::HostEventLoop *_hostLoop;
+    bool _associatedAvailable;
+    bool _associatedEnabled;
+    std::unique_ptr<MacishType::JsEngineHost> _host;
+    bool _loadFailed = false;
+    bool _reportedUnavailable = false;
+};
+
+} // namespace MacishType::Windows

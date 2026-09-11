@@ -32,6 +32,8 @@
 
 namespace {
 
+using MacishType::NavigationIntent;
+using MacishType::WebKeyEvent;
 using MacishType::Windows::Candidate;
 using MacishType::Windows::CandidateWindow;
 using MacishType::Windows::CandidateWindowConfiguration;
@@ -40,11 +42,12 @@ using MacishType::Windows::CompositionExtent;
 using MacishType::Windows::EventLoop;
 using MacishType::Windows::HasAnyModifier;
 using MacishType::Windows::Narrow;
+using MacishType::Windows::NavigationDirectionFor;
+using MacishType::Windows::NavigationIntentFor;
 using MacishType::Windows::ResolveTheme;
 using MacishType::Windows::ThemeColors;
 using MacishType::Windows::ThemeMode;
 using MacishType::Windows::UIThread;
-using MacishType::Windows::WebKeyEvent;
 using MacishType::Windows::Widen;
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypePreview";
@@ -268,8 +271,12 @@ void ForwardKey(const WebKeyEvent &event) {
         const CandidateWindowConfiguration &config = window->Configuration();
         bool modified = HasAnyModifier(event);
         if (config.handleNavigationKeys) {
-            if (auto direction = config.NavigationFor(event)) {
-                window->HandleNavigation(*direction, true);
+            if (std::optional<NavigationIntent> intent =
+                    NavigationIntentFor(event)) {
+                if (auto direction = NavigationDirectionFor(
+                        std::string(intent->direction))) {
+                    window->HandleNavigation(*direction, intent->wrapping);
+                }
                 return;
             }
             if (!modified &&

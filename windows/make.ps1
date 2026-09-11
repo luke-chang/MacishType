@@ -206,23 +206,33 @@ function Update-InstalledBinaries {
         Write-Host "$name updated ($binDir)"
         $updated += $name
     }
-    # No rename trick for the tables: they are read once and closed, never
-    # image-mapped like the binaries above.
-    $tablesDir = Join-Path $binDir "tables"
-    foreach ($name in @("AssociatedDictionary.zh-Hant.txt")) {
-        $source = Join-Path $windowsRoot "..\tables\$name"
-        # Builds prepare the tables, so a missing one is not a first run.
+    # No rename trick for the runtime scripts and tables: they are read once
+    # and closed, never image-mapped like the binaries above.
+    $resources = @(
+        @{ Name = "globals.js";  From = (Join-Path $windowsRoot "..\shared\js"); To = (Join-Path $binDir "js") },
+        @{ Name = "hostglue.js"; From = (Join-Path $windowsRoot "..\jshost\js"); To = (Join-Path $binDir "js") }
+    )
+    foreach ($name in @("AssociatedDictionary.zh-Hant.txt",
+                        "SymbolNames.zh-Hant.txt",
+                        "WordFrequency.zh-Hant.txt")) {
+        $resources += @{ Name = $name; From = (Join-Path $windowsRoot "..\tables"); To = (Join-Path $binDir "tables"); Prepared = $true }
+    }
+    foreach ($item in $resources) {
+        $name = $item.Name
+        $source = Join-Path $item.From $name
         if (-not (Test-Path $source)) {
-            throw "$name is missing; run '$usage prepare'"
+            # Builds prepare the tables, so a missing one is not a first run.
+            if ($item.Prepared) { throw "$name is missing; run '$usage prepare'" }
+            throw "$name is missing from $($item.From)"
         }
-        $installed = Join-Path $tablesDir $name
+        $installed = Join-Path $item.To $name
         if (Test-SameFile $installed $source) {
             Write-Host "$name is unchanged"
             continue
         }
-        New-Item -ItemType Directory -Force $tablesDir | Out-Null
-        Copy-Item $source $tablesDir -Force
-        Write-Host "$name updated ($tablesDir)"
+        New-Item -ItemType Directory -Force $item.To | Out-Null
+        Copy-Item $source $item.To -Force
+        Write-Host "$name updated ($($item.To))"
     }
     return $updated
 }

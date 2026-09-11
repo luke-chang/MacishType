@@ -19,37 +19,24 @@
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
-#include "../Common/ModulePath.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/VersionStamp.h"
 #include "CandidateWindow.h"
+#include "DataTablePath.h"
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
 #include "IcuProbe.h"
+#include "JavaScriptEngine/EngineDiscovery.h"
+#include "JavaScriptEngine/JavaScriptEngine.h"
+#include "JavaScriptEngine/JsHostEventLoop.h"
+#include "JavaScriptEngine/JsHostServices.h"
 #include "PipeServer.h"
 #include "UIThread.h"
 
 namespace {
 
 using namespace MacishType::Windows;
-
-// Per-language data tables ride beside the executable (the dev install
-// stages them into bin\tables). An empty path means no table for this language:
-// callers degrade instead of faulting.
-std::filesystem::path DataTablePath(const std::string &fileBase,
-                                    const std::string &language) {
-    if (language.empty()) {
-        return {};
-    }
-    std::filesystem::path candidate = ModuleDirectory() / "tables" /
-                                      (fileBase + "." + language + ".txt");
-    std::error_code ignored;
-    if (!std::filesystem::is_regular_file(candidate, ignored)) {
-        return {};
-    }
-    return candidate;
-}
 
 std::string KeyReplyJson(const EngineSession::KeyReply &reply) {
     std::string json;
@@ -156,6 +143,11 @@ struct BackendState {
     // switches.
     std::map<std::string, MacishType::AssociatedDictionary::Handle>
         associatedDictionaries;
+    std::vector<std::string> languages;
+    JsHostEventLoop jsHostLoop{loop};
+    // Declared after the ICU cache and the dictionaries the hosts point at,
+    // so they are destroyed first.
+    std::vector<std::unique_ptr<JavaScriptEngine>> jsEngines;
     // Render ops produced outside a keyEvent call stack (mouse paths),
     // always the active client's; drained by pullRender, or prepended
     // into the next handled keyEvent reply.
@@ -288,6 +280,13 @@ void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
         [&state]() { return ++state.renderIdCounter; });
 }
 
+// Whether `client`'s session runs on `engine` with an instance the engine
+// constructed.
+bool SessionReady(const Client &client, const InputEngine &engine) {
+    return client.session && client.session->Engine() == &engine &&
+           client.session->HasInstance();
+}
+
 // Starts a fresh session on `client`: whoever was active is deactivated
 // first (an activate of the active client itself restarts it), and
 // nothing queued for the previous owner may reach the new one.
@@ -351,6 +350,25 @@ int DropClientsIf(BackendState &state, Predicate predicate) {
 
 void ForgetAllClients(BackendState &state) {
     DropClientsIf(state, [](const Client &) { return true; });
+}
+
+// Callers drop every session first: the old engines are destroyed with the
+// list.
+void LoadJsEngines(BackendState &state) {
+    state.chineseEngines.assign({&state.engine});
+    state.jsEngines.clear();
+    for (JsEngineInfo &info : DiscoverJsEngines(state.languages)) {
+        if (info.manifest.intendedLanguage != c_HostLanguage) {
+            MACISHTYPE_INFO() << "engine " << info.folder << " targets "
+                              << info.manifest.intendedLanguage
+                              << ", no profile for it";
+            continue;
+        }
+        state.jsEngines.push_back(std::make_unique<JavaScriptEngine>(
+            std::move(info), &state.jsHostLoop, &state.intl,
+            state.languages));
+        state.chineseEngines.push_back(state.jsEngines.back().get());
+    }
 }
 
 void ReapProcess(BackendState &state, DWORD pid) {
@@ -476,7 +494,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
             client->chineseIndex = *index;
         }
         InputEngine *engine = state.chineseEngines[client->chineseIndex];
-        if (!client->session || client->session->Engine() != engine) {
+        // A session whose instance failed to construct tries again.
+        if (!SessionReady(*client, *engine)) {
             BuildSession(state, *client, engine);
         }
         ActivateClient(state, *client);
@@ -556,6 +575,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
     }
     if (method == "reload") {
         ForgetAllClients(state);
+        LoadJsEngines(state);
         return R"({"ok":true})";
     }
     return R"({"ok":false,"error":"unknown-method"})";
@@ -565,6 +585,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
 
 int wmain() {
     InstallEtwLogSink();
+    InstallJsHostServices();
 
     MACISHTYPE_INFO() << "MacishTypeHost " << VersionFull()
                       << " starting";
@@ -580,6 +601,8 @@ int wmain() {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
                                "degrade to code points";
     }
+    state.languages = PreferredLanguages();
+    LoadJsEngines(state);
     PipeServer server(
         &loop,
         [&](const std::string &request, uint64_t connection) {

@@ -224,13 +224,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             _window->CommitCandidateAt(action.index);
             break;
         case EngineAction::Kind::NavigateCandidates:
-            if (auto direction = NavigationDirectionFor(action.direction)) {
-                _window->HandleNavigation(*direction, action.wrapping);
-            } else {
-                MACISHTYPE_NOTICE()
-                    << "session: unknown navigation direction "
-                    << action.direction;
-            }
+            Navigate(action.direction, action.wrapping);
             break;
         default:
             MACISHTYPE_NOTICE() << "session: unsupported action kind "
@@ -311,6 +305,15 @@ void EngineSession::EnterAssociated(
     DigestActions(std::move(actions));
 }
 
+void EngineSession::Navigate(std::string_view direction, bool wrapping) {
+    if (auto known = NavigationDirectionFor(std::string(direction))) {
+        _window->HandleNavigation(*known, wrapping);
+    } else {
+        MACISHTYPE_NOTICE() << "session: unknown navigation direction "
+                            << direction;
+    }
+}
+
 void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
     ++_applyDepth;
     struct DepthScope {
@@ -332,8 +335,9 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
     if (_window->HasCandidates()) {
         const CandidateWindowConfiguration config = CurrentConfiguration();
         if (config.handleNavigationKeys) {
-            if (auto direction = config.NavigationFor(event)) {
-                _window->HandleNavigation(*direction, true);
+            if (std::optional<NavigationIntent> intent =
+                    NavigationIntentFor(event)) {
+                Navigate(intent->direction, intent->wrapping);
                 reply.handled = true;
                 return reply;
             }

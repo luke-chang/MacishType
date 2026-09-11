@@ -21,35 +21,20 @@ CandidateWindowConfiguration::CandidateIndexFor(const std::string &key) const {
     return std::nullopt;
 }
 
-std::optional<NavigationDirection> CandidateWindowConfiguration::NavigationFor(
-    const WebKeyEvent &event) const {
+std::optional<NavigationIntent> NavigationIntentFor(const WebKeyEvent &event) {
     if (HasAnyModifier(event)) {
         return std::nullopt;
     }
-    const std::string &code = event.code;
-    if (code == "ArrowDown") {
-        return NavigationDirection::Down;
-    }
-    if (code == "ArrowUp") {
-        return NavigationDirection::Up;
-    }
-    if (code == "ArrowRight") {
-        return NavigationDirection::Right;
-    }
-    if (code == "ArrowLeft") {
-        return NavigationDirection::Left;
-    }
-    if (code == "PageDown") {
-        return NavigationDirection::PageDown;
-    }
-    if (code == "PageUp") {
-        return NavigationDirection::PageUp;
-    }
-    if (code == "Home") {
-        return NavigationDirection::Home;
-    }
-    if (code == "End") {
-        return NavigationDirection::End;
+    static constexpr std::pair<std::string_view, std::string_view> c_Keys[] = {
+        {"ArrowDown", "down"},    {"ArrowUp", "up"},
+        {"ArrowRight", "right"},  {"ArrowLeft", "left"},
+        {"PageDown", "pageDown"}, {"PageUp", "pageUp"},
+        {"Home", "home"},         {"End", "end"},
+    };
+    for (const auto &[code, direction] : c_Keys) {
+        if (event.code == code) {
+            return NavigationIntent{direction, true};
+        }
     }
     return std::nullopt;
 }

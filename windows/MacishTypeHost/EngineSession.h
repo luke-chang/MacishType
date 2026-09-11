@@ -48,6 +48,7 @@ public:
     // Idempotent.
     void Deactivate();
     InputEngine *Engine() const { return _engine; }
+    bool HasInstance() const { return _engine->HasInstance(*_state); }
 
     struct KeyReply {
         bool handled = false;
@@ -92,6 +93,8 @@ private:
     // and drops any follow-ups.
     void EnterAssociated(std::string heldText,
                          std::optional<std::vector<Candidate>> candidates);
+    // Moves the window by a `navigateCandidates` direction.
+    void Navigate(std::string_view direction, bool wrapping);
 
     void ApplyActions(std::vector<EngineAction> actions);
     void DigestActions(std::vector<EngineAction> actions);

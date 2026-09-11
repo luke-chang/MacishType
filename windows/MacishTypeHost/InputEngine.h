@@ -210,14 +210,16 @@ struct CandidateWindowConfiguration {
     // Page-relative index when `key` is a label character; whitespace and
     // multi-unit keys are never labels.
     std::optional<int> CandidateIndexFor(const std::string &key) const;
-    // Direction for a plain navigation key; modified keys never navigate.
-    std::optional<NavigationDirection>
-    NavigationFor(const WebKeyEvent &event) const;
 };
 
 // Contract vocabulary for `navigateCandidates` directions.
 std::optional<NavigationDirection>
 NavigationDirectionFor(const std::string &direction);
+
+// The navigation a key asks of a window showing candidates, as the session
+// dispatches it and navigationIntent hands it to engines: a plain arrow,
+// PageUp, PageDown, Home, or End by its code, always wrapping.
+std::optional<NavigationIntent> NavigationIntentFor(const WebKeyEvent &event);
 
 // Escape or keypad Clear (whose web code is "NumLock", so match by key).
 inline bool IsEscapeLikeKey(const WebKeyEvent &event) {
@@ -256,6 +258,9 @@ public:
     virtual std::unique_ptr<EngineState> CreateState() {
         return std::make_unique<EngineState>();
     }
+    // Whether `state` holds what the engine types with; false for a session
+    // whose setup failed.
+    virtual bool HasInstance(const EngineState &) const { return true; }
 
     virtual void Activate(EngineState &state) { (void)state; }
     virtual void Deactivate(EngineState &state) { (void)state; }

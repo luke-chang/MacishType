@@ -167,6 +167,11 @@
     <ClCompile Include="EventLoop.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
     <ClCompile Include="IcuProbe.cpp" />
+    <ClCompile Include="JavaScriptEngine\EngineDiscovery.cpp" />
+    <ClCompile Include="JavaScriptEngine\EngineSettingsValues.cpp" />
+    <ClCompile Include="JavaScriptEngine\JavaScriptEngine.cpp" />
+    <ClCompile Include="JavaScriptEngine\JsHostEventLoop.cpp" />
+    <ClCompile Include="JavaScriptEngine\JsHostServices.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
     <ClCompile Include="UIThread.cpp" />
@@ -178,11 +183,18 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CandidateWindow.h" />
+    <ClInclude Include="DataTablePath.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EventLoop.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
     <ClInclude Include="IcuProbe.h" />
     <ClInclude Include="InputEngine.h" />
+    <ClInclude Include="JavaScriptEngine\EngineDiscovery.h" />
+    <ClInclude Include="JavaScriptEngine\EngineSettingsValues.h" />
+    <ClInclude Include="JavaScriptEngine\JavaScriptEngine.h" />
+    <ClInclude Include="JavaScriptEngine\JsEngineState.h" />
+    <ClInclude Include="JavaScriptEngine\JsHostEventLoop.h" />
+    <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="ThemeMode.h" />
