@@ -1338,7 +1338,12 @@ void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
     if (FAILED(_composition->GetRange(&range)) || range == nullptr) {
         return;
     }
-    range->SetText(cookie, 0, text.c_str(), static_cast<LONG>(text.size()));
+    HRESULT hr = range->SetText(cookie, 0, text.c_str(),
+                                static_cast<LONG>(text.size()));
+    if (FAILED(hr)) {
+        MACISHTYPE_ERROR() << "composition SetText failed hr=" << LogHex(hr)
+                           << " length=" << text.size();
+    }
     PaintCompositionAttributes(context, cookie, range,
                                static_cast<LONG>(text.size()), op);
     CollapseSelectionAt(context, cookie, range, op.cursor);
