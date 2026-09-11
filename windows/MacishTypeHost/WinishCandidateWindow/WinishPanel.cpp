@@ -242,6 +242,50 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
 
     M::FontTier tier = M::TierFor(_snapshot.fontSize);
     layout.rowHeight = tier.rowHeight * scale;
+    float chromeEdge = (M::c_BorderThickness + M::c_ListPadding) * scale;
+    float chromeWidth = 2.0f * chromeEdge;
+    // Content never pushes the frame past the work area's padding.
+    float widthCap = static_cast<float>(workArea.right - workArea.left) -
+                     2.0f * M::c_WorkAreaPadding * scale - chromeWidth;
+    layout.panelOrigin = {M::c_ShadowMarginLeft * scale,
+                          M::c_ShadowMarginTop * scale};
+    auto windowSizeFor = [&](float maxPanelHeight) {
+        return SIZE{static_cast<LONG>(layout.panelWidth +
+                                      (M::c_ShadowMarginLeft +
+                                       M::c_ShadowMarginRight) *
+                                          scale +
+                                      0.5f),
+                    static_cast<LONG>(maxPanelHeight +
+                                      (M::c_ShadowMarginTop +
+                                       M::c_ShadowMarginBottom) *
+                                          scale +
+                                      0.5f)};
+    };
+
+    if (!_snapshot.message.empty()) {
+        // One row in one column with neither index slot nor indicator
+        // lane, so the tail padding pads both sides; no prompt, dots, or
+        // footer. The window reserves nothing beyond the panel: nothing
+        // can change its height while a message shows.
+        layout.textStartX = M::c_TailPadding * scale;
+        float textWidth = MeasureWidth(_dwriteFactory.Get(),
+                                       _candidateFormat.Get(),
+                                       _snapshot.message);
+        float columnWidth =
+            std::min(2.0f * layout.textStartX + textWidth, widthCap);
+        layout.columnLeft.push_back(chromeEdge);
+        layout.columnWidth.push_back(columnWidth);
+        layout.rowSlots = 1;
+        layout.panelWidth = chromeWidth + columnWidth;
+        layout.panelHeight = 2.0f * chromeEdge + layout.rowHeight;
+        layout.listTop = chromeEdge;
+        layout.listBottom = layout.listTop + layout.rowHeight;
+        layout.footerTop = layout.panelHeight;
+        layout.footerCenterY = layout.panelHeight;
+        layout.windowSize = windowSizeFor(layout.panelHeight);
+        return layout;
+    }
+
     int tallestColumn = 0;
     for (const Column &column : _snapshot.columns) {
         tallestColumn = std::max(tallestColumn,
@@ -253,7 +297,6 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
 
     // Width follows the rows on screen: the original resizes per page and
     // sizes every expanded column by its own content.
-    float chromeEdge = (M::c_BorderThickness + M::c_ListPadding) * scale;
     // Dropping the index slot takes its width off the column minimum too,
     // so an unlabeled panel is not padded out to the labeled width.
     float textStartX = _snapshot.indexColumn ? M::c_TextStartX
@@ -299,7 +342,6 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     // the prompt, capped at the work area. Overflow comes out of the
     // widest columns and their layouts trim with an ellipsis; surplus
     // spreads across all columns so the list still fills the frame.
-    float chromeWidth = 2.0f * chromeEdge;
     float target = columnsWidth;
     if (layout.promptHeight > 0.0f) {
         target = std::max(target,
@@ -309,10 +351,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
                                            _snapshot.prompt) -
                               chromeWidth);
     }
-    target = std::min(target,
-                      static_cast<float>(workArea.right - workArea.left) -
-                          2.0f * M::c_WorkAreaPadding * scale -
-                          chromeWidth);
+    target = std::min(target, widthCap);
     while (columnsWidth > target) {
         size_t widest = 0;
         for (size_t i = 1; i < layout.columnWidth.size(); i++) {
@@ -364,8 +403,6 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     layout.buttonCenterX[2] =
         layout.panelWidth - M::c_ButtonExpandCenterFromRight * scale;
 
-    layout.panelOrigin = {M::c_ShadowMarginLeft * scale,
-                          M::c_ShadowMarginTop * scale};
     // The window reserves the full-page height (prompt included) so
     // candidate-count and prompt changes never resize it; RenderAligned
     // places the panel inside and ApplyRegion clips the reserve away.
@@ -374,15 +411,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         static_cast<float>(std::max(_snapshot.rowSlotsMax,
                                     layout.rowSlots)) *
             layout.rowHeight;
-    layout.windowSize = {
-        static_cast<LONG>(layout.panelWidth +
-                          (M::c_ShadowMarginLeft + M::c_ShadowMarginRight) *
-                              scale +
-                          0.5f),
-        static_cast<LONG>(maxPanelHeight +
-                          (M::c_ShadowMarginTop + M::c_ShadowMarginBottom) *
-                              scale +
-                          0.5f)};
+    layout.windowSize = windowSizeFor(maxPanelHeight);
     return layout;
 }
 
@@ -579,7 +608,7 @@ void WinishPanel::Show(Snapshot snapshot) {
             break;
         }
     }
-    if (!anyRows) {
+    if (!anyRows && _snapshot.message.empty()) {
         Hide();
         return;
     }
@@ -761,7 +790,7 @@ void WinishPanel::Hide() {
 
 bool WinishPanel::RenderFrame() {
     if (_swapChain == nullptr || _d2dContext == nullptr ||
-        _snapshot.columns.empty()) {
+        (_snapshot.columns.empty() && _snapshot.message.empty())) {
         return false;
     }
     ComPtr<IDXGISurface> surface;
@@ -848,6 +877,26 @@ bool WinishPanel::MakeTrimmedLayout(
     out->SetTrimming(&trimming, ellipsis.Get());
     out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return true;
+}
+
+// A candidate row's text style and vertical centering, in the single
+// column the layout gave the message.
+void WinishPanel::DrawMessage(const Layout &layout, const ThemeColors &theme,
+                              ID2D1SolidColorBrush *brush) {
+    float maxWidth = layout.columnWidth[0] - 2.0f * layout.textStartX;
+    ComPtr<IDWriteTextLayout> textLayout;
+    if (!MakeTrimmedLayout(_snapshot.message, _candidateFormat.Get(),
+                           maxWidth, layout.rowHeight, textLayout)) {
+        return;
+    }
+    DWRITE_LINE_METRICS line = FirstLineOf(textLayout.Get());
+    brush->SetColor(theme.textPrimary);
+    _d2dContext->DrawTextLayout(
+        D2D1::Point2F(layout.panelOrigin.x + layout.columnLeft[0] +
+                          layout.textStartX,
+                      layout.panelOrigin.y + layout.listTop +
+                          (layout.rowHeight - line.height) / 2.0f),
+        textLayout.Get(), brush);
 }
 
 void WinishPanel::DrawPrompt(const Layout &layout, const ThemeColors &theme,
@@ -1139,17 +1188,22 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
         (M::c_CornerRadius - M::c_BorderThickness) * scale};
     _d2dContext->FillRoundedRectangle(panel, brush.Get());
 
-    DrawPrompt(layout, theme, brush.Get());
-    for (int column = 0;
-         column < static_cast<int>(_snapshot.columns.size()); column++) {
-        const Column &cells = _snapshot.columns[column];
-        for (int row = 0; row < static_cast<int>(cells.rows.size());
-             row++) {
-            DrawCell(layout, theme, brush.Get(), column, row);
+    if (!_snapshot.message.empty()) {
+        DrawMessage(layout, theme, brush.Get());
+    } else {
+        DrawPrompt(layout, theme, brush.Get());
+        for (int column = 0;
+             column < static_cast<int>(_snapshot.columns.size());
+             column++) {
+            const Column &cells = _snapshot.columns[column];
+            for (int row = 0; row < static_cast<int>(cells.rows.size());
+                 row++) {
+                DrawCell(layout, theme, brush.Get(), column, row);
+            }
         }
+        DrawPageDots(layout, theme, brush.Get());
+        DrawFooter(layout, theme, brush.Get());
     }
-    DrawPageDots(layout, theme, brush.Get());
-    DrawFooter(layout, theme, brush.Get());
 
     // The frame goes last so nothing paints over it. Stroke centered on
     // the half-pixel keeps it exactly one physical pixel per logical unit.
@@ -1191,8 +1245,10 @@ D2D1_RECT_F WinishPanel::CellBox(int column, int row) const {
             rowTop + _layout.rowHeight - inset};
 }
 
+// A message panel has no footer: its footerTop sits on the bottom edge.
 bool WinishPanel::InFooter(float y) const {
-    return y >= _layout.footerTop && y <= _layout.panelHeight;
+    return _layout.footerTop < _layout.panelHeight &&
+           y >= _layout.footerTop && y <= _layout.panelHeight;
 }
 
 int WinishPanel::FooterButtonAt(D2D1_POINT_2F point) const {

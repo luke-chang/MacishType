@@ -62,6 +62,12 @@ public:
                           int initialHighlight,
                           const CandidateWindowConfiguration &configuration,
                           uint32_t renderId);
+    // Replaces the model with a message shown in the list's place: no
+    // selection, paging, or clicks, and nothing reaches the delegate.
+    // Shows on the matching ShowAt like candidates do.
+    void ShowMessage(std::string text,
+                     const CandidateWindowConfiguration &configuration,
+                     uint32_t renderId);
     // Anchor is in physical screen pixels. A renderId other than the
     // latest is stale: ignored (a background app's late forward must not
     // move or hide the foreground app's window).
@@ -87,6 +93,8 @@ public:
     // ran, before the anchor has shown them (the session's key gate must
     // not lag one round-trip behind).
     bool HasCandidates() const;
+    // The message counterpart; the two are exclusive.
+    bool HasMessage() const;
     bool HasSelection() const;
     const CandidateWindowConfiguration &Configuration() const {
         return _configuration;
@@ -146,7 +154,9 @@ public:
 
     CandidateWindow *owner = nullptr;
 
+    // The router keeps these two exclusive: setting one clears the other.
     std::vector<Candidate> candidates;
+    std::string message;
     int selectedIndex = -1; // -1 = no selection
     bool HasSelection() const { return selectedIndex >= 0; }
 
@@ -158,6 +168,7 @@ public:
     virtual void Apply(const CandidateWindowConfiguration & /*configuration*/) {}
     virtual void UpdateCandidates(std::vector<Candidate> /*items*/,
                                   int /*initialHighlight*/) {}
+    virtual void UpdateMessage(std::string /*text*/) {}
     virtual void ShowNear(const RECT & /*anchor*/) {}
     // The anchor moved under an unchanged candidate set, so the drawn
     // content is already current.

@@ -26,6 +26,7 @@ EngineSession::EngineSession(
 EngineContext EngineSession::MakeContext() const {
     return {.markedText = _markedText,
             .stagedText = _stagedText,
+            .message = _message,
             .isComposing = Composing(),
             .isAssociating = _isAssociating};
 }
@@ -97,20 +98,40 @@ const GraphemeIndex &EngineSession::MarkedIndex() {
     return *_markedIndex;
 }
 
-void EngineSession::PublishCandidates(std::vector<Candidate> items,
-                                      int initialHighlight, int anchorAt) {
-    uint32_t renderId = _nextRenderId();
+uint32_t EngineSession::PushCandidatesOp(bool visible, int anchorAt) {
     RenderOp op{RenderOp::Kind::Candidates};
-    op.renderId = renderId;
+    op.renderId = _nextRenderId();
     // The contract anchors at a grapheme index into the marked text (as
     // already updated by this batch); the wire carries UTF-16.
     op.anchorAt = anchorAt <= 0 ? 0 : MarkedIndex().utf16Offset(anchorAt);
-    op.visible = !items.empty();
+    op.visible = visible;
+    uint32_t renderId = op.renderId;
+    _ops->push_back(std::move(op));
+    return renderId;
+}
+
+void EngineSession::PublishCandidates(std::vector<Candidate> items,
+                                      int initialHighlight, int anchorAt) {
+    _message.clear();
     // Push before the window call-out: the window may notify the engine
     // synchronously, and the nested batch's ops must land after this op.
-    _ops->push_back(std::move(op));
+    uint32_t renderId = PushCandidatesOp(!items.empty(), anchorAt);
     _window->UpdateCandidates(std::move(items), initialHighlight,
                               EffectiveConfiguration(), renderId);
+}
+
+void EngineSession::PublishMessage(std::string text, int anchorAt) {
+    if (text.empty()) {
+        // Withdrawing only ever takes down a message; a showing candidate
+        // list is left alone.
+        if (!_message.empty()) {
+            PublishCandidates({}, 0, 0);
+        }
+        return;
+    }
+    _message = std::move(text);
+    uint32_t renderId = PushCandidatesOp(true, anchorAt);
+    _window->ShowMessage(_message, EffectiveConfiguration(), renderId);
 }
 
 void EngineSession::DigestActions(std::vector<EngineAction> actions) {
@@ -154,6 +175,9 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             PublishCandidates(std::move(action.candidates),
                               action.initialHighlight, action.anchorAt);
             break;
+        case EngineAction::Kind::UpdateMessage:
+            PublishMessage(std::move(action.text), action.anchorAt);
+            break;
         case EngineAction::Kind::Commit: {
             // -1: no candidate-list index backs an engine-driven commit.
             Candidate candidate{std::move(action.text), {}};
@@ -196,6 +220,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
 void EngineSession::ClearCompositionState() {
     SetMarkedText({});
     _stagedText.clear();
+    _message.clear();
     _isAssociating = false;
     _state->Reset();
 }
@@ -209,7 +234,7 @@ void EngineSession::EndComposition(std::string insertion) {
         _ops->push_back(std::move(op));
     }
     ClearCompositionState();
-    if (_window->HasCandidates()) {
+    if (_window->HasCandidates() || _window->HasMessage()) {
         PublishCandidates({}, 0, 0);
     }
 }

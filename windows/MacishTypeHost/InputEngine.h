@@ -20,6 +20,7 @@ struct EngineAction {
     enum class Kind {
         UpdateMarkedText,
         UpdateCandidates,
+        UpdateMessage,
         Commit,
         CommitSelectedCandidate,
         CommitCandidateAtIndex,
@@ -40,7 +41,7 @@ struct EngineAction {
     std::optional<std::pair<int, int>> emphasis;
     // EnterAssociatedMode follow-ups; nullopt = host dictionary lookup.
     std::optional<std::vector<Candidate>> associatedCandidates;
-    // UpdateCandidates options (contract vocabulary).
+    // UpdateCandidates and UpdateMessage options (contract vocabulary).
     int anchorAt = 0;
     int initialHighlight = 0;
     int index = -1;
@@ -64,6 +65,14 @@ struct EngineAction {
     static EngineAction UpdateCandidates(std::vector<Candidate> items) {
         EngineAction action{Kind::UpdateCandidates};
         action.candidates = std::move(items);
+        return action;
+    }
+    // A message takes the candidate list's place: empty text withdraws a
+    // showing message and is a no-op while candidates show.
+    static EngineAction UpdateMessage(std::string text, int anchorAt = 0) {
+        EngineAction action{Kind::UpdateMessage};
+        action.text = std::move(text);
+        action.anchorAt = anchorAt;
         return action;
     }
     static EngineAction Commit(std::string text) {
@@ -125,6 +134,8 @@ struct EngineHandleResult {
 struct EngineContext {
     std::string markedText;
     std::string stagedText;
+    // The message shown in the candidate list's place; empty when none.
+    std::string message;
     bool isComposing = false;
     bool isAssociating = false;
 };

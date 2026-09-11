@@ -108,8 +108,13 @@ private:
         _ops = nullptr;
         EmitRender(std::move(ops));
     }
+    // Publishes the candidate list (empty hides whatever the window shows)
+    // or a message in its place; both push the Candidates op ahead of the
+    // window call-out.
     void PublishCandidates(std::vector<Candidate> items,
                            int initialHighlight, int anchorAt);
+    void PublishMessage(std::string text, int anchorAt);
+    uint32_t PushCandidatesOp(bool visible, int anchorAt);
     void EmitRender(std::vector<RenderOp> ops);
 
     InputEngine *_engine;
@@ -124,6 +129,9 @@ private:
     std::optional<GraphemeIndex> _markedIndex;
     // Leading prefix of the marked text already confirmed for commit.
     std::string _stagedText;
+    // Shown in the candidate list's place; any candidate publish and the
+    // composition's end clear it.
+    std::string _message;
     bool _isAssociating = false;
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.

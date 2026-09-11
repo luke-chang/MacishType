@@ -92,6 +92,23 @@ void WinishCandidateWindow::PushSnapshot() {
     EnsureView();
     const CandidateWindowConfiguration &config = owner->Configuration();
     WinishPanel::Snapshot snapshot;
+    snapshot.anchor = owner->LastAnchor();
+    snapshot.composition = owner->LastComposition();
+    snapshot.generation = owner->Generation();
+    snapshot.themeMode = owner->ThemeOverride();
+    snapshot.fontSize = config.fontSize;
+    auto post = [this](WinishPanel::Snapshot built) {
+        WinishPanel *view = _view;
+        owner->Ui()->Post([view, built = std::move(built)]() mutable {
+            view->Show(std::move(built));
+        });
+    };
+    if (!message.empty()) {
+        snapshot.message = Widen(message);
+        post(std::move(snapshot));
+        return;
+    }
+
     size_t pageSize = PageSize();
     size_t pageCount = (candidates.size() + pageSize - 1) / pageSize;
     size_t activePage = _pageStart / pageSize;
@@ -154,17 +171,9 @@ void WinishCandidateWindow::PushSnapshot() {
         (_expanded ? snapshot.dotCount : static_cast<int>(pageCount)) > 1;
     snapshot.expandShown = config.expandable;
     snapshot.expandEnabled = CanToggleExpanded();
-    snapshot.anchor = owner->LastAnchor();
-    snapshot.composition = owner->LastComposition();
-    snapshot.generation = owner->Generation();
-    snapshot.themeMode = owner->ThemeOverride();
-    snapshot.fontSize = config.fontSize;
     snapshot.indexColumn = !config.indexLabels.empty();
     snapshot.prompt = Widen(config.prompt);
-    WinishPanel *view = _view;
-    owner->Ui()->Post([view, snapshot = std::move(snapshot)]() mutable {
-        view->Show(std::move(snapshot));
-    });
+    post(std::move(snapshot));
 }
 
 void WinishCandidateWindow::UpdateCandidates(std::vector<Candidate> items,
@@ -183,6 +192,12 @@ void WinishCandidateWindow::UpdateCandidates(std::vector<Candidate> items,
     selectedIndex = std::clamp(initialHighlight, 0,
                                static_cast<int>(candidates.size()) - 1);
     _pageStart = (static_cast<size_t>(selectedIndex) / PageSize()) * PageSize();
+}
+
+void WinishCandidateWindow::UpdateMessage(std::string text) {
+    message = std::move(text);
+    _expanded = false;
+    _pageStart = 0;
 }
 
 void WinishCandidateWindow::ShowNear(const RECT &anchor) {

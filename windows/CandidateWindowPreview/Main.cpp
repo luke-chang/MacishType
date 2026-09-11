@@ -73,6 +73,7 @@ HWND g_pageSizeCombo = nullptr;
 HWND g_themeCombo = nullptr;
 HWND g_labelsEdit = nullptr;
 HWND g_promptEdit = nullptr;
+HWND g_messageEdit = nullptr;
 HWND g_expandableCheck = nullptr;
 HWND g_suspendCheck = nullptr;
 HWND g_statusText = nullptr;
@@ -217,13 +218,15 @@ std::optional<CompositionExtent> CompositionFor(const RECT &anchor) {
     return std::nullopt;
 }
 
-// Rebuilds the model from every control and re-shows the panel; an empty
-// candidate set hides it (the macOS preview's applyCandidates).
+// Rebuilds the model from every control and re-shows the panel: text in
+// the message field shows the message panel; otherwise the candidate set
+// shows, and an empty one hides (the macOS preview's applyCandidates).
 void ApplyAll() {
     // Control creation fires change notifications before the stack exists.
     if (g_loop == nullptr) {
         return;
     }
+    std::wstring messageText = WindowText(g_messageEdit);
     std::vector<Candidate> candidates = ParseCandidates();
     CandidateWindowConfiguration config = ReadConfiguration();
     RECT anchor = CurrentAnchor();
@@ -232,15 +235,24 @@ void ApplyAll() {
     int initialHighlight =
         SendMessageW(g_suspendCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? -1
                                                                        : 0;
-    g_loop->Post([candidates = std::move(candidates), config, anchor,
+    if (!messageText.empty()) {
+        // No delegate callback can report a message; the status line does.
+        SetWindowTextW(g_statusText, (L"Message: " + messageText).c_str());
+    }
+    g_loop->Post([message = Narrow(messageText),
+                  candidates = std::move(candidates), config, anchor,
                   composition, renderId, initialHighlight]() mutable {
-        if (candidates.empty()) {
+        if (!message.empty()) {
+            g_candidateWindow->ShowMessage(std::move(message), config,
+                                           renderId);
+        } else if (candidates.empty()) {
             g_candidateWindow->Hide();
             return;
+        } else {
+            g_candidateWindow->UpdateCandidates(std::move(candidates),
+                                                initialHighlight, config,
+                                                renderId);
         }
-        g_candidateWindow->UpdateCandidates(std::move(candidates),
-                                            initialHighlight, config,
-                                            renderId);
         g_candidateWindow->ShowAt(renderId, anchor, composition);
     });
 }
@@ -416,7 +428,7 @@ void RandomizeCandidates() {
 bool IsEditingText() {
     HWND focus = GetFocus();
     return focus == g_candidatesEdit || focus == g_labelsEdit ||
-           focus == g_promptEdit;
+           focus == g_promptEdit || focus == g_messageEdit;
 }
 
 void UpdateEditHint() {
@@ -632,12 +644,17 @@ void CreateControls(const wchar_t *initialCandidates) {
     g_promptEdit = MakeControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 314,
                                222, 160, 22);
 
+    // Any text here shows the message panel in place of the candidates.
+    MakeControl(L"STATIC", L"Message:", 0, 314, 250, 160, 16);
+    g_messageEdit = MakeControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL,
+                                314, 268, 160, 22);
+
     // An etched rule turns the trailing line into a status bar instead of
     // stray blank space. It must precede the status control: the scripts
     // read the last-created static as the event log.
-    MakeControl(L"STATIC", L"", SS_ETCHEDHORZ, 0, 261, 486, 2);
+    MakeControl(L"STATIC", L"", SS_ETCHEDHORZ, 0, 307, 486, 2);
     g_statusText = MakeControl(L"STATIC", L"No delegate callbacks yet", 0, 12,
-                               266, 462, 15);
+                               312, 462, 15);
 
     BuildFonts();
     UpdateEditHint();
@@ -940,7 +957,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
                               nullptr, instance, nullptr);
     // The DPI is only knowable once the window has landed on a monitor.
     g_shellDpi = GetDpiForWindow(g_window);
-    RECT bounds = {0, 0, Scaled(486), Scaled(286)};
+    RECT bounds = {0, 0, Scaled(486), Scaled(332)};
     AdjustWindowRectExForDpi(&bounds, windowStyle, FALSE, 0, g_shellDpi);
     SetWindowPos(g_window, nullptr, 0, 0, bounds.right - bounds.left,
                  bounds.bottom - bounds.top,
@@ -982,6 +999,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         }
         if (argValue(L"--suspend")) {
             SendMessageW(g_suspendCheck, BM_SETCHECK, BST_CHECKED, 0);
+        }
+        if (const wchar_t *message = argValue(L"--message ")) {
+            SetWindowTextW(g_messageEdit, argToken(message).c_str());
         }
     }
     ShowWindow(g_window, showCommand);

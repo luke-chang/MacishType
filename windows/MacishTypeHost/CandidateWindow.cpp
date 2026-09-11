@@ -150,17 +150,22 @@ void CandidateWindow::SetStyle(Style style) {
     if (_impl == nullptr) {
         return;
     }
-    // Migrate candidates, selection, and visibility across the swap
-    // (macOS setStyle).
+    // Migrate the model (candidates and selection, or the message) and
+    // visibility across the swap (macOS setStyle).
     std::vector<Candidate> saved = std::move(_impl->candidates);
+    std::string savedMessage = std::move(_impl->message);
     int savedSelection = _impl->selectedIndex;
     bool wasVisible = _impl->IsVisible();
     _impl->Hide();
     _impl.reset(); // posted destruction of UI resources happens inside
     ++_generation;
-    if (!saved.empty()) {
+    if (!saved.empty() || !savedMessage.empty()) {
         CandidateWindowImpl &fresh = ActiveImpl();
-        fresh.UpdateCandidates(std::move(saved), savedSelection);
+        if (savedMessage.empty()) {
+            fresh.UpdateCandidates(std::move(saved), savedSelection);
+        } else {
+            fresh.UpdateMessage(std::move(savedMessage));
+        }
         if (wasVisible) {
             fresh.ShowNear(_lastAnchor);
         }
@@ -176,20 +181,36 @@ void CandidateWindow::UpdateCandidates(
     ++_generation;
     CandidateWindowImpl &impl = ActiveImpl();
     impl.Apply(_configuration);
+    impl.message.clear();
     impl.UpdateCandidates(std::move(candidates), initialHighlight);
     // Every publish redeclares its selection so engines can render
     // replace previews on open; a suspended highlight stays silent.
     impl.NotifySelectionChanged();
 }
 
+void CandidateWindow::ShowMessage(
+    std::string text, const CandidateWindowConfiguration &configuration,
+    uint32_t renderId) {
+    _configuration = configuration;
+    _currentRenderId = renderId;
+    _currentShown = false;
+    ++_generation;
+    CandidateWindowImpl &impl = ActiveImpl();
+    impl.Apply(_configuration);
+    impl.candidates.clear();
+    impl.selectedIndex = -1;
+    impl.UpdateMessage(std::move(text));
+}
+
 void CandidateWindow::ShowAt(
     uint32_t renderId, const RECT &anchor,
     const std::optional<CompositionExtent> &composition) {
-    if (renderId != _currentRenderId || !HasCandidates()) {
+    if (renderId != _currentRenderId ||
+        (!HasCandidates() && !HasMessage())) {
         return;
     }
     // Every content change pushes its own snapshot, so a window already
-    // showing this renderId is drawn from the current candidates and only
+    // showing this renderId is drawn from the current content and only
     // needs moving.
     bool reposition = _currentShown && _impl != nullptr && _impl->IsVisible();
     _currentShown = true;
@@ -213,6 +234,7 @@ void CandidateWindow::Hide() {
     ++_generation;
     if (_impl != nullptr) {
         _impl->candidates.clear();
+        _impl->message.clear();
         _impl->selectedIndex = -1;
         _impl->Hide();
     }
@@ -256,6 +278,10 @@ void CandidateWindow::ToggleExpanded() {
 
 bool CandidateWindow::HasCandidates() const {
     return _impl != nullptr && !_impl->candidates.empty();
+}
+
+bool CandidateWindow::HasMessage() const {
+    return _impl != nullptr && !_impl->message.empty();
 }
 
 bool CandidateWindow::HasSelection() const {

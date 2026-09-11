@@ -58,6 +58,10 @@ public:
     };
     struct Snapshot {
         bool expanded = false;
+        // Shown alone in the list's place when set: one row's text with
+        // the row's metrics and no other chrome. Only the anchor, theme,
+        // generation, and font size are read alongside it.
+        std::wstring message;
         std::wstring prompt;         // panel-level band; empty draws none
         std::vector<Column> columns; // collapsed mode holds one
         int activeColumn = 0;        // labels and indicator live here
@@ -172,6 +176,8 @@ private:
     bool RenderFrame();
     void Draw(const Layout &layout, const ThemeColors &theme);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
+    void DrawMessage(const Layout &layout, const ThemeColors &theme,
+                     ID2D1SolidColorBrush *brush);
     void DrawPrompt(const Layout &layout, const ThemeColors &theme,
                     ID2D1SolidColorBrush *brush);
     void DrawCell(const Layout &layout, const ThemeColors &theme,

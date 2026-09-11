@@ -17,6 +17,7 @@ public:
     bool IsVisible() const override { return _shown; }
     void UpdateCandidates(std::vector<Candidate> items,
                           int initialHighlight) override;
+    void UpdateMessage(std::string text) override;
     void ShowNear(const RECT &anchor) override;
     void RepositionTo(const RECT &anchor) override;
     void Hide() override;
