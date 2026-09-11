@@ -14,6 +14,7 @@
 #   .\make.ps1 log               Follow the live log at every level (starts a trace session)
 #   .\make.ps1 log-history       Show recent log history (notice and above; no elevation)
 #   .\make.ps1 preview           Build and run CandidateWindow preview app
+#   .\make.ps1 test-contract     Build JsHostCli and run the jshost contract tests
 #
 # Builds target the host architecture unless -Platform says otherwise:
 # '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
@@ -32,7 +33,7 @@ param(
     [ValidateSet("help", "prepare", "update-resources", "build", "debug",
                  "debug-register", "debug-remove", "restart", "release",
                  "install", "clean", "clean-resources", "log",
-                 "log-history", "preview")]
+                 "log-history", "preview", "test-contract")]
     [string]$Target = "help",
     [ValidateSet("x64", "ARM64")]
     [string]$Platform
@@ -470,6 +471,13 @@ switch ($Target) {
         Invoke-Build "Debug" "CandidateWindowPreview\CandidateWindowPreview.vcxproj" -SkipResources
         Start-Process (Join-Path $outDir "CandidateWindowPreview.exe")
         Write-Host "preview launched"
+    }
+    "test-contract" {
+        # The solution build excludes the CLI; build it here.
+        Invoke-Build "Debug" "Imported\JsHostCli\JsHostCli.vcxproj" -SkipResources
+        & python (Join-Path $windowsRoot "..\jshost\tests\RunContractTests.py") `
+            --cli (Join-Path $outDir "JsHostCli.exe")
+        if ($LASTEXITCODE -ne 0) { throw "contract tests failed" }
     }
     "log" {
         & (Join-Path $windowsRoot "Scripts\EtwTail.ps1")

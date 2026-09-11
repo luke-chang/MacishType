@@ -8,3 +8,6 @@ build/
 
 # Resource editor scratch file, regenerated whenever a .rc is opened.
 *.aps
+
+# vcpkg manifest mode installs the dependencies next to vcpkg.json.
+vcpkg_installed/

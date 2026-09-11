@@ -137,6 +137,9 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <TargetName>$(ProjectName).x86</TargetName>
   </PropertyGroup>
+  <PropertyGroup Label="Vcpkg">
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <SDLCheck>true</SDLCheck>
@@ -303,10 +306,8 @@
     <None Include="MacishTypeTip.def" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Target Name="BuildX86Tip" AfterTargets="Build"
-          Condition="'$(Platform)'!='Win32' and '$(BuildingX86Tip)'!='true'">
-    <MSBuild Projects="$(MSBuildProjectFullPath)"
-             Properties="Platform=Win32;Configuration=$(Configuration);BuildingX86Tip=true;MacishTypeVersionStamp=$(MacishTypeVersionStamp)" />
+  <Target Name="BuildX86Tip" AfterTargets="Build" Condition="'$(Platform)'!='Win32' and '$(BuildingX86Tip)'!='true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Properties="Platform=Win32;Configuration=$(Configuration);BuildingX86Tip=true;MacishTypeVersionStamp=$(MacishTypeVersionStamp)" />
   </Target>
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

@@ -71,18 +71,23 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="Vcpkg">
+    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+  </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
       <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
     </Link>
     <Manifest>
@@ -95,12 +100,14 @@
       <PreprocessorDefinitions>_DEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
       <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
     </Link>
     <Manifest>
@@ -115,12 +122,14 @@
       <PreprocessorDefinitions>NDEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
       <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
     </Link>
     <Manifest>
@@ -135,12 +144,14 @@
       <PreprocessorDefinitions>NDEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
       <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
     </Link>
     <Manifest>
@@ -151,12 +162,6 @@
     <Manifest Include="App.manifest" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\shared\src\AssociatedDictionary.cpp" />
-    <ClCompile Include="..\..\shared\src\GraphemeIndex.cpp" />
-    <ClCompile Include="..\..\shared\src\IntlCache.cpp" />
-    <ClCompile Include="..\..\shared\src\RefCountedDictionary.cpp" />
-    <ClCompile Include="..\..\shared\src\TableFile.cpp" />
-    <ClCompile Include="..\..\shared\src\Utf8.cpp" />
     <ClCompile Include="CandidateWindow.cpp" />
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="EventLoop.cpp" />
@@ -195,6 +200,14 @@
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />
     <ResourceCompile Include="MacishTypeHost.rc" />
     <ResourceCompile Include="WinishCandidateWindow\WinishStrings.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Imported\JsHost\JsHost.vcxproj">
+      <Project>{7c3d9e21-4b5a-4f0e-9a6d-2e8f1c5b7a90}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Imported\Shared\Shared.vcxproj">
+      <Project>{3f8a2d6c-9b1e-4c47-a5d0-6e2b7c9f1a83}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
