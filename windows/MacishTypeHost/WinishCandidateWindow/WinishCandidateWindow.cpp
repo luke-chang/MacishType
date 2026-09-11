@@ -52,6 +52,14 @@ size_t WinishCandidateWindow::PageSize() const {
     return static_cast<size_t>(std::max(owner->Configuration().pageSize, 1));
 }
 
+PageRange WinishCandidateWindow::Page() const {
+    if (candidates.empty()) {
+        return {};
+    }
+    size_t end = std::min(_pageStart + PageSize(), candidates.size());
+    return {static_cast<int>(_pageStart), static_cast<int>(end)};
+}
+
 void WinishCandidateWindow::EnsureView() {
     if (_view != nullptr) {
         return;

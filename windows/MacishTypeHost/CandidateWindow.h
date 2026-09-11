@@ -96,6 +96,7 @@ public:
     // The message counterpart; the two are exclusive.
     bool HasMessage() const;
     bool HasSelection() const;
+    PageRange Page() const;
     const CandidateWindowConfiguration &Configuration() const {
         return _configuration;
     }
@@ -165,6 +166,7 @@ public:
     void ConfirmAt(int absoluteIndex);
 
     virtual bool IsVisible() const { return false; }
+    virtual PageRange Page() const { return {}; }
     virtual void Apply(const CandidateWindowConfiguration & /*configuration*/) {}
     virtual void UpdateCandidates(std::vector<Candidate> /*items*/,
                                   int /*initialHighlight*/) {}

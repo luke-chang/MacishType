@@ -79,6 +79,10 @@ private:
     CandidateWindowState MakeWindowState() const;
     // Associated mode swaps in the contract's digit-selection expansion.
     CandidateWindowConfiguration EffectiveConfiguration() const;
+    // What governs keys and events right now: the published configuration
+    // (publish options included) while this session's candidates show, the
+    // engine's base otherwise.
+    CandidateWindowConfiguration CurrentConfiguration() const;
     void ClearCompositionState();
     // Commits `insertion` (empty = end without committing) and clears the
     // whole composition state.
@@ -112,7 +116,8 @@ private:
     // or a message in its place; both push the Candidates op ahead of the
     // window call-out.
     void PublishCandidates(std::vector<Candidate> items,
-                           int initialHighlight, int anchorAt);
+                           int initialHighlight, int anchorAt,
+                           const CandidateOptions &options = {});
     void PublishMessage(std::string text, int anchorAt);
     uint32_t PushCandidatesOp(bool visible, int anchorAt);
     void EmitRender(std::vector<RenderOp> ops);
@@ -124,7 +129,6 @@ private:
     RenderSink _sink;
     RenderIdSource _nextRenderId;
     std::unique_ptr<EngineState> _state;
-    CandidateWindowConfiguration _configuration;
     std::string _markedText;
     std::optional<GraphemeIndex> _markedIndex;
     // Leading prefix of the marked text already confirmed for commit.

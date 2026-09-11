@@ -15,6 +15,7 @@ public:
     ~WinishCandidateWindow() override;
 
     bool IsVisible() const override { return _shown; }
+    PageRange Page() const override;
     void UpdateCandidates(std::vector<Candidate> items,
                           int initialHighlight) override;
     void UpdateMessage(std::string text) override;

@@ -284,6 +284,10 @@ bool CandidateWindow::HasMessage() const {
     return _impl != nullptr && !_impl->message.empty();
 }
 
+PageRange CandidateWindow::Page() const {
+    return _impl != nullptr ? _impl->Page() : PageRange{};
+}
+
 bool CandidateWindow::HasSelection() const {
     return _impl != nullptr && _impl->HasSelection();
 }

@@ -1,10 +1,13 @@
 #pragma once
 
+#include <any>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "MacishType/PageRange.h"
 
 #include "../Common/WebKeyEvent.h"
 
@@ -13,6 +16,19 @@ namespace MacishType::Windows {
 struct Candidate {
     std::string text;
     std::string annotation;
+    // Opaque to the host: rides along unchanged to CandidateConfirmed and
+    // CandidateSelectionChanged.
+    std::any payload;
+};
+
+// Per-publish overrides of the engine's declared window configuration (the
+// contract's updateCandidates options); an absent field keeps the base.
+struct CandidateOptions {
+    std::optional<int> pageSize;
+    std::optional<std::string> indexLabels;
+    std::optional<bool> handleNavigationKeys;
+    std::optional<bool> handleIndexLabelKeys;
+    std::optional<bool> indexLabelDigitsRequireShift;
 };
 
 // The contract's mutator vocabulary in declarative form.
@@ -44,6 +60,7 @@ struct EngineAction {
     // UpdateCandidates and UpdateMessage options (contract vocabulary).
     int anchorAt = 0;
     int initialHighlight = 0;
+    CandidateOptions options;
     int index = -1;
     std::string direction;
     bool wrapping = false;
@@ -75,10 +92,15 @@ struct EngineAction {
         action.anchorAt = anchorAt;
         return action;
     }
-    static EngineAction Commit(std::string text) {
+    // Carries the committed candidate in candidates[0]; the host reports it
+    // to CandidateConfirmed with index -1.
+    static EngineAction Commit(Candidate candidate) {
         EngineAction action{Kind::Commit};
-        action.text = std::move(text);
+        action.candidates.push_back(std::move(candidate));
         return action;
+    }
+    static EngineAction Commit(std::string text) {
+        return Commit(Candidate{std::move(text), {}});
     }
     static EngineAction ResetContext() {
         return EngineAction{Kind::ResetContext};
@@ -177,6 +199,8 @@ struct CandidateWindowConfiguration {
     int fontSize = 14;
     bool handleNavigationKeys = true;
     bool handleIndexLabelKeys = true;
+    // Carried to engine events; CandidateIndexFor does not consult it.
+    bool indexLabelDigitsRequireShift = false;
     // The window may offer the expanded (multi-column) view; when false,
     // Left/Right page instead of collapsing/expanding and Tab does nothing.
     bool expandable = true;
@@ -203,6 +227,8 @@ inline bool IsEscapeLikeKey(const WebKeyEvent &event) {
 struct CandidateWindowState {
     bool isVisible = false;
     CandidateWindowConfiguration configuration;
+    // The candidates the index labels address; {0, 0} while no candidates show.
+    PageRange page;
 };
 
 // The native engine interface: single-layer HandleKey returning a
@@ -219,6 +245,13 @@ public:
     // Badge text for status surfaces: one CJK glyph or up to two Latin
     // letters (the engines contract's label vocabulary).
     virtual std::string Label() const = 0;
+
+    // The window configuration the engine declares (the contract's manifest
+    // candidateWindow block). The session reads it afresh whenever it needs
+    // it and layers a publish's options on top.
+    virtual CandidateWindowConfiguration WindowConfiguration() const {
+        return {};
+    }
 
     virtual std::unique_ptr<EngineState> CreateState() {
         return std::make_unique<EngineState>();

@@ -32,21 +32,28 @@ EngineContext EngineSession::MakeContext() const {
 }
 
 CandidateWindowState EngineSession::MakeWindowState() const {
-    return {_window->HasCandidates(), EffectiveConfiguration()};
+    return {_window->HasCandidates(), CurrentConfiguration(), _window->Page()};
 }
 
 CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
+    CandidateWindowConfiguration config = _engine->WindowConfiguration();
     if (!_isAssociating) {
-        return _configuration;
+        return config;
     }
     // The contract's associated-mode expansion: digit selection with the
     // page capped to match. Everything else — the expanded view included —
     // behaves as in ordinary typing, a deliberate departure from the
     // built-in IME, whose association window cannot expand.
-    CandidateWindowConfiguration config = _configuration;
     config.indexLabels = "1234567890";
     config.pageSize = std::min(config.pageSize, 10);
     return config;
+}
+
+CandidateWindowConfiguration EngineSession::CurrentConfiguration() const {
+    if (_window->Delegate() == this && _window->HasCandidates()) {
+        return _window->Configuration();
+    }
+    return EffectiveConfiguration();
 }
 
 EngineSession::~EngineSession() { Deactivate(); }
@@ -111,13 +118,26 @@ uint32_t EngineSession::PushCandidatesOp(bool visible, int anchorAt) {
 }
 
 void EngineSession::PublishCandidates(std::vector<Candidate> items,
-                                      int initialHighlight, int anchorAt) {
+                                      int initialHighlight, int anchorAt,
+                                      const CandidateOptions &options) {
     _message.clear();
+    CandidateWindowConfiguration config = EffectiveConfiguration();
+    if (options.pageSize) {
+        config.pageSize = std::max(1, *options.pageSize);
+    }
+    config.indexLabels = options.indexLabels.value_or(config.indexLabels);
+    config.handleNavigationKeys =
+        options.handleNavigationKeys.value_or(config.handleNavigationKeys);
+    config.handleIndexLabelKeys =
+        options.handleIndexLabelKeys.value_or(config.handleIndexLabelKeys);
+    config.indexLabelDigitsRequireShift =
+        options.indexLabelDigitsRequireShift.value_or(
+            config.indexLabelDigitsRequireShift);
     // Push before the window call-out: the window may notify the engine
     // synchronously, and the nested batch's ops must land after this op.
     uint32_t renderId = PushCandidatesOp(!items.empty(), anchorAt);
-    _window->UpdateCandidates(std::move(items), initialHighlight,
-                              EffectiveConfiguration(), renderId);
+    _window->UpdateCandidates(std::move(items), initialHighlight, config,
+                              renderId);
 }
 
 void EngineSession::PublishMessage(std::string text, int anchorAt) {
@@ -173,14 +193,17 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
         }
         case EngineAction::Kind::UpdateCandidates:
             PublishCandidates(std::move(action.candidates),
-                              action.initialHighlight, action.anchorAt);
+                              action.initialHighlight, action.anchorAt,
+                              action.options);
             break;
         case EngineAction::Kind::UpdateMessage:
             PublishMessage(std::move(action.text), action.anchorAt);
             break;
         case EngineAction::Kind::Commit: {
             // -1: no candidate-list index backs an engine-driven commit.
-            Candidate candidate{std::move(action.text), {}};
+            Candidate candidate = action.candidates.empty()
+                                      ? Candidate{}
+                                      : std::move(action.candidates.front());
             CandidateConfirmed(&candidate, -1);
             break;
         }
@@ -307,7 +330,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
     } scope{this};
 
     if (_window->HasCandidates()) {
-        const CandidateWindowConfiguration config = EffectiveConfiguration();
+        const CandidateWindowConfiguration config = CurrentConfiguration();
         if (config.handleNavigationKeys) {
             if (auto direction = config.NavigationFor(event)) {
                 _window->HandleNavigation(*direction, true);
