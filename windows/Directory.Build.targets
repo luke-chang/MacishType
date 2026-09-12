@@ -4,6 +4,21 @@
      item definitions and resolves the Windows SDK properties in between, and
      the last definition wins. Everything here needs one or the other. -->
 <Project>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
+      <!-- The x86 linker rejects ehcont; signret needs Arm pointer
+           authentication, which the x64 toolset has no header for. -->
+      <GuardEHContMetadata Condition="'$(Platform)'!='Win32'">true</GuardEHContMetadata>
+      <GuardSignedReturns Condition="'$(Platform)'=='ARM64' Or '$(Platform)'=='ARM64EC'">true</GuardSignedReturns>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <!-- Release binaries are the ones that ship, so they carry no trace of the
        machine that built them. The three settings are one decision:
 

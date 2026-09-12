@@ -13,6 +13,14 @@
     <IntDir>$(SolutionDir)build\obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
     <MacishTypeRepoRoot>$([System.IO.Path]::GetFullPath('$(SolutionDir)..'))</MacishTypeRepoRoot>
   </PropertyGroup>
+  <!-- Selects the -static triplet, which has to match the RuntimeLibrary in
+       Directory.Build.targets. The overlay adds /guard:ehcont to what the
+       ports are built with, so the mitigation covers them too; see
+       Triplets\x64-windows-static.cmake. -->
+  <PropertyGroup>
+    <VcpkgUseStatic>true</VcpkgUseStatic>
+    <VcpkgAdditionalInstallOptions>--overlay-triplets=$(MSBuildThisFileDirectory)Triplets</VcpkgAdditionalInstallOptions>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
