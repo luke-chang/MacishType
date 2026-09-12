@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <memory>
 
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
@@ -28,9 +29,9 @@ std::string ProcessTag() {
            " tid=" + std::to_string(GetCurrentThreadId());
 }
 
-// Wraps a lambda as an ITfEditSession; edits from key handlers run
-// synchronously (TF_ES_SYNC is legal there), pulled ops run
-// TF_ES_ASYNCDONTCARE with the body holding its data by value.
+// Wraps a lambda as an ITfEditSession. The body holds everything it
+// touches by value: even a TF_ES_SYNC request can be queued, so nothing
+// may point back at the caller's frame.
 class EditSession : public ITfEditSession {
 public:
     explicit EditSession(std::function<void(TfEditCookie)> body)
@@ -119,23 +120,6 @@ bool ReplyCommits(const JsonValue &reply) {
         }
     }
     return false;
-}
-
-bool WithWriteSession(ITfContext *context, TfClientId clientId,
-                      std::function<void(TfEditCookie)> body) {
-    if (context == nullptr) {
-        return false;
-    }
-    auto *session = new EditSession(std::move(body));
-    HRESULT sessionResult = S_OK;
-    HRESULT hr = context->RequestEditSession(
-        clientId, session, TF_ES_SYNC | TF_ES_READWRITE, &sessionResult);
-    if (FAILED(hr) || FAILED(sessionResult)) {
-        MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
-                           << " session=" << LogHex(sessionResult);
-    }
-    session->Release();
-    return SUCCEEDED(hr) && SUCCEEDED(sessionResult);
 }
 
 DWORD AdviseSinkOn(IUnknown *owner, REFIID sinkIid, IUnknown *sink) {
@@ -943,14 +927,15 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     if (!_pulledRender.empty()) {
         // Pending ops (a mode switch's end op included) must land before
         // this key reaches the app; the key stack may take a synchronous
-        // session, with the async path as the fallback.
-        std::vector<Forward> forwards;
-        bool applied = WithWriteSession(
-            context, _clientId, [this, context, &forwards](
-                                    TfEditCookie cookie) {
-                DrainPulled(context, cookie, &forwards);
+        // session, with the async path as the fallback. Whichever drains
+        // first leaves the other nothing to do.
+        auto forwards = std::make_shared<std::vector<Forward>>();
+        bool applied = RunEditSession(
+            context, TF_ES_SYNC | TF_ES_READWRITE,
+            [this, context, forwards](TfEditCookie cookie) {
+                DrainPulled(context, cookie, forwards.get());
             });
-        SendForwards(forwards);
+        SendForwards(*forwards);
         if (!applied) {
             MACISHTYPE_DEBUG() << "pre-key drain fell back to async";
             RequestApplyPulled(context);
@@ -1558,13 +1543,14 @@ void TextService::ApplyRender(ITfContext *context, const JsonValue &reply,
     if (ops.empty() && _pulledRender.empty()) {
         return;
     }
-    std::vector<Forward> forwards;
-    WithWriteSession(context, _clientId,
-                     [this, context, &ops, &forwards](TfEditCookie cookie) {
-                         DrainPulled(context, cookie, &forwards);
-                         ApplyRenderOps(context, cookie, ops, &forwards);
-                     });
-    SendForwards(forwards);
+    auto forwards = std::make_shared<std::vector<Forward>>();
+    RunEditSession(context, TF_ES_SYNC | TF_ES_READWRITE,
+                   [this, context, ops = std::move(ops), forwards](
+                       TfEditCookie cookie) {
+                       DrainPulled(context, cookie, forwards.get());
+                       ApplyRenderOps(context, cookie, ops, forwards.get());
+                   });
+    SendForwards(*forwards);
 }
 
 void TextService::OnRenderPending() {
@@ -1589,12 +1575,12 @@ void TextService::RequestApplyPulled(ITfContext *context) {
         // context drains them.
         return;
     }
-    RequestAsyncSession(context, TF_ES_READWRITE,
-                        [this, context](TfEditCookie cookie) {
-                            std::vector<Forward> forwards;
-                            DrainPulled(context, cookie, &forwards);
-                            SendForwards(forwards);
-                        });
+    RunEditSession(context, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
+                   [this, context](TfEditCookie cookie) {
+                       std::vector<Forward> forwards;
+                       DrainPulled(context, cookie, &forwards);
+                       SendForwards(forwards);
+                   });
 }
 
 namespace {
@@ -1920,10 +1906,10 @@ void TextService::RemeasureAnchor(AnchorPass pass) {
         return;
     }
     ITfContext *context = _currentContext;
-    RequestAsyncSession(context, TF_ES_READ,
-                        [this, context, pass](TfEditCookie cookie) {
-                            ReconcileAnchor(context, cookie, pass);
-                        });
+    RunEditSession(context, TF_ES_ASYNCDONTCARE | TF_ES_READ,
+                   [this, context, pass](TfEditCookie cookie) {
+                       ReconcileAnchor(context, cookie, pass);
+                   });
 }
 
 void TextService::ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
@@ -1965,26 +1951,36 @@ void TextService::ReconcileAnchor(ITfContext *context, TfEditCookie cookie,
     }
 }
 
-void TextService::RequestAsyncSession(ITfContext *context, DWORD flags,
-                                      std::function<void(TfEditCookie)> body) {
+bool TextService::RunEditSession(ITfContext *context, DWORD flags,
+                                 std::function<void(TfEditCookie)> body) {
+    if (context == nullptr) {
+        return false;
+    }
     context->AddRef();
     AddRef();
+    auto ran = std::make_shared<bool>(false);
     auto *session = new EditSession(
-        [this, context, body = std::move(body)](TfEditCookie cookie) {
+        [this, context, ran, body = std::move(body)](TfEditCookie cookie) {
+            *ran = true;
             body(cookie);
             context->Release();
             Release();
         });
     HRESULT sessionResult = S_OK;
-    HRESULT hr = context->RequestEditSession(
-        _clientId, session, TF_ES_ASYNCDONTCARE | flags, &sessionResult);
+    HRESULT hr =
+        context->RequestEditSession(_clientId, session, flags, &sessionResult);
     session->Release();
-    if (FAILED(hr)) {
-        MACISHTYPE_ERROR() << "edit session request failed hr="
-                           << LogHex(hr);
-        context->Release();
-        Release();
+    if (FAILED(hr) || FAILED(sessionResult)) {
+        MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
+                           << " session=" << LogHex(sessionResult);
+        if (!*ran) {
+            // The body releases what it holds; one that never runs
+            // leaves that here.
+            context->Release();
+            Release();
+        }
     }
+    return *ran;
 }
 
 STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,

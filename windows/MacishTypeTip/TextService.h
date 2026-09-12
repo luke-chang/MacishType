@@ -172,11 +172,14 @@ private:
     void CancelAnchorRetries();
     void StopCandidateTracking();
     void AbandonCandidates(const char *source);
-    // Runs body in an asynchronous edit session, keeping the context and
-    // this service alive until it has run; the body runs before this
-    // returns when the document is unlocked.
-    void RequestAsyncSession(ITfContext *context, DWORD flags,
-                             std::function<void(TfEditCookie)> body);
+    // Runs body in an edit session, keeping the context and this service
+    // alive until it has run. Returns whether it ran before this
+    // returned: a store may answer even a synchronous request by
+    // queueing it, so a caller that needs the edit to land ahead of
+    // something else has to ask rather than read the HRESULT. A body
+    // that runs late must therefore own everything it touches.
+    bool RunEditSession(ITfContext *context, DWORD flags,
+                        std::function<void(TfEditCookie)> body);
 
     ~TextService();
 
