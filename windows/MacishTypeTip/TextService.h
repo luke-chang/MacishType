@@ -262,15 +262,9 @@ private:
     void ApplyPulledToBestContext();
     void QueueRenderOps(const JsonValue &reply);
     void UpdateModeButton();
-    // An unreachable backend is passthrough typing, which is what the
-    // alphanumeric badge honestly describes.
-    bool DisplayedAlphanumeric() const {
-        return _alphanumeric || !_backendReachable;
-    }
-    // The alphanumeric letter is TIP-owned: the badge must render with
-    // the backend unreachable.
+    // The letter is TIP-owned, so this renders with no backend at all.
     std::wstring DisplayedLabel() const {
-        return DisplayedAlphanumeric() ? std::wstring(L"A") : _engineLabel;
+        return _alphanumeric ? std::wstring(L"A") : _engineLabel;
     }
 
     void ApplyRender(ITfContext *context, const JsonValue &reply);
@@ -356,9 +350,6 @@ private:
     // state. Survives deactivation, so a window returns to the mode it was
     // left in; a service that never ran starts alphanumeric.
     bool _alphanumeric = true;
-    // Optimistic until a call fails, so a fresh activation does not
-    // flash the degraded (alphanumeric) badge before the first key.
-    bool _backendReachable = true;
     ITfCompartment *_openCloseCompartment = nullptr;
     DWORD _compartmentSinkCookie = TF_INVALID_COOKIE;
     // The active engine's id as echoed by the backend (wire form); rides

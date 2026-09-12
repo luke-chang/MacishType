@@ -477,7 +477,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
             IID_ITfLangBarItemMgr,
             reinterpret_cast<void **>(&langBarMgr)))) {
         _button = new (std::nothrow) InputModeButton(
-            this, DisplayedAlphanumeric(), _lightTheme, DisplayedLabel());
+            this, _alphanumeric, _lightTheme, DisplayedLabel());
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
             if (FAILED(hr)) {
@@ -563,7 +563,6 @@ STDMETHODIMP TextService::Deactivate() {
     // activation may leak into the next one.
     DiscardPressCaches();
     _pulledRender.clear();
-    _backendReachable = true;
     _engineId.clear();
     _engineLabel.clear();
     _clientId = TF_CLIENTID_NULL;
@@ -683,11 +682,6 @@ TextService::CallBackend(const std::string &request) {
         _hostInstance = instance;
         _context = 0;
         _sessionActive = false;
-    }
-    bool reachable = reply.has_value();
-    if (reachable != _backendReachable) {
-        _backendReachable = reachable;
-        UpdateModeButton();
     }
     return reply;
 }
@@ -1028,8 +1022,7 @@ void TextService::UpdateModeButton() {
     if (_button == nullptr) {
         return;
     }
-    _button->UpdateState(DisplayedAlphanumeric(), _lightTheme,
-                         DisplayedLabel());
+    _button->UpdateState(_alphanumeric, _lightTheme, DisplayedLabel());
 }
 
 void TextService::SwitchMode(bool alphanumeric, const char *source) {
