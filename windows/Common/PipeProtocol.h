@@ -73,12 +73,11 @@
 // must be well-formed UTF-8 — the host counts units from lead bytes, the
 // TIP widens through MultiByteToWideChar, and ill-formed input makes those
 // two disagree:
-//   {"do":"composition","text":"HI","staged":1,"cursor":2,
+//   {"do":"composition","text":"HI","cursor":2,
 //    "emphasis":{"start":0,"end":1}}
-//     Empty text = clear, stay open. staged is the leading prefix already
-//     confirmed for commit (omitted/0 = none), cursor the caret offset
-//     (omitted = end of text), emphasis a sub-range rendered with its own
-//     attribute (omitted = none).
+//     Empty text = clear, stay open. cursor is the caret offset (omitted =
+//     end of text), emphasis a sub-range rendered with its own attribute
+//     (omitted = none).
 //   {"do":"candidates","renderId":7,"anchorAt":0,"visible":true}
 //     The candidate list itself never crosses the pipe — it stays in the
 //     host; the TIP measures the anchorAt position (a UTF-16 offset into
@@ -206,7 +205,6 @@ struct RenderOp {
     int anchorAt = 0;
     bool visible = false;
     // Composition-only fields, all in UTF-16 code units.
-    int staged = 0;            // 0 = none
     std::optional<int> cursor; // absent = end of text
     int emphasisStart = 0;     // start >= end = no emphasis range
     int emphasisEnd = 0;
@@ -226,10 +224,6 @@ inline void AppendRenderOpsJson(std::string &json,
             json += R"({"do":"composition","text":")";
             AppendJsonEscaped(json, op.text);
             json += '"';
-            if (op.staged > 0) {
-                json += R"(,"staged":)";
-                json += std::to_string(op.staged);
-            }
             if (op.cursor) {
                 json += R"(,"cursor":)";
                 json += std::to_string(*op.cursor);
@@ -337,7 +331,6 @@ inline std::vector<RenderOp> ParseRenderOps(const JsonValue &render) {
         if (kind == "composition") {
             op.kind = RenderOp::Kind::Composition;
             op.text = value.StringField("text");
-            op.staged = value.IntField("staged");
             if (value.Field("cursor") != nullptr) {
                 op.cursor = value.IntField("cursor");
             }

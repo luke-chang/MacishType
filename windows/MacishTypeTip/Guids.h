@@ -17,11 +17,6 @@ inline constexpr GUID c_DisplayAttributeGuid = {
     0x3a3eabdb, 0xc4f1, 0x4e16,
     {0xa2, 0xae, 0x0a, 0x86, 0x9f, 0x4c, 0x4c, 0xb2}};
 
-// {eadaf869-7503-413e-9620-317d5aefd8ae} — staged-prefix display attribute.
-inline constexpr GUID c_StagedAttributeGuid = {
-    0xeadaf869, 0x7503, 0x413e,
-    {0x96, 0x20, 0x31, 0x7d, 0x5a, 0xef, 0xd8, 0xae}};
-
 // {22dab546-17b6-4696-a112-ae7119c134c3} — emphasis-range display attribute.
 inline constexpr GUID c_EmphasisAttributeGuid = {
     0x22dab546, 0x17b6, 0x4696,

@@ -174,7 +174,6 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
                 }
                 _stagedText =
                     _markedText.substr(0, index.byteOffset(stagedCount));
-                op.staged = index.utf16Offset(stagedCount);
                 if (action.cursor) {
                     op.cursor = index.utf16Offset(
                         std::clamp(*action.cursor, 0, total));

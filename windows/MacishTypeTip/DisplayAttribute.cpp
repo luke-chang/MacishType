@@ -14,8 +14,6 @@ constexpr DisplayAttributeDescriptor
     c_descriptors[c_DisplayAttributeCount] = {
         {&c_DisplayAttributeGuid, L"MacishType composing text", TF_LS_DOT,
          FALSE, TF_ATTR_INPUT},
-        {&c_StagedAttributeGuid, L"MacishType staged text", TF_LS_SOLID,
-         FALSE, TF_ATTR_CONVERTED},
         {&c_EmphasisAttributeGuid, L"MacishType emphasized text",
          TF_LS_SOLID, TRUE, TF_ATTR_TARGET_CONVERTED},
 };

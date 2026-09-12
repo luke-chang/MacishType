@@ -19,11 +19,10 @@ struct DisplayAttributeDescriptor {
     TF_DA_ATTR_INFO attribute;
 };
 
-// Indices into the descriptor table, in the composition op's wire order.
+// Indices into the descriptor table.
 inline constexpr size_t c_ComposingAttribute = 0;
-inline constexpr size_t c_StagedAttribute = 1;
-inline constexpr size_t c_EmphasisAttribute = 2;
-inline constexpr size_t c_DisplayAttributeCount = 3;
+inline constexpr size_t c_EmphasisAttribute = 1;
+inline constexpr size_t c_DisplayAttributeCount = 2;
 
 const DisplayAttributeDescriptor &DisplayAttributeAt(size_t index);
 // nullptr when the GUID names none of ours.

@@ -1307,7 +1307,6 @@ void TextService::PaintCompositionAttributes(ITfContext *context,
     }
     // Repaint from scratch: segment boundaries move between updates.
     property->Clear(cookie, range);
-    LONG staged = std::clamp(static_cast<LONG>(op.staged), 0L, length);
     LONG emphasisStart =
         std::clamp(static_cast<LONG>(op.emphasisStart), 0L, length);
     LONG emphasisEnd =
@@ -1316,8 +1315,9 @@ void TextService::PaintCompositionAttributes(ITfContext *context,
         emphasisStart = 0;
         emphasisEnd = 0;
     }
-    LONG cuts[] = {0, staged, emphasisStart, emphasisEnd, length};
-    std::sort(std::begin(cuts), std::end(cuts));
+    // Already ordered: the clamps above pin the emphasis range inside
+    // the composition, or collapse it to nothing.
+    LONG cuts[] = {0, emphasisStart, emphasisEnd, length};
     for (size_t i = 0; i + 1 < std::size(cuts); ++i) {
         LONG from = cuts[i];
         LONG to = cuts[i + 1];
@@ -1327,8 +1327,6 @@ void TextService::PaintCompositionAttributes(ITfContext *context,
         size_t attribute = c_ComposingAttribute;
         if (from >= emphasisStart && from < emphasisEnd) {
             attribute = c_EmphasisAttribute;
-        } else if (from < staged) {
-            attribute = c_StagedAttribute;
         }
         TfGuidAtom atom = _displayAttributeAtoms[attribute];
         if (atom == TF_INVALID_GUIDATOM) {
