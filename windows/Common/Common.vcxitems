@@ -7,10 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="$(MSBuildThisFileDirectory)..\..\shared\src\Log.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)CrtReports.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)EtwLogSink.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)VersionStamp.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="$(MSBuildThisFileDirectory)CrtReports.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)EtwLogSink.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonReader.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonWriter.h" />

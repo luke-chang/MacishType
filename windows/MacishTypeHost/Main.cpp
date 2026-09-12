@@ -15,6 +15,7 @@
 #include "MacishType/AssociatedDictionary.h"
 #include "MacishType/Intl.h"
 
+#include "../Common/CrtReports.h"
 #include "../Common/EtwLogSink.h"
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
@@ -585,6 +586,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
 
 int wmain() {
     InstallEtwLogSink();
+    RouteCrtReportsToLog();
     InstallJsHostServices();
 
     MACISHTYPE_INFO() << "MacishTypeHost " << VersionFull()

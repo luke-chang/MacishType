@@ -7,6 +7,7 @@
 #include <new>
 #include <string>
 
+#include "../Common/CrtReports.h"
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
 #include "../Common/VersionStamp.h"
@@ -217,6 +218,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
         // first logging call, because EventRegister must not run under the
         // loader lock.
         MacishType::Windows::InstallEtwLogSink();
+        MacishType::Windows::RouteCrtReportsToLog();
     } else if (reason == DLL_PROCESS_DETACH && reserved == nullptr) {
         // A real unload rather than process exit; see EtwLogSink.h for why
         // that distinction matters. EventUnregister, unlike EventRegister,
