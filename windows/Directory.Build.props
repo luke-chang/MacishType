@@ -21,6 +21,14 @@
     <VcpkgUseStatic>true</VcpkgUseStatic>
     <VcpkgAdditionalInstallOptions>--overlay-triplets=$(MSBuildThisFileDirectory)Triplets</VcpkgAdditionalInstallOptions>
   </PropertyGroup>
+  <!-- The triplets build quickjs-ng against the release CRT in either
+       configuration, so a debug link pulls both default libraries;
+       excluding the release one leaves the process a single heap. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <Link>
+      <AdditionalOptions>%(AdditionalOptions) /NODEFAULTLIB:LIBCMT</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <WarningLevel>Level4</WarningLevel>
