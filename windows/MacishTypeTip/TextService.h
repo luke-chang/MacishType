@@ -180,6 +180,13 @@ private:
 
     ~TextService();
 
+    // What a key taken by ClaimPassthrough does to the commit it rides
+    // with.
+    struct CommitEdit {
+        std::string append;
+        bool eraseTail = false;
+    };
+
     // One physical press's backend verdict, produced by the first query
     // (usually OnTestKeyDown) and consumed by the matching OnKeyDown.
     // One slot per key, so concurrent presses (rollover) keep theirs.
@@ -196,6 +203,11 @@ private:
         // Ops ride unhandled replies too (a dismissal falling through to
         // the app); ApplyVerdictRender applies them exactly once.
         bool renderApplied = false;
+        // ClaimPassthrough took a key the engine declined: the ops
+        // still belong to the test phase though the verdict now reads
+        // handled.
+        bool claimed = false;
+        CommitEdit commitEdit;
         JsonValue reply;
     };
 
@@ -203,7 +215,17 @@ private:
     void StoreVerdict(KeyVerdict verdict);
     void DropVerdict(WPARAM wparam);
     // nullopt = backend unreachable; the key passes through.
-    std::optional<KeyVerdict> QueryBackend(WPARAM wparam, LPARAM lparam);
+    std::optional<KeyVerdict> QueryBackend(ITfContext *context, WPARAM wparam,
+                                           LPARAM lparam);
+    // A finished composition reaches a transitory document's real buffer
+    // on the application's own schedule, which a key left to the
+    // application beats. Take the key instead and let it act on the
+    // commit it rides with: type its character, or erase the one
+    // Backspace would have. A key without either spends itself landing
+    // the text. Shortcuts stay with the application rather than be
+    // swallowed.
+    void ClaimPassthrough(ITfContext *context, const WebKeyEvent &event,
+                          KeyVerdict &verdict);
     void EnsureSessionActive();
     // The focus side of the session: a document gaining focus starts a
     // session on the host, losing it ends the session (the context
@@ -267,7 +289,8 @@ private:
         return _alphanumeric ? std::wstring(L"A") : _engineLabel;
     }
 
-    void ApplyRender(ITfContext *context, const JsonValue &reply);
+    void ApplyRender(ITfContext *context, const JsonValue &reply,
+                     const CommitEdit &edit);
     // Applies ops under one edit cookie; candidates ops become forwards
     // collected into `forwards` and sent after the ops landed.
     void ApplyRenderOps(ITfContext *context, TfEditCookie cookie,

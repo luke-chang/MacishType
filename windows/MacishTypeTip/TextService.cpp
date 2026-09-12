@@ -70,6 +70,57 @@ private:
     std::function<void(TfEditCookie)> _body;
 };
 
+// A store that holds only the composition: where a finished one goes,
+// and when, is the application's own business.
+bool IsTransitoryContext(ITfContext *context) {
+    TF_STATUS status = {};
+    if (context == nullptr || FAILED(context->GetStatus(&status))) {
+        return false;
+    }
+    return (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
+}
+
+// The contract's `key` is the character itself for a printable key and a
+// name ("Enter", "Backspace") for the rest, so one code point separates
+// the two.
+std::string PassthroughText(const WebKeyEvent &event) {
+    if (event.key.empty()) {
+        return {};
+    }
+    unsigned char lead = static_cast<unsigned char>(event.key.front());
+    size_t codePoint = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    if (codePoint != event.key.size() || lead < 0x20 || lead == 0x7F) {
+        return {};
+    }
+    return event.key;
+}
+
+// Code point rather than grapheme: the text service carries no segmenter.
+void EraseLastCodePoint(std::string *text) {
+    size_t end = text->size();
+    while (end > 0) {
+        unsigned char byte = static_cast<unsigned char>((*text)[end - 1]);
+        --end;
+        if ((byte & 0xC0) != 0x80) {
+            break;
+        }
+    }
+    text->resize(end);
+}
+
+bool ReplyCommits(const JsonValue &reply) {
+    const JsonValue *render = reply.Field("render");
+    if (render == nullptr || !render->IsArray()) {
+        return false;
+    }
+    for (const JsonValue &op : render->items) {
+        if (op.StringField("do") == "commit") {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool WithWriteSession(ITfContext *context, TfClientId clientId,
                       std::function<void(TfEditCookie)> body) {
     if (context == nullptr) {
@@ -751,7 +802,7 @@ void TextService::DropVerdict(WPARAM wparam) {
 }
 
 std::optional<TextService::KeyVerdict>
-TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
+TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
     if (IsModifierOnlyKey(wparam)) {
         return std::nullopt;
     }
@@ -789,7 +840,22 @@ TextService::QueryBackend(WPARAM wparam, LPARAM lparam) {
         return std::nullopt;
     }
     verdict.handled = verdict.reply.BoolField("handled");
+    ClaimPassthrough(context, event, verdict);
     return verdict;
+}
+
+void TextService::ClaimPassthrough(ITfContext *context,
+                                   const WebKeyEvent &event,
+                                   KeyVerdict &verdict) {
+    if (verdict.handled || !ReplyCommits(verdict.reply) || event.ctrlKey ||
+        event.altKey || event.metaKey || !IsTransitoryContext(context)) {
+        return;
+    }
+    verdict.commitEdit.append = PassthroughText(event);
+    verdict.commitEdit.eraseTail = event.code == "Backspace";
+    verdict.claimed = true;
+    verdict.handled = true;
+    MACISHTYPE_DEBUG() << "transitory document: took " << event.code;
 }
 
 STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
@@ -834,13 +900,14 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
         return S_OK;
     }
     DropVerdict(wparam);
-    if (auto verdict = QueryBackend(wparam, lparam)) {
+    if (auto verdict = QueryBackend(context, wparam, lparam)) {
         *eaten = verdict->handled ? TRUE : FALSE;
-        if (!verdict->handled) {
+        if (!verdict->handled || verdict->claimed) {
             // An unhandled test often never reaches the down phase (the
             // app takes the key itself), so ops riding the reply -- a
             // dismissal flushing its held text before the key falls
             // through -- must land here, ahead of the app's own handling.
+            // A taken key came from that same reply, so it lands here too.
             ApplyVerdictRender(context, *verdict);
         }
         StoreVerdict(std::move(*verdict));
@@ -904,7 +971,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         DropVerdict(wparam);
     } else {
         // Some hosts skip the test phase; pay the RPC here instead.
-        verdict = QueryBackend(wparam, lparam);
+        verdict = QueryBackend(context, wparam, lparam);
     }
     if (!verdict || !verdict->handled) {
         if (verdict) {
@@ -1467,15 +1534,29 @@ void TextService::ApplyVerdictRender(ITfContext *context,
         return;
     }
     verdict.renderApplied = true;
-    ApplyRender(context, verdict.reply);
+    ApplyRender(context, verdict.reply, verdict.commitEdit);
 }
 
-void TextService::ApplyRender(ITfContext *context, const JsonValue &reply) {
+void TextService::ApplyRender(ITfContext *context, const JsonValue &reply,
+                              const CommitEdit &edit) {
     const JsonValue *render = reply.Field("render");
     if (render == nullptr) {
         return;
     }
     std::vector<RenderOp> ops = ParseRenderOps(*render);
+    if (!edit.append.empty() || edit.eraseTail) {
+        for (auto op = ops.rbegin(); op != ops.rend(); ++op) {
+            if (op->kind != RenderOp::Kind::Commit) {
+                continue;
+            }
+            if (edit.eraseTail) {
+                EraseLastCodePoint(&op->text);
+            } else {
+                op->text += edit.append;
+            }
+            break;
+        }
+    }
     if (ops.empty() && _pulledRender.empty()) {
         return;
     }
