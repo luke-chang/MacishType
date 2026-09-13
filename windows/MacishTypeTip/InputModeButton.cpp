@@ -10,6 +10,7 @@
 
 #include "Guids.h"
 #include "InputModeStrings.h"
+#include "SystemHotkeys.h"
 #include "TextService.h"
 
 namespace MacishType::Windows {
@@ -28,6 +29,17 @@ bool TaskbarUsesLightTheme() {
 }
 
 namespace {
+
+// Never localized, unlike everything else the button spells out.
+constexpr wchar_t c_ProductName[] = L"MacishType";
+
+HRESULT CopyToBstr(BSTR *out, const std::wstring &text) {
+    if (out == nullptr) {
+        return E_INVALIDARG;
+    }
+    *out = SysAllocString(text.c_str());
+    return *out != nullptr ? S_OK : E_OUTOFMEMORY;
+}
 
 // The combined ink box of a short string, in baseline coordinates
 // (positive y above the baseline).
@@ -71,19 +83,31 @@ bool MeasureInk(HDC dc, const std::wstring &glyphs, InkExtent *extent) {
     return true;
 }
 
+// The badge's typographic voice follows the script: an ideograph fills
+// its em, a pair of letters is set to a fraction of the icon.
+struct GlyphStyle {
+    const wchar_t *face;
+    int weight;
+    // The ink height as a fraction of the icon; 0 keeps the em at the
+    // icon size.
+    double inkScale;
+};
+
+GlyphStyle StyleFor(const std::wstring &glyphs) {
+    bool cjk = !glyphs.empty() && glyphs.front() >= 0x2E80;
+    return cjk ? GlyphStyle{L"Microsoft JhengHei UI", FW_LIGHT, 0.0}
+               : GlyphStyle{L"Segoe UI Semilight", FW_NORMAL, 0.78};
+}
+
 // Draws a short string through GDI's hinted grayscale rasterizer and
 // converts coverage to alpha: GDI text never writes an alpha channel,
 // so the glyphs go down in the displayed polarity (GDI's grayscale
 // blending is gamma-biased toward its background — coverage lifted from
 // a black-on-white pass reads soft once recolored white on a dark
 // taskbar) and their luminance becomes the ink's opacity (straight
-// alpha, matching what icon resources carry). inkScale picks the
-// measured ink height as a fraction of the icon; 0 keeps the em height
-// at the icon size (right for ideographs, whose ink nearly fills the
-// em).
-HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink,
-                      const wchar_t *faceName, int weight,
-                      double inkScale) {
+// alpha, matching what icon resources carry).
+HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink) {
+    GlyphStyle style = StyleFor(glyphs);
     bool lightInk =
         GetRValue(ink) + GetGValue(ink) + GetBValue(ink) >= 3 * 128;
     BITMAPINFO info = {};
@@ -111,11 +135,11 @@ HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink,
                  GetStockObject(lightInk ? BLACK_BRUSH : WHITE_BRUSH)));
     LOGFONTW logFont = {};
     logFont.lfHeight = -size;
-    logFont.lfWeight = weight;
+    logFont.lfWeight = style.weight;
     logFont.lfCharSet = DEFAULT_CHARSET;
     logFont.lfQuality = ANTIALIASED_QUALITY;
     StringCchCopyW(logFont.lfFaceName, ARRAYSIZE(logFont.lfFaceName),
-                   faceName);
+                   style.face);
     HFONT font = CreateFontIndirectW(&logFont);
     HGDIOBJ previousFont = SelectObject(memory, font);
     InkExtent extent;
@@ -123,10 +147,12 @@ HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink,
     if (measured) {
         // Both fits cap the width — a wide label shrinks instead of
         // clipping; only the ink fit reserves the aesthetic margin.
-        double scale =
-            inkScale > 0 ? size * inkScale / extent.height : 1.0;
-        double maxWidth =
-            inkScale > 0 ? size - 2.0 * std::max(size / 16, 1) : size;
+        double scale = style.inkScale > 0
+                           ? size * style.inkScale / extent.height
+                           : 1.0;
+        double maxWidth = style.inkScale > 0
+                              ? size - 2.0 * std::max(size / 16, 1)
+                              : size;
         if (extent.width * scale > maxWidth) {
             scale = maxWidth / extent.width;
         }
@@ -174,26 +200,41 @@ HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink,
     DeleteObject(font);
     SelectObject(memory, previousBitmap);
     DeleteDC(memory);
-    HICON icon = nullptr;
-    if (measured) {
-        HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
-        ICONINFO iconInfo = {};
-        iconInfo.fIcon = TRUE;
-        iconInfo.hbmColor = color;
-        iconInfo.hbmMask = mask;
-        icon = CreateIconIndirect(&iconInfo);
-        DeleteObject(mask);
+    if (!measured) {
+        DeleteObject(color);
+        return nullptr;
     }
+    HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
+    ICONINFO iconInfo = {};
+    iconInfo.fIcon = TRUE;
+    iconInfo.hbmColor = color;
+    iconInfo.hbmMask = mask;
+    HICON icon = CreateIconIndirect(&iconInfo);
+    DeleteObject(mask);
     DeleteObject(color);
     return icon;
+}
+
+// Sized to the tray's own DPI: GetSystemMetrics answers with the host
+// process's startup DPI, which goes stale the moment the user rescales
+// the display under a live app.
+int BadgeSize() {
+    HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (tray != nullptr) {
+        if (UINT dpi = GetDpiForWindow(tray); dpi != 0) {
+            return MulDiv(16, dpi, 96);
+        }
+    }
+    return GetSystemMetrics(SM_CXSMICON);
 }
 
 } // namespace
 
 InputModeButton::InputModeButton(TextService *owner, bool alphanumeric,
-                                 bool lightTheme, std::wstring label)
+                                 bool lightTheme, std::wstring label,
+                                 std::wstring name)
     : _owner(owner), _alphanumeric(alphanumeric), _lightTheme(lightTheme),
-      _label(std::move(label)) {}
+      _label(std::move(label)), _name(std::move(name)) {}
 
 InputModeButton::~InputModeButton() {
     if (_sink != nullptr) {
@@ -242,6 +283,8 @@ STDMETHODIMP InputModeButton::GetInfo(TF_LANGBARITEMINFO *info) {
     *info = {};
     info->clsidService = c_TipClsid;
     info->guidItem = GUID_LBI_INPUTMODE;
+    // Not BTN_MENU: the Windows 11 tray takes that style and then never
+    // calls InitMenu, so the menu is ours to open from the click.
     info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY;
     info->ulSort = 0;
     StringCchCopyW(info->szDescription, ARRAYSIZE(info->szDescription),
@@ -260,20 +303,27 @@ STDMETHODIMP InputModeButton::GetStatus(DWORD *status) {
 STDMETHODIMP InputModeButton::Show(BOOL) { return S_OK; }
 
 STDMETHODIMP InputModeButton::GetTooltipString(BSTR *tooltip) {
-    return GetText(tooltip);
+    return CopyToBstr(tooltip, TooltipText());
 }
 
 // ITfLangBarItemButton -------------------------------------------------------
 
-STDMETHODIMP InputModeButton::OnClick(TfLBIClick click, POINT,
+STDMETHODIMP InputModeButton::OnClick(TfLBIClick click, POINT point,
                                       const RECT *) {
-    // The left click toggles the mode, matching Ctrl+Space.
-    if (click == TF_LBI_CLK_LEFT && _owner != nullptr) {
+    if (_owner == nullptr) {
+        return S_OK;
+    }
+    // The left click toggles the mode, matching Ctrl+Space; the right one
+    // opens the menu.
+    if (click == TF_LBI_CLK_LEFT) {
         _owner->OnModeButtonClicked();
+    } else if (click == TF_LBI_CLK_RIGHT) {
+        _owner->ShowMenu(point);
     }
     return S_OK;
 }
 
+// The tray never calls these, whatever the style says.
 STDMETHODIMP InputModeButton::InitMenu(ITfMenu *) { return E_NOTIMPL; }
 
 STDMETHODIMP InputModeButton::OnMenuSelect(UINT) { return E_NOTIMPL; }
@@ -287,38 +337,16 @@ STDMETHODIMP InputModeButton::GetIcon(HICON *icon) {
         // first activate reply names the badge.
         return E_FAIL;
     }
-    // Sized to the tray's own DPI: GetSystemMetrics answers with the host
-    // process's startup DPI, which goes stale the moment the user
-    // rescales the display under a live app. A fresh handle every call —
-    // the caller frees it per the GetIcon contract, and a shared handle
-    // would stay pinned to whatever size it was first loaded at.
-    int size = 0;
-    HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
-    if (tray != nullptr) {
-        UINT dpi = GetDpiForWindow(tray);
-        if (dpi != 0) {
-            size = MulDiv(16, dpi, 96);
-        }
-    }
-    if (size == 0) {
-        size = GetSystemMetrics(SM_CXSMICON);
-    }
+    // A fresh handle every call: the caller frees it, per the GetIcon
+    // contract.
     COLORREF ink =
         _lightTheme ? RGB(0x1A, 0x1A, 0x1A) : RGB(0xFF, 0xFF, 0xFF);
-    bool cjk = _label.front() >= 0x2E80;
-    *icon = RenderGlyphIcon(
-        _label, size, ink,
-        cjk ? L"Microsoft JhengHei UI" : L"Segoe UI Semilight",
-        cjk ? FW_LIGHT : FW_NORMAL, cjk ? 0.0 : 0.78);
+    *icon = RenderGlyphIcon(_label, BadgeSize(), ink);
     return *icon != nullptr ? S_OK : E_FAIL;
 }
 
 STDMETHODIMP InputModeButton::GetText(BSTR *text) {
-    if (text == nullptr) {
-        return E_INVALIDARG;
-    }
-    *text = SysAllocString(ModeText().c_str());
-    return *text != nullptr ? S_OK : E_OUTOFMEMORY;
+    return CopyToBstr(text, ModeText());
 }
 
 // ITfSource ------------------------------------------------------------------
@@ -354,22 +382,41 @@ STDMETHODIMP InputModeButton::UnadviseSink(DWORD cookie) {
 // State ----------------------------------------------------------------------
 
 std::wstring InputModeButton::ModeText() const {
-    return LoadModeString(_alphanumeric ? IDS_MODE_ALPHANUMERIC
-                                        : IDS_MODE_CHINESE);
+    return _alphanumeric ? LoadModeString(IDS_MODE_ALPHANUMERIC) : _name;
+}
+
+// Four lines in the shape the system's own input indicator uses. The name
+// line is left out until a reply has named the engine, and the Ctrl+Shift
+// line while the shell holds that chord -- it never reaches us there.
+std::wstring InputModeButton::TooltipText() const {
+    std::wstring tooltip = c_ProductName;
+    if (std::wstring mode = ModeText(); !mode.empty()) {
+        tooltip += L"\r\n";
+        tooltip += mode;
+    }
+    tooltip += L"\r\n\r\n";
+    if (!SystemHoldsCtrlShift()) {
+        tooltip += LoadModeString(IDS_TOOLTIP_CYCLE_ENGINE);
+        tooltip += L"\r\n";
+    }
+    tooltip += LoadModeString(IDS_TOOLTIP_TOGGLE_MODE);
+    return tooltip;
 }
 
 void InputModeButton::UpdateState(bool alphanumeric, bool lightTheme,
-                                  const std::wstring &label) {
+                                  const std::wstring &label,
+                                  const std::wstring &name) {
     if (alphanumeric == _alphanumeric && lightTheme == _lightTheme &&
-        label == _label) {
+        label == _label && name == _name) {
         return;
     }
     _alphanumeric = alphanumeric;
     _lightTheme = lightTheme;
     _label = label;
+    _name = name;
     if (_sink != nullptr) {
         // BTNALL covers icon, text and tooltip; ICON|TEXT alone would
-        // leave the tooltip on the previous mode's string.
+        // leave the tooltip stale.
         _sink->OnUpdate(TF_LBI_BTNALL | TF_LBI_STATUS);
     }
 }

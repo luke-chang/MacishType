@@ -18,6 +18,10 @@ namespace MacishType::Windows {
 
 class InputModeButton;
 
+// The badge alphanumeric mode draws. TIP-owned, so it renders with no
+// backend at all.
+inline constexpr wchar_t c_AlphanumericLabel[] = L"A";
+
 // The MacishType text service. Thin by design: every keystroke is
 // translated to the web event shape and answered by the backend in one
 // synchronous pipe call from OnTestKeyDown; OnKeyDown applies the cached
@@ -106,8 +110,12 @@ public:
     // and apply them.
     void OnRenderPending();
 
-    // The taskbar mode button's left click, matching Ctrl+Space.
+    // The taskbar button's left click, matching Ctrl+Space.
     void OnModeButtonClicked();
+
+    // Its right click: builds the engine menu, runs it, and acts on what
+    // the user picked.
+    void ShowMenu(POINT point);
 
     // ImmersiveColorSet reached the callback window; the taskbar never
     // re-pulls the mode icon on its own.
@@ -289,8 +297,24 @@ private:
     void UpdateModeButton();
     // The letter is TIP-owned, so this renders with no backend at all.
     std::wstring DisplayedLabel() const {
-        return _alphanumeric ? std::wstring(L"A") : _engineLabel;
+        return _alphanumeric ? std::wstring(c_AlphanumericLabel)
+                             : _engineLabel;
     }
+
+    // One line of the engine menu.
+    struct MenuEntry {
+        // The host's name for the engine; empty is this thread's own
+        // alphanumeric entry, which no host knows about.
+        std::string engine;
+        std::wstring text;
+        bool checked = false;
+    };
+    // What the host offers. An unreachable one leaves the thread with
+    // what it already knows: the engine it is on, or nothing at all in
+    // alphanumeric mode.
+    std::vector<MenuEntry> MenuEntries();
+    // The window the menu belongs to while it is up.
+    HWND MenuOwnerWindow();
 
     void ApplyRender(ITfContext *context, const JsonValue &reply,
                      const CommitEdit &edit);
@@ -384,6 +408,9 @@ private:
     // The active engine's badge text as echoed by the backend; the mode
     // button draws it live.
     std::wstring _engineLabel;
+    // The same engine's spelled-out name, which the button's text surface
+    // and its tooltip carry.
+    std::wstring _engineName;
     bool _chordArmed = false;
     InputModeButton *_button = nullptr;
     // The taskbar theme, cached off the key path; ActivateEx seeds it and

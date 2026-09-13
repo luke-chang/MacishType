@@ -282,6 +282,7 @@
     <ClCompile Include="InputModeButton.cpp" />
     <ClCompile Include="InputModeStrings.cpp" />
     <ClCompile Include="PipeClient.cpp" />
+    <ClCompile Include="SystemHotkeys.cpp" />
     <ClCompile Include="TextService.cpp" />
     <ClCompile Include="WebKeymap.cpp" />
   </ItemGroup>
@@ -292,6 +293,7 @@
     <ClInclude Include="InputModeStrings.h" />
     <ClInclude Include="PipeClient.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="SystemHotkeys.h" />
     <ClInclude Include="TextService.h" />
     <ClInclude Include="WebKeymap.h" />
   </ItemGroup>

@@ -248,6 +248,11 @@ public:
     // letters (the engines contract's label vocabulary).
     virtual std::string Label() const = 0;
 
+    // The name menus and tooltips spell out (the contract's manifest
+    // name), resolved against the host's preferred languages -- which an
+    // engine that has any receives when it is constructed.
+    virtual std::string Name() const { return Label(); }
+
     // The window configuration the engine declares (the contract's manifest
     // candidateWindow block). The session reads it afresh whenever it needs
     // it and layers a publish's options on top.

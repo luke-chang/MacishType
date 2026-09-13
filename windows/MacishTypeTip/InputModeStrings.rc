@@ -13,8 +13,9 @@ LANGUAGE 0x04, 0x1F
 STRINGTABLE
 BEGIN
     IDS_BUTTON_DESCRIPTION "MacishType 輸入模式"
-    IDS_MODE_CHINESE "中文模式"
-    IDS_MODE_ALPHANUMERIC "英數模式"
+    IDS_MODE_ALPHANUMERIC "ABC"
+    IDS_TOOLTIP_CYCLE_ENGINE "要切換輸入法引擎，請按 Ctrl + Shift。"
+    IDS_TOOLTIP_TOGGLE_MODE "要切換英數模式，請按 Ctrl + 空格。"
 END
 
 // 0x0409 = en-US.
@@ -22,6 +23,7 @@ LANGUAGE 0x09, 0x01
 STRINGTABLE
 BEGIN
     IDS_BUTTON_DESCRIPTION "MacishType input mode"
-    IDS_MODE_CHINESE "Chinese mode"
-    IDS_MODE_ALPHANUMERIC "Alphanumeric mode"
+    IDS_MODE_ALPHANUMERIC "ABC"
+    IDS_TOOLTIP_CYCLE_ENGINE "Press Ctrl + Shift to switch input engines."
+    IDS_TOOLTIP_TOGGLE_MODE "Press Ctrl + Space to toggle alphanumeric mode."
 END

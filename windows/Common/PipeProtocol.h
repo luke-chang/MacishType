@@ -17,7 +17,7 @@
 //     the context ids it holds (they belonged to the previous host).
 //   {"method":"activate","context":0,"pid":123,"callback":123456,
 //    "engine":"..."}
-//     -> {"ok":true,"context":7,"engine":"...","label":"..."}
+//     -> {"ok":true,"context":7,"engine":"...","label":"...","name":"..."}
 //     Sent only in chinese mode: alphanumeric is the TIP's own per-thread
 //     mode with no session behind it, so a thread typing English never
 //     reaches the host. context 0 (or one the host does not know) asks
@@ -29,8 +29,10 @@
 //     is given the engine last used, so a window opened now starts where
 //     the last one left off. label is the engine's badge text (one CJK
 //     glyph or up to two Latin letters), which the TIP draws as the mode
-//     icon. callback is the TIP's doorbell hwnd as uint32 (window handles
-//     are 32-bit significant).
+//     icon, and name the engine's name in the user's language, which the
+//     TIP spells out on the langbar button and its tooltip. callback is
+//     the TIP's doorbell hwnd as uint32 (window handles are 32-bit
+//     significant).
 //   {"method":"deactivate","context":7,"release":true}
 //     -> {"ok":true,"render":[...]}
 //     Ends the context's session: focus left, the thread switched to
@@ -41,7 +43,7 @@
 //     longer active. Empty once focusOut has already taken the
 //     composition.
 //   {"method":"cycleEngine","context":7,"active":false,"engine":"..."}
-//     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...",
+//     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...","name":"...",
 //         "alphanumeric":false,"render":[...]}
 //     active is the cycler's current state (alphanumeric or not) and
 //     engine its current engine, never a flip. The reply echoes the
@@ -51,6 +53,19 @@
 //     is on its own until its next activate. rebuilt=false means the host
 //     does not know the context: the caller re-activates instead of
 //     trusting the echo.
+//   {"method":"menu","context":7,"active":false,"engine":"..."}
+//     -> {"ok":true,"items":[{"engine":"js:array30","text":"行列",
+//                             "checked":true}, ...]}
+//     The engine entries of the langbar button's menu, in rotation order.
+//     active and engine report the caller's position as they do for a
+//     cycle, since the checkmark cannot come from a context alphanumeric
+//     does not have. An item may carry kind, which an engine entry never
+//     does; a TIP skips a kind it does not know, so a newer host stays
+//     usable. The alphanumeric entry is not here: it is the TIP's own
+//     mode, with no session behind it.
+//   {"method":"menuSelect","context":7,"engine":"js:array30"}
+//     -> same shape as cycleEngine
+//     Switches to the engine named, without stepping the rotation.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
 //     A key from a context other than the active one answers

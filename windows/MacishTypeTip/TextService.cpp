@@ -11,6 +11,7 @@
 #include "DisplayAttribute.h"
 #include "Guids.h"
 #include "InputModeButton.h"
+#include "InputModeStrings.h"
 #include "WebKeymap.h"
 
 extern LONG g_moduleRefCount; // DllMain.cpp
@@ -174,9 +175,14 @@ std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context) {
     return json;
 }
 
-std::string CycleEngineRequest(bool active, const std::string &engineId,
-                               uint32_t context) {
-    std::string json = R"({"method":"cycleEngine","context":)";
+// Both cycleEngine and menu report the caller's position the same way;
+// only the verb differs.
+std::string EngineCursorRequest(const char *method, bool active,
+                                const std::string &engineId,
+                                uint32_t context) {
+    std::string json = R"({"method":")";
+    json += method;
+    json += R"(","context":)";
     json += std::to_string(context);
     json += R"(,"active":)";
     json += active ? "true" : "false";
@@ -201,23 +207,43 @@ std::string FocusOutRequest(uint32_t context) {
            '}';
 }
 
-// The last chinese-engine badge label this process has seen: a fresh
-// per-thread activation that inherits an open compartment needs a badge
-// before its first backend contact.
-SRWLOCK g_chineseLabelLock = SRWLOCK_INIT;
-std::wstring g_chineseLabel;
-
-void StoreChineseLabel(const std::wstring &label) {
-    AcquireSRWLockExclusive(&g_chineseLabelLock);
-    g_chineseLabel = label;
-    ReleaseSRWLockExclusive(&g_chineseLabelLock);
+std::string MenuSelectRequest(const std::string &engineId,
+                              uint32_t context) {
+    std::string json = R"({"method":"menuSelect","context":)";
+    json += std::to_string(context);
+    json += R"(,"engine":")";
+    AppendJsonEscaped(json, engineId);
+    json += R"("})";
+    return json;
 }
 
-std::wstring LoadChineseLabel() {
-    AcquireSRWLockShared(&g_chineseLabelLock);
-    std::wstring label = g_chineseLabel;
-    ReleaseSRWLockShared(&g_chineseLabelLock);
-    return label;
+// How the last chinese engine this process saw named itself: a fresh
+// per-thread activation that inherits an open compartment needs a badge
+// and a name before its first backend contact.
+struct EngineEcho {
+    std::wstring label;
+    std::wstring name;
+};
+
+SRWLOCK g_chineseEchoLock = SRWLOCK_INIT;
+EngineEcho g_chineseEcho;
+
+// Written as a pair, because that is how a reply names an engine: half of
+// one engine beside half of another would name neither.
+void StoreChineseEcho(const EngineEcho &echo) {
+    if (echo.label.empty() || echo.name.empty()) {
+        return;
+    }
+    AcquireSRWLockExclusive(&g_chineseEchoLock);
+    g_chineseEcho = echo;
+    ReleaseSRWLockExclusive(&g_chineseEchoLock);
+}
+
+EngineEcho LoadChineseEcho() {
+    AcquireSRWLockShared(&g_chineseEchoLock);
+    EngineEcho echo = g_chineseEcho;
+    ReleaseSRWLockShared(&g_chineseEchoLock);
+    return echo;
 }
 
 // The chord never needs to know which of the two arrived: held state
@@ -503,7 +529,9 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     }
     SeedMode();
     if (!_alphanumeric) {
-        _engineLabel = LoadChineseLabel();
+        EngineEcho echo = LoadChineseEcho();
+        _engineLabel = echo.label;
+        _engineName = echo.name;
     }
     ResetChord();
     _lightTheme = TaskbarUsesLightTheme();
@@ -512,7 +540,8 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
             IID_ITfLangBarItemMgr,
             reinterpret_cast<void **>(&langBarMgr)))) {
         _button = new (std::nothrow) InputModeButton(
-            this, _alphanumeric, _lightTheme, DisplayedLabel());
+            this, _alphanumeric, _lightTheme, DisplayedLabel(),
+            _engineName);
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
             if (FAILED(hr)) {
@@ -600,6 +629,7 @@ STDMETHODIMP TextService::Deactivate() {
     _pulledRender.clear();
     _engineId.clear();
     _engineLabel.clear();
+    _engineName.clear();
     _clientId = TF_CLIENTID_NULL;
     return S_OK;
 }
@@ -757,8 +787,12 @@ void TextService::SyncModeFromReply(const JsonValue &reply,
     const std::string &label = reply.StringField("label");
     if (!label.empty()) {
         _engineLabel = Widen(label);
-        StoreChineseLabel(_engineLabel);
     }
+    const std::string &name = reply.StringField("name");
+    if (!name.empty()) {
+        _engineName = Widen(name);
+    }
+    StoreChineseEcho({_engineLabel, _engineName});
 }
 
 TextService::KeyVerdict *TextService::FindVerdict(WPARAM wparam,
@@ -1074,7 +1108,8 @@ void TextService::UpdateModeButton() {
     if (_button == nullptr) {
         return;
     }
-    _button->UpdateState(_alphanumeric, _lightTheme, DisplayedLabel());
+    _button->UpdateState(_alphanumeric, _lightTheme, DisplayedLabel(),
+                         _engineName);
 }
 
 void TextService::SwitchMode(bool alphanumeric, const char *source) {
@@ -1109,7 +1144,9 @@ void TextService::AdoptMode(const char *source) {
         // The badge needs a label before the first backend contact; a
         // thread without a focused document does not activate here.
         if (_engineLabel.empty()) {
-            _engineLabel = LoadChineseLabel();
+            EngineEcho echo = LoadChineseEcho();
+            _engineLabel = echo.label;
+            _engineName = echo.name;
         }
         if (_focusedDocument != nullptr) {
             EnsureSessionActive();
@@ -1126,12 +1163,115 @@ void TextService::AdoptMode(const char *source) {
 
 void TextService::RequestEngineCycle(const char *source) {
     ApplyModeReply(
-        CallBackend(CycleEngineRequest(_alphanumeric, _engineId, _context)),
+        CallBackend(EngineCursorRequest("cycleEngine", _alphanumeric,
+                                        _engineId, _context)),
         source);
+}
+
+// The application's own window, so a menu opened over it moves no focus
+// at all. Ours is the fallback, and serves because it is a hidden
+// top-level window rather than a message-only one.
+HWND TextService::MenuOwnerWindow() {
+    ITfContext *context = nullptr;
+    if (_focusedDocument != nullptr) {
+        _focusedDocument->GetTop(&context);
+    }
+    if (context == nullptr) {
+        return _messageWindow;
+    }
+    ITfContextView *view = nullptr;
+    context->GetActiveView(&view);
+    context->Release();
+    if (view == nullptr) {
+        return _messageWindow;
+    }
+    HWND window = nullptr;
+    view->GetWnd(&window);
+    view->Release();
+    return window != nullptr ? window : _messageWindow;
+}
+
+std::vector<TextService::MenuEntry> TextService::MenuEntries() {
+    auto reply = CallBackend(
+        EngineCursorRequest("menu", _alphanumeric, _engineId, _context));
+    JsonValue parsed;
+    if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
+        MACISHTYPE_ERROR() << "menu rpc unreachable";
+        // Only what this thread already knows it is on, and checked, so
+        // the menu cannot act on a list it guessed.
+        if (_alphanumeric || _engineName.empty()) {
+            return {};
+        }
+        return {MenuEntry{_engineId, _engineName, true}};
+    }
+    std::vector<MenuEntry> entries;
+    const JsonValue *items = parsed.Field("items");
+    if (items == nullptr || !items->IsArray()) {
+        return entries;
+    }
+    for (const JsonValue &item : items->items) {
+        // A kind this TIP does not know belongs to a newer host; skipping
+        // it leaves the rest of the menu usable.
+        if (!item.StringField("kind").empty()) {
+            continue;
+        }
+        entries.push_back(MenuEntry{item.StringField("engine"),
+                                    Widen(item.StringField("text")),
+                                    item.BoolField("checked")});
+    }
+    return entries;
 }
 
 void TextService::OnModeButtonClicked() {
     SwitchMode(!_alphanumeric, "click");
+}
+
+void TextService::ShowMenu(POINT point) {
+    HMENU menu = CreatePopupMenu();
+    if (menu == nullptr) {
+        return;
+    }
+    // The alphanumeric entry is this thread's own mode rather than an
+    // engine, so it is ours to place, ahead of whatever the host offers.
+    std::vector<MenuEntry> entries;
+    entries.push_back({{}, LoadModeString(IDS_MODE_ALPHANUMERIC),
+                       _alphanumeric});
+    for (MenuEntry &entry : MenuEntries()) {
+        entries.push_back(std::move(entry));
+    }
+    for (size_t i = 0; i < entries.size(); ++i) {
+        // No badge beside the text: a menu draws hbmpItem in the gutter
+        // the checkmark needs, and only one of the two can have it.
+        AppendMenuW(menu,
+                    MF_STRING | (entries[i].checked ? MF_CHECKED
+                                                    : MF_UNCHECKED),
+                    i + 1, entries[i].text.c_str());
+    }
+    // No SetForegroundWindow: this thread is the application's and holds
+    // the foreground already; taking it for a window of ours grays the
+    // application out and strands the focus there once the menu closes.
+    // TPM_NONOTIFY stops the owner from being asked to restyle the menu
+    // mid-flight.
+    UINT picked = static_cast<UINT>(TrackPopupMenuEx(
+        menu,
+        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
+        point.x, point.y, MenuOwnerWindow(), nullptr));
+    DestroyMenu(menu);
+    if (picked == 0 || picked > entries.size()) {
+        return;
+    }
+    const MenuEntry &entry = entries[picked - 1];
+    // Picking what is already checked would have the host tear the
+    // session down and build it again for nothing.
+    if (entry.checked) {
+        return;
+    }
+    if (entry.engine.empty()) {
+        SwitchMode(true, "menu");
+        return;
+    }
+    ApplyModeReply(CallBackend(MenuSelectRequest(entry.engine, _context)),
+                   "menu");
 }
 
 void TextService::OnThemeChanged() {

@@ -29,6 +29,7 @@ public:
 
     std::string Id() const override;
     std::string Label() const override;
+    std::string Name() const override;
     std::string IntendedLanguage() const override;
     bool AssociatedModeEnabled() const override;
     CandidateWindowConfiguration WindowConfiguration() const override;

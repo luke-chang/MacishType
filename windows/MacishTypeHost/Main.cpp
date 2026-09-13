@@ -418,6 +418,8 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
     AppendJsonEscaped(json, engine->Id());
     json += R"(","label":")";
     AppendJsonEscaped(json, engine->Label());
+    json += R"(","name":")";
+    AppendJsonEscaped(json, engine->Name());
     json += '"';
 }
 
@@ -434,6 +436,9 @@ std::string SwitchReply(BackendState &state, Client *client,
                         size_t chineseIndex, bool alphanumeric) {
     std::vector<RenderOp> render;
     bool rebuilt = client != nullptr && client->session != nullptr;
+    if (!alphanumeric && client != nullptr) {
+        client->chineseIndex = chineseIndex;
+    }
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
     if (alphanumeric) {
@@ -458,6 +463,33 @@ std::string SwitchReply(BackendState &state, Client *client,
     json += R"(,"render":)";
     AppendRenderOpsJson(json, render);
     json += "}";
+    return json;
+}
+
+// The engine entries of the langbar menu, in rotation order. The caller's
+// own position decides the checkmark: alphanumeric has no context to read
+// it from.
+std::string MenuReply(const BackendState &state, bool alphanumeric,
+                      const std::string &engineId) {
+    std::optional<size_t> checked;
+    if (!alphanumeric) {
+        checked = state.IndexOfEngine(engineId);
+    }
+    std::string json = R"({"ok":true,"items":[)";
+    for (size_t i = 0; i < state.chineseEngines.size(); ++i) {
+        const InputEngine *engine = state.chineseEngines[i];
+        if (i > 0) {
+            json += ',';
+        }
+        json += R"({"engine":")";
+        AppendJsonEscaped(json, engine->Id());
+        json += R"(","text":")";
+        AppendJsonEscaped(json, engine->Name());
+        json += R"(","checked":)";
+        json += checked == i ? "true" : "false";
+        json += '}';
+    }
+    json += "]}";
     return json;
 }
 
@@ -524,13 +556,22 @@ std::string Dispatch(BackendState &state, const std::string &request,
     if (method == "cycleEngine") {
         // The request carries the caller's current position; correct ours
         // from it before stepping, so both ends converge on one action.
-        size_t scratch = 0;
-        size_t &chineseIndex =
-            client != nullptr ? client->chineseIndex : scratch;
+        size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
         bool alphanumeric =
             state.CycleFrom(chineseIndex, parsed.BoolField("active"),
                             parsed.StringField("engine"));
         return SwitchReply(state, client, chineseIndex, alphanumeric);
+    }
+    if (method == "menu") {
+        return MenuReply(state, parsed.BoolField("active"),
+                         parsed.StringField("engine"));
+    }
+    if (method == "menuSelect") {
+        auto index = state.IndexOfEngine(parsed.StringField("engine"));
+        if (!index) {
+            return R"({"ok":false,"error":"unknown-engine"})";
+        }
+        return SwitchReply(state, client, *index, false);
     }
     if (method == "deactivate") {
         std::vector<RenderOp> render;

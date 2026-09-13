@@ -13,6 +13,8 @@ public:
 
     std::string Label() const override { return "例"; }
 
+    std::string Name() const override { return "Example"; }
+
     EngineHandleResult HandleKey(const EngineContext &context,
                                  EngineState &state, const WebKeyEvent &event,
                                  const CandidateWindowState &window) override;

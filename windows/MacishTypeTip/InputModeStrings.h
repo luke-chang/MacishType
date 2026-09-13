@@ -2,8 +2,9 @@
 // includes this header too, so the C++ surface stays fenced off.
 
 #define IDS_BUTTON_DESCRIPTION 201
-#define IDS_MODE_CHINESE 202
 #define IDS_MODE_ALPHANUMERIC 203
+#define IDS_TOOLTIP_CYCLE_ENGINE 204
+#define IDS_TOOLTIP_TOGGLE_MODE 205
 
 #ifndef RC_INVOKED
 #pragma once
@@ -13,8 +14,7 @@
 namespace MacishType::Windows {
 
 // Reads the string table compiled into this DLL -- the host exe's module
-// handle would miss it. LoadStringW negotiates against the user's
-// preferred-language fallback chain.
+// handle would miss it -- in the user's preferred UI languages.
 std::wstring LoadModeString(unsigned int id);
 
 } // namespace MacishType::Windows

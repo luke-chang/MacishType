@@ -14,11 +14,11 @@ class TextService;
 // draws it beside the language abbreviation, where the stock IMEs show
 // their mode letter. It carries its own copy of the displayed state
 // because the tray proxy can keep querying the item after RemoveItem;
-// only OnClick reaches back into the service, and Detach cuts that path.
+// only a click reaches back into the service, and Detach cuts that path.
 class InputModeButton : public ITfLangBarItemButton, public ITfSource {
 public:
     InputModeButton(TextService *owner, bool alphanumeric, bool lightTheme,
-                    std::wstring label);
+                    std::wstring label, std::wstring name);
 
     // IUnknown
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
@@ -46,7 +46,7 @@ public:
 
     // Adopts the displayed state and pings the langbar when it changed.
     void UpdateState(bool alphanumeric, bool lightTheme,
-                     const std::wstring &label);
+                     const std::wstring &label, const std::wstring &name);
     // Unconditional icon re-pull, for when the display metrics changed
     // under an unchanged state.
     void Refresh();
@@ -55,7 +55,9 @@ public:
 private:
     ~InputModeButton();
 
+    // The name of what the button stands for: the engine's, or ABC.
     std::wstring ModeText() const;
+    std::wstring TooltipText() const;
 
     LONG _refCount = 1;
     TextService *_owner = nullptr;
@@ -65,6 +67,8 @@ private:
     // The badge text the icon draws: one CJK glyph or up to two Latin
     // letters (the engines contract's label vocabulary).
     std::wstring _label;
+    // The engine's spelled-out name; empty until a backend reply names it.
+    std::wstring _name;
 };
 
 // The taskbar follows SystemUsesLightTheme, not the apps value.

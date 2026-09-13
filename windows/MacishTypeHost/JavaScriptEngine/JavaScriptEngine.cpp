@@ -178,6 +178,11 @@ std::string JavaScriptEngine::Label() const {
     return label.empty() ? std::string("JS") : label;
 }
 
+std::string JavaScriptEngine::Name() const {
+    return !_info.manifest.displayName.empty() ? _info.manifest.displayName
+                                               : _info.folder;
+}
+
 std::string JavaScriptEngine::IntendedLanguage() const {
     return _info.manifest.intendedLanguage;
 }
