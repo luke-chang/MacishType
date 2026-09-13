@@ -112,6 +112,10 @@ struct BackendState {
     EventLoop *loop;
     ExampleEngine engine;
     std::vector<InputEngine *> chineseEngines{&engine};
+    // The engine last typed in: a context the host has not seen before
+    // starts on it rather than at the rotation's head. Held as an id
+    // because a reload renumbers the list.
+    std::string lastChineseEngineId;
     // Declared before the window: reverse destruction keeps the UI thread
     // alive to run the window's posted teardown.
     UIThread uiThread;
@@ -175,6 +179,10 @@ struct BackendState {
             }
         }
         return std::nullopt;
+    }
+
+    size_t LastChineseEngineIndex() const {
+        return IndexOfEngine(lastChineseEngineId).value_or(0);
     }
 
     Client *Find(uint32_t context) {
@@ -413,6 +421,12 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
     json += '"';
 }
 
+InputEngine *UseChineseEngine(BackendState &state, size_t chineseIndex) {
+    InputEngine *engine = state.chineseEngines[chineseIndex];
+    state.lastChineseEngineId = engine->Id();
+    return engine;
+}
+
 // rebuilt says whether the host knew the context and acted on its
 // session; the switch itself has already been applied by the caller, and
 // chineseIndex is the position it stepped to.
@@ -428,7 +442,7 @@ std::string SwitchReply(BackendState &state, Client *client,
         }
         json += R"(,"alphanumeric":true)";
     } else {
-        InputEngine *engine = state.chineseEngines[chineseIndex];
+        InputEngine *engine = UseChineseEngine(state, chineseIndex);
         if (rebuilt) {
             bool wasActive = state.active == client;
             render = EndClientSession(state, *client);
@@ -484,6 +498,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
             uint32_t issued = state.IssueContext();
             client = &state.clients[issued];
             client->context = issued;
+            client->chineseIndex = state.LastChineseEngineIndex();
             client->pid = parsed.Uint32Field("pid");
             state.WatchProcess(client->pid);
             Touch(*client, connection);
@@ -494,7 +509,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (auto index = state.IndexOfEngine(parsed.StringField("engine"))) {
             client->chineseIndex = *index;
         }
-        InputEngine *engine = state.chineseEngines[client->chineseIndex];
+        InputEngine *engine = UseChineseEngine(state, client->chineseIndex);
         // A session whose instance failed to construct tries again.
         if (!SessionReady(*client, *engine)) {
             BuildSession(state, *client, engine);

@@ -25,10 +25,12 @@
 //     An activate always starts the session afresh and makes it the
 //     active one, deactivating whichever context was active before.
 //     engine names the thread's chinese engine (the host mirrors it per
-//     context, so it survives a host restart); label is the engine's
-//     badge text (one CJK glyph or up to two Latin letters), which the
-//     TIP draws as the mode icon. callback is the TIP's doorbell hwnd as
-//     uint32 (window handles are 32-bit significant).
+//     context, so it survives a host restart); a thread that names none
+//     is given the engine last used, so a window opened now starts where
+//     the last one left off. label is the engine's badge text (one CJK
+//     glyph or up to two Latin letters), which the TIP draws as the mode
+//     icon. callback is the TIP's doorbell hwnd as uint32 (window handles
+//     are 32-bit significant).
 //   {"method":"deactivate","context":7,"release":true}
 //     -> {"ok":true,"render":[...]}
 //     Ends the context's session: focus left, the thread switched to
