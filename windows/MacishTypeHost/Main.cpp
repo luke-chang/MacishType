@@ -414,9 +414,10 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
 }
 
 // rebuilt says whether the host knew the context and acted on its
-// session; the switch itself has already been applied by the caller.
+// session; the switch itself has already been applied by the caller, and
+// chineseIndex is the position it stepped to.
 std::string SwitchReply(BackendState &state, Client *client,
-                        bool alphanumeric) {
+                        size_t chineseIndex, bool alphanumeric) {
     std::vector<RenderOp> render;
     bool rebuilt = client != nullptr && client->session != nullptr;
     std::string json = R"({"ok":true,"rebuilt":)";
@@ -427,7 +428,6 @@ std::string SwitchReply(BackendState &state, Client *client,
         }
         json += R"(,"alphanumeric":true)";
     } else {
-        size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
         InputEngine *engine = state.chineseEngines[chineseIndex];
         if (rebuilt) {
             bool wasActive = state.active == client;
@@ -515,7 +515,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         bool alphanumeric =
             state.CycleFrom(chineseIndex, parsed.BoolField("active"),
                             parsed.StringField("engine"));
-        return SwitchReply(state, client, alphanumeric);
+        return SwitchReply(state, client, chineseIndex, alphanumeric);
     }
     if (method == "deactivate") {
         std::vector<RenderOp> render;
