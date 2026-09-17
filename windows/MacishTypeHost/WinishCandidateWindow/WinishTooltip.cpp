@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "../DWriteHelpers.h"
 #include "WinishBand.h"
 #include "WinishComposition.h"
 #include "WinishMetrics.h"
@@ -17,22 +18,6 @@ namespace {
 
 constexpr wchar_t c_TooltipClass[] = L"MacishTypeTooltip";
 
-float MeasureWidth(IDWriteFactory *factory, IDWriteTextFormat *format,
-                   const std::wstring &text) {
-    if (text.empty()) {
-        return 0.0f;
-    }
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(factory->CreateTextLayout(text.c_str(),
-                                         static_cast<UINT32>(text.size()),
-                                         format, 1e6f, 1e6f, &layout))) {
-        return 0.0f;
-    }
-    DWRITE_TEXT_METRICS metrics = {};
-    layout->GetMetrics(&metrics);
-    return metrics.widthIncludingTrailingWhitespace;
-}
-
 } // namespace
 
 WinishTooltip::~WinishTooltip() {
@@ -43,7 +28,7 @@ WinishTooltip::~WinishTooltip() {
 
 float WinishTooltip::VisibleWidth(const Devices &devices,
                                   const std::wstring &text, float scale) {
-    return MeasureWidth(devices.dwrite, devices.format, text) +
+    return MeasureTextWidth(devices.dwrite, devices.format, text) +
            2.0f * M::c_TooltipPaddingX * scale;
 }
 

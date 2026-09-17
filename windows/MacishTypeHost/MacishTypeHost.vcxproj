@@ -166,6 +166,13 @@
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="EventLoop.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
+    <ClCompile Include="Flyouts\FlyoutMaterial.cpp" />
+    <ClCompile Include="Flyouts\FlyoutShield.cpp" />
+    <ClCompile Include="Flyouts\FlyoutTheme.cpp" />
+    <ClCompile Include="Flyouts\FlyoutWindow.cpp" />
+    <ClCompile Include="Flyouts\SwitcherFlyout.cpp" />
+    <ClCompile Include="Flyouts\SwitcherList.cpp" />
+    <ClCompile Include="Flyouts\SwitcherPanel.cpp" />
     <ClCompile Include="IcuProbe.cpp" />
     <ClCompile Include="JavaScriptEngine\EngineDiscovery.cpp" />
     <ClCompile Include="JavaScriptEngine\EngineSettingsValues.cpp" />
@@ -177,16 +184,30 @@
     <ClCompile Include="UIThread.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishCandidateWindow.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishPanel.cpp" />
-    <ClCompile Include="WinishCandidateWindow\WinishStrings.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishTheme.cpp" />
     <ClCompile Include="WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CandidateWindow.h" />
     <ClInclude Include="DataTablePath.h" />
+    <ClInclude Include="DWriteHelpers.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EventLoop.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
+    <ClInclude Include="Flyouts\FlyoutDrawing.h" />
+    <ClInclude Include="Flyouts\FlyoutMaterial.h" />
+    <ClInclude Include="Flyouts\FlyoutShield.h" />
+    <ClInclude Include="Flyouts\FlyoutStrings.h" />
+    <ClInclude Include="Flyouts\FlyoutTheme.h" />
+    <ClInclude Include="Flyouts\FlyoutTiming.h" />
+    <ClInclude Include="Flyouts\FlyoutWindow.h" />
+    <ClInclude Include="Flyouts\SwitcherFlyout.h" />
+    <ClInclude Include="Flyouts\SwitcherList.h" />
+    <ClInclude Include="Flyouts\SwitcherMetrics.h" />
+    <ClInclude Include="Flyouts\SwitcherPanel.h" />
+    <ClInclude Include="Flyouts\SwitcherTypes.h" />
+    <ClInclude Include="HostLocale.h" />
+    <ClInclude Include="HostStrings.h" />
     <ClInclude Include="IcuProbe.h" />
     <ClInclude Include="InputEngine.h" />
     <ClInclude Include="JavaScriptEngine\EngineDiscovery.h" />
@@ -211,6 +232,7 @@
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />
+    <ResourceCompile Include="Flyouts\FlyoutStrings.rc" />
     <ResourceCompile Include="MacishTypeHost.rc" />
     <ResourceCompile Include="WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>

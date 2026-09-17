@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "../DWriteHelpers.h"
+#include "../HostStrings.h"
 #include "WinishBand.h"
 #include "WinishComposition.h"
 #include "WinishMetrics.h"
@@ -36,10 +38,6 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypeCandidateWindow";
 constexpr UINT_PTR c_TimerTooltip = 0xA3;
 constexpr UINT_PTR c_TimerDotScroll = 0xA4;
 
-// The IME language, not the user's UI language: keeps the CJK font
-// fallback stable on machines whose display language differs.
-constexpr wchar_t c_Locale[] = L"zh-TW";
-
 UINT DpiForMonitor(HMONITOR monitor) {
     UINT dpiX = 96;
     UINT dpiY = 96;
@@ -47,22 +45,6 @@ UINT DpiForMonitor(HMONITOR monitor) {
         return 96;
     }
     return dpiX;
-}
-
-float MeasureWidth(IDWriteFactory *factory, IDWriteTextFormat *format,
-                   const std::wstring &text) {
-    if (text.empty()) {
-        return 0.0f;
-    }
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(factory->CreateTextLayout(text.c_str(),
-                                         static_cast<UINT32>(text.size()),
-                                         format, 1e6f, 1e6f, &layout))) {
-        return 0.0f;
-    }
-    DWRITE_TEXT_METRICS metrics = {};
-    layout->GetMetrics(&metrics);
-    return metrics.widthIncludingTrailingWhitespace;
 }
 
 DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
@@ -216,7 +198,7 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
         return SUCCEEDED(_dwriteFactory->CreateTextFormat(
             family, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            size * scale, c_Locale, &format));
+            size * scale, c_HostLocale, &format));
     };
     M::FontTier tier = M::TierFor(fontSize);
     if (!make(L"Segoe UI", static_cast<float>(fontSize),
@@ -268,7 +250,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         // footer. The window reserves nothing beyond the panel: nothing
         // can change its height while a message shows.
         layout.textStartX = M::c_TailPadding * scale;
-        float textWidth = MeasureWidth(_dwriteFactory.Get(),
+        float textWidth = MeasureTextWidth(_dwriteFactory.Get(),
                                        _candidateFormat.Get(),
                                        _snapshot.message);
         float columnWidth =
@@ -312,12 +294,12 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         float annotationWidth = 0.0f;
         for (const Row &row : column.rows) {
             textWidth = std::max(
-                textWidth, MeasureWidth(_dwriteFactory.Get(),
+                textWidth, MeasureTextWidth(_dwriteFactory.Get(),
                                         _candidateFormat.Get(), row.text));
             if (!_snapshot.expanded) {
                 annotationWidth = std::max(
                     annotationWidth,
-                    MeasureWidth(_dwriteFactory.Get(),
+                    MeasureTextWidth(_dwriteFactory.Get(),
                                  _annotationFormat.Get(), row.annotation));
             }
         }
@@ -346,7 +328,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     if (layout.promptHeight > 0.0f) {
         target = std::max(target,
                           2.0f * M::c_PromptTextInset * scale +
-                              MeasureWidth(_dwriteFactory.Get(),
+                              MeasureTextWidth(_dwriteFactory.Get(),
                                            _annotationFormat.Get(),
                                            _snapshot.prompt) -
                               chromeWidth);
@@ -1546,11 +1528,11 @@ std::wstring WinishPanel::HoverTooltipText(PanelCell cell,
     }
     switch (button) {
     case 0:
-        return LoadPanelString(IDS_TOOLTIP_PREVIOUS_PAGE);
+        return LoadHostString(IDS_TOOLTIP_PREVIOUS_PAGE);
     case 1:
-        return LoadPanelString(IDS_TOOLTIP_NEXT_PAGE);
+        return LoadHostString(IDS_TOOLTIP_NEXT_PAGE);
     case 2:
-        return LoadPanelString(_snapshot.expanded
+        return LoadHostString(_snapshot.expanded
                                    ? IDS_TOOLTIP_CLOSE_EXPANDED
                                    : IDS_TOOLTIP_OPEN_EXPANDED);
     default:

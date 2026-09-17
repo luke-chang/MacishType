@@ -1,0 +1,135 @@
+#pragma once
+
+#include <windows.h>
+
+#include <d2d1_1.h>
+#include <dwrite.h>
+#include <wrl/client.h>
+
+#include <optional>
+#include <vector>
+
+#include "FlyoutTheme.h"
+#include "FlyoutTiming.h"
+#include "SwitcherTypes.h"
+
+namespace MacishType::Windows {
+
+// The list both switcher surfaces show: rows carrying a badge, a language
+// line and a name, the selection's accent bar, hover and press, the focus
+// ring, and the indicator scrollbar. Geometry is logical and scaled at draw
+// time; the bounds it draws into are the owner's to set before each frame,
+// and mouse points arrive in the owner's window coordinates. UI thread only.
+class SwitcherList {
+public:
+    void SetEntries(std::vector<SwitcherEntry> entries, int selected);
+    // The text formats bake their size, so a new scale means new formats. A
+    // badge that cannot be shaped leaves its row without one.
+    bool PrepareFormats(IDWriteFactory *dwrite, float scale);
+    // Where the list draws, in window coordinates at `scale`.
+    void SetBounds(const D2D1_RECT_F &bounds, float scale);
+    // Forgets the ring, the hover, the press and the scrollbar's activity,
+    // and brings the selection into view: where a fresh show starts.
+    void ResetTransient();
+    // The panel has settled after sliding in: the scrollbar's first hold
+    // counts from here.
+    void Settled();
+
+    int Count() const { return static_cast<int>(_entries.size()); }
+    int Selected() const { return _selected; }
+    void SetSelected(int index);
+    // One down, wrapping, brought into view: what a completed chord does.
+    void SelectNext();
+    // Logical: the rows it has, up to the stock maximum; past that it
+    // scrolls.
+    float Height() const;
+
+    // The ring's position: -1 for none, a row, or one of the stops past the
+    // last row that the owner draws (the footer).
+    int Focus() const { return _focus; }
+    void SetFocus(int focus) { _focus = focus; }
+    // Steps the ring, wrapping over the rows and `extraStops` more; from no
+    // ring, a step starts at the selection. A row is scrolled into view.
+    void MoveFocus(int step, int extraStops);
+
+    void Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
+              const D2D1_COLOR_F &accent);
+
+    // Mouse. Each reports whether a repaint is due.
+    bool OnMouseMove(POINT point);
+    bool OnMouseLeave();
+    // True when the press landed on something (a row or the thumb); the
+    // owner captures the mouse for the release.
+    bool OnButtonDown(POINT point);
+    // The row a click completed on, if any.
+    std::optional<int> OnButtonUp(POINT point);
+    bool OnWheel(int delta);
+    bool Pressed() const { return _pressedRow >= 0 || _draggingThumb; }
+    // Advances the animations; true while one is still running or the
+    // scrollbar has a fade ahead of it.
+    bool Tick();
+
+private:
+    struct Badge {
+        Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
+        D2D1_RECT_F ink = {};
+    };
+    // The expanded scrollbar's track, between its two arrows.
+    struct Track {
+        float top;
+        float height;
+        float thumb;
+    };
+
+    bool MakeBadge(IDWriteFactory *dwrite, const std::wstring &glyph,
+                   Badge *badge) const;
+    float MaxScroll() const;
+    void ScrollRowIntoView(int row, bool animate);
+    void Activity();
+    float RailAlpha() const;
+    float RailExpand() const;
+    float IndicatorHeight(bool pressed) const;
+    Track ExpandedTrack() const;
+    float ThumbTop(const Track &track) const;
+    int RowAt(POINT point) const;
+    bool OverScrollBar(POINT point) const;
+    void DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
+                 const D2D1_COLOR_F &accent, int index, float top);
+    void DrawRing(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
+    void DrawScrollBar(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
+
+    std::vector<SwitcherEntry> _entries;
+    // One per entry; a row whose badge has no format draws without one.
+    std::vector<Badge> _badges;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> _titleFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> _subtitleFormat;
+    float _scale = 1.0f;
+    D2D1_RECT_F _bounds = {};
+
+    int _selected = 0;
+    int _hoverRow = -1;
+    int _pressedRow = -1;
+    // Where the keyboard is, which is not where the selection is: the ring
+    // moves on its own and only Enter moves the selection.
+    int _focus = -1;
+
+    // Logical scroll offset and its animation.
+    float _scroll = 0.0f;
+    float _scrollFrom = 0.0f;
+    float _scrollTarget = 0.0f;
+    FlyoutClock::time_point _scrollStart = {};
+    bool _scrolling = false;
+
+    // The accent bar's collapse-and-spring on press and release.
+    FlyoutClock::time_point _indicatorStart = {};
+    // The scrollbar's activity clock: it fades out a hold after the last
+    // pointer event, longer once the pointer has ever been over the panel.
+    FlyoutClock::time_point _railIdle = {};
+    FlyoutClock::time_point _railHover = {};
+    bool _railTouched = false;
+    bool _overBar = false;
+    bool _draggingThumb = false;
+    float _dragGrab = 0.0f;
+};
+
+} // namespace MacishType::Windows
