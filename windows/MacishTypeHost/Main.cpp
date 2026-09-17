@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -21,12 +22,14 @@
 #include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
 #include "CandidateWindow.h"
 #include "DataTablePath.h"
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
+#include "Flyouts/SwitcherFlyout.h"
 #include "IcuProbe.h"
 #include "JavaScriptEngine/EngineDiscovery.h"
 #include "JavaScriptEngine/JavaScriptEngine.h"
@@ -80,6 +83,7 @@ constexpr size_t c_MaxClients = 64;
 struct BackendState;
 void ReapProcess(BackendState &state, DWORD pid);
 void ForgetAllClients(BackendState &state);
+void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index);
 
 // Heap-held for RegisterWaitForSingleObject; freed on the loop thread once
 // the wait is unregistered.
@@ -102,6 +106,10 @@ void CALLBACK ProcessExited(void *parameter, BOOLEAN) {
 struct BackendState {
     explicit BackendState(EventLoop *eventLoop)
         : loop(eventLoop), window(eventLoop, &uiThread),
+          switcher(eventLoop, &uiThread,
+                   [this](SwitcherEvent kind, int index) {
+                       OnSwitcherEvent(*this, kind, index);
+                   }),
           instance(FreshInstance()) {}
     ~BackendState() {
         // Sessions go while the ICU cache and dictionaries they point at
@@ -120,8 +128,21 @@ struct BackendState {
     // alive to run the window's posted teardown.
     UIThread uiThread;
     CandidateWindow window;
+    SwitcherFlyout switcher;
     std::map<uint32_t, Client> clients;
     Client *active = nullptr;
+    // The TIP that opened the switcher. Its events ring this doorbell
+    // rather than the active client's: opening the flyout ended that
+    // client's session, so there is no active client by the time the
+    // flyout has anything to say.
+    struct MenuOwner {
+        uint32_t context = 0;
+        HWND callbackHwnd = nullptr;
+        uint64_t connection = 0;
+    };
+    std::optional<MenuOwner> menuOwner;
+    // Switcher events waiting for pullMenu, as JSON objects.
+    std::vector<std::string> pendingMenuEvents;
     // Context ids start at random, so one an earlier host issued is
     // unlikely to name a context of this host; 0 stays "none".
     uint32_t nextContext = FreshInstance();
@@ -466,31 +487,138 @@ std::string SwitchReply(BackendState &state, Client *client,
     return json;
 }
 
-// The engine entries of the langbar menu, in rotation order. The caller's
-// own position decides the checkmark: alphanumeric has no context to read
-// it from.
-std::string MenuReply(const BackendState &state, bool alphanumeric,
-                      const std::string &engineId) {
-    std::optional<size_t> checked;
-    if (!alphanumeric) {
-        checked = state.IndexOfEngine(engineId);
+void QueueMenuEvent(BackendState &state, std::string event) {
+    state.pendingMenuEvents.push_back(std::move(event));
+    if (state.menuOwner && state.menuOwner->callbackHwnd != nullptr) {
+        PostMessageW(state.menuOwner->callbackHwnd, DoorbellMessage(),
+                     c_MenuDoorbell, 0);
     }
-    std::string json = R"({"ok":true,"items":[)";
-    for (size_t i = 0; i < state.chineseEngines.size(); ++i) {
-        const InputEngine *engine = state.chineseEngines[i];
-        if (i > 0) {
-            json += ',';
+}
+
+// Takes the flyout down. The owner hears about it unless it is the one
+// asking, or is gone.
+void CloseMenu(BackendState &state, bool notifyOwner) {
+    if (state.menuOwner && notifyOwner) {
+        QueueMenuEvent(state, R"({"event":"closed"})");
+    }
+    state.menuOwner.reset();
+    state.switcher.Dismiss();
+}
+
+void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
+    if (!state.menuOwner) {
+        return;
+    }
+    switch (kind) {
+    case SwitcherEvent::Picked: {
+        // Row 0 is the TIP's own alphanumeric entry; the engines follow in
+        // rotation order.
+        if (index == 0) {
+            QueueMenuEvent(state,
+                           R"({"event":"picked","alphanumeric":true})");
+            break;
         }
-        json += R"({"engine":")";
-        AppendJsonEscaped(json, engine->Id());
-        json += R"(","text":")";
-        AppendJsonEscaped(json, engine->Name());
-        json += R"(","checked":)";
-        json += checked == i ? "true" : "false";
-        json += '}';
+        if (index < 1 ||
+            static_cast<size_t>(index) > state.chineseEngines.size()) {
+            break;
+        }
+        std::string json = R"({"event":"picked","engine":")";
+        AppendJsonEscaped(
+            json, state.chineseEngines[static_cast<size_t>(index) - 1]->Id());
+        json += R"("})";
+        QueueMenuEvent(state, std::move(json));
+        break;
     }
-    json += "]}";
-    return json;
+    case SwitcherEvent::Closed:
+        QueueMenuEvent(state, R"({"event":"closed"})");
+        state.menuOwner.reset();
+        break;
+    }
+}
+
+// The same string source the stock switcher draws its language lines from.
+std::wstring LocaleDisplayName(const wchar_t *locale) {
+    wchar_t name[128] = L"";
+    int length = GetLocaleInfoEx(locale, LOCALE_SLOCALIZEDDISPLAYNAME, name,
+                                 ARRAYSIZE(name));
+    if (length <= 1) {
+        return locale;
+    }
+    return std::wstring(name, static_cast<size_t>(length) - 1);
+}
+
+std::optional<SwitcherKey> SwitcherKeyFor(const std::string &key) {
+    if (key == "up") {
+        return SwitcherKey::Up;
+    }
+    if (key == "down") {
+        return SwitcherKey::Down;
+    }
+    if (key == "left") {
+        return SwitcherKey::Left;
+    }
+    if (key == "right") {
+        return SwitcherKey::Right;
+    }
+    if (key == "tab") {
+        return SwitcherKey::Tab;
+    }
+    if (key == "enter") {
+        return SwitcherKey::Enter;
+    }
+    if (key == "escape") {
+        return SwitcherKey::Escape;
+    }
+    if (key == "chordNext") {
+        return SwitcherKey::ChordNext;
+    }
+    if (key == "chordReleased") {
+        return SwitcherKey::ChordReleased;
+    }
+    return std::nullopt;
+}
+
+// Opens the switcher for the caller: the alphanumeric entry it owns first,
+// then every engine, with the caller's position marked.
+std::string ShowMenuReply(BackendState &state, Client *client,
+                          const JsonValue &request, uint32_t context,
+                          uint64_t connection) {
+    // A flyout already up belongs to an earlier show; its owner learns it
+    // lost the panel before the new one takes over.
+    if (state.menuOwner) {
+        QueueMenuEvent(state, R"({"event":"closed"})");
+        state.menuOwner.reset();
+    }
+    std::vector<RenderOp> render;
+    if (client != nullptr && client->session) {
+        render = EndClientSession(state, *client);
+    }
+    std::vector<SwitcherEntry> entries;
+    // Alphanumeric types Latin through the US layout, so its line is en-US.
+    entries.push_back({Widen(request.StringField("alphanumericLabel")),
+                       LocaleDisplayName(L"en-US"),
+                       Widen(request.StringField("alphanumericText"))});
+    std::wstring language = LocaleDisplayName(c_HostProfileLocale);
+    for (const InputEngine *engine : state.chineseEngines) {
+        entries.push_back(
+            {Widen(engine->Label()), language, Widen(engine->Name())});
+    }
+    int selected = 0;
+    if (!request.BoolField("active") && !state.chineseEngines.empty()) {
+        size_t index =
+            state.IndexOfEngine(request.StringField("engine"))
+                .value_or(client != nullptr ? client->chineseIndex
+                                            : state.LastChineseEngineIndex());
+        selected = 1 + static_cast<int>(
+                           std::min(index, state.chineseEngines.size() - 1));
+    }
+    state.menuOwner = BackendState::MenuOwner{
+        context, HwndFromWire(request.Uint32Field("callback")), connection};
+    state.switcher.Show(std::move(entries), selected,
+                        request.BoolField("chord"),
+                        POINT{request.IntField("x"), request.IntField("y")},
+                        state.window.ThemeOverride());
+    return RenderReplyJson(render);
 }
 
 std::string Dispatch(BackendState &state, const std::string &request,
@@ -562,9 +690,33 @@ std::string Dispatch(BackendState &state, const std::string &request,
                             parsed.StringField("engine"));
         return SwitchReply(state, client, chineseIndex, alphanumeric);
     }
-    if (method == "menu") {
-        return MenuReply(state, parsed.BoolField("active"),
-                         parsed.StringField("engine"));
+    if (method == "showMenu") {
+        return ShowMenuReply(state, client, parsed, context, connection);
+    }
+    if (method == "menuKey") {
+        std::optional<SwitcherKey> key =
+            SwitcherKeyFor(parsed.StringField("key"));
+        if (!key) {
+            return R"({"ok":false,"error":"unknown-key"})";
+        }
+        state.switcher.Key(*key);
+        return R"({"ok":true})";
+    }
+    if (method == "pullMenu") {
+        std::string json = R"({"ok":true,"events":[)";
+        for (size_t i = 0; i < state.pendingMenuEvents.size(); ++i) {
+            if (i > 0) {
+                json += ',';
+            }
+            json += state.pendingMenuEvents[i];
+        }
+        json += "]}";
+        state.pendingMenuEvents.clear();
+        return json;
+    }
+    if (method == "dismissMenu") {
+        CloseMenu(state, false);
+        return R"({"ok":true})";
     }
     if (method == "menuSelect") {
         auto index = state.IndexOfEngine(parsed.StringField("engine"));
@@ -631,6 +783,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return json;
     }
     if (method == "reload") {
+        CloseMenu(state, true);
         ForgetAllClients(state);
         LoadJsEngines(state);
         return R"({"ok":true})";
@@ -674,6 +827,15 @@ int wmain() {
             // thread was the one typing.
             if (evictedByHost) {
                 return;
+            }
+            // The flyout's owner went with its thread; nobody is left to
+            // pull the closed event.
+            if (state.menuOwner) {
+                Client *owner = state.Find(state.menuOwner->context);
+                if (state.menuOwner->connection == connection ||
+                    (owner != nullptr && owner->connection == connection)) {
+                    CloseMenu(state, false);
+                }
             }
             int dropped =
                 DropClientsIf(state, [connection](const Client &client) {

@@ -30,7 +30,8 @@ inline constexpr wchar_t c_AlphanumericLabel[] = L"A";
 // on the app's layout notifications so the panel tracks late layout and
 // scrolling. A hidden top-level window receives the backend's doorbell
 // for mouse-initiated ops (pulled via pullRender, applied in an async
-// edit session). When the backend is unreachable the TIP degrades to
+// edit session) and for the switcher flyout's events (pulled via
+// pullMenu). When the backend is unreachable the TIP degrades to
 // passthrough.
 class TextService : public ITfTextInputProcessorEx,
                     public ITfThreadMgrEventSink,
@@ -109,12 +110,12 @@ public:
     // The backend rang the doorbell (TSF thread): pull the queued ops
     // and apply them.
     void OnRenderPending();
+    // The switcher has events for this thread (TSF thread): pull them
+    // and act on them.
+    void OnMenuEvent();
 
-    // The taskbar button's left click, matching Ctrl+Space.
-    void OnModeButtonClicked();
-
-    // Its right click: builds the engine menu, runs it, and acts on what
-    // the user picked.
+    // The taskbar button's click: asks the host to open the switcher
+    // flyout by the point, ending this thread's composition ahead of it.
     void ShowMenu(POINT point);
 
     // ImmersiveColorSet reached the callback window; the taskbar never
@@ -301,20 +302,16 @@ private:
                              : _engineLabel;
     }
 
-    // One line of the engine menu.
-    struct MenuEntry {
-        // The host's name for the engine; empty is this thread's own
-        // alphanumeric entry, which no host knows about.
-        std::string engine;
-        std::wstring text;
-        bool checked = false;
-    };
-    // What the host offers. An unreachable one leaves the thread with
-    // what it already knows: the engine it is on, or nothing at all in
-    // alphanumeric mode.
-    std::vector<MenuEntry> MenuEntries();
-    // The window the menu belongs to while it is up.
-    HWND MenuOwnerWindow();
+    // Forwards a navigation key the switcher answers; the rest are
+    // dropped.
+    void MenuKeyDown(WPARAM wparam);
+    void MenuKey(const char *key);
+    // The pick that ends a chord's selection pass, once both modifiers
+    // are up.
+    void MenuChordReleaseCheck();
+    // Takes the switcher down from this side; a closed event that still
+    // arrives finds nothing to clear.
+    void DismissMenu(const char *source);
 
     void ApplyRender(ITfContext *context, const JsonValue &reply,
                      const CommitEdit &edit);
@@ -412,6 +409,13 @@ private:
     // and its tooltip carry.
     std::wstring _engineName;
     bool _chordArmed = false;
+    // The switcher is up for this thread: every key is taken and the
+    // navigation ones forwarded, until the host reports it closed. Losing
+    // the host clears it too, or the keys would be eaten for good.
+    bool _menuOpen = false;
+    // A Ctrl+Shift chord completed while the switcher was up moved its
+    // selection; releasing both modifiers then picks it.
+    bool _menuChordActive = false;
     InputModeButton *_button = nullptr;
     // The taskbar theme, cached off the key path; ActivateEx seeds it and
     // the ImmersiveColorSet broadcast refreshes it.

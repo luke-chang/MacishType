@@ -313,11 +313,9 @@ STDMETHODIMP InputModeButton::OnClick(TfLBIClick click, POINT point,
     if (_owner == nullptr) {
         return S_OK;
     }
-    // The left click toggles the mode, matching Ctrl+Space; the right one
-    // opens the menu.
+    // The left click opens the switcher, as it does on the stock input
+    // indicator; the right one is left alone.
     if (click == TF_LBI_CLK_LEFT) {
-        _owner->OnModeButtonClicked();
-    } else if (click == TF_LBI_CLK_RIGHT) {
         _owner->ShowMenu(point);
     }
     return S_OK;

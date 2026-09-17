@@ -17,6 +17,10 @@ struct JsEngineInfo {
 
 // The one language this host has a profile for.
 inline constexpr char c_HostLanguage[] = "zh-Hant";
+// That profile's locale (the TIP registers 0x0404): the switcher's
+// language line is its display name, since GetLocaleInfoEx names the
+// bare script tag differently from the region-qualified one.
+inline constexpr wchar_t c_HostProfileLocale[] = L"zh-TW";
 
 // %LOCALAPPDATA%\MacishType\engines, one engine per subfolder. Empty when
 // the known folder cannot be resolved.

@@ -53,16 +53,38 @@
 //     is on its own until its next activate. rebuilt=false means the host
 //     does not know the context: the caller re-activates instead of
 //     trusting the echo.
-//   {"method":"menu","context":7,"active":false,"engine":"..."}
-//     -> {"ok":true,"items":[{"engine":"js:array30","text":"行列",
-//                             "checked":true}, ...]}
-//     The engine entries of the langbar button's menu, in rotation order.
-//     active and engine report the caller's position as they do for a
-//     cycle, since the checkmark cannot come from a context alphanumeric
-//     does not have. An item may carry kind, which an engine entry never
-//     does; a TIP skips a kind it does not know, so a newer host stays
-//     usable. The alphanumeric entry is not here: it is the TIP's own
-//     mode, with no session behind it.
+//   {"method":"showMenu","context":7,"callback":123456,"active":false,
+//    "engine":"...","chord":true,"alphanumericLabel":"A",
+//    "alphanumericText":"ABC","x":2700,"y":2100}
+//     -> {"ok":true,"render":[...]}
+//     Opens the engine switcher flyout by the screen point (x, y), the
+//     tray button that was clicked; it picks the monitor. The host draws
+//     the flyout: the alphanumeric entry first, from the label and text
+//     the TIP owns for its mode, then the engines in rotation order;
+//     active and engine mark the caller's position the way a cycle
+//     reports it. chord says whether to show the Ctrl+Shift hint (not
+//     while the shell holds that chord). Opening ends the context's
+//     session the way a switch to alphanumeric does, and render carries
+//     the ops that finalize its composition. callback is the doorbell
+//     hwnd the flyout's events ring (see pullMenu); a flyout already up
+//     closes for its previous owner first. A context the host does not
+//     know still gets the flyout, with no session to end.
+//   {"method":"menuKey","key":"down"}  -> {"ok":true}
+//     A key for the open flyout, which never has the keyboard focus
+//     itself: up, down, left, right, tab, enter (Space too), escape;
+//     chordNext for a completed Ctrl+Shift chord, which moves the
+//     selection without switching, and chordReleased once both
+//     modifiers are up, which picks it.
+//   {"method":"pullMenu"}  -> {"ok":true,"events":[{"event":"picked",
+//                               "engine":"js:array30"},{"event":"closed"}]}
+//     Drains the flyout's events, in order, after its doorbell (wparam
+//     c_MenuDoorbell). picked names the engine chosen, or carries
+//     alphanumeric:true for the TIP's own entry; the TIP acts on it with
+//     menuSelect or its own mode switch. closed follows every pick and
+//     comes alone for a dismissal; the TIP takes its keys back on it.
+//   {"method":"dismissMenu"}  -> {"ok":true}
+//     Takes the flyout down for an owner that is going away; no closed
+//     event follows.
 //   {"method":"menuSelect","context":7,"engine":"js:array30"}
 //     -> same shape as cycleEngine
 //     Switches to the engine named, without stepping the rotation.
@@ -131,11 +153,15 @@ inline constexpr DWORD c_CallTimeoutMs = 3500;
 // through; a successful call resets the breaker.
 inline constexpr int c_CircuitBreakerThreshold = 2;
 
-// Doorbell for host-initiated render (mouse selection): the host posts
-// this registered message to the hwnd the TIP passed in activate; the TIP
-// pulls the queued ops via pullRender.
+// Doorbell for host-initiated work: the host posts this registered message
+// to the hwnd the TIP passed in. wparam 0 is a render (mouse selection) for
+// the active context, pulled via pullRender; c_MenuDoorbell is a switcher
+// event for the context that opened the flyout, pulled via pullMenu -- its
+// own value because opening the flyout ends the session, so there is no
+// active context by the time the flyout has anything to say.
 inline constexpr wchar_t c_RenderPendingMessage[] =
     L"MacishTypeRenderPending";
+inline constexpr WPARAM c_MenuDoorbell = 1;
 
 inline UINT DoorbellMessage() {
     static const UINT message =

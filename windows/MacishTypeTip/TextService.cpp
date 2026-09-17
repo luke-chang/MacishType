@@ -12,6 +12,7 @@
 #include "Guids.h"
 #include "InputModeButton.h"
 #include "InputModeStrings.h"
+#include "SystemHotkeys.h"
 #include "WebKeymap.h"
 
 extern LONG g_moduleRefCount; // DllMain.cpp
@@ -175,8 +176,8 @@ std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context) {
     return json;
 }
 
-// Both cycleEngine and menu report the caller's position the same way;
-// only the verb differs.
+// cycleEngine reports the caller's position: its current state and
+// engine, never a flip.
 std::string EngineCursorRequest(const char *method, bool active,
                                 const std::string &engineId,
                                 uint32_t context) {
@@ -213,6 +214,40 @@ std::string MenuSelectRequest(const std::string &engineId,
     json += std::to_string(context);
     json += R"(,"engine":")";
     AppendJsonEscaped(json, engineId);
+    json += R"("})";
+    return json;
+}
+
+std::string ShowMenuRequest(uint32_t context, HWND callback, bool active,
+                            const std::string &engineId, bool chord,
+                            const std::string &alphanumericLabel,
+                            const std::string &alphanumericText,
+                            POINT point) {
+    std::string json = R"({"method":"showMenu","context":)";
+    json += std::to_string(context);
+    json += R"(,"callback":)";
+    json += std::to_string(HwndToWire(callback));
+    json += R"(,"active":)";
+    json += active ? "true" : "false";
+    json += R"(,"engine":")";
+    AppendJsonEscaped(json, engineId);
+    json += R"(","chord":)";
+    json += chord ? "true" : "false";
+    json += R"(,"alphanumericLabel":")";
+    AppendJsonEscaped(json, alphanumericLabel);
+    json += R"(","alphanumericText":")";
+    AppendJsonEscaped(json, alphanumericText);
+    json += R"(","x":)";
+    json += std::to_string(point.x);
+    json += R"(,"y":)";
+    json += std::to_string(point.y);
+    json += '}';
+    return json;
+}
+
+std::string MenuKeyRequest(const char *key) {
+    std::string json = R"({"method":"menuKey","key":")";
+    json += key;
     json += R"("})";
     return json;
 }
@@ -366,7 +401,11 @@ LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
         GetWindowLongPtrW(window, GWLP_USERDATA));
     if (service != nullptr) {
         if (message == DoorbellMessage()) {
-            service->OnRenderPending();
+            if (wparam == c_MenuDoorbell) {
+                service->OnMenuEvent();
+            } else {
+                service->OnRenderPending();
+            }
             return 0;
         }
         if (message == c_HideForwardMessage) {
@@ -568,6 +607,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
 
 STDMETHODIMP TextService::Deactivate() {
     MACISHTYPE_INFO() << "Deactivate " << ProcessTag();
+    DismissMenu("deactivate");
     // Cut the window's path back in first: teardown must not re-enter
     // through a broadcast or a queued doorbell.
     if (_messageWindow != nullptr) {
@@ -747,6 +787,9 @@ TextService::CallBackend(const std::string &request) {
         _hostInstance = instance;
         _context = 0;
         _sessionActive = false;
+        // Nor is a flyout the previous host had up still ours to answer.
+        _menuOpen = false;
+        _menuChordActive = false;
     }
     return reply;
 }
@@ -892,6 +935,13 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
         *eaten = FALSE;
         return S_OK;
     }
+    if (_menuOpen) {
+        // The switcher has the keyboard for as long as it is up: nothing
+        // reaches the application, and the keys it answers are forwarded
+        // from the down phase, once per press.
+        *eaten = TRUE;
+        return S_OK;
+    }
     EnsureSessionActive();
     BackfillEndOp();
     if (_alphanumeric) {
@@ -940,12 +990,17 @@ STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
     if (ChordKeyUp(wparam)) {
         FireChord("TU");
     }
+    if (IsChordModifier(wparam)) {
+        MenuChordReleaseCheck();
+    }
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
             pending.released = true;
         }
     }
-    *eaten = FALSE;
+    // Win32 controls act on the key-up, so the switcher's keys are taken on
+    // the way up as well; the modifiers keep passing, or the chords break.
+    *eaten = _menuOpen && !IsModifierOnlyKey(wparam) ? TRUE : FALSE;
     return S_OK;
 }
 
@@ -954,6 +1009,11 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     ChordKeyDown(wparam);
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
+        return S_OK;
+    }
+    if (_menuOpen) {
+        *eaten = TRUE;
+        MenuKeyDown(wparam);
         return S_OK;
     }
     EnsureSessionActive();
@@ -1009,12 +1069,15 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM,
     if (ChordKeyUp(wparam)) {
         FireChord("KU");
     }
+    if (IsChordModifier(wparam)) {
+        MenuChordReleaseCheck();
+    }
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
             pending.released = true;
         }
     }
-    *eaten = FALSE;
+    *eaten = _menuOpen && !IsModifierOnlyKey(wparam) ? TRUE : FALSE;
     return S_OK;
 }
 
@@ -1168,110 +1231,148 @@ void TextService::RequestEngineCycle(const char *source) {
         source);
 }
 
-// The application's own window, so a menu opened over it moves no focus
-// at all. Ours is the fallback, and serves because it is a hidden
-// top-level window rather than a message-only one.
-HWND TextService::MenuOwnerWindow() {
-    ITfContext *context = nullptr;
-    if (_focusedDocument != nullptr) {
-        _focusedDocument->GetTop(&context);
+void TextService::ShowMenu(POINT point) {
+    if (_menuOpen) {
+        // A second click lands on the flyout's shield, not here; only a host
+        // that never reported the flyout closed gets this far.
+        return;
     }
-    if (context == nullptr) {
-        return _messageWindow;
-    }
-    ITfContextView *view = nullptr;
-    context->GetActiveView(&view);
-    context->Release();
-    if (view == nullptr) {
-        return _messageWindow;
-    }
-    HWND window = nullptr;
-    view->GetWnd(&window);
-    view->Release();
-    return window != nullptr ? window : _messageWindow;
-}
-
-std::vector<TextService::MenuEntry> TextService::MenuEntries() {
-    auto reply = CallBackend(
-        EngineCursorRequest("menu", _alphanumeric, _engineId, _context));
+    auto reply = CallBackend(ShowMenuRequest(
+        _context, _messageWindow, _alphanumeric, _engineId,
+        !SystemHoldsCtrlShift(), Narrow(c_AlphanumericLabel),
+        Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)), point));
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
-        MACISHTYPE_ERROR() << "menu rpc unreachable";
-        // Only what this thread already knows it is on, and checked, so
-        // the menu cannot act on a list it guessed.
-        if (_alphanumeric || _engineName.empty()) {
-            return {};
-        }
-        return {MenuEntry{_engineId, _engineName, true}};
+        // No host means no engines to switch between either.
+        MACISHTYPE_ERROR() << "showMenu rpc unreachable";
+        return;
     }
-    std::vector<MenuEntry> entries;
-    const JsonValue *items = parsed.Field("items");
-    if (items == nullptr || !items->IsArray()) {
-        return entries;
+    _menuOpen = true;
+    _menuChordActive = false;
+    // The host ended this thread's session on the way in, the way a switch
+    // to alphanumeric does, and the ops finalizing the composition ride the
+    // reply; the next key after the flyout closes starts a session afresh.
+    _sessionActive = false;
+    QueueRenderOps(parsed);
+    DiscardPressCaches();
+    if (!_pulledRender.empty()) {
+        ApplyPulledToBestContext();
     }
-    for (const JsonValue &item : items->items) {
-        // A kind this TIP does not know belongs to a newer host; skipping
-        // it leaves the rest of the menu usable.
-        if (!item.StringField("kind").empty()) {
+}
+
+void TextService::OnMenuEvent() {
+    auto reply = CallBackend(R"({"method":"pullMenu"})");
+    JsonValue parsed;
+    if (!reply || !ParseJson(*reply, &parsed)) {
+        _menuOpen = false;
+        _menuChordActive = false;
+        return;
+    }
+    const JsonValue *events = parsed.Field("events");
+    if (events == nullptr || !events->IsArray()) {
+        return;
+    }
+    for (const JsonValue &event : events->items) {
+        const std::string &kind = event.StringField("event");
+        if (kind == "closed") {
+            _menuOpen = false;
+            _menuChordActive = false;
             continue;
         }
-        entries.push_back(MenuEntry{item.StringField("engine"),
-                                    Widen(item.StringField("text")),
-                                    item.BoolField("checked")});
+        if (kind != "picked") {
+            continue;
+        }
+        // Picking what this thread is already on would have the host tear
+        // the session down and build it again for nothing.
+        if (event.BoolField("alphanumeric")) {
+            if (!_alphanumeric) {
+                SwitchMode(true, "menu");
+            }
+            continue;
+        }
+        const std::string &engine = event.StringField("engine");
+        if (engine.empty() || (!_alphanumeric && engine == _engineId)) {
+            continue;
+        }
+        ApplyModeReply(CallBackend(MenuSelectRequest(engine, _context)),
+                       "menu");
     }
-    return entries;
 }
 
-void TextService::OnModeButtonClicked() {
-    SwitchMode(!_alphanumeric, "click");
+void TextService::MenuKeyDown(WPARAM wparam) {
+    // A key with Ctrl, Alt or Win on it is a shortcut, not navigation: taken
+    // like the rest, and nothing more.
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+        (GetKeyState(VK_MENU) & 0x8000) != 0 ||
+        ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) != 0) {
+        return;
+    }
+    const char *key = nullptr;
+    switch (wparam) {
+    case VK_UP:
+        key = "up";
+        break;
+    case VK_DOWN:
+        key = "down";
+        break;
+    case VK_LEFT:
+        key = "left";
+        break;
+    case VK_RIGHT:
+        key = "right";
+        break;
+    case VK_TAB:
+        key = "tab";
+        break;
+    case VK_RETURN:
+    case VK_SPACE:
+        key = "enter";
+        break;
+    case VK_ESCAPE:
+        key = "escape";
+        break;
+    default:
+        return;
+    }
+    MenuKey(key);
 }
 
-void TextService::ShowMenu(POINT point) {
-    HMENU menu = CreatePopupMenu();
-    if (menu == nullptr) {
+void TextService::MenuKey(const char *key) {
+    if (!CallBackend(MenuKeyRequest(key))) {
+        // A flyout on a host that is gone is not up any more.
+        MACISHTYPE_ERROR() << "menuKey rpc unreachable";
+        _menuOpen = false;
+        _menuChordActive = false;
+    }
+}
+
+// The chord moves the flyout's selection the way Win+Space moves the stock
+// one's; the switch itself waits for both modifiers to come up, like
+// Alt+Tab.
+void TextService::MenuChordReleaseCheck() {
+    if (!_menuChordActive) {
         return;
     }
-    // The alphanumeric entry is this thread's own mode rather than an
-    // engine, so it is ours to place, ahead of whatever the host offers.
-    std::vector<MenuEntry> entries;
-    entries.push_back({{}, LoadModeString(IDS_MODE_ALPHANUMERIC),
-                       _alphanumeric});
-    for (MenuEntry &entry : MenuEntries()) {
-        entries.push_back(std::move(entry));
-    }
-    for (size_t i = 0; i < entries.size(); ++i) {
-        // No badge beside the text: a menu draws hbmpItem in the gutter
-        // the checkmark needs, and only one of the two can have it.
-        AppendMenuW(menu,
-                    MF_STRING | (entries[i].checked ? MF_CHECKED
-                                                    : MF_UNCHECKED),
-                    i + 1, entries[i].text.c_str());
-    }
-    // No SetForegroundWindow: this thread is the application's and holds
-    // the foreground already; taking it for a window of ours grays the
-    // application out and strands the focus there once the menu closes.
-    // TPM_NONOTIFY stops the owner from being asked to restyle the menu
-    // mid-flight.
-    UINT picked = static_cast<UINT>(TrackPopupMenuEx(
-        menu,
-        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
-        point.x, point.y, MenuOwnerWindow(), nullptr));
-    DestroyMenu(menu);
-    if (picked == 0 || picked > entries.size()) {
+    if (!_menuOpen) {
+        _menuChordActive = false;
         return;
     }
-    const MenuEntry &entry = entries[picked - 1];
-    // Picking what is already checked would have the host tear the
-    // session down and build it again for nothing.
-    if (entry.checked) {
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+        (GetKeyState(VK_SHIFT) & 0x8000) != 0) {
         return;
     }
-    if (entry.engine.empty()) {
-        SwitchMode(true, "menu");
+    _menuChordActive = false;
+    MenuKey("chordReleased");
+}
+
+void TextService::DismissMenu(const char *source) {
+    if (!_menuOpen) {
         return;
     }
-    ApplyModeReply(CallBackend(MenuSelectRequest(entry.engine, _context)),
-                   "menu");
+    _menuOpen = false;
+    _menuChordActive = false;
+    CallBackend(R"({"method":"dismissMenu"})");
+    MACISHTYPE_DEBUG() << "switcher dismissed (source=" << source << ")";
 }
 
 void TextService::OnThemeChanged() {
@@ -1287,6 +1388,11 @@ void TextService::OnDisplayChanged() {
 
 void TextService::FireChord(const char *phase) {
     MACISHTYPE_INFO() << "chord fired (phase=" << phase << ")";
+    if (_menuOpen) {
+        _menuChordActive = true;
+        MenuKey("chordNext");
+        return;
+    }
     RequestEngineCycle("chord");
 }
 
@@ -1351,6 +1457,8 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     // An external value change is the earliest sign the system hotkey
     // just consumed a key mid-chord.
     ResetChord();
+    // The flyout showed a mode that is no longer this thread's.
+    DismissMenu("compartment");
     BOOL threadFocus = FALSE;
     if (_threadMgr != nullptr) {
         _threadMgr->IsThreadFocus(&threadFocus);
