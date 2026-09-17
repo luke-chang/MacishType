@@ -198,6 +198,7 @@
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="ThemeMode.h" />
+    <ClInclude Include="UICompositor.h" />
     <ClInclude Include="UIThread.h" />
     <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="WinishCandidateWindow\WinishBand.h" />
