@@ -1,6 +1,12 @@
 #pragma once
 
+#include <windows.h>
+
+#include <cstdint>
 #include <string>
+#include <vector>
+
+#include "../ThemeMode.h"
 
 namespace MacishType::Windows {
 
@@ -33,6 +39,24 @@ enum class SwitcherKey {
 enum class SwitcherEvent {
     Picked,
     Closed,
+};
+
+// What one show of the switcher displays.
+struct SwitcherSnapshot {
+    std::vector<SwitcherEntry> entries;
+    int selected = 0;
+    // The Ctrl+Shift chips beside the header; left out while the shell holds
+    // that chord, since it never reaches us then.
+    bool chordHint = true;
+    // Where the flyout was asked for, in screen pixels; picks the monitor.
+    POINT anchor = {};
+    ThemeMode themeMode = ThemeMode::Auto;
+    // Raised by the chord: no header, no footer, no shield, and shown only
+    // after a delay, so a chord let go at once switches unseen.
+    bool hud = false;
+    // Stamped on every event, so the owner can drop those of a show it has
+    // moved past.
+    uint64_t generation = 0;
 };
 
 } // namespace MacishType::Windows

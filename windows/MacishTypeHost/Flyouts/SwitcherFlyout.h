@@ -28,10 +28,9 @@ public:
     SwitcherFlyout(const SwitcherFlyout &) = delete;
     SwitcherFlyout &operator=(const SwitcherFlyout &) = delete;
 
-    // Opens the flyout, or refills one already up, with `selected` marked.
-    // `anchor` is the screen point it was asked for, which picks the monitor.
-    void Show(std::vector<SwitcherEntry> entries, int selected, bool chordHint,
-              POINT anchor, ThemeMode themeMode);
+    // Opens the flyout, or refills one already up; the snapshot's generation
+    // is stamped here.
+    void Show(SwitcherSnapshot snapshot);
     void Key(SwitcherKey key);
     // Takes the flyout down; a Closed event follows if it was up.
     void Dismiss();

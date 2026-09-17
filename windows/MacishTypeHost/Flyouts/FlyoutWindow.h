@@ -16,6 +16,7 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include "../ThemeMode.h"
+#include "../UICompositor.h"
 #include "FlyoutTheme.h"
 
 namespace MacishType::Windows {
@@ -45,15 +46,10 @@ public:
 protected:
     FlyoutWindow() = default;
 
-    // Makes the window, and the device stack the first time; false means no
-    // flyout at all. A window made before is thrown away, and whatever the
-    // subclass hung off its handle is the subclass's to redo.
-    bool Create();
-    // Whether only a new window can bring the material back: DWM settles
-    // whether a window may have a live host backdrop when it composes it and
-    // never revisits that, so one composed while transparency was off keeps a
-    // dead material.
-    bool NeedsNewWindow() const;
+    // Makes the window before the first show, and again once only a new one
+    // can bring the material back; false means no flyout at all. Called
+    // before every show.
+    bool EnsureWindow();
     HWND Window() const { return _window; }
     float Scale() const { return _scale; }
     const FlyoutTheme &Theme() const { return _theme.colors; }
@@ -71,7 +67,8 @@ protected:
     // whatever baked the old scale is rebuilt.
     void SetDpi(UINT dpi);
     void SetWindowSize(SIZE size) { _windowSize = size; }
-    // Paints the whole frame and presents it.
+    // Paints the whole frame and presents it. A failure drops the device,
+    // and the next call makes it again under the same composition tree.
     bool Render();
     // The panel's fill inside `clip`: the tint over the material, or the flat
     // token when there is none.
@@ -85,6 +82,10 @@ protected:
     virtual void DrawFill(const D2D1_ROUNDED_RECT &panel) = 0;
     virtual void DrawContent() = 0;
     virtual void OnScaleChanged() {}
+    // A window was made for the flyout, the first one or a replacement:
+    // whatever the subclass hangs off the handle is made again here. False
+    // gives the flyout up.
+    virtual bool OnWindowCreated() { return true; }
     // The theme or the material changed under a showing window; the material
     // has already been rebuilt, and a Render follows the hook.
     virtual void OnThemeChanged() {}
@@ -98,11 +99,25 @@ protected:
     static constexpr UINT c_FirstSubclassMessage = WM_APP + 16;
 
 private:
+    struct Composition {
+        winrt::Windows::UI::Composition::Desktop::DesktopWindowTarget target{
+            nullptr};
+        winrt::Windows::UI::Composition::ContainerVisual root{nullptr};
+        winrt::Windows::UI::Composition::SpriteVisual backdrop{nullptr};
+        winrt::Windows::UI::Composition::SpriteVisual content{nullptr};
+        winrt::Windows::UI::Composition::CompositionRoundedRectangleGeometry
+            clip{nullptr};
+    };
+
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
+    bool Create();
+    bool NeedsNewWindow() const;
+    bool EffectsAvailable() const;
     void ReleaseWindow();
     bool CreateDevices();
-    bool CreateComposition();
+    void ReleaseDevices();
+    bool CreateComposition(HWND window, Composition &composition);
     bool EnsureSwapChain(SIZE size);
     bool BindSurface();
     void Subscribe();
@@ -122,6 +137,7 @@ private:
     ResolvedFlyoutTheme _theme = {};
     bool _acrylic = false;
     bool _bornWithEffects = false;
+    bool _creationFailed = false;
 
     Microsoft::WRL::ComPtr<ID3D11Device> _d3d;
     Microsoft::WRL::ComPtr<ID2D1Factory1> _d2dFactory;
@@ -130,14 +146,7 @@ private:
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
     Microsoft::WRL::ComPtr<IDWriteFactory> _dwrite;
 
-    winrt::Windows::UI::Composition::Compositor _compositor{nullptr};
-    winrt::Windows::UI::Composition::Desktop::DesktopWindowTarget _target{
-        nullptr};
-    winrt::Windows::UI::Composition::ContainerVisual _root{nullptr};
-    winrt::Windows::UI::Composition::SpriteVisual _backdrop{nullptr};
-    winrt::Windows::UI::Composition::SpriteVisual _content{nullptr};
-    winrt::Windows::UI::Composition::CompositionRoundedRectangleGeometry
-        _clipGeometry{nullptr};
+    Composition _composition;
     winrt::Windows::UI::ViewManagement::UISettings _settings{nullptr};
     winrt::event_token _colorsToken{};
     winrt::event_token _effectsToken{};

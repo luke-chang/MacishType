@@ -28,8 +28,31 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypeFlyout";
 
 FlyoutWindow::~FlyoutWindow() { ReleaseWindow(); }
 
+bool FlyoutWindow::EnsureWindow() {
+    if (_creationFailed) {
+        return false;
+    }
+    if (_window != nullptr) {
+        // Only ever under a hidden window, so nothing on screen or in flight
+        // goes with the old one. A rebuild that fails keeps it, working
+        // without the material, and the next show tries again.
+        if (!NeedsNewWindow() || IsWindowVisible(_window) || !Create()) {
+            return true;
+        }
+    } else if (!Create()) {
+        _creationFailed = true;
+        return false;
+    }
+    if (!OnWindowCreated()) {
+        _creationFailed = true;
+        return false;
+    }
+    return true;
+}
+
+// The new window is made beside the one it replaces, which goes only once
+// its successor stands.
 bool FlyoutWindow::Create() {
-    ReleaseWindow();
     static ATOM classAtom = 0;
     if (classAtom == 0) {
         WNDCLASSW windowClass = {};
@@ -42,41 +65,49 @@ bool FlyoutWindow::Create() {
             return false;
         }
     }
-    _window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-                                  WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST,
-                              MAKEINTATOM(classAtom), L"", WS_POPUP, 0, 0, 10,
-                              10, nullptr, nullptr, GetModuleHandleW(nullptr),
-                              nullptr);
-    if (_window == nullptr) {
+    HWND window = CreateWindowExW(
+        WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP |
+            WS_EX_TOPMOST,
+        MAKEINTATOM(classAtom), L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    if (window == nullptr) {
         return false;
     }
+    BOOL useHostBackdrop = TRUE;
+    DwmSetWindowAttribute(window, DWMWA_USE_HOSTBACKDROPBRUSH,
+                          &useHostBackdrop, sizeof(useHostBackdrop));
+    Composition composition;
+    if (!CreateDevices() || !CreateComposition(window, composition)) {
+        MACISHTYPE_ERROR() << "flyout composition stack unavailable";
+        DestroyWindow(window);
+        return false;
+    }
+    ReleaseWindow();
+    _window = window;
+    _composition = std::move(composition);
     SetWindowLongPtrW(_window, GWLP_USERDATA,
                       reinterpret_cast<LONG_PTR>(this));
-    BOOL useHostBackdrop = TRUE;
-    DwmSetWindowAttribute(_window, DWMWA_USE_HOSTBACKDROPBRUSH,
-                          &useHostBackdrop, sizeof(useHostBackdrop));
     _dpi = GetDpiForWindow(_window);
     _scale = static_cast<float>(_dpi) / 96.0f;
-    if (!CreateDevices() || !CreateComposition()) {
-        MACISHTYPE_ERROR() << "flyout composition stack unavailable";
-        return false;
-    }
     Subscribe();
-    _bornWithEffects = FlyoutEffectsFast(_capabilities);
+    _bornWithEffects = EffectsAvailable();
     return true;
 }
 
+// DWM settles whether a window may have a live host backdrop when it
+// composes it and never revisits that, so one composed while effects were
+// unavailable keeps a dead material, and only a new window brings it back.
 bool FlyoutWindow::NeedsNewWindow() const {
-    return !_bornWithEffects && FlyoutEffectsFast(_capabilities);
+    return !_bornWithEffects && EffectsAvailable();
+}
+
+bool FlyoutWindow::EffectsAvailable() const {
+    return !HighContrastOn() && FlyoutEffectsFast(_capabilities);
 }
 
 void FlyoutWindow::ReleaseWindow() {
     Unsubscribe();
-    _content = nullptr;
-    _backdrop = nullptr;
-    _clipGeometry = nullptr;
-    _root = nullptr;
-    _target = nullptr;
+    _composition = {};
     _swapChain.Reset();
     _surfaceSize = {};
     if (_window != nullptr) {
@@ -87,10 +118,26 @@ void FlyoutWindow::ReleaseWindow() {
     }
 }
 
+// The factories are made once and kept; the device below them goes with a
+// driver reset or a session change, and comes back on the next Render.
 bool FlyoutWindow::CreateDevices() {
-    if (_dwrite != nullptr) {
+    if (_d2d != nullptr) {
         return true;
     }
+    D2D1_FACTORY_OPTIONS options = {};
+    if (_d2dFactory == nullptr &&
+        FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                 __uuidof(ID2D1Factory1), &options,
+                                 &_d2dFactory))) {
+        return false;
+    }
+    if (_dwrite == nullptr &&
+        FAILED(DWriteCreateFactory(
+            DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown **>(_dwrite.GetAddressOf())))) {
+        return false;
+    }
+
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                                    flags, nullptr, 0, D3D11_SDK_VERSION, &_d3d,
@@ -106,55 +153,63 @@ bool FlyoutWindow::CreateDevices() {
     }
     ComPtr<IDXGIDevice> dxgi;
     _d3d.As(&dxgi);
-
-    D2D1_FACTORY_OPTIONS options = {};
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
-                                 __uuidof(ID2D1Factory1), &options,
-                                 &_d2dFactory)) ||
-        FAILED(_d2dFactory->CreateDevice(dxgi.Get(), &_d2dDevice)) ||
+    if (FAILED(_d2dFactory->CreateDevice(dxgi.Get(), &_d2dDevice)) ||
         FAILED(_d2dDevice->CreateDeviceContext(
             D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &_d2d))) {
+        ReleaseDevices();
         return false;
     }
     // Everything is laid out in device pixels already.
     _d2d->SetDpi(96.0f, 96.0f);
     _d2d->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-
-    return SUCCEEDED(DWriteCreateFactory(
-        DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-        reinterpret_cast<IUnknown **>(_dwrite.GetAddressOf())));
+    return true;
 }
 
-bool FlyoutWindow::CreateComposition() {
+void FlyoutWindow::ReleaseDevices() {
+    // Nothing of the old swap chain stays on screen while the new one comes.
     try {
-        // Kept when the window is made again: a second compositor on the same
-        // thread ends up with a target that never reaches the screen.
-        if (_compositor == nullptr) {
-            _compositor = WUC::Compositor();
+        if (_composition.content != nullptr) {
+            _composition.content.Brush(nullptr);
         }
+    } catch (winrt::hresult_error const &) {
+    }
+    _swapChain.Reset();
+    _surfaceSize = {};
+    _d2d.Reset();
+    _d2dDevice.Reset();
+    _d3d.Reset();
+}
+
+bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
+    WUC::Compositor compositor = UICompositor();
+    if (compositor == nullptr) {
+        return false;
+    }
+    try {
         namespace AbiDesktop = ABI::Windows::UI::Composition::Desktop;
-        auto interop = _compositor.as<AbiDesktop::ICompositorDesktopInterop>();
+        auto interop = compositor.as<AbiDesktop::ICompositorDesktopInterop>();
         if (FAILED(interop->CreateDesktopWindowTarget(
-                _window, true,
+                window, true,
                 reinterpret_cast<AbiDesktop::IDesktopWindowTarget **>(
-                    winrt::put_abi(_target))))) {
+                    winrt::put_abi(composition.target))))) {
             return false;
         }
-        _root = _compositor.CreateContainerVisual();
-        _root.RelativeSizeAdjustment({1.0f, 1.0f});
-        _target.Root(_root);
+        composition.root = compositor.CreateContainerVisual();
+        composition.root.RelativeSizeAdjustment({1.0f, 1.0f});
+        composition.target.Root(composition.root);
 
         // The material sits under the swap chain; the D2D pass paints a
         // translucent tint over it. Without the rounded clip the blur
         // squares off the corners.
-        _backdrop = _compositor.CreateSpriteVisual();
-        _clipGeometry = _compositor.CreateRoundedRectangleGeometry();
-        _backdrop.Clip(_compositor.CreateGeometricClip(_clipGeometry));
-        _root.Children().InsertAtTop(_backdrop);
+        composition.backdrop = compositor.CreateSpriteVisual();
+        composition.clip = compositor.CreateRoundedRectangleGeometry();
+        composition.backdrop.Clip(
+            compositor.CreateGeometricClip(composition.clip));
+        composition.root.Children().InsertAtTop(composition.backdrop);
 
-        _content = _compositor.CreateSpriteVisual();
-        _content.RelativeSizeAdjustment({1.0f, 1.0f});
-        _root.Children().InsertAtTop(_content);
+        composition.content = compositor.CreateSpriteVisual();
+        composition.content.RelativeSizeAdjustment({1.0f, 1.0f});
+        composition.root.Children().InsertAtTop(composition.content);
     } catch (winrt::hresult_error const &) {
         return false;
     }
@@ -163,8 +218,9 @@ bool FlyoutWindow::CreateComposition() {
 
 bool FlyoutWindow::BindSurface() {
     try {
+        WUC::Compositor compositor = UICompositor();
         auto interop =
-            _compositor.as<ABI::Windows::UI::Composition::ICompositorInterop>();
+            compositor.as<ABI::Windows::UI::Composition::ICompositorInterop>();
         WUC::ICompositionSurface surface{nullptr};
         if (FAILED(interop->CreateCompositionSurfaceForSwapChain(
                 _swapChain.Get(),
@@ -173,7 +229,7 @@ bool FlyoutWindow::BindSurface() {
                     winrt::put_abi(surface))))) {
             return false;
         }
-        _content.Brush(_compositor.CreateSurfaceBrush(surface));
+        _composition.content.Brush(compositor.CreateSurfaceBrush(surface));
         return true;
     } catch (winrt::hresult_error const &) {
         return false;
@@ -274,14 +330,15 @@ void FlyoutWindow::RefreshMaterial(ThemeMode mode) {
     _theme = ResolveFlyoutTheme(mode);
     _acrylic = _window != nullptr && !_theme.colors.highContrast &&
                FlyoutEffectsFast(_capabilities);
-    if (_backdrop == nullptr) {
+    if (_composition.backdrop == nullptr) {
         return;
     }
     try {
         if (_acrylic) {
-            _backdrop.Brush(MakeFlyoutMaterial(_compositor, _theme.colors));
+            _composition.backdrop.Brush(
+                MakeFlyoutMaterial(UICompositor(), _theme.colors));
         } else {
-            _backdrop.Brush(nullptr);
+            _composition.backdrop.Brush(nullptr);
         }
     } catch (winrt::hresult_error const &) {
         _acrylic = false;
@@ -376,20 +433,23 @@ void FlyoutWindow::DrawBorder(const D2D1_ROUNDED_RECT &panel) {
 
 bool FlyoutWindow::Render() {
     if (_window == nullptr || _windowSize.cx <= 0 || _windowSize.cy <= 0 ||
-        !EnsureSwapChain(_windowSize)) {
+        !CreateDevices()) {
         return false;
     }
-    ComPtr<IDXGISurface> surface;
-    if (FAILED(_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) {
+    if (!EnsureSwapChain(_windowSize)) {
+        ReleaseDevices();
         return false;
     }
     D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
                           D2D1_ALPHA_MODE_PREMULTIPLIED));
+    ComPtr<IDXGISurface> surface;
     ComPtr<ID2D1Bitmap1> bitmap;
-    if (FAILED(_d2d->CreateBitmapFromDxgiSurface(surface.Get(), &properties,
+    if (FAILED(_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface))) ||
+        FAILED(_d2d->CreateBitmapFromDxgiSurface(surface.Get(), &properties,
                                                  &bitmap))) {
+        ReleaseDevices();
         return false;
     }
     _d2d->SetTarget(bitmap.Get());
@@ -410,6 +470,7 @@ bool FlyoutWindow::Render() {
     _d2d->SetTarget(nullptr);
     HRESULT present = _swapChain->Present(0, 0);
     if (FAILED(endDraw) || FAILED(present)) {
+        ReleaseDevices();
         return false;
     }
 
@@ -417,10 +478,10 @@ bool FlyoutWindow::Render() {
     try {
         winrt::Windows::Foundation::Numerics::float2 size = {
             rect.right - rect.left, rect.bottom - rect.top};
-        _backdrop.Offset({rect.left, rect.top, 0.0f});
-        _backdrop.Size(size);
-        _clipGeometry.Size(size);
-        _clipGeometry.CornerRadius({radius, radius});
+        _composition.backdrop.Offset({rect.left, rect.top, 0.0f});
+        _composition.backdrop.Size(size);
+        _composition.clip.Size(size);
+        _composition.clip.CornerRadius({radius, radius});
     } catch (winrt::hresult_error const &) {
         return false;
     }

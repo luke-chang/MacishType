@@ -87,15 +87,6 @@ UINT32 SysColor(int index) {
            static_cast<UINT32>(GetBValue(value));
 }
 
-bool HighContrastOn() {
-    HIGHCONTRASTW contrast = {sizeof(contrast)};
-    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast),
-                               &contrast, 0)) {
-        return false;
-    }
-    return (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
-}
-
 // The user picked these colors and every surface has to come from
 // GetSysColor. Mapping confirmed against the stock flyout: selection and
 // hover are both the plain HIGHLIGHT fill (they are indistinguishable), row
@@ -135,6 +126,15 @@ FlyoutTheme BuildHighContrastTheme() {
 }
 
 } // namespace
+
+bool HighContrastOn() {
+    HIGHCONTRASTW contrast = {sizeof(contrast)};
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast),
+                               &contrast, 0)) {
+        return false;
+    }
+    return (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
 
 ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode) {
     ResolvedFlyoutTheme resolved = {};

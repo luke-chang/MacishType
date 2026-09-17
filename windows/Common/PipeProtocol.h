@@ -42,17 +42,6 @@
 //     it rides the reply because no doorbell reaches a context that is no
 //     longer active. Empty once focusOut has already taken the
 //     composition.
-//   {"method":"cycleEngine","context":7,"active":false,"engine":"..."}
-//     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...","name":"...",
-//         "alphanumeric":false,"render":[...]}
-//     active is the cycler's current state (alphanumeric or not) and
-//     engine its current engine, never a flip. The reply echoes the
-//     resulting state and render finalizes the previous session's
-//     composition. alphanumeric=true is the rotation's alphanumeric stop:
-//     the host ended the session, the reply names no engine, and the TIP
-//     is on its own until its next activate. rebuilt=false means the host
-//     does not know the context: the caller re-activates instead of
-//     trusting the echo.
 //   {"method":"showMenu","context":7,"callback":123456,"active":false,
 //    "engine":"...","chord":true,"alphanumericLabel":"A",
 //    "alphanumericText":"ABC","x":2700,"y":2100}
@@ -61,14 +50,22 @@
 //     tray button that was clicked; it picks the monitor. The host draws
 //     the flyout: the alphanumeric entry first, from the label and text
 //     the TIP owns for its mode, then the engines in rotation order;
-//     active and engine mark the caller's position the way a cycle
-//     reports it. chord says whether to show the Ctrl+Shift hint (not
-//     while the shell holds that chord). Opening ends the context's
-//     session the way a switch to alphanumeric does, and render carries
-//     the ops that finalize its composition. callback is the doorbell
-//     hwnd the flyout's events ring (see pullMenu); a flyout already up
-//     closes for its previous owner first. A context the host does not
-//     know still gets the flyout, with no session to end.
+//     active and engine are the caller's position, its mode and its
+//     current engine, which the selection starts on. chord says whether
+//     to show the Ctrl+Shift hint (not while the shell holds that chord).
+//     Opening ends the context's session the way a switch to alphanumeric
+//     does, and render carries the ops that finalize its composition.
+//     callback is the doorbell hwnd the flyout's events ring (see
+//     pullMenu); a flyout already up closes for its previous owner first.
+//     A context the host does not know still gets the flyout, with no
+//     session to end.
+//     hud:true is the chord's version, raised without a click: x and y
+//     are the foreground window's center and only pick the monitor; the
+//     flyout comes up without header or footer and only after a delay;
+//     the selection starts one entry past the caller's, the chord that
+//     raised it being the first step; and the session is left alone
+//     (render is empty) until the pick. A chordReleased that arrives
+//     inside the delay picks without the flyout ever showing.
 //   {"method":"menuKey","key":"down"}  -> {"ok":true}
 //     A key for the open flyout, which never has the keyboard focus
 //     itself: up, down, left, right, tab, enter (Space too), escape;
@@ -86,8 +83,12 @@
 //     Takes the flyout down for an owner that is going away; no closed
 //     event follows.
 //   {"method":"menuSelect","context":7,"engine":"js:array30"}
-//     -> same shape as cycleEngine
-//     Switches to the engine named, without stepping the rotation.
+//     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...","name":"...",
+//         "render":[...]}
+//     Switches to the engine named. The reply echoes the resulting state
+//     and render finalizes the previous session's composition.
+//     rebuilt=false means the host does not know the context: the caller
+//     re-activates instead of trusting the echo.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
 //     A key from a context other than the active one answers

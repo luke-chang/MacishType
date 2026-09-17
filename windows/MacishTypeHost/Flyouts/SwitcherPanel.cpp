@@ -31,7 +31,10 @@ UINT DpiForMonitor(HMONITOR monitor) {
     return dpiX;
 }
 
-LONG Round(float value) { return static_cast<LONG>(std::floor(value + 0.5f)); }
+constexpr SwitcherChrome c_FullChrome = {M::c_HeaderHeight, M::c_FooterHeight,
+                                         true, M::c_RailOpenHoldMs};
+constexpr SwitcherChrome c_HudChrome = {0.0f, 0.0f, false,
+                                        M::c_HudRailOpenHoldMs};
 
 } // namespace
 
@@ -40,26 +43,19 @@ SwitcherPanel::SwitcherPanel(EventSink sink) : _sink(std::move(sink)) {}
 SwitcherPanel::~SwitcherPanel() {
     if (Window() != nullptr) {
         KillTimer(Window(), c_AnimationTimer);
+        KillTimer(Window(), c_RevealTimer);
     }
 }
 
-bool SwitcherPanel::EnsureCreated() {
-    if (_creationFailed) {
-        return false;
-    }
-    if (Window() != nullptr && !NeedsNewWindow()) {
-        return true;
-    }
-    // Everything hanging off the old handle goes with it: the shield posts
-    // its dismiss there, the formats bake the DPI the window comes up with,
-    // and mouse tracking is per window.
-    _shield.reset();
+// Everything hanging off the old handle goes with it: the shield posts its
+// dismiss there, the formats bake the DPI the window comes up with, and mouse
+// tracking is per window.
+bool SwitcherPanel::OnWindowCreated() {
     _tracking = false;
-    if (!Create() || !CreateFormats()) {
-        _creationFailed = true;
+    _shield = std::make_unique<FlyoutShield>(Window(), c_DismissMessage);
+    if (!CreateFormats()) {
         return false;
     }
-    _shield = std::make_unique<FlyoutShield>(Window(), c_DismissMessage);
     _title = LoadHostString(IDS_SWITCHER_TITLE);
     _settingsLabel = LoadHostString(IDS_SWITCHER_SETTINGS);
     return true;
@@ -81,53 +77,105 @@ bool SwitcherPanel::CreateFormats() {
 
 void SwitcherPanel::Show(SwitcherSnapshot snapshot) {
     _snapshot = std::move(snapshot);
-    if (!EnsureCreated()) {
+    if (!EnsureWindow()) {
+        _list.SetEntries(std::move(_snapshot.entries), _snapshot.selected);
+        if (_snapshot.hud) {
+            // No window, but the chord still works: a release picks the
+            // way the blind switch always did, the panel just never shows.
+            _phase = Phase::Pending;
+            return;
+        }
         // No flyout, but the owner has to hear that none is up, or the TIP
         // keeps taking keys for it.
         Emit(SwitcherEvent::Closed, -1);
         return;
     }
-    bool wasVisible = IsWindowVisible(Window()) != FALSE;
     _list.SetEntries(std::move(_snapshot.entries), _snapshot.selected);
     _list.PrepareFormats(DWrite(), Scale());
+    _list.SetRailOpenHold(Chrome().railOpenHold);
     RefreshMaterial(_snapshot.themeMode);
     Reposition();
     _list.ResetTransient();
     _hoverFooter = false;
     _pressedFooter = false;
     _tabRow = -1;
-    if (!wasVisible) {
+    if (_snapshot.hud &&
+        (_phase == Phase::Hidden || _phase == Phase::Pending)) {
+        // Laid out and waiting: a chord let go inside the delay picks
+        // without the panel ever appearing. The user leaving for another
+        // window meanwhile takes it down the way it takes the full flyout.
+        _phase = Phase::Pending;
+        ArmDismiss();
+        SetTimer(Window(), c_RevealTimer, static_cast<UINT>(M::c_HudDelayMs),
+                 nullptr);
+        return;
+    }
+    Reveal();
+}
+
+void SwitcherPanel::Reveal() {
+    CancelReveal();
+    if (_phase == Phase::Hidden || _phase == Phase::Pending) {
         _slideOffset = _slideDistance;
     }
-    _hiding = false;
     // Drawn before it is shown, so the first frame on screen is the panel.
     Render();
-    _shield->Show();
+    ArmDismiss();
     Raise(true);
     StartSlide(false);
 }
 
+void SwitcherPanel::CancelReveal() {
+    if (Window() != nullptr) {
+        KillTimer(Window(), c_RevealTimer);
+    }
+}
+
+// The HUD goes on a key release, so nothing has to catch the pointer under
+// it; a foreground change still has to take it down.
+void SwitcherPanel::ArmDismiss() {
+    if (Chrome().shield) {
+        _shield->Show();
+    } else {
+        _shield->Watch();
+    }
+}
+
+const SwitcherChrome &SwitcherPanel::Chrome() const {
+    return _snapshot.hud ? c_HudChrome : c_FullChrome;
+}
+
 void SwitcherPanel::Key(SwitcherKey key) {
-    if (!Interactive()) {
+    // Waiting out the delay, or without a window at all, only the chord's
+    // own keys and Escape count; on the way out, nothing does.
+    bool chordKey = key == SwitcherKey::ChordNext ||
+                    key == SwitcherKey::ChordReleased ||
+                    key == SwitcherKey::Escape;
+    if (_phase == Phase::Pending ? !chordKey : !Interactive()) {
         return;
     }
+    // Without a footer the ring has no stop past the rows.
+    int extraStops = Chrome().footer > 0.0f ? 1 : 0;
     int footer = _list.Count();
     switch (key) {
     case SwitcherKey::Down:
-        _list.MoveFocus(1, 1);
+        _list.MoveFocus(1, extraStops);
         break;
     case SwitcherKey::Up:
-        _list.MoveFocus(-1, 1);
+        _list.MoveFocus(-1, extraStops);
         break;
     case SwitcherKey::Left:
     case SwitcherKey::Right:
         // Nothing to move to sideways: the stock brings the ring up on the
         // current entry and then ignores the key.
         if (_list.Focus() < 0) {
-            _list.MoveFocus(0, 1);
+            _list.MoveFocus(0, extraStops);
         }
         break;
     case SwitcherKey::Tab:
+        if (extraStops == 0) {
+            break;
+        }
         // Not another arrow key: it toggles between the list and the
         // footer, and the list keeps the entry it was on.
         if (_list.Focus() == footer) {
@@ -156,21 +204,20 @@ void SwitcherPanel::Key(SwitcherKey key) {
         Close();
         return;
     case SwitcherKey::ChordNext:
-        _list.SelectNext();
+        _list.SelectNext(_phase != Phase::Pending);
         break;
     case SwitcherKey::ChordReleased:
         Pick(_list.Selected());
         return;
     }
-    StartTimer();
-    Render();
+    if (_phase != Phase::Pending) {
+        Invalidate();
+    }
 }
 
 void SwitcherPanel::Dismiss() { Close(); }
 
-bool SwitcherPanel::Interactive() const {
-    return _created && IsWindowVisible(Window()) && !_hiding;
-}
+bool SwitcherPanel::Interactive() const { return _phase == Phase::Shown; }
 
 void SwitcherPanel::Emit(SwitcherEvent kind, int index) {
     if (_sink) {
@@ -187,11 +234,23 @@ void SwitcherPanel::Pick(int index) {
 // Reported as closed the moment the slide out starts: the TIP hands the
 // keyboard back at once rather than after the animation.
 void SwitcherPanel::Close() {
-    if (!Interactive()) {
+    switch (_phase) {
+    case Phase::Pending:
+        // Never shown: nothing to slide, but the owner still hears it.
+        CancelReveal();
+        if (_shield) {
+            _shield->Hide();
+        }
+        _phase = Phase::Hidden;
+        Emit(SwitcherEvent::Closed, -1);
+        return;
+    case Phase::Shown:
+        Emit(SwitcherEvent::Closed, -1);
+        StartSlide(true);
+        return;
+    default:
         return;
     }
-    Emit(SwitcherEvent::Closed, -1);
-    StartSlide(true);
 }
 
 void SwitcherPanel::Reposition() {
@@ -216,16 +275,17 @@ void SwitcherPanel::Reposition() {
 void SwitcherPanel::Layout(const RECT &work) {
     float scale = Scale();
     _listHeight = _list.Height();
-    _panelHeight = M::c_HeaderHeight + _listHeight + M::c_FooterHeight;
-    LONG margin = Round(FlyoutMetrics::c_ShadowMargin * scale);
+    _panelHeight = Chrome().header + _listHeight + Chrome().footer;
+    LONG margin = std::lround(FlyoutMetrics::c_ShadowMargin * scale);
     LONG inset = static_cast<LONG>(M::c_CornerInset * scale);
     _panelOrigin = {static_cast<float>(margin), static_cast<float>(margin)};
     // The window reaches all the way down to the taskbar so the panel can be
     // slid out from behind it and clipped by the window edge, the way the
     // stock flyout is clipped by the work area.
     SIZE size = {
-        Round((M::c_PanelWidth + 2 * FlyoutMetrics::c_ShadowMargin) * scale),
-        Round(_panelHeight * scale) + margin + inset};
+        std::lround((M::c_PanelWidth + 2 * FlyoutMetrics::c_ShadowMargin) *
+                    scale),
+        std::lround(_panelHeight * scale) + margin + inset};
     SetWindowSize(size);
     _slideDistance = static_cast<float>(size.cy - margin);
     // The stock flyout sits 13 logical in from the work area's bottom-right
@@ -251,7 +311,7 @@ D2D1_RECT_F SwitcherPanel::PanelRect() const {
 
 D2D1_RECT_F SwitcherPanel::ListBounds() const {
     D2D1_RECT_F panel = PanelRect();
-    float top = panel.top + M::c_HeaderHeight * Scale();
+    float top = panel.top + Chrome().header * Scale();
     return D2D1::RectF(panel.left, top, panel.right,
                        top + _listHeight * Scale());
 }
@@ -279,10 +339,14 @@ void SwitcherPanel::DrawFill(const D2D1_ROUNDED_RECT &panel) {
 
 void SwitcherPanel::DrawContent() {
     ID2D1DeviceContext *d2d = Context();
-    DrawHeader(d2d);
-    _list.SetBounds(ListBounds(), Scale());
+    if (Chrome().header > 0.0f) {
+        DrawHeader(d2d);
+    }
+    _list.SetBounds(ListBounds());
     _list.Draw(d2d, Theme(), Accent());
-    DrawFooter(d2d);
+    if (Chrome().footer > 0.0f) {
+        DrawFooter(d2d);
+    }
 }
 
 // The title, then the chord that cycles engines beside it, the way the stock
@@ -417,8 +481,7 @@ void SwitcherPanel::OnScaleChanged() { CreateFormats(); }
 
 void SwitcherPanel::OnDisplayChanged() {
     Reposition();
-    Render();
-    _shield->Show();
+    ArmDismiss();
     Raise(false);
 }
 
@@ -426,10 +489,15 @@ void SwitcherPanel::StartTimer() {
     SetTimer(Window(), c_AnimationTimer, 8, nullptr);
 }
 
+void SwitcherPanel::Invalidate() {
+    StartTimer();
+    Render();
+}
+
 // Retargeting mid-slide starts from wherever the panel currently is, so a
 // fast toggle does not jump.
 void SwitcherPanel::StartSlide(bool hiding) {
-    _hiding = hiding;
+    _phase = hiding ? Phase::Hiding : Phase::Shown;
     _sliding = true;
     _slideFrom = _slideOffset;
     _slideStart = FlyoutClock::now();
@@ -438,20 +506,23 @@ void SwitcherPanel::StartSlide(bool hiding) {
 
 void SwitcherPanel::Tick() {
     bool busy = false;
+    bool repaint = false;
     if (_sliding) {
+        repaint = true;
+        bool hiding = _phase == Phase::Hiding;
         float progress = std::min(1.0f, ElapsedMs(_slideStart) / M::c_SlideMs);
         // Out is a hard decelerate; in is its mirror, so the panel leaves
         // the way it arrived.
-        float eased = _hiding ? 1.0f - EaseOut(1.0f - progress)
-                              : EaseOut(progress);
-        float target = _hiding ? _slideDistance : 0.0f;
+        float eased =
+            hiding ? 1.0f - EaseOut(1.0f - progress) : EaseOut(progress);
+        float target = hiding ? _slideDistance : 0.0f;
         _slideOffset = _slideFrom + (target - _slideFrom) * eased;
         if (progress >= 1.0f) {
             _sliding = false;
-            if (_hiding) {
+            if (hiding) {
                 ShowWindow(Window(), SW_HIDE);
                 _shield->Hide();
-                _hiding = false;
+                _phase = Phase::Hidden;
                 _hoverFooter = false;
                 _pressedFooter = false;
                 _list.OnMouseLeave();
@@ -462,10 +533,13 @@ void SwitcherPanel::Tick() {
             busy = true;
         }
     }
-    if (_list.Tick()) {
+    bool listMoved = false;
+    if (_list.Tick(&listMoved)) {
         busy = true;
     }
-    if (IsWindowVisible(Window())) {
+    // The scrollbar's holds keep the timer alive without moving a pixel;
+    // only a frame that moved one is worth drawing.
+    if ((repaint || listMoved) && _phase != Phase::Hidden) {
         Render();
     }
     if (!busy) {
@@ -484,8 +558,7 @@ void SwitcherPanel::OnMouseMove(POINT point) {
     }
     _list.OnMouseMove(point);
     _hoverFooter = !_list.Pressed() && InFooter(point);
-    StartTimer();
-    Render();
+    Invalidate();
 }
 
 void SwitcherPanel::OnMouseLeave() {
@@ -512,8 +585,7 @@ void SwitcherPanel::OnButtonDown(POINT point) {
     }
     if (_list.OnButtonDown(point)) {
         SetCapture(Window());
-        StartTimer();
-        Render();
+        Invalidate();
     }
 }
 
@@ -535,8 +607,7 @@ void SwitcherPanel::OnButtonUp(POINT point) {
         Pick(*picked);
         return;
     }
-    StartTimer();
-    Render();
+    Invalidate();
 }
 
 void SwitcherPanel::OnWheel(int delta) {
@@ -553,6 +624,8 @@ LRESULT SwitcherPanel::HandleMessage(UINT message, WPARAM wparam,
     case WM_TIMER:
         if (wparam == c_AnimationTimer) {
             Tick();
+        } else if (wparam == c_RevealTimer) {
+            Reveal();
         }
         return 0;
     // The footer reads as a link, and the stock flyout swaps to the hand

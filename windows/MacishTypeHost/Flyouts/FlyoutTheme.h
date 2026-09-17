@@ -82,6 +82,8 @@ struct ResolvedFlyoutTheme {
     D2D1_COLOR_F accent; // the selection bar
 };
 
+bool HighContrastOn();
+
 // Reads the system state on every call. High contrast wins; otherwise the
 // mode resolves light or dark the way the candidate window does, so the two
 // surfaces cannot disagree.

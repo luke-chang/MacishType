@@ -7,9 +7,9 @@
 namespace MacishType::Windows::SwitcherMetrics {
 
 inline constexpr float c_PanelWidth = 358.5f;
-inline constexpr float c_HeaderHeight = 44.0f;
+inline constexpr float c_HeaderHeight = 42.0f;
 inline constexpr float c_RowHeight = 53.125f;
-// The stock viewport is 258, which shows four rows and 0.86 of a fifth, so
+// The stock viewport is 260, which shows four rows and 0.89 of a fifth, so
 // the cut row reads as a layout accident. Ours shows exactly half of it, so
 // the cut reads as "more below".
 inline constexpr float c_ListVisibleRows = 4.5f;
@@ -37,6 +37,10 @@ inline constexpr float c_IndicatorPressed = 10.0f;
 inline constexpr float c_IndicatorRadius = 1.5f;
 inline constexpr float c_HighlightInset = 4.0f;
 inline constexpr float c_HighlightHeight = 49.0f;
+// Centered in the pitch, so the gap between rows also clears the first row
+// from the list's top edge and the last from its bottom. What a row draws is
+// measured from here; only the focus ring frames the whole pitch.
+inline constexpr float c_HighlightTop = (c_RowHeight - c_HighlightHeight) / 2;
 inline constexpr float c_HighlightRadius = 4.0f;
 
 // The shortcut chips beside the header: 16 and 39 wide in the stock header,
@@ -87,12 +91,26 @@ inline constexpr float c_RailFadeMs = 90.0f;
 inline constexpr float c_RailExpandMs = 400.0f;
 inline constexpr float c_RailGrowMs = 85.0f;
 
+// Raised by the chord instead of a click, the switcher comes up without its
+// header and footer, and only after a pause: a chord let go inside it
+// switches without the panel ever showing. Its scrollbar holds a little
+// longer after settling than the full flyout's does.
+inline constexpr float c_HudDelayMs = 300.0f;
+inline constexpr float c_HudRailOpenHoldMs = 650.0f;
+
 // Hover is instantaneous in the stock flyout, with no fade in or out. The
 // accent bar does not simply resize between its two heights: it collapses to
 // nothing first and springs back at the new size, overshooting by a tenth.
 inline constexpr float c_IndicatorCollapseMs = 12.0f;
 inline constexpr float c_IndicatorMs = 40.0f;
 inline constexpr float c_IndicatorOvershoot = 1.1f;
+// A chord moving the selection does not move the bar either, while the
+// highlight jumps at once: the old bar fades out where it stands as the new
+// one fades in, both linearly, and the new one also grows out of its center
+// on the slide's curve, starting half a frame behind the fade.
+inline constexpr float c_IndicatorFadeMs = 83.0f;
+inline constexpr float c_IndicatorGrowDelayMs = 8.0f;
+inline constexpr float c_IndicatorGrowMs = 145.0f;
 
 // Segoe UI throughout; the header is the same weight as a row title.
 inline constexpr float c_TitleSize = 14.0f;

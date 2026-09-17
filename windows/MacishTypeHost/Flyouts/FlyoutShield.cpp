@@ -38,16 +38,14 @@ void FlyoutShield::Show() {
     std::vector<RECT> bands;
     EnumDisplayMonitors(nullptr, nullptr, &CollectBands,
                         reinterpret_cast<LPARAM>(&bands));
-    if (_bands.empty()) {
-        static ATOM classAtom = 0;
-        if (classAtom == 0) {
-            WNDCLASSW shieldClass = {};
-            shieldClass.lpfnWndProc = &FlyoutShield::ShieldProc;
-            shieldClass.hInstance = GetModuleHandleW(nullptr);
-            shieldClass.lpszClassName = c_ShieldClass;
-            shieldClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-            classAtom = RegisterClassW(&shieldClass);
-        }
+    static ATOM classAtom = 0;
+    if (classAtom == 0) {
+        WNDCLASSW shieldClass = {};
+        shieldClass.lpfnWndProc = &FlyoutShield::ShieldProc;
+        shieldClass.hInstance = GetModuleHandleW(nullptr);
+        shieldClass.lpszClassName = c_ShieldClass;
+        shieldClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        classAtom = RegisterClassW(&shieldClass);
     }
     while (_bands.size() < bands.size()) {
         HWND band = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
@@ -73,6 +71,10 @@ void FlyoutShield::Show() {
                      band.right - band.left, band.bottom - band.top,
                      SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
+    Watch();
+}
+
+void FlyoutShield::Watch() {
     s_shown = this;
     if (_foregroundHook == nullptr) {
         _foregroundHook = SetWinEventHook(

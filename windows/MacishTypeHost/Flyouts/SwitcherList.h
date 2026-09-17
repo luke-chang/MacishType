@@ -11,6 +11,7 @@
 
 #include "FlyoutTheme.h"
 #include "FlyoutTiming.h"
+#include "SwitcherMetrics.h"
 #include "SwitcherTypes.h"
 
 namespace MacishType::Windows {
@@ -26,20 +27,26 @@ public:
     // The text formats bake their size, so a new scale means new formats. A
     // badge that cannot be shaped leaves its row without one.
     bool PrepareFormats(IDWriteFactory *dwrite, float scale);
-    // Where the list draws, in window coordinates at `scale`.
-    void SetBounds(const D2D1_RECT_F &bounds, float scale);
-    // Forgets the ring, the hover, the press and the scrollbar's activity,
-    // and brings the selection into view: where a fresh show starts.
+    // Where the list draws, in window coordinates.
+    void SetBounds(const D2D1_RECT_F &bounds) { _bounds = bounds; }
+    // Forgets the ring, the hover, the press, the accent bar's crossfade and
+    // the scrollbar's activity, and brings the selection into view: where a
+    // fresh show starts.
     void ResetTransient();
     // The panel has settled after sliding in: the scrollbar's first hold
     // counts from here.
     void Settled();
+    // How long the scrollbar stays up after the panel settles before its
+    // first fade; the HUD holds it longer than the full flyout does.
+    void SetRailOpenHold(float ms) { _railOpenHold = ms; }
 
     int Count() const { return static_cast<int>(_entries.size()); }
     int Selected() const { return _selected; }
     void SetSelected(int index);
     // One down, wrapping, brought into view: what a completed chord does.
-    void SelectNext();
+    // Animated, the scroll glides and the accent bar crossfades over; a panel
+    // not on screen yet takes the step at rest.
+    void SelectNext(bool animate);
     // Logical: the rows it has, up to the stock maximum; past that it
     // scrolls.
     float Height() const;
@@ -66,8 +73,9 @@ public:
     bool OnWheel(int delta);
     bool Pressed() const { return _pressedRow >= 0 || _draggingThumb; }
     // Advances the animations; true while one is still running or the
-    // scrollbar has a fade ahead of it.
-    bool Tick();
+    // scrollbar has a fade ahead of it. `moved` says whether this frame moved
+    // anything, counting the one after the last that did.
+    bool Tick(bool *moved);
 
 private:
     struct Badge {
@@ -80,21 +88,33 @@ private:
         float height;
         float thumb;
     };
+    // A bar still going out after the selection left its row.
+    struct Fade {
+        int row;
+        FlyoutClock::time_point start;
+    };
 
     bool MakeBadge(IDWriteFactory *dwrite, const std::wstring &glyph,
                    Badge *badge) const;
     float MaxScroll() const;
     void ScrollRowIntoView(int row, bool animate);
+    // Back to the selected row's bar alone, at full strength.
+    void DropCrossfade();
     void Activity();
+    float RailHold() const {
+        return _railTouched ? SwitcherMetrics::c_RailIdleHoldMs : _railOpenHold;
+    }
     float RailAlpha() const;
     float RailExpand() const;
     float IndicatorHeight(bool pressed) const;
-    Track ExpandedTrack() const;
+    // The track between the arrows, which the widening brings in.
+    Track TrackAt(float grow) const;
+    Track ExpandedTrack() const { return TrackAt(1.0f); }
     float ThumbTop(const Track &track) const;
     int RowAt(POINT point) const;
     bool OverScrollBar(POINT point) const;
     void DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
-                 const D2D1_COLOR_F &accent, int index, float top);
+                 const D2D1_COLOR_F &accent, int index, float rowTop);
     void DrawRing(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
     void DrawScrollBar(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
 
@@ -122,10 +142,17 @@ private:
 
     // The accent bar's collapse-and-spring on press and release.
     FlyoutClock::time_point _indicatorStart = {};
+    // Its crossfade when a chord moves the selection: when the selected row's
+    // bar started coming in, and the bars still going out, each on its own
+    // clock.
+    FlyoutClock::time_point _selectionStart = {};
+    std::vector<Fade> _fading;
     // The scrollbar's activity clock: it fades out a hold after the last
     // pointer event, longer once the pointer has ever been over the panel.
     FlyoutClock::time_point _railIdle = {};
     FlyoutClock::time_point _railHover = {};
+    float _railOpenHold = SwitcherMetrics::c_RailOpenHoldMs;
+    bool _wasMoving = false;
     bool _railTouched = false;
     bool _overBar = false;
     bool _draggingThumb = false;

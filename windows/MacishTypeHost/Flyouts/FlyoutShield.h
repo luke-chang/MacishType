@@ -34,6 +34,9 @@ public:
     // Covers every monitor; recomputed on each call, so a display change is
     // a matter of calling it again.
     void Show();
+    // The foreground watch alone, for a flyout that goes on a key release
+    // rather than a click and wants nothing under it.
+    void Watch();
     void Hide();
 
 private:

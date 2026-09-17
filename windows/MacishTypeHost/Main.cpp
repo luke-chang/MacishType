@@ -11,6 +11,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "MacishType/AssociatedDictionary.h"
@@ -30,6 +31,7 @@
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
 #include "Flyouts/SwitcherFlyout.h"
+#include "HostLocale.h"
 #include "IcuProbe.h"
 #include "JavaScriptEngine/EngineDiscovery.h"
 #include "JavaScriptEngine/JavaScriptEngine.h"
@@ -267,23 +269,6 @@ struct BackendState {
         }
         return found->second;
     }
-
-    // Steps `chineseIndex` to the next engine in the rotation (the bucket
-    // in order, then alphanumeric, wrap), starting from the caller's
-    // reported position; returns whether the result is alphanumeric.
-    bool CycleFrom(size_t &chineseIndex, bool alphanumeric,
-                   const std::string &engineId) {
-        size_t count = chineseEngines.size();
-        size_t position = count;
-        if (!alphanumeric) {
-            position = IndexOfEngine(engineId).value_or(chineseIndex);
-        }
-        size_t next = (position + 1) % (count + 1);
-        if (next < count) {
-            chineseIndex = next;
-        }
-        return next == count;
-    }
 };
 
 // Builds (or rebuilds) the client's session on `engine`; the caller
@@ -450,37 +435,29 @@ InputEngine *UseChineseEngine(BackendState &state, size_t chineseIndex) {
     return engine;
 }
 
-// rebuilt says whether the host knew the context and acted on its
-// session; the switch itself has already been applied by the caller, and
-// chineseIndex is the position it stepped to.
+// Moves the client onto the engine at chineseIndex and echoes the result.
+// rebuilt says whether the host knew the context and rebuilt its session;
+// render finalizes the previous session's composition.
 std::string SwitchReply(BackendState &state, Client *client,
-                        size_t chineseIndex, bool alphanumeric) {
+                        size_t chineseIndex) {
     std::vector<RenderOp> render;
     bool rebuilt = client != nullptr && client->session != nullptr;
-    if (!alphanumeric && client != nullptr) {
+    if (client != nullptr) {
         client->chineseIndex = chineseIndex;
     }
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
-    if (alphanumeric) {
-        if (rebuilt) {
-            render = EndClientSession(state, *client);
+    InputEngine *engine = UseChineseEngine(state, chineseIndex);
+    if (rebuilt) {
+        bool wasActive = state.active == client;
+        render = EndClientSession(state, *client);
+        BuildSession(state, *client, engine);
+        if (wasActive) {
+            ActivateClient(state, *client);
         }
-        json += R"(,"alphanumeric":true)";
-    } else {
-        InputEngine *engine = UseChineseEngine(state, chineseIndex);
-        if (rebuilt) {
-            bool wasActive = state.active == client;
-            render = EndClientSession(state, *client);
-            BuildSession(state, *client, engine);
-            if (wasActive) {
-                ActivateClient(state, *client);
-            }
-        }
-        json += ',';
-        AppendEngineStateJson(json, engine);
-        json += R"(,"alphanumeric":false)";
     }
+    json += ',';
+    AppendEngineStateJson(json, engine);
     json += R"(,"render":)";
     AppendRenderOpsJson(json, render);
     json += "}";
@@ -495,13 +472,20 @@ void QueueMenuEvent(BackendState &state, std::string event) {
     }
 }
 
+// The owner hears its flyout is gone and stops being the owner.
+void ReleaseMenuOwner(BackendState &state) {
+    QueueMenuEvent(state, R"({"event":"closed"})");
+    state.menuOwner.reset();
+}
+
 // Takes the flyout down. The owner hears about it unless it is the one
 // asking, or is gone.
 void CloseMenu(BackendState &state, bool notifyOwner) {
     if (state.menuOwner && notifyOwner) {
-        QueueMenuEvent(state, R"({"event":"closed"})");
+        ReleaseMenuOwner(state);
+    } else {
+        state.menuOwner.reset();
     }
-    state.menuOwner.reset();
     state.switcher.Dismiss();
 }
 
@@ -530,8 +514,7 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
         break;
     }
     case SwitcherEvent::Closed:
-        QueueMenuEvent(state, R"({"event":"closed"})");
-        state.menuOwner.reset();
+        ReleaseMenuOwner(state);
         break;
     }
 }
@@ -547,50 +530,41 @@ std::wstring LocaleDisplayName(const wchar_t *locale) {
     return std::wstring(name, static_cast<size_t>(length) - 1);
 }
 
-std::optional<SwitcherKey> SwitcherKeyFor(const std::string &key) {
-    if (key == "up") {
-        return SwitcherKey::Up;
-    }
-    if (key == "down") {
-        return SwitcherKey::Down;
-    }
-    if (key == "left") {
-        return SwitcherKey::Left;
-    }
-    if (key == "right") {
-        return SwitcherKey::Right;
-    }
-    if (key == "tab") {
-        return SwitcherKey::Tab;
-    }
-    if (key == "enter") {
-        return SwitcherKey::Enter;
-    }
-    if (key == "escape") {
-        return SwitcherKey::Escape;
-    }
-    if (key == "chordNext") {
-        return SwitcherKey::ChordNext;
-    }
-    if (key == "chordReleased") {
-        return SwitcherKey::ChordReleased;
+std::optional<SwitcherKey> SwitcherKeyFor(std::string_view key) {
+    static constexpr std::pair<std::string_view, SwitcherKey> c_Keys[] = {
+        {"up", SwitcherKey::Up},
+        {"down", SwitcherKey::Down},
+        {"left", SwitcherKey::Left},
+        {"right", SwitcherKey::Right},
+        {"tab", SwitcherKey::Tab},
+        {"enter", SwitcherKey::Enter},
+        {"escape", SwitcherKey::Escape},
+        {"chordNext", SwitcherKey::ChordNext},
+        {"chordReleased", SwitcherKey::ChordReleased},
+    };
+    for (const auto &[name, value] : c_Keys) {
+        if (name == key) {
+            return value;
+        }
     }
     return std::nullopt;
 }
 
 // Opens the switcher for the caller: the alphanumeric entry it owns first,
-// then every engine, with the caller's position marked.
+// then every engine, with the caller's position marked. As the chord's HUD
+// it leaves the session alone and starts one entry down, the chord that
+// raised it being the first step.
 std::string ShowMenuReply(BackendState &state, Client *client,
                           const JsonValue &request, uint32_t context,
                           uint64_t connection) {
     // A flyout already up belongs to an earlier show; its owner learns it
     // lost the panel before the new one takes over.
     if (state.menuOwner) {
-        QueueMenuEvent(state, R"({"event":"closed"})");
-        state.menuOwner.reset();
+        ReleaseMenuOwner(state);
     }
+    bool hud = request.BoolField("hud");
     std::vector<RenderOp> render;
-    if (client != nullptr && client->session) {
+    if (!hud && client != nullptr && client->session) {
         render = EndClientSession(state, *client);
     }
     std::vector<SwitcherEntry> entries;
@@ -598,7 +572,7 @@ std::string ShowMenuReply(BackendState &state, Client *client,
     entries.push_back({Widen(request.StringField("alphanumericLabel")),
                        LocaleDisplayName(L"en-US"),
                        Widen(request.StringField("alphanumericText"))});
-    std::wstring language = LocaleDisplayName(c_HostProfileLocale);
+    std::wstring language = LocaleDisplayName(c_HostLocale);
     for (const InputEngine *engine : state.chineseEngines) {
         entries.push_back(
             {Widen(engine->Label()), language, Widen(engine->Name())});
@@ -612,12 +586,19 @@ std::string ShowMenuReply(BackendState &state, Client *client,
         selected = 1 + static_cast<int>(
                            std::min(index, state.chineseEngines.size() - 1));
     }
+    if (hud) {
+        selected = (selected + 1) % static_cast<int>(entries.size());
+    }
     state.menuOwner = BackendState::MenuOwner{
         context, HwndFromWire(request.Uint32Field("callback")), connection};
-    state.switcher.Show(std::move(entries), selected,
-                        request.BoolField("chord"),
-                        POINT{request.IntField("x"), request.IntField("y")},
-                        state.window.ThemeOverride());
+    state.switcher.Show({
+        .entries = std::move(entries),
+        .selected = selected,
+        .chordHint = request.BoolField("chord"),
+        .anchor = POINT{request.IntField("x"), request.IntField("y")},
+        .themeMode = state.window.ThemeOverride(),
+        .hud = hud,
+    });
     return RenderReplyJson(render);
 }
 
@@ -681,15 +662,6 @@ std::string Dispatch(BackendState &state, const std::string &request,
         json += "}";
         return json;
     }
-    if (method == "cycleEngine") {
-        // The request carries the caller's current position; correct ours
-        // from it before stepping, so both ends converge on one action.
-        size_t chineseIndex = client != nullptr ? client->chineseIndex : 0;
-        bool alphanumeric =
-            state.CycleFrom(chineseIndex, parsed.BoolField("active"),
-                            parsed.StringField("engine"));
-        return SwitchReply(state, client, chineseIndex, alphanumeric);
-    }
     if (method == "showMenu") {
         return ShowMenuReply(state, client, parsed, context, connection);
     }
@@ -723,7 +695,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (!index) {
             return R"({"ok":false,"error":"unknown-engine"})";
         }
-        return SwitchReply(state, client, *index, false);
+        return SwitchReply(state, client, *index);
     }
     if (method == "deactivate") {
         std::vector<RenderOp> render;

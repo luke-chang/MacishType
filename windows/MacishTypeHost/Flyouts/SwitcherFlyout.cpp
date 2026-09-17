@@ -43,15 +43,8 @@ void SwitcherFlyout::OnViewEvent(SwitcherEvent kind, int index,
     }
 }
 
-void SwitcherFlyout::Show(std::vector<SwitcherEntry> entries, int selected,
-                          bool chordHint, POINT anchor, ThemeMode themeMode) {
+void SwitcherFlyout::Show(SwitcherSnapshot snapshot) {
     EnsureView();
-    SwitcherSnapshot snapshot;
-    snapshot.entries = std::move(entries);
-    snapshot.selected = selected;
-    snapshot.chordHint = chordHint;
-    snapshot.anchor = anchor;
-    snapshot.themeMode = themeMode;
     snapshot.generation = ++_generation;
     SwitcherPanel *view = _view;
     _uiThread->Post([view, snapshot = std::move(snapshot)]() mutable {

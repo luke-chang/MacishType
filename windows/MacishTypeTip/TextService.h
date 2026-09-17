@@ -113,10 +113,16 @@ public:
     // The switcher has events for this thread (TSF thread): pull them
     // and act on them.
     void OnMenuEvent();
+    // A mouse button went down in one of this thread's windows while the
+    // chord's HUD was up (TSF thread): the HUD goes, the click stays.
+    void OnMenuClick();
 
     // The taskbar button's click: asks the host to open the switcher
     // flyout by the point, ending this thread's composition ahead of it.
     void ShowMenu(POINT point);
+    // A completed chord with no flyout up: asks the host for the chrome-less
+    // one, which waits a moment before showing; the composition stays.
+    void ShowChordHud();
 
     // ImmersiveColorSet reached the callback window; the taskbar never
     // re-pulls the mode icon on its own.
@@ -264,11 +270,13 @@ private:
     // in both up handlers — hosts deliver either the test series or the
     // real series, never reliably both.
     void ChordKeyDown(WPARAM wparam);
-    // True when a completed chord should cycle engines.
+    // True when a completed chord should step the switcher.
     bool ChordKeyUp(WPARAM wparam);
     void ResetChord();
+    // The body both key-up sinks share.
+    void KeyUp(WPARAM wparam, const char *phase, BOOL *eaten);
     void FireChord(const char *phase);
-    // Settles a cycle reply: adopt the echoed state, drop the previous
+    // Settles a switch reply: adopt the echoed state, drop the previous
     // engine's per-press caches, queue the finalizing ops.
     void ApplyModeReply(std::optional<std::string> reply,
                         const char *source);
@@ -284,7 +292,6 @@ private:
     // session's fate decided: queued ops land, the compartment and badge
     // follow, a focused thread gets its session back.
     void AdoptMode(const char *source);
-    void RequestEngineCycle(const char *source);
     // A live composition with nothing queued means the switch reply that
     // should have ended it was lost; finalize locally.
     void BackfillEndOp();
@@ -302,6 +309,9 @@ private:
                              : _engineLabel;
     }
 
+    // Asks the host for the switcher and takes this thread's keys on
+    // success; the parsed reply comes back for the caller's own follow-up.
+    std::optional<JsonValue> OpenSwitcher(POINT anchor, bool hud);
     // Forwards a navigation key the switcher answers; the rest are
     // dropped.
     void MenuKeyDown(WPARAM wparam);
@@ -312,6 +322,14 @@ private:
     // Takes the switcher down from this side; a closed event that still
     // arrives finds nothing to clear.
     void DismissMenu(const char *source);
+    // The switcher is no longer this thread's: clears the flags and the
+    // click watch together, whichever way it went.
+    void MenuClosed();
+    // Watches this thread's windows for a button press while the HUD is
+    // up; the full flyout's shield does that job for it.
+    void WatchClicks();
+    static LRESULT CALLBACK ClickHookProc(int code, WPARAM wparam,
+                                          LPARAM lparam);
 
     void ApplyRender(ITfContext *context, const JsonValue &reply,
                      const CommitEdit &edit);
@@ -416,6 +434,8 @@ private:
     // A Ctrl+Shift chord completed while the switcher was up moved its
     // selection; releasing both modifiers then picks it.
     bool _menuChordActive = false;
+    // Thread-local mouse hook, up only while the chord's HUD is.
+    HHOOK _clickHook = nullptr;
     InputModeButton *_button = nullptr;
     // The taskbar theme, cached off the key path; ActivateEx seeds it and
     // the ImmersiveColorSet broadcast refreshes it.
