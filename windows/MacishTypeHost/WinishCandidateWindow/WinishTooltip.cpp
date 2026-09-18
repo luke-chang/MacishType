@@ -6,8 +6,9 @@
 
 #include "../DWriteHelpers.h"
 #include "WinishBand.h"
-#include "WinishComposition.h"
 #include "WinishMetrics.h"
+
+#pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
 
@@ -76,53 +77,11 @@ void WinishTooltip::EnsureWindow(HWND owner) {
 }
 
 bool WinishTooltip::EnsureComposition(const Devices &devices, SIZE size) {
-    if (_swapChain != nullptr && size.cx == _swapChainSize.cx &&
-        size.cy == _swapChainSize.cy) {
-        return true;
-    }
-    HRESULT hr = S_OK;
-    if (_swapChain == nullptr) {
-        ComPtr<IDXGIDevice> dxgiDevice;
-        devices.d3d->QueryInterface(IID_PPV_ARGS(&dxgiDevice));
-        ComPtr<IDXGIAdapter> adapter;
-        dxgiDevice->GetAdapter(&adapter);
-        ComPtr<IDXGIFactory2> dxgiFactory;
-        adapter->GetParent(IID_PPV_ARGS(&dxgiFactory));
-
-        DXGI_SWAP_CHAIN_DESC1 description = {};
-        description.Width = static_cast<UINT>(size.cx);
-        description.Height = static_cast<UINT>(size.cy);
-        description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        description.SampleDesc.Count = 1;
-        description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        description.BufferCount = 2;
-        description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        description.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        hr = dxgiFactory->CreateSwapChainForComposition(
-            devices.d3d, &description, nullptr, &_swapChain);
-        if (SUCCEEDED(hr) && _dcompTarget == nullptr) {
-            hr = devices.dcomp->CreateTargetForHwnd(_window, TRUE,
-                                                    &_dcompTarget);
-            if (SUCCEEDED(hr)) {
-                hr = devices.dcomp->CreateVisual(&_dcompVisual);
-            }
-        }
-        if (SUCCEEDED(hr)) {
-            _dcompVisual->SetContent(_swapChain.Get());
-            _dcompTarget->SetRoot(_dcompVisual.Get());
-            devices.dcomp->Commit();
-        }
-    } else {
-        devices.d2d->SetTarget(nullptr);
-        hr = _swapChain->ResizeBuffers(2, static_cast<UINT>(size.cx),
-                                       static_cast<UINT>(size.cy),
-                                       DXGI_FORMAT_B8G8R8A8_UNORM, 0);
-    }
-    if (FAILED(hr)) {
+    if (!_composition.Create(_window) ||
+        !_composition.EnsureSwapChain(devices.d3d, devices.d2d, size)) {
         ReleaseDeviceResources();
         return false;
     }
-    _swapChainSize = size;
     return true;
 }
 
@@ -157,11 +116,12 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
 
 bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
                            float opacity) {
-    if (_swapChain == nullptr || devices.d2d == nullptr) {
+    IDXGISwapChain1 *swapChain = _composition.SwapChain();
+    if (swapChain == nullptr || devices.d2d == nullptr) {
         return false;
     }
     ComPtr<IDXGISurface> surface;
-    _swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
+    swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
     D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -266,7 +226,7 @@ bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
     HRESULT hr = devices.d2d->EndDraw();
     devices.d2d->SetTarget(nullptr);
     if (SUCCEEDED(hr)) {
-        hr = _swapChain->Present(0, 0);
+        hr = swapChain->Present(0, 0);
     }
     if (FAILED(hr)) {
         ReleaseDeviceResources();
@@ -284,21 +244,13 @@ void WinishTooltip::MoveTo(POINT topLeft) {
                  0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
 }
 
-// Dropping the swap chain is what keeps the previous text off the next
-// reveal: a window carries its last presented frame across a hide.
-void WinishTooltip::Hide(const Devices &devices) {
+void WinishTooltip::Hide() {
     if (_window != nullptr) {
         ShowWindow(_window, SW_HIDE);
     }
-    DropSwapChain(devices.dcomp, _dcompVisual.Get(), _swapChain,
-                  _swapChainSize);
+    _composition.Detach();
 }
 
-void WinishTooltip::ReleaseDeviceResources() {
-    _dcompVisual.Reset();
-    _dcompTarget.Reset();
-    _swapChain.Reset();
-    _swapChainSize = {};
-}
+void WinishTooltip::ReleaseDeviceResources() { _composition.Reset(); }
 
 } // namespace MacishType::Windows

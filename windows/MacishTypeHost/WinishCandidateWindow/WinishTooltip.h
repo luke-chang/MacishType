@@ -4,13 +4,13 @@
 
 #include <d2d1_1.h>
 #include <d3d11.h>
-#include <dcomp.h>
 #include <dwrite.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 
 #include <string>
 
+#include "WinishComposition.h"
 #include "WinishTheme.h"
 
 namespace MacishType::Windows {
@@ -24,7 +24,6 @@ public:
     struct Devices {
         ID3D11Device *d3d = nullptr;
         ID2D1DeviceContext *d2d = nullptr;
-        IDCompositionDevice *dcomp = nullptr;
         IDWriteFactory *dwrite = nullptr;
         IDWriteTextFormat *format = nullptr; // 12px, pre-scaled
     };
@@ -47,8 +46,7 @@ public:
     // Unlike Show, leaves the text, size and fade state untouched.
     void MoveTo(POINT topLeft);
     float ShownWidth() const { return _visibleWidth; }
-    // Borrows the devices to drop the swap chain along with the window.
-    void Hide(const Devices &devices);
+    void Hide();
     // Drops the swap chain and composition target (the devices belong to
     // the panel); the next Show rebuilds them lazily.
     void ReleaseDeviceResources();
@@ -64,10 +62,7 @@ private:
     float _scale = 1.0f;
     float _visibleWidth = 0.0f;
     float _visibleHeight = 0.0f;
-    Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
-    SIZE _swapChainSize = {};
-    Microsoft::WRL::ComPtr<IDCompositionTarget> _dcompTarget;
-    Microsoft::WRL::ComPtr<IDCompositionVisual> _dcompVisual;
+    WinishComposition _composition;
 };
 
 } // namespace MacishType::Windows

@@ -4,7 +4,6 @@
 
 #include <d2d1_1.h>
 #include <d3d11.h>
-#include <dcomp.h>
 #include <dwrite.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
@@ -17,6 +16,7 @@
 
 #include "../../Common/PipeProtocol.h"
 
+#include "WinishComposition.h"
 #include "WinishTheme.h"
 #include "WinishTooltip.h"
 
@@ -42,7 +42,7 @@ struct PanelCell {
 };
 
 // UI-thread half: a never-activated, non-redirected popup composed
-// through DirectComposition and rendered with D2D/DirectWrite. It floats
+// through WinRT and rendered with D2D/DirectWrite. It floats
 // TOPMOST on its own, or rides an owner window's z-order when given one.
 // Owns the mouse visuals; the loop thread sees only events, gated by the
 // snapshot's generation.
@@ -139,7 +139,6 @@ private:
     void ReleaseDeviceResources();
     bool EnsureTextFormats(int fontSize, UINT dpi);
     void ResetTextFormats();
-    bool EnsureSwapChain(SIZE size);
     Layout ComputeLayout(UINT dpi, const RECT &workArea);
     struct Placement {
         // Unrounded visible-panel edges in physical screen pixels: the
@@ -300,14 +299,10 @@ private:
     bool _tooltipTimer = false;
 
     Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
-    Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
-    SIZE _swapChainSize = {};
     Microsoft::WRL::ComPtr<ID2D1Factory1> _d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1Device> _d2dDevice;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> _d2dContext;
-    Microsoft::WRL::ComPtr<IDCompositionDevice> _dcompDevice;
-    Microsoft::WRL::ComPtr<IDCompositionTarget> _dcompTarget;
-    Microsoft::WRL::ComPtr<IDCompositionVisual> _dcompVisual;
+    WinishComposition _composition;
     Microsoft::WRL::ComPtr<IDWriteFactory> _dwriteFactory;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;

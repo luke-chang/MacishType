@@ -162,6 +162,7 @@
     <ClInclude Include="..\MacishTypeHost\HostStrings.h" />
     <ClInclude Include="..\MacishTypeHost\InputEngine.h" />
     <ClInclude Include="..\MacishTypeHost\ThemeMode.h" />
+    <ClInclude Include="..\MacishTypeHost\UICompositor.h" />
     <ClInclude Include="..\MacishTypeHost\UIThread.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.h" />
     <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishComposition.h" />

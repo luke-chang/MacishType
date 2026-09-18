@@ -86,7 +86,7 @@ LRESULT CALLBACK UIThread::WindowProc(HWND window, UINT message,
 }
 
 void UIThread::Run(HANDLE ready) {
-    // The flyouts' compositor can only be built on a thread that has a
+    // A Compositor can only be built on a thread that has a
     // DispatcherQueue, and both want the apartment; the controller lives
     // for as long as the loop runs.
     bool apartment = false;

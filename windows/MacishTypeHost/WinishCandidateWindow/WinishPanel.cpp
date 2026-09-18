@@ -13,17 +13,17 @@
 
 #include "../DWriteHelpers.h"
 #include "../HostStrings.h"
+#include "../UICompositor.h"
 #include "WinishBand.h"
-#include "WinishComposition.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
 
 #pragma comment(lib, "d2d1")
 #pragma comment(lib, "d3d11")
-#pragma comment(lib, "dcomp")
 #pragma comment(lib, "dwrite")
 #pragma comment(lib, "dxguid") // effect CLSIDs
 #pragma comment(lib, "shcore")
+#pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
 
@@ -102,6 +102,11 @@ bool WinishPanel::EnsureDeviceResources() {
     if (_d2dContext != nullptr) {
         return true;
     }
+    // Asked first: without one the devices would be built and dropped again
+    // on every show.
+    if (UICompositor() == nullptr) {
+        return false;
+    }
 
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE,
@@ -139,11 +144,7 @@ bool WinishPanel::EnsureDeviceResources() {
     _d2dContext->SetDpi(96.0f, 96.0f);
     _d2dContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
 
-    if (FAILED(DCompositionCreateDevice(dxgiDevice.Get(),
-                                        IID_PPV_ARGS(&_dcompDevice))) ||
-        FAILED(_dcompDevice->CreateTargetForHwnd(_window, TRUE,
-                                                 &_dcompTarget)) ||
-        FAILED(_dcompDevice->CreateVisual(&_dcompVisual))) {
+    if (!_composition.Create(_window)) {
         ReleaseDeviceResources();
         return false;
     }
@@ -174,14 +175,10 @@ void WinishPanel::ReleaseDeviceResources() {
     // would leave dangling references and a stale composition target.
     _selectionTip.flyout.ReleaseDeviceResources();
     _hoverTip.flyout.ReleaseDeviceResources();
-    _dcompVisual.Reset();
-    _dcompTarget.Reset();
-    _dcompDevice.Reset();
+    _composition.Reset();
     _d2dContext.Reset();
     _d2dDevice.Reset();
     _d2dFactory.Reset();
-    _swapChain.Reset();
-    _swapChainSize = {};
     _d3dDevice.Reset();
     _dwriteFactory.Reset();
 }
@@ -466,50 +463,6 @@ WinishPanel::PositionPanel(const Layout &layout,
     return placement;
 }
 
-bool WinishPanel::EnsureSwapChain(SIZE size) {
-    if (_swapChain != nullptr && size.cx == _swapChainSize.cx &&
-        size.cy == _swapChainSize.cy) {
-        return true;
-    }
-    HRESULT hr = S_OK;
-    if (_swapChain == nullptr) {
-        ComPtr<IDXGIDevice> dxgiDevice;
-        _d3dDevice.As(&dxgiDevice);
-        ComPtr<IDXGIAdapter> adapter;
-        dxgiDevice->GetAdapter(&adapter);
-        ComPtr<IDXGIFactory2> dxgiFactory;
-        adapter->GetParent(IID_PPV_ARGS(&dxgiFactory));
-
-        DXGI_SWAP_CHAIN_DESC1 description = {};
-        description.Width = static_cast<UINT>(size.cx);
-        description.Height = static_cast<UINT>(size.cy);
-        description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        description.SampleDesc.Count = 1;
-        description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        description.BufferCount = 2;
-        description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        description.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        hr = dxgiFactory->CreateSwapChainForComposition(
-            _d3dDevice.Get(), &description, nullptr, &_swapChain);
-        if (SUCCEEDED(hr)) {
-            _dcompVisual->SetContent(_swapChain.Get());
-            _dcompTarget->SetRoot(_dcompVisual.Get());
-            _dcompDevice->Commit();
-        }
-    } else {
-        _d2dContext->SetTarget(nullptr);
-        hr = _swapChain->ResizeBuffers(2, static_cast<UINT>(size.cx),
-                                       static_cast<UINT>(size.cy),
-                                       DXGI_FORMAT_B8G8R8A8_UNORM, 0);
-    }
-    if (FAILED(hr)) {
-        ReleaseDeviceResources();
-        return false;
-    }
-    _swapChainSize = size;
-    return true;
-}
-
 bool WinishPanel::Relayout(UINT dpi, const RECT &workArea) {
     if (!EnsureDeviceResources() ||
         !EnsureTextFormats(_snapshot.fontSize, dpi)) {
@@ -527,7 +480,12 @@ bool WinishPanel::RenderAligned() {
                   M::c_ShadowMarginBottom * _layout.scale -
                   _layout.panelHeight
             : M::c_ShadowMarginTop * _layout.scale;
-    if (!EnsureSwapChain(_layout.windowSize) || !RenderFrame()) {
+    if (!_composition.EnsureSwapChain(_d3dDevice.Get(), _d2dContext.Get(),
+                                      _layout.windowSize)) {
+        ReleaseDeviceResources();
+        return false;
+    }
+    if (!RenderFrame()) {
         return false;
     }
     ApplyRegion();
@@ -717,7 +675,7 @@ void WinishPanel::Reposition(RECT anchor,
     _snapshot.composition = composition;
     // Mouse visuals are painted into the frame against cell positions the
     // move invalidates, so a live one has to be redrawn.
-    if (_window == nullptr || _swapChain == nullptr ||
+    if (_window == nullptr || _composition.SwapChain() == nullptr ||
         _hoverCell.IsValid() || _pressedCell.IsValid() || _hoverButton >= 0 ||
         _pressedButton >= 0) {
         Show(_snapshot);
@@ -760,23 +718,18 @@ void WinishPanel::Hide() {
         }
         DropTooltips();
         ShowWindow(_window, SW_HIDE);
-        // A window carries the last frame presented into its swap chain
-        // across a hide, so the next reveal would show the previous
-        // session's panel until the new frame arrives. With no swap chain
-        // there is nothing to composite: the panel appears with its own
-        // frame or not at all.
-        DropSwapChain(_dcompDevice.Get(), _dcompVisual.Get(), _swapChain,
-                      _swapChainSize);
+        _composition.Detach();
     }
 }
 
 bool WinishPanel::RenderFrame() {
-    if (_swapChain == nullptr || _d2dContext == nullptr ||
+    IDXGISwapChain1 *swapChain = _composition.SwapChain();
+    if (swapChain == nullptr || _d2dContext == nullptr ||
         (_snapshot.columns.empty() && _snapshot.message.empty())) {
         return false;
     }
     ComPtr<IDXGISurface> surface;
-    _swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
+    swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
     D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
         D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -795,7 +748,7 @@ bool WinishPanel::RenderFrame() {
     HRESULT hr = _d2dContext->EndDraw();
     _d2dContext->SetTarget(nullptr);
     if (SUCCEEDED(hr)) {
-        hr = _swapChain->Present(0, 0);
+        hr = swapChain->Present(0, 0);
     }
     if (FAILED(hr)) {
         // Device lost (driver reset, session change): rebuild next Show.
@@ -1315,8 +1268,8 @@ void WinishPanel::UpdateHoverState(POINT client) {
 }
 
 WinishTooltip::Devices WinishPanel::TooltipDevices() {
-    return {_d3dDevice.Get(), _d2dContext.Get(), _dcompDevice.Get(),
-            _dwriteFactory.Get(), _annotationFormat.Get()};
+    return {_d3dDevice.Get(), _d2dContext.Get(), _dwriteFactory.Get(),
+            _annotationFormat.Get()};
 }
 
 void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
@@ -1377,7 +1330,7 @@ void WinishPanel::FadeOutTooltip(TooltipState &tip) {
 void WinishPanel::HideTooltipNow(TooltipState &tip) {
     tip.phase = TooltipPhase::Idle;
     tip.opacity = 0.0f;
-    tip.flyout.Hide(TooltipDevices());
+    tip.flyout.Hide();
     if (&tip == &_hoverTip) {
         _hoverTipCell = {};
         _hoverTipButton = -1;
