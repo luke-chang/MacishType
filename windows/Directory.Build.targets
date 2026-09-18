@@ -44,6 +44,21 @@
       <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
+  <!-- The toolset lists the ATL and .NET Framework SDK library directories
+       whether or not they are installed. SetBuildDefaultEnvironmentVariables
+       copies LibraryPath into LIB, and the C# compiler that builds vcpkg's
+       inline tasks warns (CS1668) about every entry that does not exist. -->
+  <Target Name="MacishTypeDropMissingLibraryPaths"
+          BeforeTargets="SetBuildDefaultEnvironmentVariables">
+    <ItemGroup>
+      <_MacishTypeLibraryPath Include="$(LibraryPath)" />
+      <_MacishTypeLibraryPathPresent Include="@(_MacishTypeLibraryPath)"
+                                     Condition="Exists('%(Identity)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <LibraryPath>@(_MacishTypeLibraryPathPresent)</LibraryPath>
+    </PropertyGroup>
+  </Target>
   <!-- The projects that log through ETW compile MacishType.man for the
        provider guid and the channel value. mc.exe output does not depend on
        the architecture it runs as, and x86 is the SDK tool flavor the rest of
