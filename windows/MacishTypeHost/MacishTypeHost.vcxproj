@@ -190,6 +190,7 @@
   <ItemGroup>
     <ClInclude Include="CandidateWindow.h" />
     <ClInclude Include="DataTablePath.h" />
+    <ClInclude Include="D2DHelpers.h" />
     <ClInclude Include="DWriteHelpers.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EventLoop.h" />

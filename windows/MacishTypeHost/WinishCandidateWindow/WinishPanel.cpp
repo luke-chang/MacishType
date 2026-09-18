@@ -2,7 +2,6 @@
 
 #include <windowsx.h>
 
-#include <d2d1effects.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <shellscalingapi.h>
@@ -11,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "../D2DHelpers.h"
 #include "../DWriteHelpers.h"
 #include "../HostStrings.h"
 #include "../UICompositor.h"
@@ -761,37 +761,13 @@ bool WinishPanel::RenderFrame() {
 void WinishPanel::DrawShadow(const Layout &layout,
                              const ThemeColors &theme) {
     float scale = layout.scale;
-    ComPtr<ID2D1BitmapRenderTarget> maskTarget;
-    if (FAILED(_d2dContext->CreateCompatibleRenderTarget(
-            D2D1::SizeF(layout.panelWidth, layout.panelHeight),
-            &maskTarget))) {
-        return;
-    }
-    ComPtr<ID2D1SolidColorBrush> maskBrush;
-    maskTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Black),
-                                      &maskBrush);
-    maskTarget->BeginDraw();
-    maskTarget->Clear(D2D1::ColorF(0, 0.0f));
-    D2D1_ROUNDED_RECT silhouette = {
-        D2D1::RectF(0, 0, layout.panelWidth, layout.panelHeight),
-        M::c_CornerRadius * scale, M::c_CornerRadius * scale};
-    maskTarget->FillRoundedRectangle(silhouette, maskBrush.Get());
-    maskTarget->EndDraw();
-
-    ComPtr<ID2D1Bitmap> mask;
-    maskTarget->GetBitmap(&mask);
-    ComPtr<ID2D1Effect> shadow;
-    if (FAILED(_d2dContext->CreateEffect(CLSID_D2D1Shadow, &shadow))) {
-        return;
-    }
-    shadow->SetInput(0, mask.Get());
-    shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
-                     M::c_ShadowBlurStandardDeviation * scale);
-    D2D1_VECTOR_4F color = {theme.shadow.r, theme.shadow.g, theme.shadow.b,
-                            theme.shadow.a};
-    shadow->SetValue(D2D1_SHADOW_PROP_COLOR, color);
-    _d2dContext->DrawImage(
-        shadow.Get(),
+    float radius = M::c_CornerRadius * scale;
+    DrawRoundedShadow(
+        _d2dContext.Get(),
+        {D2D1::RectF(0, 0, layout.panelWidth, layout.panelHeight), radius,
+         radius},
+        D2D1::SizeF(layout.panelWidth, layout.panelHeight),
+        M::c_ShadowBlurStandardDeviation * scale, theme.shadow,
         D2D1::Point2F(layout.panelOrigin.x,
                       layout.panelOrigin.y + M::c_ShadowOffsetY * scale));
 }

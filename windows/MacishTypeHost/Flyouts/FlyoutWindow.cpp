@@ -1,10 +1,10 @@
 #include "FlyoutWindow.h"
 
-#include <d2d1effects.h>
 #include <dwmapi.h>
 #include <windows.ui.composition.interop.h>
 
 #include "../../Common/Log.h"
+#include "../D2DHelpers.h"
 #include "FlyoutMaterial.h"
 
 #pragma comment(lib, "coremessaging")
@@ -372,34 +372,12 @@ void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
 }
 
 void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
-    ComPtr<ID2D1BitmapRenderTarget> maskTarget;
-    if (FAILED(_d2d->CreateCompatibleRenderTarget(
-            D2D1::SizeF(static_cast<float>(_windowSize.cx),
-                        static_cast<float>(_windowSize.cy)),
-            &maskTarget))) {
-        return;
-    }
-    ComPtr<ID2D1SolidColorBrush> maskBrush;
-    maskTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Black),
-                                      &maskBrush);
-    maskTarget->BeginDraw();
-    maskTarget->Clear(D2D1::ColorF(0, 0.0f));
-    maskTarget->FillRoundedRectangle(panel, maskBrush.Get());
-    maskTarget->EndDraw();
-    ComPtr<ID2D1Bitmap> mask;
-    maskTarget->GetBitmap(&mask);
-    ComPtr<ID2D1Effect> shadow;
-    if (SUCCEEDED(_d2d->CreateEffect(CLSID_D2D1Shadow, &shadow))) {
-        shadow->SetInput(0, mask.Get());
-        shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
-                         FlyoutMetrics::c_ShadowBlur * _scale);
-        D2D1_VECTOR_4F color = {0.0f, 0.0f, 0.0f,
-                                FlyoutMetrics::c_ShadowOpacity};
-        shadow->SetValue(D2D1_SHADOW_PROP_COLOR, color);
-        _d2d->DrawImage(
-            shadow.Get(),
-            D2D1::Point2F(0, FlyoutMetrics::c_ShadowOffsetY * _scale));
-    }
+    DrawRoundedShadow(_d2d.Get(), panel,
+                      D2D1::SizeF(static_cast<float>(_windowSize.cx),
+                                  static_cast<float>(_windowSize.cy)),
+                      FlyoutMetrics::c_ShadowBlur * _scale,
+                      D2D1::ColorF(0, FlyoutMetrics::c_ShadowOpacity),
+                      D2D1::Point2F(0, FlyoutMetrics::c_ShadowOffsetY * _scale));
     // The panel body is translucent, so a shadow left underneath it shows
     // through as a veil over the material. Erase the silhouette.
     ComPtr<ID2D1SolidColorBrush> eraser;

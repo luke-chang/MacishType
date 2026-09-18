@@ -1,9 +1,8 @@
 #include "WinishTooltip.h"
 
-#include <d2d1effects.h>
-
 #include <algorithm>
 
+#include "../D2DHelpers.h"
 #include "../DWriteHelpers.h"
 #include "WinishBand.h"
 #include "WinishMetrics.h"
@@ -151,48 +150,17 @@ bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
                                D2D1::IdentityMatrix(), opacity),
         nullptr);
 
-    ComPtr<ID2D1SolidColorBrush> brush;
-    devices.d2d->CreateSolidColorBrush(theme.tooltipShadow, &brush);
-
-    // Self-drawn shadow, same family as the panel's but lighter.
-    ComPtr<ID2D1BitmapRenderTarget> maskTarget;
-    if (SUCCEEDED(devices.d2d->CreateCompatibleRenderTarget(
-            D2D1::SizeF(_visibleWidth, _visibleHeight), &maskTarget))) {
-        ComPtr<ID2D1SolidColorBrush> maskBrush;
-        maskTarget->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Black),
-                                          &maskBrush);
-        maskTarget->BeginDraw();
-        maskTarget->Clear(D2D1::ColorF(0, 0.0f));
-        maskTarget->FillRoundedRectangle(
-            {D2D1::RectF(0, 0, _visibleWidth, _visibleHeight), radius,
-             radius},
-            maskBrush.Get());
-        maskTarget->EndDraw();
-        ComPtr<ID2D1Bitmap> mask;
-        maskTarget->GetBitmap(&mask);
-        ComPtr<ID2D1Effect> shadow;
-        if (SUCCEEDED(devices.d2d->CreateEffect(CLSID_D2D1Shadow,
-                                                &shadow))) {
-            shadow->SetInput(0, mask.Get());
-            shadow->SetValue(
-                D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
-                M::c_TooltipShadowBlurStandardDeviation * scale);
-            D2D1_VECTOR_4F color = {theme.tooltipShadow.r,
-                                    theme.tooltipShadow.g,
-                                    theme.tooltipShadow.b,
-                                    theme.tooltipShadow.a};
-            shadow->SetValue(D2D1_SHADOW_PROP_COLOR, color);
-            devices.d2d->DrawImage(
-                shadow.Get(),
-                D2D1::Point2F(margin,
-                              margin +
-                                  M::c_TooltipShadowOffsetY * scale));
-        }
-    }
+    DrawRoundedShadow(
+        devices.d2d,
+        {D2D1::RectF(0, 0, _visibleWidth, _visibleHeight), radius, radius},
+        D2D1::SizeF(_visibleWidth, _visibleHeight),
+        M::c_TooltipShadowBlurStandardDeviation * scale, theme.tooltipShadow,
+        D2D1::Point2F(margin, margin + M::c_TooltipShadowOffsetY * scale));
 
     // Fill inside the 1px frame so the semi-transparent frame composites
     // over whatever is behind.
-    brush->SetColor(theme.panelFill);
+    ComPtr<ID2D1SolidColorBrush> brush;
+    devices.d2d->CreateSolidColorBrush(theme.panelFill, &brush);
     devices.d2d->FillRoundedRectangle(
         {D2D1::RectF(visible.left + border, visible.top + border,
                      visible.right - border, visible.bottom - border),
