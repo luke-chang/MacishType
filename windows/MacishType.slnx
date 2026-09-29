@@ -12,6 +12,7 @@
     <Build Project="false" />
   </Project>
   <Project Path="Imported/Shared/Shared.vcxproj" Id="3f8a2d6c-9b1e-4c47-a5d0-6e2b7c9f1a83" />
+  <Project Path="MacishTypeHost/CandidateWindow.vcxitems" Id="6ccf0f15-6a45-44c9-9781-f11c518b0f41" />
   <Project Path="MacishTypeHost/MacishTypeHost.vcxproj" Id="8bf7b3b8-5282-4f8f-9c6b-c603f110020f" />
   <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
     <Platform Solution="*|ARM64" Project="ARM64EC" />

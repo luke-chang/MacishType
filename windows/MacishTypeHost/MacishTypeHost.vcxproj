@@ -57,6 +57,7 @@
   </ImportGroup>
   <ImportGroup Label="Shared">
     <Import Project="..\Common\Common.vcxitems" Label="Shared" />
+    <Import Project="CandidateWindow.vcxitems" Label="Shared" />
   </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
@@ -162,9 +163,7 @@
     <Manifest Include="App.manifest" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="CandidateWindow.cpp" />
     <ClCompile Include="EngineSession.cpp" />
-    <ClCompile Include="EventLoop.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
     <ClCompile Include="Flyouts\FlyoutMaterial.cpp" />
     <ClCompile Include="Flyouts\FlyoutShield.cpp" />
@@ -181,19 +180,10 @@
     <ClCompile Include="JavaScriptEngine\JsHostServices.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
-    <ClCompile Include="UIThread.cpp" />
-    <ClCompile Include="WinishCandidateWindow\WinishCandidateWindow.cpp" />
-    <ClCompile Include="WinishCandidateWindow\WinishPanel.cpp" />
-    <ClCompile Include="WinishCandidateWindow\WinishTheme.cpp" />
-    <ClCompile Include="WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="CandidateWindow.h" />
     <ClInclude Include="DataTablePath.h" />
-    <ClInclude Include="D2DHelpers.h" />
-    <ClInclude Include="DWriteHelpers.h" />
     <ClInclude Include="EngineSession.h" />
-    <ClInclude Include="EventLoop.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
     <ClInclude Include="Flyouts\FlyoutDrawing.h" />
     <ClInclude Include="Flyouts\FlyoutMaterial.h" />
@@ -207,10 +197,7 @@
     <ClInclude Include="Flyouts\SwitcherMetrics.h" />
     <ClInclude Include="Flyouts\SwitcherPanel.h" />
     <ClInclude Include="Flyouts\SwitcherTypes.h" />
-    <ClInclude Include="HostLocale.h" />
-    <ClInclude Include="HostStrings.h" />
     <ClInclude Include="IcuProbe.h" />
-    <ClInclude Include="InputEngine.h" />
     <ClInclude Include="JavaScriptEngine\EngineDiscovery.h" />
     <ClInclude Include="JavaScriptEngine\EngineSettingsValues.h" />
     <ClInclude Include="JavaScriptEngine\JavaScriptEngine.h" />
@@ -219,23 +206,11 @@
     <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="Resource.h" />
-    <ClInclude Include="ThemeMode.h" />
-    <ClInclude Include="UICompositor.h" />
-    <ClInclude Include="UIThread.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishCandidateWindow.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishBand.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishComposition.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishMetrics.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishPanel.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishStrings.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishTheme.h" />
-    <ClInclude Include="WinishCandidateWindow\WinishTooltip.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />
     <ResourceCompile Include="Flyouts\FlyoutStrings.rc" />
     <ResourceCompile Include="MacishTypeHost.rc" />
-    <ResourceCompile Include="WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Imported\JsHost\JsHost.vcxproj">

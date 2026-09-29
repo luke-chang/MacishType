@@ -1,0 +1,40 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <MSBuildAllProjects>$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
+    <HasSharedItems>true</HasSharedItems>
+    <ItemsProjectGuid>{6ccf0f15-6a45-44c9-9781-f11c518b0f41}</ItemsProjectGuid>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="$(MSBuildThisFileDirectory)CandidateWindow.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)EventLoop.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)UIThread.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishCandidateWindow.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishPanel.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishTheme.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishTooltip.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="$(MSBuildThisFileDirectory)CandidateWindow.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)D2DHelpers.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)DWriteHelpers.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)EventLoop.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)HostLocale.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)HostStrings.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)InputEngine.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)ThemeMode.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)UICompositor.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)UIThread.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishBand.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishCandidateWindow.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishComposition.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishMetrics.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishPanel.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishStrings.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishTheme.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishTooltip.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishStrings.rc" />
+  </ItemGroup>
+</Project>

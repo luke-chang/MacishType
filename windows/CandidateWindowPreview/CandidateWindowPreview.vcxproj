@@ -56,6 +56,7 @@
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="Shared">
+    <Import Project="..\MacishTypeHost\CandidateWindow.vcxitems" Label="Shared" />
   </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
@@ -143,39 +144,16 @@
   <ItemGroup>
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="..\..\shared\src\Log.cpp" />
-    <ClCompile Include="..\MacishTypeHost\CandidateWindow.cpp" />
-    <ClCompile Include="..\MacishTypeHost\EventLoop.cpp" />
-    <ClCompile Include="..\MacishTypeHost\UIThread.cpp" />
-    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.cpp" />
-    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.cpp" />
-    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishTheme.cpp" />
-    <ClCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishTooltip.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Common\Log.h" />
+    <ClInclude Include="..\Common\PipeProtocol.h" />
     <ClInclude Include="..\Common\StringConvert.h" />
     <ClInclude Include="..\Common\WebKeyEvent.h" />
-    <ClInclude Include="..\MacishTypeHost\CandidateWindow.h" />
-    <ClInclude Include="..\MacishTypeHost\D2DHelpers.h" />
-    <ClInclude Include="..\MacishTypeHost\DWriteHelpers.h" />
-    <ClInclude Include="..\MacishTypeHost\EventLoop.h" />
-    <ClInclude Include="..\MacishTypeHost\HostLocale.h" />
-    <ClInclude Include="..\MacishTypeHost\HostStrings.h" />
-    <ClInclude Include="..\MacishTypeHost\InputEngine.h" />
-    <ClInclude Include="..\MacishTypeHost\ThemeMode.h" />
-    <ClInclude Include="..\MacishTypeHost\UICompositor.h" />
-    <ClInclude Include="..\MacishTypeHost\UIThread.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishCandidateWindow.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishComposition.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishMetrics.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishPanel.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishTheme.h" />
-    <ClInclude Include="..\MacishTypeHost\WinishCandidateWindow\WinishTooltip.h" />
     <ClInclude Include="Resource.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="CandidateWindowPreview.rc" />
-    <ResourceCompile Include="..\MacishTypeHost\WinishCandidateWindow\WinishStrings.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
