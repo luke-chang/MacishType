@@ -8,10 +8,7 @@
 #include "FlyoutMaterial.h"
 
 #pragma comment(lib, "coremessaging")
-#pragma comment(lib, "d2d1")
-#pragma comment(lib, "d3d11")
 #pragma comment(lib, "dwmapi")
-#pragma comment(lib, "dwrite")
 #pragma comment(lib, "dxguid")
 #pragma comment(lib, "windowsapp")
 
@@ -77,7 +74,7 @@ bool FlyoutWindow::Create() {
     DwmSetWindowAttribute(window, DWMWA_USE_HOSTBACKDROPBRUSH,
                           &useHostBackdrop, sizeof(useHostBackdrop));
     Composition composition;
-    if (!CreateDevices() || !CreateComposition(window, composition)) {
+    if (!_devices.Create() || !CreateComposition(window, composition)) {
         MACISHTYPE_ERROR() << "flyout composition stack unavailable";
         DestroyWindow(window);
         return false;
@@ -118,53 +115,6 @@ void FlyoutWindow::ReleaseWindow() {
     }
 }
 
-// The factories are made once and kept; the device below them goes with a
-// driver reset or a session change, and comes back on the next Render.
-bool FlyoutWindow::CreateDevices() {
-    if (_d2d != nullptr) {
-        return true;
-    }
-    D2D1_FACTORY_OPTIONS options = {};
-    if (_d2dFactory == nullptr &&
-        FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
-                                 __uuidof(ID2D1Factory1), &options,
-                                 &_d2dFactory))) {
-        return false;
-    }
-    if (_dwrite == nullptr &&
-        FAILED(DWriteCreateFactory(
-            DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-            reinterpret_cast<IUnknown **>(_dwrite.GetAddressOf())))) {
-        return false;
-    }
-
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                                   flags, nullptr, 0, D3D11_SDK_VERSION, &_d3d,
-                                   nullptr, nullptr);
-    if (FAILED(hr)) {
-        // Software rasterizer fallback: no GPU (RDP, driver resets).
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags,
-                               nullptr, 0, D3D11_SDK_VERSION, &_d3d, nullptr,
-                               nullptr);
-    }
-    if (FAILED(hr)) {
-        return false;
-    }
-    ComPtr<IDXGIDevice> dxgi;
-    _d3d.As(&dxgi);
-    if (FAILED(_d2dFactory->CreateDevice(dxgi.Get(), &_d2dDevice)) ||
-        FAILED(_d2dDevice->CreateDeviceContext(
-            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &_d2d))) {
-        ReleaseDevices();
-        return false;
-    }
-    // Everything is laid out in device pixels already.
-    _d2d->SetDpi(96.0f, 96.0f);
-    _d2d->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    return true;
-}
-
 void FlyoutWindow::ReleaseDevices() {
     // Nothing of the old swap chain stays on screen while the new one comes.
     try {
@@ -175,9 +125,7 @@ void FlyoutWindow::ReleaseDevices() {
     }
     _swapChain.Reset();
     _surfaceSize = {};
-    _d2d.Reset();
-    _d2dDevice.Reset();
-    _d3d.Reset();
+    _devices.ReleaseDevice();
 }
 
 bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
@@ -248,7 +196,7 @@ bool FlyoutWindow::EnsureSwapChain(SIZE size) {
     HRESULT hr = S_OK;
     if (_swapChain == nullptr) {
         ComPtr<IDXGIDevice> dxgi;
-        _d3d.As(&dxgi);
+        _devices.d3d.As(&dxgi);
         ComPtr<IDXGIAdapter> adapter;
         dxgi->GetAdapter(&adapter);
         ComPtr<IDXGIFactory2> factory;
@@ -263,10 +211,10 @@ bool FlyoutWindow::EnsureSwapChain(SIZE size) {
         description.BufferCount = 2;
         description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         description.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        hr = factory->CreateSwapChainForComposition(_d3d.Get(), &description,
-                                                    nullptr, &_swapChain);
+        hr = factory->CreateSwapChainForComposition(
+            _devices.d3d.Get(), &description, nullptr, &_swapChain);
     } else {
-        _d2d->SetTarget(nullptr);
+        _devices.context->SetTarget(nullptr);
         hr = _swapChain->ResizeBuffers(2, static_cast<UINT>(size.cx),
                                        static_cast<UINT>(size.cy),
                                        DXGI_FORMAT_B8G8R8A8_UNORM, 0);
@@ -363,16 +311,16 @@ void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
         auto gray = static_cast<UINT32>(tintLevel * 255.0f + 0.5f);
         color = D2D1::ColorF((gray << 16) | (gray << 8) | gray, tintOpacity);
     }
-    if (FAILED(_d2d->CreateSolidColorBrush(color, &brush))) {
+    if (FAILED(_devices.context->CreateSolidColorBrush(color, &brush))) {
         return;
     }
-    _d2d->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
-    _d2d->FillRoundedRectangle(panel, brush.Get());
-    _d2d->PopAxisAlignedClip();
+    _devices.context->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+    _devices.context->FillRoundedRectangle(panel, brush.Get());
+    _devices.context->PopAxisAlignedClip();
 }
 
 void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
-    DrawRoundedShadow(_d2d.Get(), panel,
+    DrawRoundedShadow(_devices.context.Get(), panel,
                       D2D1::SizeF(static_cast<float>(_windowSize.cx),
                                   static_cast<float>(_windowSize.cy)),
                       FlyoutMetrics::c_ShadowBlur * _scale,
@@ -381,11 +329,11 @@ void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
     // The panel body is translucent, so a shadow left underneath it shows
     // through as a veil over the material. Erase the silhouette.
     ComPtr<ID2D1SolidColorBrush> eraser;
-    if (SUCCEEDED(_d2d->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f),
-                                              &eraser))) {
-        _d2d->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-        _d2d->FillRoundedRectangle(panel, eraser.Get());
-        _d2d->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    if (SUCCEEDED(_devices.context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f),
+                                                          &eraser))) {
+        _devices.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        _devices.context->FillRoundedRectangle(panel, eraser.Get());
+        _devices.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
     }
 }
 
@@ -397,7 +345,8 @@ void FlyoutWindow::DrawBorder(const D2D1_ROUNDED_RECT &panel) {
         return;
     }
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(_d2d->CreateSolidColorBrush(WashColor(theme.border), &brush))) {
+    if (FAILED(_devices.context->CreateSolidColorBrush(WashColor(theme.border),
+                                                       &brush))) {
         return;
     }
     float inflate = theme.borderWidth / 2 * _scale;
@@ -405,13 +354,13 @@ void FlyoutWindow::DrawBorder(const D2D1_ROUNDED_RECT &panel) {
         D2D1::RectF(panel.rect.left - inflate, panel.rect.top - inflate,
                     panel.rect.right + inflate, panel.rect.bottom + inflate),
         panel.radiusX + inflate, panel.radiusY + inflate};
-    _d2d->DrawRoundedRectangle(outline, brush.Get(),
-                               theme.borderWidth * _scale);
+    _devices.context->DrawRoundedRectangle(outline, brush.Get(),
+                                           theme.borderWidth * _scale);
 }
 
 bool FlyoutWindow::Render() {
     if (_window == nullptr || _windowSize.cx <= 0 || _windowSize.cy <= 0 ||
-        !CreateDevices()) {
+        !_devices.Create()) {
         return false;
     }
     if (!EnsureSwapChain(_windowSize)) {
@@ -425,14 +374,14 @@ bool FlyoutWindow::Render() {
     ComPtr<IDXGISurface> surface;
     ComPtr<ID2D1Bitmap1> bitmap;
     if (FAILED(_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface))) ||
-        FAILED(_d2d->CreateBitmapFromDxgiSurface(surface.Get(), &properties,
-                                                 &bitmap))) {
+        FAILED(_devices.context->CreateBitmapFromDxgiSurface(
+            surface.Get(), &properties, &bitmap))) {
         ReleaseDevices();
         return false;
     }
-    _d2d->SetTarget(bitmap.Get());
-    _d2d->BeginDraw();
-    _d2d->Clear(D2D1::ColorF(0, 0.0f));
+    _devices.context->SetTarget(bitmap.Get());
+    _devices.context->BeginDraw();
+    _devices.context->Clear(D2D1::ColorF(0, 0.0f));
 
     D2D1_RECT_F rect = PanelRect();
     float radius = FlyoutMetrics::c_CornerRadius * _scale;
@@ -444,8 +393,8 @@ bool FlyoutWindow::Render() {
     DrawBorder(panel);
     DrawContent();
 
-    HRESULT endDraw = _d2d->EndDraw();
-    _d2d->SetTarget(nullptr);
+    HRESULT endDraw = _devices.context->EndDraw();
+    _devices.context->SetTarget(nullptr);
     HRESULT present = _swapChain->Present(0, 0);
     if (FAILED(endDraw) || FAILED(present)) {
         ReleaseDevices();

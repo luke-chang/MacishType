@@ -16,12 +16,14 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="$(MSBuildThisFileDirectory)CandidateWindow.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)D2DDevices.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)D2DHelpers.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)DWriteHelpers.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)EventLoop.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)HostLocale.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)HostStrings.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)InputEngine.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)MonitorDpi.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ThemeMode.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UICompositor.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UIThread.h" />

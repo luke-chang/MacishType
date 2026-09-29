@@ -4,7 +4,6 @@
 
 #include <d3d11.h>
 #include <dxgi1_2.h>
-#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,16 +12,13 @@
 #include "../D2DHelpers.h"
 #include "../DWriteHelpers.h"
 #include "../HostStrings.h"
+#include "../MonitorDpi.h"
 #include "../UICompositor.h"
 #include "WinishBand.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
 
-#pragma comment(lib, "d2d1")
-#pragma comment(lib, "d3d11")
-#pragma comment(lib, "dwrite")
 #pragma comment(lib, "dxguid") // effect CLSIDs
-#pragma comment(lib, "shcore")
 #pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
@@ -37,15 +33,6 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypeCandidateWindow";
 // High custom timer ids: the system reuses low ids on popup windows.
 constexpr UINT_PTR c_TimerTooltip = 0xA3;
 constexpr UINT_PTR c_TimerDotScroll = 0xA4;
-
-UINT DpiForMonitor(HMONITOR monitor) {
-    UINT dpiX = 96;
-    UINT dpiY = 96;
-    if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY))) {
-        return 96;
-    }
-    return dpiX;
-}
 
 DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
     DWRITE_LINE_METRICS line = {};
@@ -99,7 +86,7 @@ void WinishPanel::EnsureWindow() {
 }
 
 bool WinishPanel::EnsureDeviceResources() {
-    if (_d2dContext != nullptr) {
+    if (_devices.context != nullptr) {
         return true;
     }
     // Asked first: without one the devices would be built and dropped again
@@ -107,52 +94,7 @@ bool WinishPanel::EnsureDeviceResources() {
     if (UICompositor() == nullptr) {
         return false;
     }
-
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE,
-                                   nullptr, flags, nullptr, 0,
-                                   D3D11_SDK_VERSION, &_d3dDevice, nullptr,
-                                   nullptr);
-    if (FAILED(hr)) {
-        // Software rasterizer fallback: no GPU (RDP, driver resets).
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags,
-                               nullptr, 0, D3D11_SDK_VERSION, &_d3dDevice,
-                               nullptr, nullptr);
-    }
-    if (FAILED(hr)) {
-        return false;
-    }
-
-    ComPtr<IDXGIDevice> dxgiDevice;
-    _d3dDevice.As(&dxgiDevice);
-
-    D2D1_FACTORY_OPTIONS options = {};
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
-                                 __uuidof(ID2D1Factory1), &options,
-                                 &_d2dFactory))) {
-        ReleaseDeviceResources();
-        return false;
-    }
-    if (FAILED(_d2dFactory->CreateDevice(dxgiDevice.Get(), &_d2dDevice)) ||
-        FAILED(_d2dDevice->CreateDeviceContext(
-            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &_d2dContext))) {
-        ReleaseDeviceResources();
-        return false;
-    }
-    // Every metric is pre-scaled to physical pixels: keep the context at
-    // 96 DPI so one DIP stays one pixel.
-    _d2dContext->SetDpi(96.0f, 96.0f);
-    _d2dContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-
-    if (!_composition.Create(_window)) {
-        ReleaseDeviceResources();
-        return false;
-    }
-
-    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
-                                   __uuidof(IDWriteFactory),
-                                   reinterpret_cast<IUnknown **>(
-                                       _dwriteFactory.GetAddressOf())))) {
+    if (!_devices.Create() || !_composition.Create(_window)) {
         ReleaseDeviceResources();
         return false;
     }
@@ -176,11 +118,7 @@ void WinishPanel::ReleaseDeviceResources() {
     _selectionTip.flyout.ReleaseDeviceResources();
     _hoverTip.flyout.ReleaseDeviceResources();
     _composition.Reset();
-    _d2dContext.Reset();
-    _d2dDevice.Reset();
-    _d2dFactory.Reset();
-    _d3dDevice.Reset();
-    _dwriteFactory.Reset();
+    _devices.ReleaseDevice();
 }
 
 bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
@@ -192,7 +130,7 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
     float scale = M::ScaleFor(dpi);
     auto make = [&](const wchar_t *family, float size,
                     ComPtr<IDWriteTextFormat> &format) {
-        return SUCCEEDED(_dwriteFactory->CreateTextFormat(
+        return SUCCEEDED(_devices.dwrite->CreateTextFormat(
             family, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             size * scale, c_HostLocale, &format));
@@ -247,7 +185,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         // footer. The window reserves nothing beyond the panel: nothing
         // can change its height while a message shows.
         layout.textStartX = M::c_TailPadding * scale;
-        float textWidth = MeasureTextWidth(_dwriteFactory.Get(),
+        float textWidth = MeasureTextWidth(_devices.dwrite.Get(),
                                        _candidateFormat.Get(),
                                        _snapshot.message);
         float columnWidth =
@@ -291,12 +229,12 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         float annotationWidth = 0.0f;
         for (const Row &row : column.rows) {
             textWidth = std::max(
-                textWidth, MeasureTextWidth(_dwriteFactory.Get(),
+                textWidth, MeasureTextWidth(_devices.dwrite.Get(),
                                         _candidateFormat.Get(), row.text));
             if (!_snapshot.expanded) {
                 annotationWidth = std::max(
                     annotationWidth,
-                    MeasureTextWidth(_dwriteFactory.Get(),
+                    MeasureTextWidth(_devices.dwrite.Get(),
                                  _annotationFormat.Get(), row.annotation));
             }
         }
@@ -325,7 +263,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     if (layout.promptHeight > 0.0f) {
         target = std::max(target,
                           2.0f * M::c_PromptTextInset * scale +
-                              MeasureTextWidth(_dwriteFactory.Get(),
+                              MeasureTextWidth(_devices.dwrite.Get(),
                                            _annotationFormat.Get(),
                                            _snapshot.prompt) -
                               chromeWidth);
@@ -480,7 +418,8 @@ bool WinishPanel::RenderAligned() {
                   M::c_ShadowMarginBottom * _layout.scale -
                   _layout.panelHeight
             : M::c_ShadowMarginTop * _layout.scale;
-    if (!_composition.EnsureSwapChain(_d3dDevice.Get(), _d2dContext.Get(),
+    if (!_composition.EnsureSwapChain(_devices.d3d.Get(),
+                                      _devices.context.Get(),
                                       _layout.windowSize)) {
         ReleaseDeviceResources();
         return false;
@@ -724,7 +663,7 @@ void WinishPanel::Hide() {
 
 bool WinishPanel::RenderFrame() {
     IDXGISwapChain1 *swapChain = _composition.SwapChain();
-    if (swapChain == nullptr || _d2dContext == nullptr ||
+    if (swapChain == nullptr || _devices.context == nullptr ||
         (_snapshot.columns.empty() && _snapshot.message.empty())) {
         return false;
     }
@@ -735,18 +674,18 @@ bool WinishPanel::RenderFrame() {
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
                           D2D1_ALPHA_MODE_PREMULTIPLIED));
     ComPtr<ID2D1Bitmap1> target;
-    if (FAILED(_d2dContext->CreateBitmapFromDxgiSurface(
+    if (FAILED(_devices.context->CreateBitmapFromDxgiSurface(
             surface.Get(), &properties, &target))) {
         ReleaseDeviceResources();
         return false;
     }
-    _d2dContext->SetTarget(target.Get());
+    _devices.context->SetTarget(target.Get());
 
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
-    _d2dContext->BeginDraw();
+    _devices.context->BeginDraw();
     Draw(_layout, theme);
-    HRESULT hr = _d2dContext->EndDraw();
-    _d2dContext->SetTarget(nullptr);
+    HRESULT hr = _devices.context->EndDraw();
+    _devices.context->SetTarget(nullptr);
     if (SUCCEEDED(hr)) {
         hr = swapChain->Present(0, 0);
     }
@@ -763,7 +702,7 @@ void WinishPanel::DrawShadow(const Layout &layout,
     float scale = layout.scale;
     float radius = M::c_CornerRadius * scale;
     DrawRoundedShadow(
-        _d2dContext.Get(),
+        _devices.context.Get(),
         {D2D1::RectF(0, 0, layout.panelWidth, layout.panelHeight), radius,
          radius},
         D2D1::SizeF(layout.panelWidth, layout.panelHeight),
@@ -776,7 +715,7 @@ bool WinishPanel::MakeTrimmedLayout(
     const std::wstring &text, IDWriteTextFormat *format, float maxWidth,
     float height, ComPtr<IDWriteTextLayout> &out) {
     if (text.empty() ||
-        FAILED(_dwriteFactory->CreateTextLayout(
+        FAILED(_devices.dwrite->CreateTextLayout(
             text.c_str(), static_cast<UINT32>(text.size()), format,
             maxWidth, height, &out))) {
         return false;
@@ -784,7 +723,7 @@ bool WinishPanel::MakeTrimmedLayout(
     DWRITE_TRIMMING trimming = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0,
                                 0};
     ComPtr<IDWriteInlineObject> ellipsis;
-    _dwriteFactory->CreateEllipsisTrimmingSign(out.Get(), &ellipsis);
+    _devices.dwrite->CreateEllipsisTrimmingSign(out.Get(), &ellipsis);
     out->SetTrimming(&trimming, ellipsis.Get());
     out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     return true;
@@ -802,7 +741,7 @@ void WinishPanel::DrawMessage(const Layout &layout, const ThemeColors &theme,
     }
     DWRITE_LINE_METRICS line = FirstLineOf(textLayout.Get());
     brush->SetColor(theme.textPrimary);
-    _d2dContext->DrawTextLayout(
+    _devices.context->DrawTextLayout(
         D2D1::Point2F(layout.panelOrigin.x + layout.columnLeft[0] +
                           layout.textStartX,
                       layout.panelOrigin.y + layout.listTop +
@@ -822,7 +761,7 @@ void WinishPanel::DrawPrompt(const Layout &layout, const ThemeColors &theme,
     float border = M::c_BorderThickness * layout.scale;
     DWRITE_LINE_METRICS line = FirstLineOf(promptLayout.Get());
     brush->SetColor(theme.textSecondary);
-    _d2dContext->DrawTextLayout(
+    _devices.context->DrawTextLayout(
         D2D1::Point2F(layout.panelOrigin.x + inset,
                       layout.panelOrigin.y + border +
                           (layout.promptHeight - line.height) / 2.0f),
@@ -864,7 +803,7 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
                         originX + box.right, originY + box.bottom),
             M::c_HighlightCornerRadius * scale,
             M::c_HighlightCornerRadius * scale};
-        _d2dContext->FillRoundedRectangle(highlight, brush);
+        _devices.context->FillRoundedRectangle(highlight, brush);
     }
     if (selected) {
         float indicatorHeight =
@@ -881,7 +820,7 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
                         indicatorTop + indicatorHeight),
             M::c_IndicatorWidth * scale / 2.0f,
             M::c_IndicatorWidth * scale / 2.0f};
-        _d2dContext->FillRoundedRectangle(indicator, brush);
+        _devices.context->FillRoundedRectangle(indicator, brush);
     }
 
     // The expanded grid drops the radical column; the radical rides the
@@ -919,7 +858,7 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
     auto drawAtBaseline = [&](IDWriteTextLayout *part, float left,
                               const D2D1_COLOR_F &color) {
         brush->SetColor(color);
-        _d2dContext->DrawTextLayout(
+        _devices.context->DrawTextLayout(
             D2D1::Point2F(left,
                           rowBaseline - FirstLineOf(part).baseline),
             part, brush);
@@ -1003,8 +942,8 @@ void WinishPanel::DrawPageDots(const Layout &layout,
         D2D1_POINT_2F center = _snapshot.expanded
                                    ? D2D1_POINT_2F{along, crossCenter}
                                    : D2D1_POINT_2F{crossCenter, along};
-        _d2dContext->FillEllipse({center, diameter / 2.0f, diameter / 2.0f},
-                                 brush);
+        _devices.context->FillEllipse(
+            {center, diameter / 2.0f, diameter / 2.0f}, brush);
     }
 }
 
@@ -1023,7 +962,7 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
     float border = M::c_BorderThickness * scale;
 
     brush->SetColor(theme.divider);
-    _d2dContext->FillRectangle(
+    _devices.context->FillRectangle(
         D2D1::RectF(originX + border, originY + layout.footerTop - border,
                     originX + layout.panelWidth - border,
                     originY + layout.footerTop),
@@ -1056,7 +995,7 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
                             centerY + half),
                 M::c_ButtonCornerRadius * scale,
                 M::c_ButtonCornerRadius * scale};
-            _d2dContext->FillRoundedRectangle(box, brush);
+            _devices.context->FillRoundedRectangle(box, brush);
         }
         std::wstring glyph(1, glyphs[button]);
         ComPtr<IDWriteTextLayout> glyphLayout;
@@ -1069,7 +1008,7 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
         brush->SetColor(!enabled ? theme.textDisabled
                         : buttonPressed ? theme.textSecondary
                                         : theme.textPrimary);
-        _d2dContext->DrawTextLayout(
+        _devices.context->DrawTextLayout(
             D2D1::Point2F(centerX - metrics.width / 2.0f,
                           centerY - metrics.height / 2.0f),
             glyphLayout.Get(), brush);
@@ -1078,12 +1017,12 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
 
 void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
     float scale = layout.scale;
-    _d2dContext->Clear(D2D1::ColorF(0, 0.0f));
+    _devices.context->Clear(D2D1::ColorF(0, 0.0f));
 
     DrawShadow(layout, theme);
 
     ComPtr<ID2D1SolidColorBrush> brush;
-    _d2dContext->CreateSolidColorBrush(theme.panelFill, &brush);
+    _devices.context->CreateSolidColorBrush(theme.panelFill, &brush);
 
     // Panel base: the fill sits inside the 1px frame (radius 7 + 1px
     // frame = outer radius 8), so the semi-transparent frame composites
@@ -1097,7 +1036,7 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
                     originY + layout.panelHeight - border),
         (M::c_CornerRadius - M::c_BorderThickness) * scale,
         (M::c_CornerRadius - M::c_BorderThickness) * scale};
-    _d2dContext->FillRoundedRectangle(panel, brush.Get());
+    _devices.context->FillRoundedRectangle(panel, brush.Get());
 
     if (!_snapshot.message.empty()) {
         DrawMessage(layout, theme, brush.Get());
@@ -1124,7 +1063,7 @@ void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
                     originX + layout.panelWidth - border / 2.0f,
                     originY + layout.panelHeight - border / 2.0f),
         M::c_CornerRadius * scale, M::c_CornerRadius * scale};
-    _d2dContext->DrawRoundedRectangle(frame, brush.Get(), border);
+    _devices.context->DrawRoundedRectangle(frame, brush.Get(), border);
 }
 
 D2D1_POINT_2F WinishPanel::PanelLocal(POINT client) const {
@@ -1244,13 +1183,13 @@ void WinishPanel::UpdateHoverState(POINT client) {
 }
 
 WinishTooltip::Devices WinishPanel::TooltipDevices() {
-    return {_d3dDevice.Get(), _d2dContext.Get(), _dwriteFactory.Get(),
+    return {_devices.d3d.Get(), _devices.context.Get(), _devices.dwrite.Get(),
             _annotationFormat.Get()};
 }
 
 void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
                               POINT topLeft, bool autoPop) {
-    if (text.empty() || _d2dContext == nullptr) {
+    if (text.empty() || _devices.context == nullptr) {
         return;
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
@@ -1330,7 +1269,7 @@ void WinishPanel::DropTooltips() {
 }
 
 void WinishPanel::RepaintTooltips() {
-    if (_d2dContext == nullptr) {
+    if (_devices.context == nullptr) {
         return;
     }
     if (_selectionTip.phase == TooltipPhase::Shown) {
@@ -1680,7 +1619,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         return 0;
     case WM_TIMER:
         if (wparam == c_TimerTooltip) {
-            if (self->_d2dContext != nullptr) {
+            if (self->_devices.context != nullptr) {
                 self->TooltipTick(GetTickCount64());
             }
             return 0;

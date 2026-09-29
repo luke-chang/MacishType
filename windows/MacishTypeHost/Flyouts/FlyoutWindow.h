@@ -15,6 +15,7 @@
 #include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
+#include "../D2DDevices.h"
 #include "../ThemeMode.h"
 #include "../UICompositor.h"
 #include "FlyoutTheme.h"
@@ -55,8 +56,8 @@ protected:
     const FlyoutTheme &Theme() const { return _theme.colors; }
     const D2D1_COLOR_F &Accent() const { return _theme.accent; }
     bool Acrylic() const { return _acrylic; }
-    ID2D1DeviceContext *Context() const { return _d2d.Get(); }
-    IDWriteFactory *DWrite() const { return _dwrite.Get(); }
+    ID2D1DeviceContext *Context() const { return _devices.context.Get(); }
+    IDWriteFactory *DWrite() const { return _devices.dwrite.Get(); }
     SIZE WindowSize() const { return _windowSize; }
 
     // Re-reads the theme and swaps the material in or out. Called before
@@ -115,7 +116,6 @@ private:
     bool NeedsNewWindow() const;
     bool EffectsAvailable() const;
     void ReleaseWindow();
-    bool CreateDevices();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
     bool EnsureSwapChain(SIZE size);
@@ -139,12 +139,8 @@ private:
     bool _bornWithEffects = false;
     bool _creationFailed = false;
 
-    Microsoft::WRL::ComPtr<ID3D11Device> _d3d;
-    Microsoft::WRL::ComPtr<ID2D1Factory1> _d2dFactory;
-    Microsoft::WRL::ComPtr<ID2D1Device> _d2dDevice;
-    Microsoft::WRL::ComPtr<ID2D1DeviceContext> _d2d;
+    D2DDevices _devices;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
-    Microsoft::WRL::ComPtr<IDWriteFactory> _dwrite;
 
     Composition _composition;
     winrt::Windows::UI::ViewManagement::UISettings _settings{nullptr};

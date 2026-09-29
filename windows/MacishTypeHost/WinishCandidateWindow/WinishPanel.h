@@ -16,6 +16,7 @@
 
 #include "../../Common/PipeProtocol.h"
 
+#include "../D2DDevices.h"
 #include "WinishComposition.h"
 #include "WinishTheme.h"
 #include "WinishTooltip.h"
@@ -298,12 +299,8 @@ private:
     int _poppedButton = -1; // changes
     bool _tooltipTimer = false;
 
-    Microsoft::WRL::ComPtr<ID3D11Device> _d3dDevice;
-    Microsoft::WRL::ComPtr<ID2D1Factory1> _d2dFactory;
-    Microsoft::WRL::ComPtr<ID2D1Device> _d2dDevice;
-    Microsoft::WRL::ComPtr<ID2D1DeviceContext> _d2dContext;
+    D2DDevices _devices;
     WinishComposition _composition;
-    Microsoft::WRL::ComPtr<IDWriteFactory> _dwriteFactory;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _indexFormat;

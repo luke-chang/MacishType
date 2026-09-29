@@ -2,17 +2,14 @@
 
 #include <windowsx.h>
 
-#include <shellscalingapi.h>
-
 #include <algorithm>
 #include <cmath>
 
 #include "../HostStrings.h"
+#include "../MonitorDpi.h"
 #include "FlyoutDrawing.h"
 #include "FlyoutStrings.h"
 #include "SwitcherMetrics.h"
-
-#pragma comment(lib, "shcore")
 
 namespace MacishType::Windows {
 
@@ -20,16 +17,6 @@ namespace M = SwitcherMetrics;
 using Microsoft::WRL::ComPtr;
 
 namespace {
-
-UINT DpiForMonitor(HMONITOR monitor) {
-    UINT dpiX = 96;
-    UINT dpiY = 96;
-    if (monitor == nullptr ||
-        FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY))) {
-        return 96;
-    }
-    return dpiX;
-}
 
 constexpr SwitcherChrome c_FullChrome = {M::c_HeaderHeight, M::c_FooterHeight,
                                          true, M::c_RailOpenHoldMs};
