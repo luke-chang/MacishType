@@ -16,7 +16,7 @@
 namespace MacishType::Windows {
 
 // One tooltip flyout: a mouse-transparent, never-activated popup owned by
-// the candidate panel, which computes its placement and drives its fade.
+// the candidate panel, which computes its placement and times its fades.
 // Rendering borrows the panel's devices per call; the tooltip owns only
 // its window, swap chain, and composition target.
 class WinishTooltip {
@@ -38,11 +38,12 @@ public:
     // Positions and presents `text` with the flyout's visible top-left at
     // `topLeft` (physical screen pixels).
     bool Show(const Devices &devices, HWND owner, std::wstring text,
-              float scale, const ThemeColors &theme, POINT topLeft,
-              float opacity);
-    // Re-presents the current text at a new opacity.
-    bool Render(const Devices &devices, const ThemeColors &theme,
-                float opacity);
+              float scale, const ThemeColors &theme, POINT topLeft);
+    // Re-presents the current text.
+    bool Render(const Devices &devices, const ThemeColors &theme);
+    // Runs the whole flyout's opacity from `from` to `to` on the compositor,
+    // linearly, over the share of the fade time that span covers.
+    void Fade(float from, float to);
     // Unlike Show, leaves the text, size and fade state untouched.
     void MoveTo(POINT topLeft);
     float ShownWidth() const { return _visibleWidth; }

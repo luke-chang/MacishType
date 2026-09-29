@@ -110,7 +110,10 @@ void WinishPanel::ResetTextFormats() {
 void WinishPanel::ReleaseDeviceResources() {
     ResetTextFormats();
     // The tooltips' swap chains hang off the same devices: a half-release
-    // would leave dangling references and a stale composition target.
+    // would leave dangling references and a stale composition target. A
+    // fading tooltip no longer repaints, so nothing else would notice that
+    // its composition is gone.
+    DropTooltips();
     _selectionTip.flyout.ReleaseDeviceResources();
     _hoverTip.flyout.ReleaseDeviceResources();
     _composition.Reset();
@@ -1170,7 +1173,7 @@ void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
     if (!tip.flyout.Show(TooltipDevices(), _window, std::move(text),
-                         _layout.scale, theme, topLeft, tip.opacity)) {
+                         _layout.scale, theme, topLeft)) {
         return;
     }
     tip.autoPop = autoPop;
@@ -1181,6 +1184,7 @@ void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
     tip.phaseStart = GetTickCount64() -
                      static_cast<ULONGLONG>(tip.opacity *
                                             M::c_TooltipFadeMs);
+    tip.flyout.Fade(tip.opacity, 1.0f);
     if (!_tooltipTimer && _window != nullptr) {
         SetTimer(_window, c_TimerTooltip, 16, nullptr);
         _tooltipTimer = true;
@@ -1212,6 +1216,7 @@ void WinishPanel::FadeOutTooltip(TooltipState &tip) {
     tip.phaseStart = GetTickCount64() -
                      static_cast<ULONGLONG>((1.0f - tip.opacity) *
                                             M::c_TooltipFadeMs);
+    tip.flyout.Fade(tip.opacity, 0.0f);
     if (!_tooltipTimer && _window != nullptr) {
         SetTimer(_window, c_TimerTooltip, 16, nullptr);
         _tooltipTimer = true;
@@ -1229,8 +1234,8 @@ void WinishPanel::HideTooltipNow(TooltipState &tip) {
 }
 
 bool WinishPanel::RenderTooltip(TooltipState &tip) {
-    if (tip.flyout.Render(TooltipDevices(), ResolveTheme(_snapshot.themeMode),
-                          tip.opacity)) {
+    if (tip.flyout.Render(TooltipDevices(),
+                          ResolveTheme(_snapshot.themeMode))) {
         return true;
     }
     HideTooltipNow(tip);
@@ -1248,10 +1253,10 @@ void WinishPanel::RepaintTooltips() {
     if (_devices.context == nullptr) {
         return;
     }
-    if (_selectionTip.phase == TooltipPhase::Shown) {
+    if (_selectionTip.phase != TooltipPhase::Idle) {
         RenderTooltip(_selectionTip);
     }
-    if (_hoverTip.phase == TooltipPhase::Shown) {
+    if (_hoverTip.phase != TooltipPhase::Idle) {
         RenderTooltip(_hoverTip);
     }
 }
@@ -1261,9 +1266,6 @@ void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
         float t = static_cast<float>(now - tip.phaseStart) /
                   M::c_TooltipFadeMs;
         tip.opacity = std::min(1.0f, t);
-        if (!RenderTooltip(tip)) {
-            return;
-        }
         if (t >= 1.0f) {
             tip.phase = TooltipPhase::Shown;
             tip.phaseStart = now;
@@ -1283,7 +1285,7 @@ void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
         float t = static_cast<float>(now - tip.phaseStart) /
                   M::c_TooltipFadeMs;
         tip.opacity = std::max(0.0f, 1.0f - t);
-        if (RenderTooltip(tip) && t >= 1.0f) {
+        if (t >= 1.0f) {
             HideTooltipNow(tip);
         }
     }

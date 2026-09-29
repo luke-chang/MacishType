@@ -1,6 +1,8 @@
 #include "WinishTooltip.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 
 #include "../D2DHelpers.h"
 #include "../DWriteHelpers.h"
@@ -84,8 +86,7 @@ bool WinishTooltip::EnsureComposition(const Devices &devices, SIZE size) {
 
 bool WinishTooltip::Show(const Devices &devices, HWND owner,
                          std::wstring text, float scale,
-                         const ThemeColors &theme, POINT topLeft,
-                         float opacity) {
+                         const ThemeColors &theme, POINT topLeft) {
     EnsureWindow(owner);
     if (_window == nullptr || text.empty()) {
         return false;
@@ -98,8 +99,7 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
     SIZE windowSize = {
         static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
         static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
-    if (!EnsureComposition(devices, windowSize) ||
-        !Render(devices, theme, opacity)) {
+    if (!EnsureComposition(devices, windowSize) || !Render(devices, theme)) {
         return false;
     }
     bool topmost =
@@ -111,8 +111,8 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
     return true;
 }
 
-bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
-                           float opacity) {
+bool WinishTooltip::Render(const Devices &devices,
+                           const ThemeColors &theme) {
     if (_composition.SwapChain() == nullptr || devices.d2d == nullptr) {
         return false;
     }
@@ -128,13 +128,6 @@ bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
     D2D1_RECT_F visible = D2D1::RectF(margin, margin,
                                       margin + _visibleWidth,
                                       margin + _visibleHeight);
-
-    // The whole flyout fades as one: a layer carries the opacity.
-    devices.d2d->PushLayer(
-        D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr,
-                               D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                               D2D1::IdentityMatrix(), opacity),
-        nullptr);
 
     DrawRoundedShadow(
         devices.d2d,
@@ -176,12 +169,38 @@ bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
          radius, radius},
         brush.Get(), border);
 
-    devices.d2d->PopLayer();
     if (FAILED(_composition.EndDraw(devices.d2d))) {
         ReleaseDeviceResources();
         return false;
     }
     return true;
+}
+
+void WinishTooltip::Fade(float from, float to) {
+    namespace WUC = winrt::Windows::UI::Composition;
+    WUC::ContainerVisual root = _composition.Root();
+    if (root == nullptr) {
+        return;
+    }
+    try {
+        if (from == to) {
+            root.Opacity(to);
+            return;
+        }
+        WUC::Compositor compositor = root.Compositor();
+        WUC::ScalarKeyFrameAnimation animation =
+            compositor.CreateScalarKeyFrameAnimation();
+        WUC::LinearEasingFunction linear =
+            compositor.CreateLinearEasingFunction();
+        animation.InsertKeyFrame(0.0f, from, linear);
+        animation.InsertKeyFrame(1.0f, to, linear);
+        float ms = std::max(1.0f, std::fabs(to - from) * M::c_TooltipFadeMs);
+        animation.Duration(
+            std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
+                std::chrono::duration<float, std::milli>(ms)));
+        root.StartAnimation(L"Opacity", animation);
+    } catch (winrt::hresult_error const &) {
+    }
 }
 
 void WinishTooltip::MoveTo(POINT topLeft) {

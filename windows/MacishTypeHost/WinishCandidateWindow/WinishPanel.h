@@ -252,7 +252,9 @@ private:
 
     // Two tooltip flyouts — the original shows a selection-triggered and
     // a hover-triggered one at once. A single timer drives the hover
-    // delay, both fades, and the radical tooltip's auto-pop.
+    // delay, the fade phases and the radical tooltip's auto-pop; the
+    // compositor animates the opacity itself, and `opacity` tracks where
+    // that animation stands so a retarget mid-fade continues from there.
     enum class TooltipPhase { Idle, FadeIn, Shown, FadeOut };
     struct TooltipState {
         WinishTooltip flyout;
@@ -268,14 +270,13 @@ private:
     void FadeOutTooltip(TooltipState &tip);
     void RepositionSelectionTooltip();
     void HideTooltipNow(TooltipState &tip);
-    // Renders a tooltip at its current opacity; a failed present is
-    // device loss, so the tooltip hides rather than freeze on a stale
-    // frame (only Show() rebuilds its swap chain).
+    // Repaints a tooltip's content; a failed present is device loss, so
+    // the tooltip hides rather than freeze on a stale frame (only Show()
+    // rebuilds its swap chain).
     bool RenderTooltip(TooltipState &tip);
     // Drops both tooltips instantly and settles the shared timer.
     void DropTooltips();
-    // Repaints tooltips resting in Shown with freshly resolved colors;
-    // fading ones repaint themselves on the next 16ms tick.
+    // Repaints every visible tooltip with freshly resolved colors.
     void RepaintTooltips();
     void AdvanceTooltip(TooltipState &tip, ULONGLONG now);
     void TooltipTick(ULONGLONG now);
