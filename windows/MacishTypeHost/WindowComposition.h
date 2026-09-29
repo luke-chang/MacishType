@@ -14,16 +14,19 @@
 
 #include <windows.ui.composition.interop.h>
 
-#include "../UICompositor.h"
+#include "UICompositor.h"
+
+#pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
 
-// A popup's swap chain and the desktop window target that shows it, at its
-// own size from the window's top-left.
-class WinishComposition {
+// A popup's composition: the desktop window target on its window, a
+// container root the owner can hang more visuals off, and a content sprite
+// on top showing the swap chain at its own size from the window's top-left.
+class WindowComposition {
 public:
     bool Create(HWND window) {
-        if (_visual != nullptr) {
+        if (_root != nullptr) {
             return true;
         }
         winrt::Windows::UI::Composition::Compositor compositor = UICompositor();
@@ -40,26 +43,33 @@ public:
                         winrt::put_abi(_target))))) {
                 return false;
             }
-            _interop =
-                compositor.as<ABI::Windows::UI::Composition::ICompositorInterop>();
+            _interop = compositor.as<
+                ABI::Windows::UI::Composition::ICompositorInterop>();
             _brush = compositor.CreateSurfaceBrush();
             _brush.Stretch(
                 winrt::Windows::UI::Composition::CompositionStretch::None);
             _brush.HorizontalAlignmentRatio(0.0f);
             _brush.VerticalAlignmentRatio(0.0f);
-            _visual = compositor.CreateSpriteVisual();
-            _visual.RelativeSizeAdjustment({1.0f, 1.0f});
-            _target.Root(_visual);
+            _content = compositor.CreateSpriteVisual();
+            _content.RelativeSizeAdjustment({1.0f, 1.0f});
+            _root = compositor.CreateContainerVisual();
+            _root.RelativeSizeAdjustment({1.0f, 1.0f});
+            _root.Children().InsertAtTop(_content);
+            _target.Root(_root);
             return true;
         } catch (winrt::hresult_error const &) {
             return false;
         }
     }
 
-    // The composition surface binds the buffer set it was made from, so it
-    // is made again after a resize as well as on creation.
-    bool EnsureSwapChain(ID3D11Device *d3d, ID2D1DeviceContext *d2d,
-                         SIZE size) {
+    winrt::Windows::UI::Composition::ContainerVisual Root() const {
+        return _root;
+    }
+
+    // The composition surface binds the buffer set it was made from, so it is
+    // bound again after a resize as well as on creation. Not for use inside a
+    // BeginDraw/EndDraw pass: a resize needs every buffer released.
+    bool EnsureSwapChain(ID3D11Device *d3d, SIZE size) {
         if (_swapChain != nullptr && size.cx == _size.cx &&
             size.cy == _size.cy) {
             return true;
@@ -85,7 +95,6 @@ public:
             hr = factory->CreateSwapChainForComposition(d3d, &description,
                                                         nullptr, &_swapChain);
         } else {
-            d2d->SetTarget(nullptr);
             hr = _swapChain->ResizeBuffers(2, static_cast<UINT>(size.cx),
                                            static_cast<UINT>(size.cy),
                                            DXGI_FORMAT_B8G8R8A8_UNORM, 0);
@@ -99,15 +108,47 @@ public:
 
     IDXGISwapChain1 *SwapChain() const { return _swapChain.Get(); }
 
-    // A window carries its last presented frame across a hide, which the
-    // next reveal would show until the new frame lands; a visual with no
-    // brush composites nothing.
+    // Aims `context` at the back buffer, cleared to transparent. False is a
+    // lost device.
+    bool BeginDraw(ID2D1DeviceContext *context) {
+        Microsoft::WRL::ComPtr<IDXGISurface> surface;
+        D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                              D2D1_ALPHA_MODE_PREMULTIPLIED));
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> target;
+        if (FAILED(_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface))) ||
+            FAILED(context->CreateBitmapFromDxgiSurface(
+                surface.Get(), &properties, &target))) {
+            return false;
+        }
+        context->SetTarget(target.Get());
+        context->BeginDraw();
+        context->Clear(D2D1::ColorF(0, 0.0f));
+        return true;
+    }
+
+    // Ends the pass BeginDraw opened and presents it. A failure is a lost
+    // device.
+    HRESULT EndDraw(ID2D1DeviceContext *context) {
+        HRESULT hr = context->EndDraw();
+        context->SetTarget(nullptr);
+        if (SUCCEEDED(hr)) {
+            hr = _swapChain->Present(0, 0);
+        }
+        return hr;
+    }
+
+    // Drops the swap chain and takes it off the content; the tree stays for
+    // the next EnsureSwapChain. Also the hide step: a window carries its last
+    // presented frame across a hide, which the next reveal would show until
+    // the new frame lands, while a visual with no brush composites nothing.
     void Detach() {
         if (_swapChain == nullptr) {
             return;
         }
         try {
-            _visual.Brush(nullptr);
+            _content.Brush(nullptr);
         } catch (winrt::hresult_error const &) {
         }
         _swapChain.Reset();
@@ -117,7 +158,8 @@ public:
     void Reset() {
         _swapChain.Reset();
         _size = {};
-        _visual = nullptr;
+        _content = nullptr;
+        _root = nullptr;
         _brush = nullptr;
         _interop = nullptr;
         _target = nullptr;
@@ -136,7 +178,7 @@ private:
                 return false;
             }
             _brush.Surface(surface);
-            _visual.Brush(_brush);
+            _content.Brush(_brush);
             return true;
         } catch (winrt::hresult_error const &) {
             return false;
@@ -150,7 +192,8 @@ private:
     winrt::com_ptr<ABI::Windows::UI::Composition::ICompositorInterop>
         _interop;
     winrt::Windows::UI::Composition::CompositionSurfaceBrush _brush{nullptr};
-    winrt::Windows::UI::Composition::SpriteVisual _visual{nullptr};
+    winrt::Windows::UI::Composition::ContainerVisual _root{nullptr};
+    winrt::Windows::UI::Composition::SpriteVisual _content{nullptr};
 };
 
 } // namespace MacishType::Windows

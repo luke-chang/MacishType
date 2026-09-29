@@ -10,7 +10,7 @@
 
 #include <string>
 
-#include "WinishComposition.h"
+#include "../WindowComposition.h"
 #include "WinishTheme.h"
 
 namespace MacishType::Windows {
@@ -62,7 +62,7 @@ private:
     float _scale = 1.0f;
     float _visibleWidth = 0.0f;
     float _visibleHeight = 0.0f;
-    WinishComposition _composition;
+    WindowComposition _composition;
 };
 
 } // namespace MacishType::Windows

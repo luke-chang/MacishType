@@ -17,7 +17,7 @@
 #include "../../Common/PipeProtocol.h"
 
 #include "../D2DDevices.h"
-#include "WinishComposition.h"
+#include "../WindowComposition.h"
 #include "WinishTheme.h"
 #include "WinishTooltip.h"
 
@@ -300,7 +300,7 @@ private:
     bool _tooltipTimer = false;
 
     D2DDevices _devices;
-    WinishComposition _composition;
+    WindowComposition _composition;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _indexFormat;

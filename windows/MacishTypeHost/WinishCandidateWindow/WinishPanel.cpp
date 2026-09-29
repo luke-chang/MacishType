@@ -2,9 +2,6 @@
 
 #include <windowsx.h>
 
-#include <d3d11.h>
-#include <dxgi1_2.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -19,7 +16,6 @@
 #include "WinishStrings.h"
 
 #pragma comment(lib, "dxguid") // effect CLSIDs
-#pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
 
@@ -419,7 +415,6 @@ bool WinishPanel::RenderAligned() {
                   _layout.panelHeight
             : M::c_ShadowMarginTop * _layout.scale;
     if (!_composition.EnsureSwapChain(_devices.d3d.Get(),
-                                      _devices.context.Get(),
                                       _layout.windowSize)) {
         ReleaseDeviceResources();
         return false;
@@ -662,34 +657,16 @@ void WinishPanel::Hide() {
 }
 
 bool WinishPanel::RenderFrame() {
-    IDXGISwapChain1 *swapChain = _composition.SwapChain();
-    if (swapChain == nullptr || _devices.context == nullptr ||
+    if (_composition.SwapChain() == nullptr || _devices.context == nullptr ||
         (_snapshot.columns.empty() && _snapshot.message.empty())) {
         return false;
     }
-    ComPtr<IDXGISurface> surface;
-    swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
-    D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
-        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                          D2D1_ALPHA_MODE_PREMULTIPLIED));
-    ComPtr<ID2D1Bitmap1> target;
-    if (FAILED(_devices.context->CreateBitmapFromDxgiSurface(
-            surface.Get(), &properties, &target))) {
+    if (!_composition.BeginDraw(_devices.context.Get())) {
         ReleaseDeviceResources();
         return false;
     }
-    _devices.context->SetTarget(target.Get());
-
-    ThemeColors theme = ResolveTheme(_snapshot.themeMode);
-    _devices.context->BeginDraw();
-    Draw(_layout, theme);
-    HRESULT hr = _devices.context->EndDraw();
-    _devices.context->SetTarget(nullptr);
-    if (SUCCEEDED(hr)) {
-        hr = swapChain->Present(0, 0);
-    }
-    if (FAILED(hr)) {
+    Draw(_layout, ResolveTheme(_snapshot.themeMode));
+    if (FAILED(_composition.EndDraw(_devices.context.Get()))) {
         // Device lost (driver reset, session change): rebuild next Show.
         ReleaseDeviceResources();
         return false;
@@ -1017,7 +994,6 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
 
 void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
     float scale = layout.scale;
-    _devices.context->Clear(D2D1::ColorF(0, 0.0f));
 
     DrawShadow(layout, theme);
 

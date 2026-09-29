@@ -27,9 +27,9 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)ThemeMode.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UICompositor.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UIThread.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)WindowComposition.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishBand.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishCandidateWindow.h" />
-    <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishComposition.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishMetrics.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishPanel.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishStrings.h" />

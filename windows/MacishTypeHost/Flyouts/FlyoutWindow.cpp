@@ -10,7 +10,6 @@
 #pragma comment(lib, "coremessaging")
 #pragma comment(lib, "dwmapi")
 #pragma comment(lib, "dxguid")
-#pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
 
@@ -105,8 +104,6 @@ bool FlyoutWindow::EffectsAvailable() const {
 void FlyoutWindow::ReleaseWindow() {
     Unsubscribe();
     _composition = {};
-    _swapChain.Reset();
-    _surfaceSize = {};
     if (_window != nullptr) {
         HWND window = _window;
         _window = nullptr;
@@ -116,115 +113,28 @@ void FlyoutWindow::ReleaseWindow() {
 }
 
 void FlyoutWindow::ReleaseDevices() {
-    // Nothing of the old swap chain stays on screen while the new one comes.
-    try {
-        if (_composition.content != nullptr) {
-            _composition.content.Brush(nullptr);
-        }
-    } catch (winrt::hresult_error const &) {
-    }
-    _swapChain.Reset();
-    _surfaceSize = {};
+    _composition.window.Detach();
     _devices.ReleaseDevice();
 }
 
 bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
-    WUC::Compositor compositor = UICompositor();
-    if (compositor == nullptr) {
+    if (!composition.window.Create(window)) {
         return false;
     }
     try {
-        namespace AbiDesktop = ABI::Windows::UI::Composition::Desktop;
-        auto interop = compositor.as<AbiDesktop::ICompositorDesktopInterop>();
-        if (FAILED(interop->CreateDesktopWindowTarget(
-                window, true,
-                reinterpret_cast<AbiDesktop::IDesktopWindowTarget **>(
-                    winrt::put_abi(composition.target))))) {
-            return false;
-        }
-        composition.root = compositor.CreateContainerVisual();
-        composition.root.RelativeSizeAdjustment({1.0f, 1.0f});
-        composition.target.Root(composition.root);
-
         // The material sits under the swap chain; the D2D pass paints a
         // translucent tint over it. Without the rounded clip the blur
         // squares off the corners.
+        WUC::Compositor compositor = UICompositor();
         composition.backdrop = compositor.CreateSpriteVisual();
         composition.clip = compositor.CreateRoundedRectangleGeometry();
         composition.backdrop.Clip(
             compositor.CreateGeometricClip(composition.clip));
-        composition.root.Children().InsertAtTop(composition.backdrop);
-
-        composition.content = compositor.CreateSpriteVisual();
-        composition.content.RelativeSizeAdjustment({1.0f, 1.0f});
-        composition.root.Children().InsertAtTop(composition.content);
+        composition.window.Root().Children().InsertAtBottom(
+            composition.backdrop);
     } catch (winrt::hresult_error const &) {
         return false;
     }
-    return true;
-}
-
-bool FlyoutWindow::BindSurface() {
-    try {
-        WUC::Compositor compositor = UICompositor();
-        auto interop =
-            compositor.as<ABI::Windows::UI::Composition::ICompositorInterop>();
-        WUC::ICompositionSurface surface{nullptr};
-        if (FAILED(interop->CreateCompositionSurfaceForSwapChain(
-                _swapChain.Get(),
-                reinterpret_cast<
-                    ABI::Windows::UI::Composition::ICompositionSurface **>(
-                    winrt::put_abi(surface))))) {
-            return false;
-        }
-        _composition.content.Brush(compositor.CreateSurfaceBrush(surface));
-        return true;
-    } catch (winrt::hresult_error const &) {
-        return false;
-    }
-}
-
-bool FlyoutWindow::EnsureSwapChain(SIZE size) {
-    // Against the buffers, not against the window: the caller hands over the
-    // size the layout just decided, so comparing with that one would make
-    // every resize a no-op and leave the compositor scaling stale buffers
-    // into the new window.
-    if (_swapChain != nullptr && size.cx == _surfaceSize.cx &&
-        size.cy == _surfaceSize.cy) {
-        return true;
-    }
-    HRESULT hr = S_OK;
-    if (_swapChain == nullptr) {
-        ComPtr<IDXGIDevice> dxgi;
-        _devices.d3d.As(&dxgi);
-        ComPtr<IDXGIAdapter> adapter;
-        dxgi->GetAdapter(&adapter);
-        ComPtr<IDXGIFactory2> factory;
-        adapter->GetParent(IID_PPV_ARGS(&factory));
-
-        DXGI_SWAP_CHAIN_DESC1 description = {};
-        description.Width = static_cast<UINT>(size.cx);
-        description.Height = static_cast<UINT>(size.cy);
-        description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        description.SampleDesc.Count = 1;
-        description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        description.BufferCount = 2;
-        description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-        description.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-        hr = factory->CreateSwapChainForComposition(
-            _devices.d3d.Get(), &description, nullptr, &_swapChain);
-    } else {
-        _devices.context->SetTarget(nullptr);
-        hr = _swapChain->ResizeBuffers(2, static_cast<UINT>(size.cx),
-                                       static_cast<UINT>(size.cy),
-                                       DXGI_FORMAT_B8G8R8A8_UNORM, 0);
-    }
-    // The surface binds the buffer set that existed when it was made, so it
-    // has to be rebuilt after every resize as well as on creation.
-    if (FAILED(hr) || !BindSurface()) {
-        return false;
-    }
-    _surfaceSize = size;
     return true;
 }
 
@@ -363,25 +273,12 @@ bool FlyoutWindow::Render() {
         !_devices.Create()) {
         return false;
     }
-    if (!EnsureSwapChain(_windowSize)) {
+    if (!_composition.window.EnsureSwapChain(_devices.d3d.Get(),
+                                             _windowSize) ||
+        !_composition.window.BeginDraw(_devices.context.Get())) {
         ReleaseDevices();
         return false;
     }
-    D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
-        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                          D2D1_ALPHA_MODE_PREMULTIPLIED));
-    ComPtr<IDXGISurface> surface;
-    ComPtr<ID2D1Bitmap1> bitmap;
-    if (FAILED(_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface))) ||
-        FAILED(_devices.context->CreateBitmapFromDxgiSurface(
-            surface.Get(), &properties, &bitmap))) {
-        ReleaseDevices();
-        return false;
-    }
-    _devices.context->SetTarget(bitmap.Get());
-    _devices.context->BeginDraw();
-    _devices.context->Clear(D2D1::ColorF(0, 0.0f));
 
     D2D1_RECT_F rect = PanelRect();
     float radius = FlyoutMetrics::c_CornerRadius * _scale;
@@ -393,10 +290,7 @@ bool FlyoutWindow::Render() {
     DrawBorder(panel);
     DrawContent();
 
-    HRESULT endDraw = _devices.context->EndDraw();
-    _devices.context->SetTarget(nullptr);
-    HRESULT present = _swapChain->Present(0, 0);
-    if (FAILED(endDraw) || FAILED(present)) {
+    if (FAILED(_composition.window.EndDraw(_devices.context.Get()))) {
         ReleaseDevices();
         return false;
     }

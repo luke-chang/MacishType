@@ -5,19 +5,16 @@
 #include <unknwn.h>
 
 #include <d2d1_1.h>
-#include <d3d11.h>
 #include <dwrite.h>
-#include <dxgi1_2.h>
-#include <wrl/client.h>
 
 #include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.UI.Composition.Desktop.h>
 #include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include "../D2DDevices.h"
 #include "../ThemeMode.h"
 #include "../UICompositor.h"
+#include "../WindowComposition.h"
 #include "FlyoutTheme.h"
 
 namespace MacishType::Windows {
@@ -101,11 +98,8 @@ protected:
 
 private:
     struct Composition {
-        winrt::Windows::UI::Composition::Desktop::DesktopWindowTarget target{
-            nullptr};
-        winrt::Windows::UI::Composition::ContainerVisual root{nullptr};
+        WindowComposition window;
         winrt::Windows::UI::Composition::SpriteVisual backdrop{nullptr};
-        winrt::Windows::UI::Composition::SpriteVisual content{nullptr};
         winrt::Windows::UI::Composition::CompositionRoundedRectangleGeometry
             clip{nullptr};
     };
@@ -118,8 +112,6 @@ private:
     void ReleaseWindow();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
-    bool EnsureSwapChain(SIZE size);
-    bool BindSurface();
     void Subscribe();
     void Unsubscribe();
     void DrawShadow(const D2D1_ROUNDED_RECT &panel);
@@ -132,7 +124,6 @@ private:
     UINT _dpi = 96;
     float _scale = 1.0f;
     SIZE _windowSize = {};
-    SIZE _surfaceSize = {};
     ThemeMode _themeMode = ThemeMode::Auto;
     ResolvedFlyoutTheme _theme = {};
     bool _acrylic = false;
@@ -140,8 +131,6 @@ private:
     bool _creationFailed = false;
 
     D2DDevices _devices;
-    Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
-
     Composition _composition;
     winrt::Windows::UI::ViewManagement::UISettings _settings{nullptr};
     winrt::event_token _colorsToken{};

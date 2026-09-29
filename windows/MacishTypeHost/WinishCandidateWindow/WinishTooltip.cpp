@@ -7,8 +7,6 @@
 #include "WinishBand.h"
 #include "WinishMetrics.h"
 
-#pragma comment(lib, "windowsapp")
-
 namespace MacishType::Windows {
 
 namespace M = WinishMetrics;
@@ -77,7 +75,7 @@ void WinishTooltip::EnsureWindow(HWND owner) {
 
 bool WinishTooltip::EnsureComposition(const Devices &devices, SIZE size) {
     if (!_composition.Create(_window) ||
-        !_composition.EnsureSwapChain(devices.d3d, devices.d2d, size)) {
+        !_composition.EnsureSwapChain(devices.d3d, size)) {
         ReleaseDeviceResources();
         return false;
     }
@@ -115,25 +113,13 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
 
 bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
                            float opacity) {
-    IDXGISwapChain1 *swapChain = _composition.SwapChain();
-    if (swapChain == nullptr || devices.d2d == nullptr) {
+    if (_composition.SwapChain() == nullptr || devices.d2d == nullptr) {
         return false;
     }
-    ComPtr<IDXGISurface> surface;
-    swapChain->GetBuffer(0, IID_PPV_ARGS(&surface));
-    D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
-        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                          D2D1_ALPHA_MODE_PREMULTIPLIED));
-    ComPtr<ID2D1Bitmap1> target;
-    if (FAILED(devices.d2d->CreateBitmapFromDxgiSurface(
-            surface.Get(), &properties, &target))) {
+    if (!_composition.BeginDraw(devices.d2d)) {
         ReleaseDeviceResources();
         return false;
     }
-    devices.d2d->SetTarget(target.Get());
-    devices.d2d->BeginDraw();
-    devices.d2d->Clear(D2D1::ColorF(0, 0.0f));
 
     float scale = _scale;
     float margin = M::c_TooltipShadowMargin * scale;
@@ -191,12 +177,7 @@ bool WinishTooltip::Render(const Devices &devices, const ThemeColors &theme,
         brush.Get(), border);
 
     devices.d2d->PopLayer();
-    HRESULT hr = devices.d2d->EndDraw();
-    devices.d2d->SetTarget(nullptr);
-    if (SUCCEEDED(hr)) {
-        hr = swapChain->Present(0, 0);
-    }
-    if (FAILED(hr)) {
+    if (FAILED(_composition.EndDraw(devices.d2d))) {
         ReleaseDeviceResources();
         return false;
     }
