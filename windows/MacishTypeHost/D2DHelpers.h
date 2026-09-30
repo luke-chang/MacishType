@@ -6,6 +6,12 @@
 
 namespace MacishType::Windows {
 
+inline D2D1_RECT_F RectAround(D2D1_POINT_2F center, float halfWidth,
+                              float halfHeight) {
+    return D2D1::RectF(center.x - halfWidth, center.y - halfHeight,
+                       center.x + halfWidth, center.y + halfHeight);
+}
+
 // `silhouette` and `maskSize` are in the mask's own coordinates; `offset`
 // places the mask's origin on the target.
 inline void DrawRoundedShadow(ID2D1DeviceContext *context,

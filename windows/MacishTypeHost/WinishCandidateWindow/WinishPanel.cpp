@@ -786,6 +786,10 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
     } else if (hovered) {
         cellFill = &theme.subtleSecondary;
     }
+    const D2D1_COLOR_F &primary =
+        cellFill != nullptr ? theme.textPrimaryOnFill : theme.textPrimary;
+    const D2D1_COLOR_F &secondary =
+        cellFill != nullptr ? theme.textSecondaryOnFill : theme.textSecondary;
     if (cellFill != nullptr) {
         D2D1_RECT_F box = CellBox(column, row);
         brush->SetColor(*cellFill);
@@ -866,19 +870,17 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
                        originX + columnLeft +
                            M::c_IndexCenterX * scale -
                            metrics.width / 2.0f,
-                       theme.textSecondary);
+                       secondary);
     }
 
     // A pressed unselected cell dims its text.
     drawAtBaseline(textLayout.Get(),
                    originX + columnLeft + layout.textStartX,
-                   (!selected && pressed) ? theme.textSecondary
-                                          : theme.textPrimary);
+                   (!selected && pressed) ? secondary : primary);
 
     if (annotationLayout != nullptr) {
         drawAtBaseline(annotationLayout.Get(),
-                       originX + columnLeft + annotationLeft,
-                       theme.textSecondary);
+                       originX + columnLeft + annotationLeft, secondary);
     }
 }
 
@@ -933,6 +935,24 @@ void WinishPanel::DrawPageDots(const Layout &layout,
         D2D1_POINT_2F center = _snapshot.expanded
                                    ? D2D1_POINT_2F{along, crossCenter}
                                    : D2D1_POINT_2F{crossCenter, along};
+        if (theme.highContrast) {
+            bool active = dot == _snapshot.activeDot;
+            float halfAlong = pitch * edge / 2.0f;
+            float halfAcross = M::c_DotCapsuleAcross * scale * edge / 2.0f;
+            D2D1_RECT_F capsule =
+                _snapshot.expanded ? RectAround(center, halfAlong, halfAcross)
+                                   : RectAround(center, halfAcross, halfAlong);
+            float radius = M::c_DotCapsuleCornerRadius * scale * edge;
+            brush->SetColor(active ? theme.subtleSecondary : theme.panelFill);
+            Context()->FillRoundedRectangle({capsule, radius, radius}, brush);
+            if (active) {
+                brush->SetColor(theme.panelFill);
+                Context()->FillRectangle(
+                    RectAround(center, diameter / 2.0f, diameter / 2.0f),
+                    brush);
+            }
+            brush->SetColor(theme.textTertiary);
+        }
         Context()->FillEllipse(
             {center, diameter / 2.0f, diameter / 2.0f}, brush);
     }
@@ -981,11 +1001,9 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
             brush->SetColor(buttonPressed ? theme.subtleTertiary
                                           : theme.subtleSecondary);
             float half = M::c_ButtonSize * scale / 2.0f;
-            D2D1_ROUNDED_RECT box = {
-                D2D1::RectF(centerX - half, centerY - half, centerX + half,
-                            centerY + half),
-                M::c_ButtonCornerRadius * scale,
-                M::c_ButtonCornerRadius * scale};
+            D2D1_ROUNDED_RECT box = {RectAround({centerX, centerY}, half, half),
+                                     M::c_ButtonCornerRadius * scale,
+                                     M::c_ButtonCornerRadius * scale};
             Context()->FillRoundedRectangle(box, brush);
         }
         std::wstring glyph(1, glyphs[button]);
@@ -996,8 +1014,9 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
         }
         DWRITE_TEXT_METRICS metrics = {};
         glyphLayout->GetMetrics(&metrics);
-        brush->SetColor(!enabled ? theme.textDisabled
-                        : buttonPressed ? theme.textSecondary
+        brush->SetColor(!enabled       ? theme.textDisabled
+                        : buttonPressed ? theme.textSecondaryOnFill
+                        : buttonHovered ? theme.textPrimaryOnFill
                                         : theme.textPrimary);
         Context()->DrawTextLayout(
             D2D1::Point2F(centerX - metrics.width / 2.0f,

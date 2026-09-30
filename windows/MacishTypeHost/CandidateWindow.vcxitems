@@ -25,6 +25,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)HostStrings.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)InputEngine.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)MonitorDpi.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)SystemTheme.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ThemeMode.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UICompositor.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UIEffects.h" />

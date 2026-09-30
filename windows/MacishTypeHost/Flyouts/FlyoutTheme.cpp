@@ -1,5 +1,6 @@
 #include "FlyoutTheme.h"
 
+#include "../SystemTheme.h"
 #include "../WinishCandidateWindow/WinishTheme.h"
 
 namespace MacishType::Windows {
@@ -78,13 +79,6 @@ constexpr FlyoutTheme c_DarkTheme = {
     .footerTintScale = 0.576f,
 };
 
-UINT32 SysColor(int index) {
-    DWORD value = GetSysColor(index);
-    return (static_cast<UINT32>(GetRValue(value)) << 16) |
-           (static_cast<UINT32>(GetGValue(value)) << 8) |
-           static_cast<UINT32>(GetBValue(value));
-}
-
 // The user picked these colors and every surface has to come from
 // GetSysColor. Mapping confirmed against the stock flyout: selection and
 // hover are both the plain HIGHLIGHT fill (they are indistinguishable), row
@@ -125,14 +119,11 @@ FlyoutTheme BuildHighContrastTheme() {
 } // namespace
 
 ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode) {
-    ResolvedFlyoutTheme resolved = {};
-    if (HighContrastOn()) {
-        resolved.colors = BuildHighContrastTheme();
-        resolved.accent = WashColor(resolved.colors.textOnFill);
-        return resolved;
-    }
     ThemeColors base = ResolveTheme(mode);
-    resolved.colors = base.isLight ? c_LightTheme : c_DarkTheme;
+    ResolvedFlyoutTheme resolved = {};
+    resolved.colors = base.highContrast ? BuildHighContrastTheme()
+                      : base.isLight    ? c_LightTheme
+                                        : c_DarkTheme;
     resolved.accent = base.accent;
     return resolved;
 }

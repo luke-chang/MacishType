@@ -4,7 +4,7 @@
 
 #include <windows.ui.composition.interop.h>
 
-#include "WinishCandidateWindow/WinishTheme.h"
+#include "SystemTheme.h"
 
 #pragma comment(lib, "windowsapp")
 

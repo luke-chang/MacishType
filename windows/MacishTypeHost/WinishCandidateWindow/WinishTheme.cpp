@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include "../SystemTheme.h"
 #include "WinishMetrics.h"
 
 namespace MacishType::Windows {
@@ -44,9 +45,49 @@ D2D1_COLOR_F AccentFor(bool isLight) {
                         entry[2] / 255.0f, 1.0f);
 }
 
+bool IsLightColor(UINT32 rgb) {
+    UINT32 luma = 299 * ((rgb >> 16) & 0xFF) + 587 * ((rgb >> 8) & 0xFF) +
+                  114 * (rgb & 0xFF);
+    return luma >= 128 * 1000;
+}
+
+// The user picked these colors and every surface takes them from
+// GetSysColor, mapped the way the stock candidate window does under the
+// Night sky scheme: WINDOWTEXT for all text (secondary is not dimmed), the
+// frame and the divider; HIGHLIGHT for every fill, hover and pressed alike,
+// with its own HIGHLIGHTTEXT for whatever sits on it, the selection
+// indicator included; GRAYTEXT for disabled icons. Icons are WINDOWTEXT
+// rather than BTNTEXT, which that scheme paints yellow.
+ThemeColors HighContrastTheme() {
+    UINT32 window = SysColor(COLOR_WINDOW);
+    UINT32 text = SysColor(COLOR_WINDOWTEXT);
+    UINT32 highlight = SysColor(COLOR_HIGHLIGHT);
+    UINT32 highlightText = SysColor(COLOR_HIGHLIGHTTEXT);
+    ThemeColors colors = {};
+    colors.panelFill = FromRgb(window);
+    colors.border = FromRgb(text);
+    colors.divider = FromRgb(text);
+    colors.subtleSecondary = FromRgb(highlight);
+    colors.subtleTertiary = FromRgb(highlight);
+    colors.textPrimary = FromRgb(text);
+    colors.textSecondary = FromRgb(text);
+    colors.textTertiary = FromRgb(text);
+    colors.textDisabled = FromRgb(SysColor(COLOR_GRAYTEXT));
+    colors.textPrimaryOnFill = FromRgb(highlightText);
+    colors.textSecondaryOnFill = FromRgb(highlightText);
+    colors.accent = FromRgb(highlightText);
+    colors.flyoutStroke = FromRgb(text);
+    colors.isLight = IsLightColor(window);
+    colors.highContrast = true;
+    return colors;
+}
+
 } // namespace
 
 ThemeColors ResolveTheme(ThemeMode mode) {
+    if (HighContrastOn()) {
+        return HighContrastTheme();
+    }
     bool isLight = mode == ThemeMode::Auto ? AppsUseLightTheme()
                                            : (mode == ThemeMode::Light);
     ThemeColors colors = {};
@@ -69,6 +110,8 @@ ThemeColors ResolveTheme(ThemeMode mode) {
         colors.textTertiary = FromRgb(0x9F9F9F);
         colors.textDisabled = FromRgb(0x616161);
     }
+    colors.textPrimaryOnFill = colors.textPrimary;
+    colors.textSecondaryOnFill = colors.textSecondary;
     colors.border = FromRgb(0x000000, 15.0f / 255.0f);
     colors.accent = AccentFor(isLight);
     colors.shadow = FromRgb(0x000000, WinishMetrics::c_ShadowOpacity);
@@ -77,16 +120,8 @@ ThemeColors ResolveTheme(ThemeMode mode) {
     colors.tooltipShadow =
         FromRgb(0x000000, WinishMetrics::c_TooltipShadowOpacity);
     colors.isLight = isLight;
+    colors.highContrast = false;
     return colors;
-}
-
-bool HighContrastOn() {
-    HIGHCONTRASTW contrast = {sizeof(contrast)};
-    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast),
-                               &contrast, 0)) {
-        return false;
-    }
-    return (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
 }
 
 } // namespace MacishType::Windows

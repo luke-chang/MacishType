@@ -48,6 +48,12 @@ constexpr float c_DotInactiveDiameter = 4.0f;
 constexpr float c_DotPitch = 12.0f;
 constexpr float c_DotCenterFromColumnRight = 10.0f;
 constexpr int c_DotWindowLimit = 5; // dots shown at most; beyond this slides
+// Under high contrast every dot sits on a capsule filling its slot along the
+// rail (one pitch): the active one's is the highlight, the others' the panel
+// color, which shows only where a highlighted row runs under the rail. The
+// active dot's own box is punched back to the panel color as well.
+constexpr float c_DotCapsuleAcross = 20.0f;
+constexpr float c_DotCapsuleCornerRadius = 4.5f;
 // The only page-dot animation: the sliding window's scroll. Everything
 // else snaps in a single frame.
 constexpr float c_DotScrollMs = 133.0f;
