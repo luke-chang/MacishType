@@ -155,16 +155,6 @@ public:
         _size = {};
     }
 
-    void Reset() {
-        _swapChain.Reset();
-        _size = {};
-        _content = nullptr;
-        _root = nullptr;
-        _brush = nullptr;
-        _interop = nullptr;
-        _target = nullptr;
-    }
-
 private:
     bool BindSurface() {
         try {

@@ -113,7 +113,12 @@ constexpr float c_TooltipShadowMargin = 8.0f;
 constexpr float c_TooltipShadowBlurStandardDeviation = 2.0f;
 constexpr float c_TooltipShadowOffsetY = 3.0f;
 constexpr float c_TooltipShadowOpacity = 0.12f;
-constexpr float c_TooltipHoverDelayMs = 800.0f;
+// Hover delays count from the pointer entering the target; the tooltip also
+// needs the pointer still for c_TooltipStillMs.
+constexpr float c_TooltipHoverDelayMs = 700.0f;
+// While another hover tooltip is still up.
+constexpr float c_TooltipReshowDelayMs = 350.0f;
+constexpr float c_TooltipStillMs = 80.0f;
 constexpr float c_TooltipAutoPopMs = 5000.0f;
 constexpr float c_TooltipFadeMs = 167.0f;
 

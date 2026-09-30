@@ -30,6 +30,11 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypeCandidateWindow";
 constexpr UINT_PTR c_TimerTooltip = 0xA3;
 constexpr UINT_PTR c_TimerDotScroll = 0xA4;
 
+void TrackLeave(HWND window) {
+    TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, window, 0};
+    TrackMouseEvent(&track);
+}
+
 DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
     DWRITE_LINE_METRICS line = {};
     UINT32 count = 1;
@@ -109,14 +114,10 @@ void WinishPanel::ResetTextFormats() {
 
 void WinishPanel::ReleaseDeviceResources() {
     ResetTextFormats();
-    // The tooltips' swap chains hang off the same devices: a half-release
-    // would leave dangling references and a stale composition target. A
-    // fading tooltip no longer repaints, so nothing else would notice that
-    // its composition is gone.
+    // The tooltips' swap chains hang off the same devices, and a fading
+    // tooltip does not repaint, so nothing else would notice its device gone.
     DropTooltips();
-    _selectionTip.flyout.ReleaseDeviceResources();
-    _hoverTip.flyout.ReleaseDeviceResources();
-    _composition.Reset();
+    _composition.Detach();
     _devices.ReleaseDevice();
 }
 
@@ -556,7 +557,7 @@ void WinishPanel::Show(Snapshot snapshot) {
                  SWP_NOACTIVATE | SWP_SHOWWINDOW |
                      (unchanged ? SWP_NOMOVE | SWP_NOSIZE : 0));
 
-    // Tooltips: a new candidate set (or a layout toggle) drops both
+    // Tooltips: a new candidate set (or a layout toggle) drops them all
     // instantly; within one set a fresh snapshot cancels the pending
     // hover. The radical tooltip pops at once when the selection changes
     // and when the expanded view opens over an annotated selection
@@ -564,13 +565,11 @@ void WinishPanel::Show(Snapshot snapshot) {
     // its annotation column).
     bool generationChanged = _snapshot.generation != previousGeneration;
     if (generationChanged) {
-        HideTooltipNow(_selectionTip);
-        HideTooltipNow(_hoverTip);
-        _hoverArmed = false;
+        DropTooltips();
         _poppedCell = {};
         _poppedButton = -1;
     } else {
-        _hoverArmed = false;
+        _armed.reset();
         FadeOutTooltip(_hoverTip);
     }
     bool popSelection =
@@ -585,18 +584,25 @@ void WinishPanel::Show(Snapshot snapshot) {
             _snapshot.columns[_snapshot.activeColumn].rows[_snapshot.highlight];
         if (!selected.annotation.empty()) {
             float width = WinishTooltip::VisibleWidth(
-                TooltipDevices(), selected.annotation, _layout.scale);
-            ShowTooltip(_selectionTip, selected.annotation,
+                _devices, _annotationFormat.Get(), selected.annotation,
+                _layout.scale);
+            // The outgoing tooltip fades where it is while the new one
+            // fades in on the other flyout.
+            if (SelectionTip().phase != TooltipPhase::Idle) {
+                FadeOutTooltip(SelectionTip());
+                _selectionCurrent ^= 1;
+            }
+            ShowTooltip(SelectionTip(),
+                        {_snapshot.activeColumn, _snapshot.highlight}, -1,
+                        selected.annotation,
                         SelectionTooltipTopLeft(_snapshot.activeColumn,
-                                                _snapshot.highlight, width),
-                        true);
-            _selectionTipCell = {_snapshot.activeColumn, _snapshot.highlight};
+                                                _snapshot.highlight, width));
             selectionPopped = true;
         }
     }
     if (!generationChanged && !selectionPopped) {
         if (_snapshot.selectedAbsolute != previousSelection) {
-            FadeOutTooltip(_selectionTip);
+            FadeOutTooltip(SelectionTip());
         } else {
             // Unchanged selection means a pure re-anchor: the panel may
             // have moved under a tooltip that should stay.
@@ -1074,6 +1080,11 @@ D2D1_RECT_F WinishPanel::CellBox(int column, int row) const {
             rowTop + _layout.rowHeight - inset};
 }
 
+bool WinishPanel::InPanel(D2D1_POINT_2F point) const {
+    return point.x >= 0 && point.x <= _layout.panelWidth && point.y >= 0 &&
+           point.y <= _layout.panelHeight;
+}
+
 // A message panel has no footer: its footerTop sits on the bottom edge.
 bool WinishPanel::InFooter(float y) const {
     return _layout.footerTop < _layout.panelHeight &&
@@ -1123,6 +1134,23 @@ PanelCell WinishPanel::CellAt(D2D1_POINT_2F point) const {
     return {};
 }
 
+// The cell's highlight box plus the gap that separates it from its
+// neighbors and from the panel's edge.
+bool WinishPanel::WithinCellPadding(PanelCell cell,
+                                    D2D1_POINT_2F point) const {
+    if (cell.column < 0 ||
+        cell.column >= static_cast<int>(_snapshot.columns.size()) ||
+        cell.row < 0 ||
+        cell.row >=
+            static_cast<int>(_snapshot.columns[cell.column].rows.size())) {
+        return false;
+    }
+    float reach = 2.0f * M::c_RowInset * _layout.scale;
+    D2D1_RECT_F box = CellBox(cell.column, cell.row);
+    return point.x >= box.left - reach && point.x <= box.right + reach &&
+           point.y >= box.top - reach && point.y <= box.bottom + reach;
+}
+
 void WinishPanel::SetMouseVisuals(PanelCell hover, int hoverButton,
                                   PanelCell pressed, int pressedButton) {
     if (hover == _hoverCell && hoverButton == _hoverButton &&
@@ -1139,11 +1167,13 @@ void WinishPanel::SetMouseVisuals(PanelCell hover, int hoverButton,
 void WinishPanel::UpdateHoverState(POINT client) {
     POINT screen = client;
     ClientToScreen(_window, &screen);
+    // The system replays WM_MOUSEMOVE at the same screen point when the
+    // window under the pointer changes (a tooltip hiding), the panel moves
+    // or it repaints; those are not moves.
+    bool moved = screen.x != _lastMouseScreen.x ||
+                 screen.y != _lastMouseScreen.y;
     if (_hoverSuppressed) {
-        // Only a real cursor move lifts the suppression; window motion
-        // and repaints replay WM_MOUSEMOVE at the same screen point.
-        if (screen.x == _lastMouseScreen.x &&
-            screen.y == _lastMouseScreen.y) {
+        if (!moved) {
             return;
         }
         if (_lastMouseScreen.x == LONG_MIN) {
@@ -1153,58 +1183,81 @@ void WinishPanel::UpdateHoverState(POINT client) {
         _hoverSuppressed = false;
     }
     _lastMouseScreen = screen;
+    if (moved) {
+        _lastMoveAt = GetTickCount64();
+    }
 
     D2D1_POINT_2F point = PanelLocal(client);
     PanelCell cell = CellAt(point);
     int button = FooterButtonAt(point);
     SetMouseVisuals(cell, button, _pressedCell, _pressedButton);
-    RetargetHoverTooltip(cell, button);
+    RetargetHoverTooltip(cell, button, point);
 }
 
-WinishTooltip::Devices WinishPanel::TooltipDevices() {
-    return {_devices.d3d.Get(), _devices.context.Get(), _devices.dwrite.Get(),
-            _annotationFormat.Get()};
+std::array<WinishPanel::TooltipState *, 3> WinishPanel::Tooltips() {
+    return {&_selectionTips[0], &_selectionTips[1], &_hoverTip};
 }
 
-void WinishPanel::ShowTooltip(TooltipState &tip, std::wstring text,
-                              POINT topLeft, bool autoPop) {
+float WinishPanel::TooltipOpacity(const TooltipState &tip, ULONGLONG now) {
+    float t = static_cast<float>(now - tip.phaseStart) / M::c_TooltipFadeMs;
+    switch (tip.phase) {
+    case TooltipPhase::FadeIn:
+        return std::min(1.0f, t);
+    case TooltipPhase::FadeOut:
+        return std::max(0.0f, 1.0f - t);
+    case TooltipPhase::Shown:
+        return 1.0f;
+    default:
+        return 0.0f;
+    }
+}
+
+void WinishPanel::StartFade(TooltipState &tip, TooltipPhase phase,
+                            float target) {
+    ULONGLONG now = GetTickCount64();
+    float opacity = TooltipOpacity(tip, now);
+    tip.phase = phase;
+    // Backdated by the part of the fade already behind, so the phase ends
+    // together with the compositor's run.
+    tip.phaseStart =
+        now - static_cast<ULONGLONG>((1.0f - std::fabs(target - opacity)) *
+                                     M::c_TooltipFadeMs);
+    tip.flyout.Fade(opacity, target);
+    ArmTooltipTimer();
+}
+
+void WinishPanel::ShowTooltip(TooltipState &tip, PanelCell cell, int button,
+                              std::wstring text, POINT topLeft) {
     if (text.empty() || _devices.context == nullptr) {
         return;
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
-    if (!tip.flyout.Show(TooltipDevices(), _window, std::move(text),
-                         _layout.scale, theme, topLeft)) {
+    if (!tip.flyout.Show(_devices, _annotationFormat.Get(), _window,
+                         std::move(text), _layout.scale, theme, topLeft)) {
         return;
     }
-    tip.autoPop = autoPop;
+    tip.cell = cell;
+    tip.button = button;
+    // Annotations pop on their own; a button's label stays while the pointer
+    // does.
+    tip.autoPop = cell.IsValid();
     tip.shownAt = GetTickCount64();
-    tip.phase = TooltipPhase::FadeIn;
-    // Resume from the current opacity: a retarget mid-fade continues the
-    // curve instead of restarting it.
-    tip.phaseStart = GetTickCount64() -
-                     static_cast<ULONGLONG>(tip.opacity *
-                                            M::c_TooltipFadeMs);
-    tip.flyout.Fade(tip.opacity, 1.0f);
-    if (!_tooltipTimer && _window != nullptr) {
-        SetTimer(_window, c_TimerTooltip, 16, nullptr);
-        _tooltipTimer = true;
-    }
+    StartFade(tip, TooltipPhase::FadeIn, 1.0f);
 }
 
 void WinishPanel::RepositionSelectionTooltip() {
     // A fading tooltip still shows the old cell's text, so re-aiming it
     // at the current highlight would misplace it.
-    if (_selectionTip.phase != TooltipPhase::FadeIn &&
-        _selectionTip.phase != TooltipPhase::Shown) {
+    TooltipState &tip = SelectionTip();
+    if (tip.phase != TooltipPhase::FadeIn && tip.phase != TooltipPhase::Shown) {
         return;
     }
-    if (_selectionTipCell !=
-        PanelCell{_snapshot.activeColumn, _snapshot.highlight}) {
+    if (tip.cell != PanelCell{_snapshot.activeColumn, _snapshot.highlight}) {
         return;
     }
-    _selectionTip.flyout.MoveTo(
-        SelectionTooltipTopLeft(_snapshot.activeColumn, _snapshot.highlight,
-                                _selectionTip.flyout.ShownWidth()));
+    tip.flyout.MoveTo(SelectionTooltipTopLeft(_snapshot.activeColumn,
+                                              _snapshot.highlight,
+                                              tip.flyout.ShownWidth()));
 }
 
 void WinishPanel::FadeOutTooltip(TooltipState &tip) {
@@ -1212,40 +1265,21 @@ void WinishPanel::FadeOutTooltip(TooltipState &tip) {
         tip.phase == TooltipPhase::FadeOut) {
         return;
     }
-    tip.phase = TooltipPhase::FadeOut;
-    tip.phaseStart = GetTickCount64() -
-                     static_cast<ULONGLONG>((1.0f - tip.opacity) *
-                                            M::c_TooltipFadeMs);
-    tip.flyout.Fade(tip.opacity, 0.0f);
-    if (!_tooltipTimer && _window != nullptr) {
-        SetTimer(_window, c_TimerTooltip, 16, nullptr);
-        _tooltipTimer = true;
-    }
+    StartFade(tip, TooltipPhase::FadeOut, 0.0f);
 }
 
 void WinishPanel::HideTooltipNow(TooltipState &tip) {
     tip.phase = TooltipPhase::Idle;
-    tip.opacity = 0.0f;
+    tip.cell = {};
+    tip.button = -1;
     tip.flyout.Hide();
-    if (&tip == &_hoverTip) {
-        _hoverTipCell = {};
-        _hoverTipButton = -1;
-    }
-}
-
-bool WinishPanel::RenderTooltip(TooltipState &tip) {
-    if (tip.flyout.Render(TooltipDevices(),
-                          ResolveTheme(_snapshot.themeMode))) {
-        return true;
-    }
-    HideTooltipNow(tip);
-    return false;
 }
 
 void WinishPanel::DropTooltips() {
-    HideTooltipNow(_selectionTip);
-    HideTooltipNow(_hoverTip);
-    _hoverArmed = false;
+    for (TooltipState *tip : Tooltips()) {
+        HideTooltipNow(*tip);
+    }
+    _armed.reset();
     ReviewTooltipTimer();
 }
 
@@ -1253,22 +1287,23 @@ void WinishPanel::RepaintTooltips() {
     if (_devices.context == nullptr) {
         return;
     }
-    if (_selectionTip.phase != TooltipPhase::Idle) {
-        RenderTooltip(_selectionTip);
-    }
-    if (_hoverTip.phase != TooltipPhase::Idle) {
-        RenderTooltip(_hoverTip);
+    ThemeColors theme = ResolveTheme(_snapshot.themeMode);
+    for (TooltipState *tip : Tooltips()) {
+        // A failed present is device loss: the tooltip hides rather than
+        // freeze on a stale frame (only Show rebuilds its swap chain).
+        if (tip->phase != TooltipPhase::Idle &&
+            !tip->flyout.Render(_devices, _annotationFormat.Get(), theme)) {
+            HideTooltipNow(*tip);
+        }
     }
 }
 
 void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
+    bool fadeDone =
+        now - tip.phaseStart >= static_cast<ULONGLONG>(M::c_TooltipFadeMs);
     if (tip.phase == TooltipPhase::FadeIn) {
-        float t = static_cast<float>(now - tip.phaseStart) /
-                  M::c_TooltipFadeMs;
-        tip.opacity = std::min(1.0f, t);
-        if (t >= 1.0f) {
+        if (fadeDone) {
             tip.phase = TooltipPhase::Shown;
-            tip.phaseStart = now;
         }
     } else if (tip.phase == TooltipPhase::Shown) {
         if (tip.autoPop &&
@@ -1276,60 +1311,63 @@ void WinishPanel::AdvanceTooltip(TooltipState &tip, ULONGLONG now) {
                 static_cast<ULONGLONG>(M::c_TooltipAutoPopMs)) {
             if (&tip == &_hoverTip) {
                 // The popped target stays quiet until the pointer leaves.
-                _poppedCell = _hoverTipCell;
-                _poppedButton = _hoverTipButton;
+                _poppedCell = tip.cell;
+                _poppedButton = tip.button;
             }
             FadeOutTooltip(tip);
         }
-    } else if (tip.phase == TooltipPhase::FadeOut) {
-        float t = static_cast<float>(now - tip.phaseStart) /
-                  M::c_TooltipFadeMs;
-        tip.opacity = std::max(0.0f, 1.0f - t);
-        if (t >= 1.0f) {
-            HideTooltipNow(tip);
-        }
+    } else if (tip.phase == TooltipPhase::FadeOut && fadeDone) {
+        HideTooltipNow(tip);
     }
 }
 
 void WinishPanel::TooltipTick(ULONGLONG now) {
-    if (_hoverArmed &&
-        now - _armedAt >=
-            static_cast<ULONGLONG>(M::c_TooltipHoverDelayMs)) {
-        _hoverArmed = false;
-        bool popped = (_armedCell.IsValid() && _armedCell == _poppedCell) ||
-                      (_armedButton >= 0 && _armedButton == _poppedButton);
+    if (_armed && now >= _armed->showAt &&
+        now - _lastMoveAt >= static_cast<ULONGLONG>(M::c_TooltipStillMs)) {
+        ArmedTarget armed = *_armed;
+        _armed.reset();
+        bool popped = (armed.cell.IsValid() && armed.cell == _poppedCell) ||
+                      (armed.button >= 0 && armed.button == _poppedButton);
         if (!popped) {
-            std::wstring text = HoverTooltipText(_armedCell, _armedButton);
-            float width = WinishTooltip::VisibleWidth(TooltipDevices(),
-                                                      text, _layout.scale);
-            POINT topLeft = _armedCell.IsValid()
+            std::wstring text = HoverTooltipText(armed.cell, armed.button);
+            float width = WinishTooltip::VisibleWidth(
+                _devices, _annotationFormat.Get(), text, _layout.scale);
+            POINT topLeft = armed.cell.IsValid()
                                 ? HoverCellTooltipTopLeft(width)
-                                : ButtonTooltipTopLeft(_armedButton, width);
-            _hoverTipCell = _armedCell;
-            _hoverTipButton = _armedButton;
-            ShowTooltip(_hoverTip, std::move(text), topLeft,
-                        _armedCell.IsValid());
+                                : ButtonTooltipTopLeft(armed.button, width);
+            ShowTooltip(_hoverTip, armed.cell, armed.button, std::move(text),
+                        topLeft);
         }
     }
-    AdvanceTooltip(_selectionTip, now);
-    AdvanceTooltip(_hoverTip, now);
+    for (TooltipState *tip : Tooltips()) {
+        AdvanceTooltip(*tip, now);
+    }
     ReviewTooltipTimer();
 }
 
+void WinishPanel::ArmTooltipTimer() {
+    if (!_tooltipTimer && _window != nullptr) {
+        SetTimer(_window, c_TimerTooltip, 16, nullptr);
+        _tooltipTimer = true;
+    }
+}
+
 void WinishPanel::ReviewTooltipTimer() {
-    auto busy = [](const TooltipState &tip) {
-        return tip.phase == TooltipPhase::FadeIn ||
-               tip.phase == TooltipPhase::FadeOut ||
-               (tip.phase == TooltipPhase::Shown && tip.autoPop);
+    auto busy = [](const TooltipState *tip) {
+        return tip->phase == TooltipPhase::FadeIn ||
+               tip->phase == TooltipPhase::FadeOut ||
+               (tip->phase == TooltipPhase::Shown && tip->autoPop);
     };
-    if (_tooltipTimer && !_hoverArmed && !busy(_selectionTip) &&
-        !busy(_hoverTip) && _window != nullptr) {
+    std::array<TooltipState *, 3> tips = Tooltips();
+    if (_tooltipTimer && !_armed &&
+        std::none_of(tips.begin(), tips.end(), busy) && _window != nullptr) {
         KillTimer(_window, c_TimerTooltip);
         _tooltipTimer = false;
     }
 }
 
-void WinishPanel::RetargetHoverTooltip(PanelCell cell, int button) {
+void WinishPanel::RetargetHoverTooltip(PanelCell cell, int button,
+                                       D2D1_POINT_2F point) {
     PanelCell tipCell = {};
     int tipButton = -1;
     if (cell.IsValid() && _snapshot.expanded &&
@@ -1346,25 +1384,35 @@ void WinishPanel::RetargetHoverTooltip(PanelCell cell, int button) {
     }
     bool shown = _hoverTip.phase == TooltipPhase::FadeIn ||
                  _hoverTip.phase == TooltipPhase::Shown;
-    bool onShownTarget =
-        shown && tipCell == _hoverTipCell && tipButton == _hoverTipButton;
-    if (shown && !onShownTarget) {
+    bool onShownTarget = shown && tipCell == _hoverTip.cell &&
+                         tipButton == _hoverTip.button;
+    // A cell's tooltip lingers over the cell's own padding, so a pointer on
+    // its way to the next cell still finds one up; it goes when another item
+    // (with a tooltip or not) is entered or the pointer moves anywhere else:
+    // the footer, an empty slot, out of the panel. A button's tooltip goes
+    // as soon as the pointer leaves the button.
+    bool overItem = cell.IsValid() || button >= 0;
+    bool lingers = !overItem && _hoverTip.cell.IsValid() &&
+                   WithinCellPadding(_hoverTip.cell, point);
+    if (shown && !onShownTarget && !lingers) {
         FadeOutTooltip(_hoverTip);
     }
     if (!haveTarget || onShownTarget) {
-        _hoverArmed = false;
+        _armed.reset();
         ReviewTooltipTimer();
         return;
     }
-    _armedCell = tipCell;
-    _armedButton = tipButton;
-    // Every real cursor move restarts the countdown (no reshow shortcut).
-    _armedAt = GetTickCount64();
-    _hoverArmed = true;
-    if (!_tooltipTimer && _window != nullptr) {
-        SetTimer(_window, c_TimerTooltip, 16, nullptr);
-        _tooltipTimer = true;
+    // A move within the armed target does not restart the delay.
+    if (_armed && _armed->cell == tipCell && _armed->button == tipButton) {
+        return;
     }
+    // A fading tooltip still counts as up.
+    float delay = _hoverTip.phase != TooltipPhase::Idle
+                      ? M::c_TooltipReshowDelayMs
+                      : M::c_TooltipHoverDelayMs;
+    _armed = ArmedTarget{tipCell, tipButton,
+                         GetTickCount64() + static_cast<ULONGLONG>(delay)};
+    ArmTooltipTimer();
 }
 
 std::wstring WinishPanel::HoverTooltipText(PanelCell cell,
@@ -1500,20 +1548,6 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         return DefWindowProcW(window, message, wparam, lparam);
     }
     switch (message) {
-    // Every non-interactive part of the panel doubles as a drag handle;
-    // cells and buttons stay client.
-    case WM_NCHITTEST: {
-        POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        ScreenToClient(window, &point);
-        D2D1_POINT_2F local = self->PanelLocal(point);
-        if (local.x >= 0 && local.x <= self->_layout.panelWidth &&
-            local.y >= 0 && local.y <= self->_layout.panelHeight &&
-            !self->CellAt(local).IsValid() &&
-            self->FooterButtonAt(local) < 0) {
-            return HTCAPTION;
-        }
-        return DefWindowProcW(window, message, wparam, lparam);
-    }
     case WM_MOUSEMOVE: {
         if (GetCapture() == window) {
             // Visuals freeze while a press is held; only the click-vs-drag
@@ -1528,8 +1562,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
             }
             return 0;
         }
-        TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, window, 0};
-        TrackMouseEvent(&track);
+        TrackLeave(window);
         self->UpdateHoverState({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
         return 0;
     }
@@ -1547,18 +1580,30 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         return 0;
     }
     case WM_LBUTTONDOWN: {
-        SetCapture(window);
         POINT client = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        D2D1_POINT_2F point = self->PanelLocal(client);
+        PanelCell cell = self->CellAt(point);
+        int button = self->FooterButtonAt(point);
+        // Every non-interactive part of the panel doubles as a drag handle:
+        // a press there enters the system's move loop, the one a caption
+        // press would start. The padding stays client, so hover keeps
+        // hearing plain WM_MOUSEMOVE over it.
+        if (self->InPanel(point) && !cell.IsValid() && button < 0) {
+            POINT screen = client;
+            ClientToScreen(window, &screen);
+            SendMessageW(window, WM_SYSCOMMAND, SC_MOVE | HTCAPTION,
+                         MAKELPARAM(screen.x, screen.y));
+            return 0;
+        }
+        SetCapture(window);
         self->_pressScreen = client;
         ClientToScreen(window, &self->_pressScreen);
         self->_pressMoved = false;
         // A press dismisses the hover tooltip and stops its countdown.
-        self->_hoverArmed = false;
+        self->_armed.reset();
         self->FadeOutTooltip(self->_hoverTip);
-        D2D1_POINT_2F point = self->PanelLocal(client);
-        self->SetMouseVisuals(self->_hoverCell, self->_hoverButton,
-                              self->CellAt(point),
-                              self->FooterButtonAt(point));
+        self->SetMouseVisuals(self->_hoverCell, self->_hoverButton, cell,
+                              button);
         return 0;
     }
     case WM_LBUTTONUP: {
@@ -1628,7 +1673,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     // selection one follows the panel via WM_MOVE.
     case WM_ENTERSIZEMOVE:
         self->HideTooltipNow(self->_hoverTip);
-        self->_hoverArmed = false;
+        self->_armed.reset();
         self->ReviewTooltipTimer();
         return 0;
     case WM_MOVE:

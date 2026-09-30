@@ -3,11 +3,10 @@
 #include <windows.h>
 
 #include <d2d1_1.h>
-#include <d3d11.h>
 #include <dwrite.h>
-#include <dxgi1_2.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -198,6 +197,9 @@ private:
     RECT VisiblePanelRect() const;
     D2D1_RECT_F CellBox(int column, int row) const; // highlight box
     PanelCell CellAt(D2D1_POINT_2F point) const;
+    // Whether a panel-local point is on the visible panel (padding included,
+    // shadow margins not).
+    bool InPanel(D2D1_POINT_2F point) const;
     bool InFooter(float y) const;
     // Which footer button a panel-local point hits, or -1 (order matches
     // Layout::buttonCenterX). A hidden expand button never hits.
@@ -250,52 +252,60 @@ private:
     ULONGLONG _dotScrollStartTick = 0;
     bool _dotScrolling = false;
 
-    // Two tooltip flyouts — the original shows a selection-triggered and
-    // a hover-triggered one at once. A single timer drives the hover
-    // delay, the fade phases and the radical tooltip's auto-pop; the
-    // compositor animates the opacity itself, and `opacity` tracks where
-    // that animation stands so a retarget mid-fade continues from there.
+    // Tooltip flyouts: a hover-triggered one, and two selection-triggered
+    // ones that alternate so a keyboard move crossfades the old selection's
+    // tooltip out while the new one fades in. A single timer drives the
+    // hover delay, the fade phases and the radical tooltip's auto-pop; the
+    // compositor animates the opacity itself.
     enum class TooltipPhase { Idle, FadeIn, Shown, FadeOut };
     struct TooltipState {
         WinishTooltip flyout;
         TooltipPhase phase = TooltipPhase::Idle;
-        float opacity = 0.0f;
         ULONGLONG phaseStart = 0;
         ULONGLONG shownAt = 0; // fade-in start; phaseStart tracks the phase
         bool autoPop = false;
+        PanelCell cell; // what the visible tooltip belongs to
+        int button = -1;
     };
-    WinishTooltip::Devices TooltipDevices();
-    void ShowTooltip(TooltipState &tip, std::wstring text, POINT topLeft,
-                     bool autoPop);
+    std::array<TooltipState *, 3> Tooltips();
+    // Where the compositor's fade of `tip` stands.
+    static float TooltipOpacity(const TooltipState &tip, ULONGLONG now);
+    // Enters a fade phase toward `target` from the current opacity.
+    void StartFade(TooltipState &tip, TooltipPhase phase, float target);
+    void ShowTooltip(TooltipState &tip, PanelCell cell, int button,
+                     std::wstring text, POINT topLeft);
     void FadeOutTooltip(TooltipState &tip);
     void RepositionSelectionTooltip();
     void HideTooltipNow(TooltipState &tip);
-    // Repaints a tooltip's content; a failed present is device loss, so
-    // the tooltip hides rather than freeze on a stale frame (only Show()
-    // rebuilds its swap chain).
-    bool RenderTooltip(TooltipState &tip);
-    // Drops both tooltips instantly and settles the shared timer.
+    // Drops every tooltip instantly and settles the shared timer.
     void DropTooltips();
     // Repaints every visible tooltip with freshly resolved colors.
     void RepaintTooltips();
     void AdvanceTooltip(TooltipState &tip, ULONGLONG now);
     void TooltipTick(ULONGLONG now);
+    void ArmTooltipTimer();
     void ReviewTooltipTimer();
-    void RetargetHoverTooltip(PanelCell cell, int button);
+    // `point` is panel-local.
+    void RetargetHoverTooltip(PanelCell cell, int button, D2D1_POINT_2F point);
+    bool WithinCellPadding(PanelCell cell, D2D1_POINT_2F point) const;
     std::wstring HoverTooltipText(PanelCell cell, int button) const;
     POINT SelectionTooltipTopLeft(int column, int row, float width) const;
     POINT HoverCellTooltipTopLeft(float width) const;
     POINT ButtonTooltipTopLeft(int button, float width) const;
 
-    TooltipState _selectionTip;
-    PanelCell _selectionTipCell; // which cell the visible one belongs to
+    TooltipState _selectionTips[2];
+    int _selectionCurrent = 0;
+    TooltipState &SelectionTip() { return _selectionTips[_selectionCurrent]; }
     TooltipState _hoverTip;
-    PanelCell _hoverTipCell; // target of the visible hover tooltip
-    int _hoverTipButton = -1;
-    PanelCell _armedCell; // pending 800ms hover target
-    int _armedButton = -1;
-    ULONGLONG _armedAt = 0;
-    bool _hoverArmed = false;
+    // A hover target waiting for its tooltip; showAt is the earliest tick
+    // it may appear.
+    struct ArmedTarget {
+        PanelCell cell;
+        int button = -1;
+        ULONGLONG showAt = 0;
+    };
+    std::optional<ArmedTarget> _armed;
+    ULONGLONG _lastMoveAt = 0; // last real pointer move
     PanelCell _poppedCell; // auto-popped target stays quiet until it
     int _poppedButton = -1; // changes
     bool _tooltipTimer = false;

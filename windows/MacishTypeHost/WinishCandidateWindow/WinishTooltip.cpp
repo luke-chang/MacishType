@@ -26,9 +26,10 @@ WinishTooltip::~WinishTooltip() {
     }
 }
 
-float WinishTooltip::VisibleWidth(const Devices &devices,
+float WinishTooltip::VisibleWidth(const D2DDevices &devices,
+                                  IDWriteTextFormat *format,
                                   const std::wstring &text, float scale) {
-    return MeasureTextWidth(devices.dwrite, devices.format, text) +
+    return MeasureTextWidth(devices.dwrite.Get(), format, text) +
            2.0f * M::c_TooltipPaddingX * scale;
 }
 
@@ -75,17 +76,36 @@ void WinishTooltip::EnsureWindow(HWND owner) {
                                  owner, WindowBand(owner));
 }
 
-bool WinishTooltip::EnsureComposition(const Devices &devices, SIZE size) {
+bool WinishTooltip::EnsureComposition(const D2DDevices &devices, SIZE size) {
+    bool fresh = _composition.Root() == nullptr;
     if (!_composition.Create(_window) ||
-        !_composition.EnsureSwapChain(devices.d3d, size)) {
-        ReleaseDeviceResources();
+        !_composition.EnsureSwapChain(devices.d3d.Get(), size)) {
+        _composition.Detach();
         return false;
+    }
+    if (fresh) {
+        ResetOpacity();
     }
     return true;
 }
 
-bool WinishTooltip::Show(const Devices &devices, HWND owner,
-                         std::wstring text, float scale,
+// Fades run from the compositor's current value, so a new tree (which
+// starts opaque) and a hidden one (which a hide mid-fade would leave partway
+// up) are both put at zero.
+void WinishTooltip::ResetOpacity() {
+    winrt::Windows::UI::Composition::ContainerVisual root = _composition.Root();
+    if (root == nullptr) {
+        return;
+    }
+    try {
+        root.StopAnimation(L"Opacity");
+        root.Opacity(0.0f);
+    } catch (winrt::hresult_error const &) {
+    }
+}
+
+bool WinishTooltip::Show(const D2DDevices &devices, IDWriteTextFormat *format,
+                         HWND owner, std::wstring text, float scale,
                          const ThemeColors &theme, POINT topLeft) {
     EnsureWindow(owner);
     if (_window == nullptr || text.empty()) {
@@ -93,13 +113,14 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
     }
     _text = std::move(text);
     _scale = scale;
-    _visibleWidth = VisibleWidth(devices, _text, scale);
+    _visibleWidth = VisibleWidth(devices, format, _text, scale);
     _visibleHeight = M::c_TooltipHeight * scale;
     float margin = M::c_TooltipShadowMargin * scale;
     SIZE windowSize = {
         static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
         static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
-    if (!EnsureComposition(devices, windowSize) || !Render(devices, theme)) {
+    if (!EnsureComposition(devices, windowSize) ||
+        !Render(devices, format, theme)) {
         return false;
     }
     bool topmost =
@@ -111,13 +132,15 @@ bool WinishTooltip::Show(const Devices &devices, HWND owner,
     return true;
 }
 
-bool WinishTooltip::Render(const Devices &devices,
+bool WinishTooltip::Render(const D2DDevices &devices,
+                           IDWriteTextFormat *format,
                            const ThemeColors &theme) {
-    if (_composition.SwapChain() == nullptr || devices.d2d == nullptr) {
+    ID2D1DeviceContext *context = devices.context.Get();
+    if (_composition.SwapChain() == nullptr || context == nullptr) {
         return false;
     }
-    if (!_composition.BeginDraw(devices.d2d)) {
-        ReleaseDeviceResources();
+    if (!_composition.BeginDraw(context)) {
+        _composition.Detach();
         return false;
     }
 
@@ -130,7 +153,7 @@ bool WinishTooltip::Render(const Devices &devices,
                                       margin + _visibleHeight);
 
     DrawRoundedShadow(
-        devices.d2d,
+        context,
         {D2D1::RectF(0, 0, _visibleWidth, _visibleHeight), radius, radius},
         D2D1::SizeF(_visibleWidth, _visibleHeight),
         M::c_TooltipShadowBlurStandardDeviation * scale, theme.tooltipShadow,
@@ -139,8 +162,8 @@ bool WinishTooltip::Render(const Devices &devices,
     // Fill inside the 1px frame so the semi-transparent frame composites
     // over whatever is behind.
     ComPtr<ID2D1SolidColorBrush> brush;
-    devices.d2d->CreateSolidColorBrush(theme.panelFill, &brush);
-    devices.d2d->FillRoundedRectangle(
+    context->CreateSolidColorBrush(theme.panelFill, &brush);
+    context->FillRoundedRectangle(
         {D2D1::RectF(visible.left + border, visible.top + border,
                      visible.right - border, visible.bottom - border),
          radius - border, radius - border},
@@ -148,12 +171,12 @@ bool WinishTooltip::Render(const Devices &devices,
 
     ComPtr<IDWriteTextLayout> textLayout;
     if (SUCCEEDED(devices.dwrite->CreateTextLayout(
-            _text.c_str(), static_cast<UINT32>(_text.size()),
-            devices.format, _visibleWidth, _visibleHeight, &textLayout))) {
+            _text.c_str(), static_cast<UINT32>(_text.size()), format,
+            _visibleWidth, _visibleHeight, &textLayout))) {
         DWRITE_TEXT_METRICS metrics = {};
         textLayout->GetMetrics(&metrics);
         brush->SetColor(theme.textPrimary);
-        devices.d2d->DrawTextLayout(
+        context->DrawTextLayout(
             D2D1::Point2F(visible.left + M::c_TooltipPaddingX * scale,
                           visible.top +
                               (_visibleHeight - metrics.height) / 2.0f),
@@ -161,7 +184,7 @@ bool WinishTooltip::Render(const Devices &devices,
     }
 
     brush->SetColor(theme.flyoutStroke);
-    devices.d2d->DrawRoundedRectangle(
+    context->DrawRoundedRectangle(
         {D2D1::RectF(visible.left + border / 2.0f,
                      visible.top + border / 2.0f,
                      visible.right - border / 2.0f,
@@ -169,8 +192,8 @@ bool WinishTooltip::Render(const Devices &devices,
          radius, radius},
         brush.Get(), border);
 
-    if (FAILED(_composition.EndDraw(devices.d2d))) {
-        ReleaseDeviceResources();
+    if (FAILED(_composition.EndDraw(context))) {
+        _composition.Detach();
         return false;
     }
     return true;
@@ -183,17 +206,14 @@ void WinishTooltip::Fade(float from, float to) {
         return;
     }
     try {
-        if (from == to) {
-            root.Opacity(to);
-            return;
-        }
         WUC::Compositor compositor = root.Compositor();
         WUC::ScalarKeyFrameAnimation animation =
             compositor.CreateScalarKeyFrameAnimation();
-        WUC::LinearEasingFunction linear =
-            compositor.CreateLinearEasingFunction();
-        animation.InsertKeyFrame(0.0f, from, linear);
-        animation.InsertKeyFrame(1.0f, to, linear);
+        // The compositor's own current value starts the run, so a retarget
+        // mid-fade never steps; `from` only sizes the duration.
+        animation.InsertExpressionKeyFrame(0.0f, L"this.StartingValue");
+        animation.InsertKeyFrame(1.0f, to,
+                                 compositor.CreateLinearEasingFunction());
         float ms = std::max(1.0f, std::fabs(to - from) * M::c_TooltipFadeMs);
         animation.Duration(
             std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(
@@ -217,8 +237,7 @@ void WinishTooltip::Hide() {
         ShowWindow(_window, SW_HIDE);
     }
     _composition.Detach();
+    ResetOpacity();
 }
-
-void WinishTooltip::ReleaseDeviceResources() { _composition.Reset(); }
 
 } // namespace MacishType::Windows
