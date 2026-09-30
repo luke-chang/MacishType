@@ -6,7 +6,6 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Effects.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
-#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.h>
 
 #include <cmath>
@@ -190,18 +189,6 @@ private:
 };
 
 } // namespace
-
-bool FlyoutEffectsFast(const WUC::CompositionCapabilities &capabilities) {
-    try {
-        winrt::Windows::UI::ViewManagement::UISettings settings;
-        if (!settings.AdvancedEffectsEnabled()) {
-            return false;
-        }
-        return capabilities == nullptr || capabilities.AreEffectsFast();
-    } catch (winrt::hresult_error const &) {
-        return true;
-    }
-}
 
 WUC::CompositionBrush MakeFlyoutMaterial(const WUC::Compositor &compositor,
                                          const FlyoutTheme &theme) {

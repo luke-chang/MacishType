@@ -29,6 +29,8 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypeCandidateWindow";
 // High custom timer ids: the system reuses low ids on popup windows.
 constexpr UINT_PTR c_TimerTooltip = 0xA3;
 constexpr UINT_PTR c_TimerDotScroll = 0xA4;
+// Posted by the effects watch from the system's change callbacks.
+constexpr UINT c_EffectsMessage = WM_APP + 1;
 
 void TrackLeave(HWND window) {
     TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, window, 0};
@@ -48,6 +50,7 @@ WinishPanel::WinishPanel(EventSink onEvent, HWND ownerWindow)
     : _onEvent(std::move(onEvent)), _ownerWindow(ownerWindow) {}
 
 WinishPanel::~WinishPanel() {
+    _effects.Release();
     if (_window != nullptr) {
         SetWindowLongPtrW(_window, GWLP_USERDATA, 0);
         DestroyWindow(_window);
@@ -91,7 +94,11 @@ bool WinishPanel::EnsureDeviceResources() {
     if (UICompositor() == nullptr) {
         return false;
     }
-    return UIDevices().Create() && _composition.Create(_window);
+    if (!UIDevices().Create() || !_composition.Create(_window)) {
+        return false;
+    }
+    _effects.Watch(_window, c_EffectsMessage);
+    return true;
 }
 
 void WinishPanel::ResetTextFormats() {
@@ -670,7 +677,7 @@ bool WinishPanel::RenderFrame() {
         ReleaseDeviceResources();
         return false;
     }
-    Draw(_layout, ResolveTheme(_snapshot.themeMode));
+    Draw(_layout, ResolveTheme(_snapshot.themeMode), _effects.Live());
     if (FAILED(_composition.EndDraw(Context()))) {
         ReleaseDeviceResources();
         return false;
@@ -996,10 +1003,13 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
     }
 }
 
-void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme) {
+void WinishPanel::Draw(const Layout &layout, const ThemeColors &theme,
+                       bool shadows) {
     float scale = layout.scale;
 
-    DrawShadow(layout, theme);
+    if (shadows) {
+        DrawShadow(layout, theme);
+    }
 
     ComPtr<ID2D1SolidColorBrush> brush;
     Context()->CreateSolidColorBrush(theme.panelFill, &brush);
@@ -1227,8 +1237,8 @@ void WinishPanel::ShowTooltip(TooltipState &tip, PanelCell cell, int button,
         return;
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
-    if (!tip.flyout.Show(_annotationFormat.Get(), _window,
-                         std::move(text), _layout.scale, theme, topLeft)) {
+    if (!tip.flyout.Show(_annotationFormat.Get(), _window, std::move(text),
+                         _layout.scale, theme, _effects.Live(), topLeft)) {
         return;
     }
     tip.cell = cell;
@@ -1283,11 +1293,12 @@ void WinishPanel::RepaintTooltips() {
         return;
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
+    bool shadows = _effects.Live();
     for (TooltipState *tip : Tooltips()) {
         // A failed present is device loss: the tooltip hides rather than
         // freeze on a stale frame (only Show rebuilds its swap chain).
         if (tip->phase != TooltipPhase::Idle &&
-            !tip->flyout.Render(_annotationFormat.Get(), theme)) {
+            !tip->flyout.Render(_annotationFormat.Get(), theme, shadows)) {
             HideTooltipNow(*tip);
         }
     }
@@ -1741,8 +1752,9 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         self->_inDpiRelayout = false;
         return 0;
     }
-    // Theme and accent changes broadcast to top-level windows; re-render
-    // with freshly resolved colors.
+    // Theme, accent and effects changes -- the system's broadcasts to
+    // top-level windows and what the effects watch posts; re-render with
+    // freshly resolved colors.
     case WM_SETTINGCHANGE:
         if (lparam != 0 &&
             wcscmp(reinterpret_cast<const wchar_t *>(lparam),
@@ -1752,6 +1764,9 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         }
         return 0;
     case WM_DWMCOLORIZATIONCOLORCHANGED:
+    case WM_THEMECHANGED:
+    case WM_SYSCOLORCHANGE:
+    case c_EffectsMessage:
         self->RenderFrame();
         self->RepaintTooltips();
         return 0;

@@ -107,7 +107,8 @@ void WinishTooltip::ResetOpacity() {
 
 bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
                          std::wstring text, float scale,
-                         const ThemeColors &theme, POINT topLeft) {
+                         const ThemeColors &theme, bool shadows,
+                         POINT topLeft) {
     EnsureWindow(owner);
     if (_window == nullptr || text.empty()) {
         return false;
@@ -120,7 +121,7 @@ bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
     SIZE windowSize = {
         static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
         static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
-    if (!EnsureComposition(windowSize) || !Render(format, theme)) {
+    if (!EnsureComposition(windowSize) || !Render(format, theme, shadows)) {
         return false;
     }
     bool topmost =
@@ -133,7 +134,7 @@ bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
 }
 
 bool WinishTooltip::Render(IDWriteTextFormat *format,
-                           const ThemeColors &theme) {
+                           const ThemeColors &theme, bool shadows) {
     ID2D1DeviceContext *context = UIDevices().context.Get();
     if (_composition.SwapChain() == nullptr || context == nullptr) {
         return false;
@@ -152,12 +153,17 @@ bool WinishTooltip::Render(IDWriteTextFormat *format,
                                       margin + _visibleWidth,
                                       margin + _visibleHeight);
 
-    DrawRoundedShadow(
-        context,
-        {D2D1::RectF(0, 0, _visibleWidth, _visibleHeight), radius, radius},
-        D2D1::SizeF(_visibleWidth, _visibleHeight),
-        M::c_TooltipShadowBlurStandardDeviation * scale, theme.tooltipShadow,
-        D2D1::Point2F(margin, margin + M::c_TooltipShadowOffsetY * scale));
+    if (shadows) {
+        DrawRoundedShadow(
+            context,
+            {D2D1::RectF(0, 0, _visibleWidth, _visibleHeight), radius,
+             radius},
+            D2D1::SizeF(_visibleWidth, _visibleHeight),
+            M::c_TooltipShadowBlurStandardDeviation * scale,
+            theme.tooltipShadow,
+            D2D1::Point2F(margin,
+                          margin + M::c_TooltipShadowOffsetY * scale));
+    }
 
     // Fill inside the 1px frame so the semi-transparent frame composites
     // over whatever is behind.

@@ -29,4 +29,6 @@ struct ThemeColors {
 // Reads the theme and accent registry values on each call.
 ThemeColors ResolveTheme(ThemeMode mode);
 
+bool HighContrastOn();
+
 } // namespace MacishType::Windows

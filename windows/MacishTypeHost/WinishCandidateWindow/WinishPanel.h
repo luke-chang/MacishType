@@ -16,6 +16,7 @@
 #include "../../Common/PipeProtocol.h"
 
 #include "../D2DDevices.h"
+#include "../UIEffects.h"
 #include "../WindowComposition.h"
 #include "WinishTheme.h"
 #include "WinishTooltip.h"
@@ -173,7 +174,7 @@ private:
     void ApplyRegion();
     // Renders and presents the current snapshot.
     bool RenderFrame();
-    void Draw(const Layout &layout, const ThemeColors &theme);
+    void Draw(const Layout &layout, const ThemeColors &theme, bool shadows);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
     void DrawMessage(const Layout &layout, const ThemeColors &theme,
                      ID2D1SolidColorBrush *brush);
@@ -313,6 +314,7 @@ private:
     ID2D1DeviceContext *Context() const { return UIDevices().context.Get(); }
     IDWriteFactory *DWrite() const { return UIDevices().dwrite.Get(); }
     WindowComposition _composition;
+    EffectsWatch _effects;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _indexFormat;

@@ -8,6 +8,7 @@
   <ItemGroup>
     <ClCompile Include="$(MSBuildThisFileDirectory)CandidateWindow.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)EventLoop.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)UIEffects.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)UIThread.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishCandidateWindow.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishPanel.cpp" />
@@ -26,6 +27,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)MonitorDpi.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ThemeMode.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UICompositor.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)UIEffects.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UIThread.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WindowComposition.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishBand.h" />

@@ -9,11 +9,11 @@
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Composition.h>
-#include <winrt/Windows.UI.ViewManagement.h>
 
 #include "../D2DDevices.h"
 #include "../ThemeMode.h"
 #include "../UICompositor.h"
+#include "../UIEffects.h"
 #include "../WindowComposition.h"
 #include "FlyoutTheme.h"
 
@@ -109,16 +109,14 @@ private:
                                        WPARAM wparam, LPARAM lparam);
     bool Create();
     bool NeedsNewWindow() const;
-    bool EffectsAvailable() const;
     void ReleaseWindow();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
-    void Subscribe();
-    void Unsubscribe();
     void DrawShadow(const D2D1_ROUNDED_RECT &panel);
     void DrawBorder(const D2D1_ROUNDED_RECT &panel);
 
-    // Posted from the system's change callbacks, which run off the UI thread.
+    // Posted by the effects watch from the system's change callbacks, which
+    // run off the UI thread.
     static constexpr UINT c_ThemeMessage = WM_APP + 1;
 
     HWND _window = nullptr;
@@ -132,12 +130,7 @@ private:
     bool _creationFailed = false;
 
     Composition _composition;
-    winrt::Windows::UI::ViewManagement::UISettings _settings{nullptr};
-    winrt::event_token _colorsToken{};
-    winrt::event_token _effectsToken{};
-    winrt::Windows::UI::Composition::CompositionCapabilities _capabilities{
-        nullptr};
-    winrt::event_token _capabilitiesToken{};
+    EffectsWatch _effects;
 };
 
 } // namespace MacishType::Windows

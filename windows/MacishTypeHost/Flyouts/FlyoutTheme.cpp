@@ -13,7 +13,6 @@ constexpr FlyoutTheme c_LightTheme = {
     .footer = 0xEEEEEE,
     .border = {0x757575, 0.40f},
     .borderWidth = 1.0f,
-    .shadow = true,
     .subtleSecondary = {0x000000, 9.0f / 255.0f},
     .subtleTertiary = {0x000000, 6.0f / 255.0f},
     .divider = {0x000000, 0.059f},
@@ -49,7 +48,6 @@ constexpr FlyoutTheme c_DarkTheme = {
     .footer = 0x1C1C1C,
     .border = {0x757575, 0.40f},
     .borderWidth = 1.0f,
-    .shadow = true,
     .subtleSecondary = {0xFFFFFF, 15.0f / 255.0f},
     .subtleTertiary = {0xFFFFFF, 10.0f / 255.0f},
     .divider = {0x000000, 0.09f},
@@ -104,7 +102,6 @@ FlyoutTheme BuildHighContrastTheme() {
     theme.footer = window;
     theme.border = {text, 1.0f};
     theme.borderWidth = 2.0f;
-    theme.shadow = false;
     theme.subtleSecondary = {highlight, 1.0f};
     theme.subtleTertiary = {highlight, 1.0f};
     theme.divider = {text, 1.0f};
@@ -126,15 +123,6 @@ FlyoutTheme BuildHighContrastTheme() {
 }
 
 } // namespace
-
-bool HighContrastOn() {
-    HIGHCONTRASTW contrast = {sizeof(contrast)};
-    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast),
-                               &contrast, 0)) {
-        return false;
-    }
-    return (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
-}
 
 ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode) {
     ResolvedFlyoutTheme resolved = {};

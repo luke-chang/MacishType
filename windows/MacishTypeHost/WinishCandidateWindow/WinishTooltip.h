@@ -25,11 +25,13 @@ public:
                               const std::wstring &text, float scale);
 
     // Positions and presents `text` with the flyout's visible top-left at
-    // `topLeft` (physical screen pixels).
+    // `topLeft` (physical screen pixels); `shadows` follows the effects.
     bool Show(IDWriteTextFormat *format, HWND owner, std::wstring text,
-              float scale, const ThemeColors &theme, POINT topLeft);
+              float scale, const ThemeColors &theme, bool shadows,
+              POINT topLeft);
     // Re-presents the current text. False is a lost device.
-    bool Render(IDWriteTextFormat *format, const ThemeColors &theme);
+    bool Render(IDWriteTextFormat *format, const ThemeColors &theme,
+                bool shadows);
     // Runs the whole flyout's opacity to `to` on the compositor from wherever
     // it stands, linearly, over the share of the fade time the span from
     // `from` covers.

@@ -29,10 +29,9 @@ struct FlyoutTheme {
     UINT32 panel;
     UINT32 footer;
     // Every theme outlines the panel; high contrast makes it opaque and twice
-    // as wide, and drops the shadow in exchange.
+    // as wide.
     Wash border;
     float borderWidth;
-    bool shadow;
     Wash subtleSecondary;
     Wash subtleTertiary;
     // A wash over the footer, not over the panel: the reading that holds in
@@ -81,8 +80,6 @@ struct ResolvedFlyoutTheme {
     FlyoutTheme colors;
     D2D1_COLOR_F accent; // the selection bar
 };
-
-bool HighContrastOn();
 
 // Reads the system state on every call. High contrast wins; otherwise the
 // mode resolves light or dark the way the candidate window does, so the two

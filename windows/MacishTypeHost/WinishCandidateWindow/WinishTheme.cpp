@@ -80,4 +80,13 @@ ThemeColors ResolveTheme(ThemeMode mode) {
     return colors;
 }
 
+bool HighContrastOn() {
+    HIGHCONTRASTW contrast = {sizeof(contrast)};
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast),
+                               &contrast, 0)) {
+        return false;
+    }
+    return (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
 } // namespace MacishType::Windows

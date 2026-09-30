@@ -1,7 +1,6 @@
 #include "FlyoutWindow.h"
 
 #include <dwmapi.h>
-#include <windows.ui.composition.interop.h>
 
 #include "../../Common/Log.h"
 #include "../D2DHelpers.h"
@@ -85,8 +84,8 @@ bool FlyoutWindow::Create() {
                       reinterpret_cast<LONG_PTR>(this));
     _dpi = GetDpiForWindow(_window);
     _scale = static_cast<float>(_dpi) / 96.0f;
-    Subscribe();
-    _bornWithEffects = EffectsAvailable();
+    _effects.Watch(_window, c_ThemeMessage);
+    _bornWithEffects = _effects.Live();
     return true;
 }
 
@@ -94,15 +93,11 @@ bool FlyoutWindow::Create() {
 // composes it and never revisits that, so one composed while effects were
 // unavailable keeps a dead material, and only a new window brings it back.
 bool FlyoutWindow::NeedsNewWindow() const {
-    return !_bornWithEffects && EffectsAvailable();
-}
-
-bool FlyoutWindow::EffectsAvailable() const {
-    return !HighContrastOn() && FlyoutEffectsFast(_capabilities);
+    return !_bornWithEffects && _effects.Live();
 }
 
 void FlyoutWindow::ReleaseWindow() {
-    Unsubscribe();
+    _effects.Release();
     _composition = {};
     if (_window != nullptr) {
         HWND window = _window;
@@ -138,56 +133,10 @@ bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
     return true;
 }
 
-void FlyoutWindow::Subscribe() {
-    namespace ViewManagement = winrt::Windows::UI::ViewManagement;
-    HWND window = _window;
-    // The callbacks arrive on other threads, so they only post to the window
-    // and let the UI thread do the work.
-    auto notify = [window](auto &&, auto &&) {
-        PostMessageW(window, c_ThemeMessage, 0, 0);
-    };
-    try {
-        _settings = ViewManagement::UISettings();
-        _colorsToken = _settings.ColorValuesChanged(notify);
-        _effectsToken = _settings.AdvancedEffectsEnabledChanged(notify);
-    } catch (winrt::hresult_error const &) {
-    }
-    try {
-        namespace AbiComposition = ABI::Windows::UI::Composition;
-        auto factory =
-            winrt::get_activation_factory<WUC::CompositionCapabilities>();
-        auto interop =
-            factory.as<AbiComposition::Desktop::
-                           ICompositionCapabilitiesInteropFactory>();
-        winrt::com_ptr<AbiComposition::ICompositionCapabilities> abi;
-        if (SUCCEEDED(interop->GetForWindow(_window, abi.put()))) {
-            _capabilities = abi.as<WUC::CompositionCapabilities>();
-            _capabilitiesToken = _capabilities.Changed(notify);
-        }
-    } catch (winrt::hresult_error const &) {
-    }
-}
-
-void FlyoutWindow::Unsubscribe() {
-    try {
-        if (_settings != nullptr) {
-            _settings.ColorValuesChanged(_colorsToken);
-            _settings.AdvancedEffectsEnabledChanged(_effectsToken);
-            _settings = nullptr;
-        }
-        if (_capabilities != nullptr) {
-            _capabilities.Changed(_capabilitiesToken);
-            _capabilities = nullptr;
-        }
-    } catch (winrt::hresult_error const &) {
-    }
-}
-
 void FlyoutWindow::RefreshMaterial(ThemeMode mode) {
     _themeMode = mode;
     _theme = ResolveFlyoutTheme(mode);
-    _acrylic = _window != nullptr && !_theme.colors.highContrast &&
-               FlyoutEffectsFast(_capabilities);
+    _acrylic = _window != nullptr && _effects.Live();
     if (_composition.backdrop == nullptr) {
         return;
     }
@@ -283,7 +232,8 @@ bool FlyoutWindow::Render() {
     D2D1_RECT_F rect = PanelRect();
     float radius = FlyoutMetrics::c_CornerRadius * _scale;
     D2D1_ROUNDED_RECT panel = {rect, radius, radius};
-    if (_theme.colors.shadow) {
+    // The shadow goes with the material, as the stock's does.
+    if (_acrylic) {
         DrawShadow(panel);
     }
     DrawFill(panel);
