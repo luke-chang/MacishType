@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "../D2DDevices.h"
 #include "../D2DHelpers.h"
 #include "../DWriteHelpers.h"
 #include "WinishBand.h"
@@ -26,10 +27,9 @@ WinishTooltip::~WinishTooltip() {
     }
 }
 
-float WinishTooltip::VisibleWidth(const D2DDevices &devices,
-                                  IDWriteTextFormat *format,
+float WinishTooltip::VisibleWidth(IDWriteTextFormat *format,
                                   const std::wstring &text, float scale) {
-    return MeasureTextWidth(devices.dwrite.Get(), format, text) +
+    return MeasureTextWidth(UIDevices().dwrite.Get(), format, text) +
            2.0f * M::c_TooltipPaddingX * scale;
 }
 
@@ -76,11 +76,12 @@ void WinishTooltip::EnsureWindow(HWND owner) {
                                  owner, WindowBand(owner));
 }
 
-bool WinishTooltip::EnsureComposition(const D2DDevices &devices, SIZE size) {
+bool WinishTooltip::EnsureComposition(SIZE size) {
     bool fresh = _composition.Root() == nullptr;
     if (!_composition.Create(_window) ||
-        !_composition.EnsureSwapChain(devices.d3d.Get(), size)) {
+        !_composition.EnsureSwapChain(UIDevices().d3d.Get(), size)) {
         _composition.Detach();
+        UIDevices().ReleaseIfLost();
         return false;
     }
     if (fresh) {
@@ -104,8 +105,8 @@ void WinishTooltip::ResetOpacity() {
     }
 }
 
-bool WinishTooltip::Show(const D2DDevices &devices, IDWriteTextFormat *format,
-                         HWND owner, std::wstring text, float scale,
+bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
+                         std::wstring text, float scale,
                          const ThemeColors &theme, POINT topLeft) {
     EnsureWindow(owner);
     if (_window == nullptr || text.empty()) {
@@ -113,14 +114,13 @@ bool WinishTooltip::Show(const D2DDevices &devices, IDWriteTextFormat *format,
     }
     _text = std::move(text);
     _scale = scale;
-    _visibleWidth = VisibleWidth(devices, format, _text, scale);
+    _visibleWidth = VisibleWidth(format, _text, scale);
     _visibleHeight = M::c_TooltipHeight * scale;
     float margin = M::c_TooltipShadowMargin * scale;
     SIZE windowSize = {
         static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
         static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
-    if (!EnsureComposition(devices, windowSize) ||
-        !Render(devices, format, theme)) {
+    if (!EnsureComposition(windowSize) || !Render(format, theme)) {
         return false;
     }
     bool topmost =
@@ -132,15 +132,15 @@ bool WinishTooltip::Show(const D2DDevices &devices, IDWriteTextFormat *format,
     return true;
 }
 
-bool WinishTooltip::Render(const D2DDevices &devices,
-                           IDWriteTextFormat *format,
+bool WinishTooltip::Render(IDWriteTextFormat *format,
                            const ThemeColors &theme) {
-    ID2D1DeviceContext *context = devices.context.Get();
+    ID2D1DeviceContext *context = UIDevices().context.Get();
     if (_composition.SwapChain() == nullptr || context == nullptr) {
         return false;
     }
     if (!_composition.BeginDraw(context)) {
         _composition.Detach();
+        UIDevices().ReleaseIfLost();
         return false;
     }
 
@@ -170,7 +170,7 @@ bool WinishTooltip::Render(const D2DDevices &devices,
         brush.Get());
 
     ComPtr<IDWriteTextLayout> textLayout;
-    if (SUCCEEDED(devices.dwrite->CreateTextLayout(
+    if (SUCCEEDED(UIDevices().dwrite->CreateTextLayout(
             _text.c_str(), static_cast<UINT32>(_text.size()), format,
             _visibleWidth, _visibleHeight, &textLayout))) {
         DWRITE_TEXT_METRICS metrics = {};
@@ -194,6 +194,7 @@ bool WinishTooltip::Render(const D2DDevices &devices,
 
     if (FAILED(_composition.EndDraw(context))) {
         _composition.Detach();
+        UIDevices().ReleaseIfLost();
         return false;
     }
     return true;

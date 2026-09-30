@@ -73,7 +73,7 @@ bool FlyoutWindow::Create() {
     DwmSetWindowAttribute(window, DWMWA_USE_HOSTBACKDROPBRUSH,
                           &useHostBackdrop, sizeof(useHostBackdrop));
     Composition composition;
-    if (!_devices.Create() || !CreateComposition(window, composition)) {
+    if (!UIDevices().Create() || !CreateComposition(window, composition)) {
         MACISHTYPE_ERROR() << "flyout composition stack unavailable";
         DestroyWindow(window);
         return false;
@@ -114,7 +114,7 @@ void FlyoutWindow::ReleaseWindow() {
 
 void FlyoutWindow::ReleaseDevices() {
     _composition.window.Detach();
-    _devices.ReleaseDevice();
+    UIDevices().ReleaseIfLost();
 }
 
 bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
@@ -221,16 +221,16 @@ void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
         auto gray = static_cast<UINT32>(tintLevel * 255.0f + 0.5f);
         color = D2D1::ColorF((gray << 16) | (gray << 8) | gray, tintOpacity);
     }
-    if (FAILED(_devices.context->CreateSolidColorBrush(color, &brush))) {
+    if (FAILED(Context()->CreateSolidColorBrush(color, &brush))) {
         return;
     }
-    _devices.context->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
-    _devices.context->FillRoundedRectangle(panel, brush.Get());
-    _devices.context->PopAxisAlignedClip();
+    Context()->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+    Context()->FillRoundedRectangle(panel, brush.Get());
+    Context()->PopAxisAlignedClip();
 }
 
 void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
-    DrawRoundedShadow(_devices.context.Get(), panel,
+    DrawRoundedShadow(Context(), panel,
                       D2D1::SizeF(static_cast<float>(_windowSize.cx),
                                   static_cast<float>(_windowSize.cy)),
                       FlyoutMetrics::c_ShadowBlur * _scale,
@@ -239,11 +239,11 @@ void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
     // The panel body is translucent, so a shadow left underneath it shows
     // through as a veil over the material. Erase the silhouette.
     ComPtr<ID2D1SolidColorBrush> eraser;
-    if (SUCCEEDED(_devices.context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f),
+    if (SUCCEEDED(Context()->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f),
                                                           &eraser))) {
-        _devices.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-        _devices.context->FillRoundedRectangle(panel, eraser.Get());
-        _devices.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        Context()->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        Context()->FillRoundedRectangle(panel, eraser.Get());
+        Context()->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
     }
 }
 
@@ -255,7 +255,7 @@ void FlyoutWindow::DrawBorder(const D2D1_ROUNDED_RECT &panel) {
         return;
     }
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(_devices.context->CreateSolidColorBrush(WashColor(theme.border),
+    if (FAILED(Context()->CreateSolidColorBrush(WashColor(theme.border),
                                                        &brush))) {
         return;
     }
@@ -264,18 +264,18 @@ void FlyoutWindow::DrawBorder(const D2D1_ROUNDED_RECT &panel) {
         D2D1::RectF(panel.rect.left - inflate, panel.rect.top - inflate,
                     panel.rect.right + inflate, panel.rect.bottom + inflate),
         panel.radiusX + inflate, panel.radiusY + inflate};
-    _devices.context->DrawRoundedRectangle(outline, brush.Get(),
+    Context()->DrawRoundedRectangle(outline, brush.Get(),
                                            theme.borderWidth * _scale);
 }
 
 bool FlyoutWindow::Render() {
     if (_window == nullptr || _windowSize.cx <= 0 || _windowSize.cy <= 0 ||
-        !_devices.Create()) {
+        !UIDevices().Create()) {
         return false;
     }
-    if (!_composition.window.EnsureSwapChain(_devices.d3d.Get(),
+    if (!_composition.window.EnsureSwapChain(UIDevices().d3d.Get(),
                                              _windowSize) ||
-        !_composition.window.BeginDraw(_devices.context.Get())) {
+        !_composition.window.BeginDraw(Context())) {
         ReleaseDevices();
         return false;
     }
@@ -290,7 +290,7 @@ bool FlyoutWindow::Render() {
     DrawBorder(panel);
     DrawContent();
 
-    if (FAILED(_composition.window.EndDraw(_devices.context.Get()))) {
+    if (FAILED(_composition.window.EndDraw(Context()))) {
         ReleaseDevices();
         return false;
     }

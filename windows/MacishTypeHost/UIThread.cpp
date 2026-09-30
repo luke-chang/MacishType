@@ -6,6 +6,7 @@
 #include <winrt/base.h>
 
 #include "../Common/Log.h"
+#include "D2DDevices.h"
 #include "UICompositor.h"
 
 #pragma comment(lib, "coremessaging")
@@ -25,8 +26,17 @@ struct CompositorSlot {
 };
 
 thread_local CompositorSlot *t_compositor = nullptr;
+thread_local D2DDevices *t_devices = nullptr;
 
 } // namespace
+
+D2DDevices &UIDevices() {
+    if (t_devices != nullptr) {
+        return *t_devices;
+    }
+    thread_local D2DDevices own;
+    return own;
+}
 
 winrt::Windows::UI::Composition::Compositor UICompositor() {
     if (t_compositor == nullptr) {
@@ -110,6 +120,8 @@ void UIThread::Run(HANDLE ready) {
     }
     CompositorSlot compositor;
     t_compositor = &compositor;
+    D2DDevices devices;
+    t_devices = &devices;
     WNDCLASSW windowClass = {};
     windowClass.lpfnWndProc = &UIThread::WindowProc;
     windowClass.hInstance = GetModuleHandleW(nullptr);
@@ -132,6 +144,8 @@ void UIThread::Run(HANDLE ready) {
     }
     DestroyWindow(_window);
     _window = nullptr;
+    t_devices = nullptr;
+    devices = {};
     t_compositor = nullptr;
     compositor.compositor = nullptr;
     dispatcherQueue = nullptr;

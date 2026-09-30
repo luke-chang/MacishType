@@ -219,7 +219,7 @@ private:
     Snapshot _snapshot;
     Layout _layout;
     // The work area _layout was computed against; the DPI half of that
-    // question is _formatDpi, which device loss also clears.
+    // question is _formatDpi.
     RECT _layoutWorkArea = {};
 
     // Mouse visuals live on the UI thread only and never reach the loop.
@@ -310,7 +310,8 @@ private:
     int _poppedButton = -1; // changes
     bool _tooltipTimer = false;
 
-    D2DDevices _devices;
+    ID2D1DeviceContext *Context() const { return UIDevices().context.Get(); }
+    IDWriteFactory *DWrite() const { return UIDevices().dwrite.Get(); }
     WindowComposition _composition;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;

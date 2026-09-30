@@ -53,8 +53,8 @@ protected:
     const FlyoutTheme &Theme() const { return _theme.colors; }
     const D2D1_COLOR_F &Accent() const { return _theme.accent; }
     bool Acrylic() const { return _acrylic; }
-    ID2D1DeviceContext *Context() const { return _devices.context.Get(); }
-    IDWriteFactory *DWrite() const { return _devices.dwrite.Get(); }
+    ID2D1DeviceContext *Context() const { return UIDevices().context.Get(); }
+    IDWriteFactory *DWrite() const { return UIDevices().dwrite.Get(); }
     SIZE WindowSize() const { return _windowSize; }
 
     // Re-reads the theme and swaps the material in or out. Called before
@@ -65,8 +65,9 @@ protected:
     // whatever baked the old scale is rebuilt.
     void SetDpi(UINT dpi);
     void SetWindowSize(SIZE size) { _windowSize = size; }
-    // Paints the whole frame and presents it. A failure drops the device,
-    // and the next call makes it again under the same composition tree.
+    // Paints the whole frame and presents it. A failure drops the swap chain,
+    // and the thread's device when that is what went; the next call makes
+    // them again under the same composition tree.
     bool Render();
     // The panel's fill inside `clip`: the tint over the material, or the flat
     // token when there is none.
@@ -130,7 +131,6 @@ private:
     bool _bornWithEffects = false;
     bool _creationFailed = false;
 
-    D2DDevices _devices;
     Composition _composition;
     winrt::Windows::UI::ViewManagement::UISettings _settings{nullptr};
     winrt::event_token _colorsToken{};

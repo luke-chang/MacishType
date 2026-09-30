@@ -67,9 +67,15 @@ public:
     }
 
     // The composition surface binds the buffer set it was made from, so it is
-    // bound again after a resize as well as on creation. Not for use inside a
-    // BeginDraw/EndDraw pass: a resize needs every buffer released.
+    // bound again after a resize as well as on creation. A swap chain also
+    // belongs to the device it was made on: when the thread's device has been
+    // lost and made again since, `d3d` is a different one and the chain is
+    // made again too. Not for use inside a BeginDraw/EndDraw pass: a resize
+    // needs every buffer released.
     bool EnsureSwapChain(ID3D11Device *d3d, SIZE size) {
+        if (_swapChain != nullptr && _device.Get() != d3d) {
+            Detach();
+        }
         if (_swapChain != nullptr && size.cx == _size.cx &&
             size.cy == _size.cy) {
             return true;
@@ -102,6 +108,7 @@ public:
         if (FAILED(hr) || !BindSurface()) {
             return false;
         }
+        _device = d3d;
         _size = size;
         return true;
     }
@@ -109,7 +116,8 @@ public:
     IDXGISwapChain1 *SwapChain() const { return _swapChain.Get(); }
 
     // Aims `context` at the back buffer, cleared to transparent. False is a
-    // lost device.
+    // back buffer the context cannot draw into: a lost device, or a chain
+    // from a different one.
     bool BeginDraw(ID2D1DeviceContext *context) {
         Microsoft::WRL::ComPtr<IDXGISurface> surface;
         D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
@@ -123,6 +131,10 @@ public:
             return false;
         }
         context->SetTarget(target.Get());
+        // The context is the thread's: the pass starts from the defaults
+        // whatever the previous surface's pass left.
+        context->SetTransform(D2D1::IdentityMatrix());
+        context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
         context->BeginDraw();
         context->Clear(D2D1::ColorF(0, 0.0f));
         return true;
@@ -152,6 +164,7 @@ public:
         } catch (winrt::hresult_error const &) {
         }
         _swapChain.Reset();
+        _device.Reset();
         _size = {};
     }
 
@@ -176,6 +189,7 @@ private:
     }
 
     Microsoft::WRL::ComPtr<IDXGISwapChain1> _swapChain;
+    Microsoft::WRL::ComPtr<ID3D11Device> _device; // the swap chain's
     SIZE _size = {};
     winrt::Windows::UI::Composition::Desktop::DesktopWindowTarget _target{
         nullptr};

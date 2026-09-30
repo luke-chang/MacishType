@@ -11,9 +11,10 @@
 
 namespace MacishType::Windows {
 
-// The Direct2D stack a surface draws with. ReleaseDevice drops the device
-// and context after a loss; the factories stay, and Create makes the device
-// again.
+// The Direct2D stack the surfaces of one thread draw with. ReleaseDevice
+// drops the device and context after a loss; the factories stay, and Create
+// makes the device again. The context is shared, so a drawing pass leaves
+// no state behind (blend, clip, transform) for the next surface to inherit.
 struct D2DDevices {
     Microsoft::WRL::ComPtr<ID3D11Device> d3d;
     Microsoft::WRL::ComPtr<ID2D1Factory1> factory;
@@ -73,6 +74,22 @@ struct D2DDevices {
         device.Reset();
         d3d.Reset();
     }
+
+    // A failed frame is a device loss only when the device says so; any
+    // other failure stays with the surface that had it, and the device goes
+    // on serving the others.
+    bool Lost() const {
+        return d3d != nullptr && FAILED(d3d->GetDeviceRemovedReason());
+    }
+    void ReleaseIfLost() {
+        if (Lost()) {
+            ReleaseDevice();
+        }
+    }
 };
+
+// The UI thread's devices, shared by every surface on the thread; any other
+// thread gets a set of its own that nothing shares.
+D2DDevices &UIDevices();
 
 } // namespace MacishType::Windows
