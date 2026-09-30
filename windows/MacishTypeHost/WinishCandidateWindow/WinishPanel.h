@@ -273,6 +273,12 @@ private:
     static float TooltipOpacity(const TooltipState &tip, ULONGLONG now);
     // Enters a fade phase toward `target` from the current opacity.
     void StartFade(TooltipState &tip, TooltipPhase phase, float target);
+    // A footer button's tooltip is taller, with larger text, than a cell's.
+    struct TooltipStyle {
+        IDWriteTextFormat *format;
+        float height; // logical
+    };
+    TooltipStyle TooltipStyleFor(int button) const;
     void ShowTooltip(TooltipState &tip, PanelCell cell, int button,
                      std::wstring text, POINT topLeft);
     void FadeOutTooltip(TooltipState &tip);
@@ -291,8 +297,7 @@ private:
     bool WithinCellPadding(PanelCell cell, D2D1_POINT_2F point) const;
     std::wstring HoverTooltipText(PanelCell cell, int button) const;
     POINT SelectionTooltipTopLeft(int column, int row, float width) const;
-    POINT HoverCellTooltipTopLeft(float width) const;
-    POINT ButtonTooltipTopLeft(int button, float width) const;
+    POINT HoverTooltipTopLeft(float width, float height) const;
 
     TooltipState _selectionTips[2];
     int _selectionCurrent = 0;
@@ -319,6 +324,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _indexFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _annotationFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> _buttonTooltipFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _iconArrowFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _iconExpandFormat;
     int _formatFontSize = 0;

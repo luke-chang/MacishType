@@ -105,6 +105,7 @@ void WinishPanel::ResetTextFormats() {
     _candidateFormat.Reset();
     _indexFormat.Reset();
     _annotationFormat.Reset();
+    _buttonTooltipFormat.Reset();
     _iconArrowFormat.Reset();
     _iconExpandFormat.Reset();
     _formatFontSize = 0;
@@ -139,6 +140,8 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
               _candidateFormat) ||
         !make(L"Segoe UI", tier.indexFontSize, _indexFormat) ||
         !make(L"Segoe UI", M::c_AnnotationFontSize, _annotationFormat) ||
+        !make(L"Segoe UI", M::c_ButtonTooltipFontSize,
+              _buttonTooltipFormat) ||
         !make(L"Segoe Fluent Icons", M::c_IconArrowSize,
               _iconArrowFormat) ||
         !make(L"Segoe Fluent Icons", M::c_IconExpandSize,
@@ -1231,14 +1234,22 @@ void WinishPanel::StartFade(TooltipState &tip, TooltipPhase phase,
     ArmTooltipTimer();
 }
 
+WinishPanel::TooltipStyle WinishPanel::TooltipStyleFor(int button) const {
+    if (button >= 0) {
+        return {_buttonTooltipFormat.Get(), M::c_ButtonTooltipHeight};
+    }
+    return {_annotationFormat.Get(), M::c_CellTooltipHeight};
+}
+
 void WinishPanel::ShowTooltip(TooltipState &tip, PanelCell cell, int button,
                               std::wstring text, POINT topLeft) {
     if (text.empty() || Context() == nullptr) {
         return;
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
-    if (!tip.flyout.Show(_annotationFormat.Get(), _window, std::move(text),
-                         _layout.scale, theme, _effects.Live(), topLeft)) {
+    TooltipStyle style = TooltipStyleFor(button);
+    if (!tip.flyout.Show(style.format, _window, std::move(text), _layout.scale,
+                         style.height, theme, _effects.Live(), topLeft)) {
         return;
     }
     tip.cell = cell;
@@ -1298,7 +1309,7 @@ void WinishPanel::RepaintTooltips() {
         // A failed present is device loss: the tooltip hides rather than
         // freeze on a stale frame (only Show rebuilds its swap chain).
         if (tip->phase != TooltipPhase::Idle &&
-            !tip->flyout.Render(_annotationFormat.Get(), theme, shadows)) {
+            !tip->flyout.Render(theme, shadows)) {
             HideTooltipNow(*tip);
         }
     }
@@ -1336,11 +1347,11 @@ void WinishPanel::TooltipTick(ULONGLONG now) {
                       (armed.button >= 0 && armed.button == _poppedButton);
         if (!popped) {
             std::wstring text = HoverTooltipText(armed.cell, armed.button);
-            float width = WinishTooltip::VisibleWidth(
-                _annotationFormat.Get(), text, _layout.scale);
-            POINT topLeft = armed.cell.IsValid()
-                                ? HoverCellTooltipTopLeft(width)
-                                : ButtonTooltipTopLeft(armed.button, width);
+            TooltipStyle style = TooltipStyleFor(armed.button);
+            float width =
+                WinishTooltip::VisibleWidth(style.format, text, _layout.scale);
+            POINT topLeft =
+                HoverTooltipTopLeft(width, style.height * _layout.scale);
             ShowTooltip(_hoverTip, armed.cell, armed.button, std::move(text),
                         topLeft);
         }
@@ -1453,7 +1464,7 @@ POINT WinishPanel::SelectionTooltipTopLeft(int column, int row,
               (_layout.columnWidth[column] - width) / 2.0f;
     float cellTop = panelY + _layout.listTop +
                     static_cast<float>(row) * _layout.rowHeight;
-    float height = M::c_TooltipHeight * scale;
+    float height = M::c_CellTooltipHeight * scale;
     HMONITOR monitor = MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -1467,15 +1478,14 @@ POINT WinishPanel::SelectionTooltipTopLeft(int column, int row,
     return {static_cast<LONG>(x + 0.5f), static_cast<LONG>(y + 0.5f)};
 }
 
-// The hover tooltip follows the pointer, tooltip-style: it opens below the
-// cursor position captured at fire time (the countdown guarantees the
-// cursor is at rest on the target).
-POINT WinishPanel::HoverCellTooltipTopLeft(float width) const {
+// Hover tooltips, over a cell or a footer button alike, follow the pointer
+// tooltip-style: the flyout's left edge sits at the cursor position captured
+// at fire time (the countdown guarantees the cursor is at rest on the
+// target) and its top a fixed gap below it.
+POINT WinishPanel::HoverTooltipTopLeft(float width, float height) const {
     POINT cursor = {};
     GetCursorPos(&cursor);
-    float scale = _layout.scale;
-    float height = M::c_TooltipHeight * scale;
-    float gap = M::c_TooltipCursorGapY * scale;
+    float gap = M::c_TooltipCursorGapY * _layout.scale;
     HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
@@ -1483,30 +1493,6 @@ POINT WinishPanel::HoverCellTooltipTopLeft(float width) const {
     float y = static_cast<float>(cursor.y) + gap;
     if (y + height > static_cast<float>(info.rcWork.bottom)) {
         y = static_cast<float>(cursor.y) - gap - height;
-    }
-    x = std::clamp(x, static_cast<float>(info.rcWork.left),
-                   std::max(static_cast<float>(info.rcWork.left),
-                            static_cast<float>(info.rcWork.right) - width));
-    return {static_cast<LONG>(x + 0.5f), static_cast<LONG>(y + 0.5f)};
-}
-
-POINT WinishPanel::ButtonTooltipTopLeft(int button, float width) const {
-    RECT visible = VisiblePanelRect();
-    float scale = _layout.scale;
-    float panelX = static_cast<float>(visible.left);
-    float panelY = static_cast<float>(visible.top);
-    float centerX = panelX + _layout.buttonCenterX[button];
-    float buttonBottom = panelY + _layout.footerCenterY +
-                         M::c_ButtonSize * scale / 2.0f;
-    float height = M::c_TooltipHeight * scale;
-    HMONITOR monitor = MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info = {sizeof(info)};
-    GetMonitorInfoW(monitor, &info);
-    float x = centerX - width / 2.0f;
-    float y = buttonBottom + M::c_TooltipButtonGapY * scale;
-    if (y + height > static_cast<float>(info.rcWork.bottom)) {
-        y = buttonBottom - M::c_ButtonSize * scale -
-            M::c_TooltipButtonGapY * scale - height;
     }
     x = std::clamp(x, static_cast<float>(info.rcWork.left),
                    std::max(static_cast<float>(info.rcWork.left),

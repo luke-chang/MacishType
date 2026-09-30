@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <dwrite.h>
+#include <wrl/client.h>
 
 #include <string>
 
@@ -19,19 +20,19 @@ class WinishTooltip {
 public:
     ~WinishTooltip();
 
-    // Measures `text` at `format` (the panel's 12px one); the visible flyout
-    // is the text plus its paddings.
+    // Measures `text` at `format`; the visible flyout is the text plus its
+    // paddings.
     static float VisibleWidth(IDWriteTextFormat *format,
                               const std::wstring &text, float scale);
 
-    // Positions and presents `text` with the flyout's visible top-left at
-    // `topLeft` (physical screen pixels); `shadows` follows the effects.
+    // Positions and presents `text` in `format`, `height` logical pixels
+    // tall, with the flyout's visible top-left at `topLeft` (physical screen
+    // pixels); `shadows` follows the effects.
     bool Show(IDWriteTextFormat *format, HWND owner, std::wstring text,
-              float scale, const ThemeColors &theme, bool shadows,
-              POINT topLeft);
+              float scale, float height, const ThemeColors &theme,
+              bool shadows, POINT topLeft);
     // Re-presents the current text. False is a lost device.
-    bool Render(IDWriteTextFormat *format, const ThemeColors &theme,
-                bool shadows);
+    bool Render(const ThemeColors &theme, bool shadows);
     // Runs the whole flyout's opacity to `to` on the compositor from wherever
     // it stands, linearly, over the share of the fade time the span from
     // `from` covers.
@@ -49,6 +50,7 @@ private:
                                        WPARAM wparam, LPARAM lparam);
 
     HWND _window = nullptr;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> _format;
     std::wstring _text;
     float _scale = 1.0f;
     float _visibleWidth = 0.0f;

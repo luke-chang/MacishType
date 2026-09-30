@@ -106,22 +106,23 @@ void WinishTooltip::ResetOpacity() {
 }
 
 bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
-                         std::wstring text, float scale,
+                         std::wstring text, float scale, float height,
                          const ThemeColors &theme, bool shadows,
                          POINT topLeft) {
     EnsureWindow(owner);
     if (_window == nullptr || text.empty()) {
         return false;
     }
+    _format = format;
     _text = std::move(text);
     _scale = scale;
     _visibleWidth = VisibleWidth(format, _text, scale);
-    _visibleHeight = M::c_TooltipHeight * scale;
+    _visibleHeight = height * scale;
     float margin = M::c_TooltipShadowMargin * scale;
     SIZE windowSize = {
         static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
         static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
-    if (!EnsureComposition(windowSize) || !Render(format, theme, shadows)) {
+    if (!EnsureComposition(windowSize) || !Render(theme, shadows)) {
         return false;
     }
     bool topmost =
@@ -133,10 +134,10 @@ bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
     return true;
 }
 
-bool WinishTooltip::Render(IDWriteTextFormat *format,
-                           const ThemeColors &theme, bool shadows) {
+bool WinishTooltip::Render(const ThemeColors &theme, bool shadows) {
     ID2D1DeviceContext *context = UIDevices().context.Get();
-    if (_composition.SwapChain() == nullptr || context == nullptr) {
+    if (_composition.SwapChain() == nullptr || context == nullptr ||
+        _format == nullptr) {
         return false;
     }
     if (!_composition.BeginDraw(context)) {
@@ -177,7 +178,7 @@ bool WinishTooltip::Render(IDWriteTextFormat *format,
 
     ComPtr<IDWriteTextLayout> textLayout;
     if (SUCCEEDED(UIDevices().dwrite->CreateTextLayout(
-            _text.c_str(), static_cast<UINT32>(_text.size()), format,
+            _text.c_str(), static_cast<UINT32>(_text.size()), _format.Get(),
             _visibleWidth, _visibleHeight, &textLayout))) {
         DWRITE_TEXT_METRICS metrics = {};
         textLayout->GetMetrics(&metrics);

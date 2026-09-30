@@ -101,14 +101,17 @@ constexpr float c_ShadowOffsetY = 8.0f;
 constexpr float c_ShadowOpacity = 0.18f;
 
 // Tooltips: never-activated flyouts anchored to the highlighted cell
-// (selection), the pointer (hover), or a footer button. Only their opacity
-// animates.
-constexpr float c_TooltipHeight = 32.0f;
-constexpr float c_TooltipPaddingX = 9.0f;
+// (selection) or the pointer (hover, over a cell or a footer button). Only
+// their opacity animates. The radical tooltip shows the annotation in its own text style;
+// the footer button tooltip is a stock ToolTip, taller with larger text.
+constexpr float c_CellTooltipHeight = 32.0f;
+constexpr float c_ButtonTooltipHeight = 35.0f;
+constexpr float c_ButtonTooltipFontSize = 14.0f;
+constexpr float c_TooltipPaddingX = 10.0f;
 constexpr float c_TooltipCornerRadius = 4.0f;
-constexpr float c_TooltipFontSize = 12.0f;
-constexpr float c_TooltipCursorGapY = 16.0f; // below the pointer position
-constexpr float c_TooltipButtonGapY = 2.0f;  // below a footer button
+// Hover tooltips (cell and footer button alike) open with their left edge at
+// the pointer and their top this far below it.
+constexpr float c_TooltipCursorGapY = 11.0f;
 constexpr float c_TooltipShadowMargin = 8.0f;
 constexpr float c_TooltipShadowBlurStandardDeviation = 2.0f;
 constexpr float c_TooltipShadowOffsetY = 3.0f;
