@@ -361,18 +361,6 @@ void WinishCandidateWindow::CommitSelectedCandidate() {
     ConfirmAt(selectedIndex);
 }
 
-void WinishCandidateWindow::CommitCandidateAt(int pageIndex) {
-    if (pageIndex < 0) {
-        return;
-    }
-    size_t absolute = _pageStart + static_cast<size_t>(pageIndex);
-    if (absolute >= candidates.size()) {
-        // A label past the short last page is eaten, not typed.
-        return;
-    }
-    ConfirmAt(static_cast<int>(absolute));
-}
-
 void WinishCandidateWindow::CommitCandidateInView(int viewSlot) {
     if (viewSlot < 0) {
         return;

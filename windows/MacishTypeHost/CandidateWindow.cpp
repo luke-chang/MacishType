@@ -93,15 +93,24 @@ void CandidateWindowImpl::NotifySelectionChanged() {
     delegate->CandidateSelectionChanged(selected, index);
 }
 
-void CandidateWindowImpl::ConfirmAt(int absoluteIndex) {
+bool CandidateWindowImpl::ConfirmAt(int absoluteIndex) {
     CandidateWindowDelegate *delegate =
         owner != nullptr ? owner->Delegate() : nullptr;
     if (delegate == nullptr || absoluteIndex < 0 ||
         absoluteIndex >= static_cast<int>(candidates.size())) {
-        return;
+        return false;
     }
     Candidate chosen = candidates[absoluteIndex];
     delegate->CandidateConfirmed(&chosen, absoluteIndex);
+    return true;
+}
+
+bool CandidateWindowImpl::CommitCandidateAt(int pageIndex) {
+    PageRange page = Page();
+    if (pageIndex < 0 || pageIndex >= page.end - page.start) {
+        return false;
+    }
+    return ConfirmAt(page.start + pageIndex);
 }
 
 CandidateWindow::CandidateWindow(EventLoop *loop, UIThread *uiThread)
@@ -245,11 +254,11 @@ void CandidateWindow::CommitSelectedCandidate() {
     ActiveImpl().CommitSelectedCandidate();
 }
 
-void CandidateWindow::CommitCandidateAt(int pageIndex) {
+bool CandidateWindow::CommitCandidateAt(int pageIndex) {
     if (!HasCandidates()) {
-        return;
+        return false;
     }
-    ActiveImpl().CommitCandidateAt(pageIndex);
+    return ActiveImpl().CommitCandidateAt(pageIndex);
 }
 
 void CandidateWindow::ToggleExpanded() {

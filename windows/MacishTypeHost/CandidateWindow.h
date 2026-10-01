@@ -82,7 +82,9 @@ public:
     // No parameter: the window resolves its own selection and reports the
     // result through the delegate.
     void CommitSelectedCandidate();
-    void CommitCandidateAt(int pageIndex);
+    // False when nothing was confirmed, as when that slot of the current
+    // page holds no candidate.
+    bool CommitCandidateAt(int pageIndex);
     // Switches between the collapsed and expanded views, when the window
     // can; nothing changes otherwise. A switch bumps the generation: it
     // changes what view-relative coordinates mean, so events posted against
@@ -162,8 +164,11 @@ public:
     bool HasSelection() const { return selectedIndex >= 0; }
 
     void NotifySelectionChanged();
-    // Confirms `absoluteIndex` through the delegate (bounds-checked).
-    void ConfirmAt(int absoluteIndex);
+    // Confirms `absoluteIndex` through the delegate (bounds-checked); false
+    // when nothing was confirmed.
+    bool ConfirmAt(int absoluteIndex);
+    // The same, for a slot of the style's Page().
+    bool CommitCandidateAt(int pageIndex);
 
     virtual bool IsVisible() const { return false; }
     virtual PageRange Page() const { return {}; }
@@ -179,7 +184,6 @@ public:
     virtual void HandleNavigation(NavigationDirection /*direction*/,
                                   bool /*wrapping*/) {}
     virtual void CommitSelectedCandidate() {}
-    virtual void CommitCandidateAt(int /*pageIndex*/) {}
     // A presenter-relative click slot; single-column impls read it as the
     // page-relative index.
     virtual void CommitCandidateInView(int viewSlot) {

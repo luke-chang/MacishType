@@ -364,8 +364,9 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
         // Ctrl, Alt, or Meta keeps a key from being a label.
         bool labelModified = event.ctrlKey || event.altKey || event.metaKey;
         if (config.handleIndexLabelKeys && !labelModified) {
-            if (auto pageIndex = config.CandidateIndexFor(event.key)) {
-                _window->CommitCandidateAt(*pageIndex);
+            // A label with no candidate behind it goes on to the engine.
+            if (auto pageIndex = config.CandidateIndexFor(event.key);
+                pageIndex && _window->CommitCandidateAt(*pageIndex)) {
                 reply.handled = true;
                 return reply;
             }

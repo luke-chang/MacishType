@@ -25,7 +25,6 @@ public:
     void HandleNavigation(NavigationDirection direction,
                           bool wrapping) override;
     void CommitSelectedCandidate() override;
-    void CommitCandidateAt(int pageIndex) override;
     void CommitCandidateInView(int viewSlot) override;
     bool CanToggleExpanded() const override;
     void ToggleExpanded() override;
