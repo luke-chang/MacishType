@@ -131,9 +131,7 @@ void WinishCandidateWindow::PushSnapshot() {
             size_t slot = i - begin;
             if (labeled && slot < config.indexLabels.size()) {
                 // Widening a byte is exact only for ASCII printable
-                // labels, which is all the contract allows. TODO:
-                // enforce that at the parse boundary once manifests
-                // and settings can supply labels.
+                // labels, which is all the contract allows.
                 row.label = static_cast<wchar_t>(config.indexLabels[slot]);
             }
             row.text = Widen(candidates[i].text);

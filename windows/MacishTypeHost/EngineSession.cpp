@@ -122,9 +122,7 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
                                       const CandidateOptions &options) {
     _message.clear();
     CandidateWindowConfiguration config = EffectiveConfiguration();
-    if (options.pageSize) {
-        config.pageSize = std::max(1, *options.pageSize);
-    }
+    config.pageSize = options.pageSize.value_or(config.pageSize);
     config.indexLabels = options.indexLabels.value_or(config.indexLabels);
     config.handleNavigationKeys =
         options.handleNavigationKeys.value_or(config.handleNavigationKeys);
