@@ -110,8 +110,8 @@ public:
     // The backend rang the doorbell (TSF thread): pull the queued ops
     // and apply them.
     void OnRenderPending();
-    // The switcher has events for this thread (TSF thread): pull them
-    // and act on them.
+    // The switcher or the menu has events for this thread (TSF thread):
+    // pull them and act on them.
     void OnMenuEvent();
     // A mouse button went down in one of this thread's windows while the
     // chord's HUD was up (TSF thread): the HUD goes, the click stays.
@@ -120,6 +120,11 @@ public:
     // The taskbar button's click: asks the host to open the switcher
     // flyout by the point, ending this thread's composition ahead of it.
     void ShowMenu(POINT point);
+    // The taskbar button's right click: asks the host for the input
+    // method's menu over the button, `area` being the button's rectangle
+    // when the tray gives one, ending this thread's composition ahead of it
+    // as the switcher does.
+    void ShowContextMenu(POINT point, const RECT *area);
     // A completed chord with no flyout up: asks the host for the chrome-less
     // one, which waits a moment before showing; the composition stays.
     void ShowChordHud();
@@ -302,6 +307,9 @@ private:
     // not move the layout sink).
     void ApplyPulledToBestContext();
     void QueueRenderOps(const JsonValue &reply);
+    // A flyout opened: the host ended this thread's session on the way in,
+    // and the reply carries the ops that finalize the composition.
+    void AdoptEndedSession(const JsonValue &reply);
     void UpdateModeButton();
     // The letter is TIP-owned, so this renders with no backend at all.
     std::wstring DisplayedLabel() const {
@@ -309,8 +317,13 @@ private:
                              : _engineLabel;
     }
 
-    // Asks the host for the switcher and takes this thread's keys on
-    // success; the parsed reply comes back for the caller's own follow-up.
+    // The switcher or the menu that is up for this thread.
+    enum class Flyout { None, Switcher, ContextMenu };
+    bool MenuOpen() const { return _openFlyout != Flyout::None; }
+    // Asks the host for a flyout and takes this thread's keys on success;
+    // the parsed reply comes back for the caller's own follow-up.
+    std::optional<JsonValue> RequestFlyout(Flyout flyout, const char *method,
+                                           const std::string &request);
     std::optional<JsonValue> OpenSwitcher(POINT anchor, bool hud);
     // Forwards a navigation key the switcher answers; the rest are
     // dropped.
@@ -319,11 +332,11 @@ private:
     // The pick that ends a chord's selection pass, once both modifiers
     // are up.
     void MenuChordReleaseCheck();
-    // Takes the switcher down from this side; a closed event that still
+    // Takes the flyout down from this side; a closed event that still
     // arrives finds nothing to clear.
     void DismissMenu(const char *source);
-    // The switcher is no longer this thread's: clears the flags and the
-    // click watch together, whichever way it went.
+    // The flyout is no longer this thread's: clears the flags and the click
+    // watch together, whichever way it went.
     void MenuClosed();
     // Watches this thread's windows for a button press while the HUD is
     // up; the full flyout's shield does that job for it.
@@ -427,10 +440,11 @@ private:
     // and its tooltip carry.
     std::wstring _engineName;
     bool _chordArmed = false;
-    // The switcher is up for this thread: every key is taken and the
-    // navigation ones forwarded, until the host reports it closed. Losing
-    // the host clears it too, or the keys would be eaten for good.
-    bool _menuOpen = false;
+    // While a flyout is up every key is taken and the navigation ones
+    // forwarded, until the host reports it closed. Losing the host clears
+    // it too, or the keys would be eaten for good. A chord takes the menu
+    // down rather than reaching it.
+    Flyout _openFlyout = Flyout::None;
     // A Ctrl+Shift chord completed while the switcher was up moved its
     // selection; releasing both modifiers then picks it.
     bool _menuChordActive = false;

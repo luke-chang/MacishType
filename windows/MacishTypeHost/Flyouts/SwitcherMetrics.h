@@ -16,8 +16,6 @@ inline constexpr float c_ListVisibleRows = 4.5f;
 inline constexpr float c_ListHeightMax = c_RowHeight * c_ListVisibleRows;
 inline constexpr float c_FooterHeight = 49.0f;
 inline constexpr float c_DividerHeight = 1.0f;
-// The panel sits this far in from the work area's bottom-right corner.
-inline constexpr float c_CornerInset = 13.0f;
 
 inline constexpr float c_IconSize = 16.0f;
 inline constexpr float c_IconLeft = 20.0f;

@@ -2,8 +2,11 @@
 
 #include <dwmapi.h>
 
+#include <cmath>
+
 #include "../../Common/Log.h"
 #include "../D2DHelpers.h"
+#include "../MonitorDpi.h"
 #include "FlyoutMaterial.h"
 
 #pragma comment(lib, "coremessaging")
@@ -135,7 +138,7 @@ bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
 
 void FlyoutWindow::RefreshMaterial(ThemeMode mode) {
     _themeMode = mode;
-    _theme = ResolveFlyoutTheme(mode);
+    _theme = ThemeFor(mode);
     _acrylic = _window != nullptr && _effects.Live();
     if (_composition.backdrop == nullptr) {
         return;
@@ -159,6 +162,40 @@ void FlyoutWindow::SetDpi(UINT dpi) {
     _dpi = dpi;
     _scale = static_cast<float>(dpi) / 96.0f;
     OnScaleChanged();
+}
+
+void FlyoutWindow::Reposition(POINT anchor) {
+    if (_repositioning) {
+        return;
+    }
+    _repositioning = true;
+    HMONITOR monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info = {sizeof(info)};
+    if (!GetMonitorInfoW(monitor, &info)) {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
+    }
+    SetDpi(DpiForMonitor(monitor));
+    POINT origin = Layout(info.rcWork);
+    SetWindowPos(_window, HWND_TOPMOST, origin.x, origin.y, _windowSize.cx,
+                 _windowSize.cy, SWP_NOACTIVATE);
+    _repositioning = false;
+}
+
+void FlyoutWindow::Raise(bool show) {
+    SetWindowPos(_window, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                     (show ? SWP_SHOWWINDOW : 0));
+}
+
+FlyoutWindow::Frame FlyoutWindow::FrameAround(float panelWidth,
+                                              float panelHeight) {
+    LONG margin = std::lround(FlyoutMetrics::c_ShadowMargin * _scale);
+    auto inset = static_cast<LONG>(FlyoutMetrics::c_CornerInset * _scale);
+    _windowSize = {
+        std::lround((panelWidth + 2 * FlyoutMetrics::c_ShadowMargin) * _scale),
+        std::lround(panelHeight * _scale) + margin + inset};
+    auto origin = static_cast<float>(margin);
+    return {{origin, origin}, margin, inset};
 }
 
 void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,

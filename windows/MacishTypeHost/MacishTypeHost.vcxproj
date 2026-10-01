@@ -165,6 +165,8 @@
   <ItemGroup>
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
+    <ClCompile Include="Flyouts\ContextMenuFlyout.cpp" />
+    <ClCompile Include="Flyouts\ContextMenuPanel.cpp" />
     <ClCompile Include="Flyouts\FlyoutMaterial.cpp" />
     <ClCompile Include="Flyouts\FlyoutShield.cpp" />
     <ClCompile Include="Flyouts\FlyoutTheme.cpp" />
@@ -185,8 +187,15 @@
     <ClInclude Include="DataTablePath.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
+    <ClInclude Include="Flyouts\ContextMenuFlyout.h" />
+    <ClInclude Include="Flyouts\ContextMenuMetrics.h" />
+    <ClInclude Include="Flyouts\ContextMenuPanel.h" />
+    <ClInclude Include="Flyouts\ContextMenuTypes.h" />
     <ClInclude Include="Flyouts\FlyoutDrawing.h" />
+    <ClInclude Include="Flyouts\FlyoutKey.h" />
     <ClInclude Include="Flyouts\FlyoutMaterial.h" />
+    <ClInclude Include="Flyouts\FlyoutProxy.h" />
+    <ClInclude Include="Flyouts\FlyoutProxyImpl.h" />
     <ClInclude Include="Flyouts\FlyoutShield.h" />
     <ClInclude Include="Flyouts\FlyoutStrings.h" />
     <ClInclude Include="Flyouts\FlyoutTheme.h" />

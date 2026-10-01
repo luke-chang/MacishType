@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,13 +31,17 @@
 #include "EngineSession.h"
 #include "EventLoop.h"
 #include "ExampleEngine/ExampleEngine.h"
+#include "Flyouts/ContextMenuFlyout.h"
+#include "Flyouts/FlyoutStrings.h"
 #include "Flyouts/SwitcherFlyout.h"
 #include "HostLocale.h"
+#include "HostStrings.h"
 #include "IcuProbe.h"
 #include "JavaScriptEngine/EngineDiscovery.h"
 #include "JavaScriptEngine/JavaScriptEngine.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
+#include "MonitorDpi.h"
 #include "PipeServer.h"
 #include "UIThread.h"
 
@@ -86,6 +91,8 @@ struct BackendState;
 void ReapProcess(BackendState &state, DWORD pid);
 void ForgetAllClients(BackendState &state);
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index);
+void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
+                        const std::string &id);
 
 // Heap-held for RegisterWaitForSingleObject; freed on the loop thread once
 // the wait is unregistered.
@@ -112,6 +119,10 @@ struct BackendState {
                    [this](SwitcherEvent kind, int index) {
                        OnSwitcherEvent(*this, kind, index);
                    }),
+          contextMenu(eventLoop, &uiThread,
+                      [this](ContextMenuEvent kind, const std::string &id) {
+                          OnContextMenuEvent(*this, kind, id);
+                      }),
           instance(FreshInstance()) {}
     ~BackendState() {
         // Sessions go while the ICU cache and dictionaries they point at
@@ -131,20 +142,30 @@ struct BackendState {
     UIThread uiThread;
     CandidateWindow window;
     SwitcherFlyout switcher;
+    ContextMenuFlyout contextMenu;
     std::map<uint32_t, Client> clients;
     Client *active = nullptr;
-    // The TIP that opened the switcher. Its events ring this doorbell
-    // rather than the active client's: opening the flyout ended that
-    // client's session, so there is no active client by the time the
-    // flyout has anything to say.
+    // The TIP that opened the switcher or the menu, and the flyout it
+    // opened, which is where its keys go; only one is up at a time. Its
+    // events ring this doorbell rather than the active client's: opening a
+    // flyout ended that client's session, so there is no active client by
+    // the time the flyout has anything to say.
     struct MenuOwner {
         uint32_t context = 0;
         HWND callbackHwnd = nullptr;
         uint64_t connection = 0;
+        Flyout *flyout = nullptr;
     };
     std::optional<MenuOwner> menuOwner;
-    // Switcher events waiting for pullMenu, as JSON objects.
-    std::vector<std::string> pendingMenuEvents;
+    // Flyout events waiting for pullMenu, as JSON objects, by the callback
+    // window of the TIP they were raised for: a TIP that lost its flyout to
+    // another one still has its closed event to pull, and must not take the
+    // other's. The window, unlike the context id, survives a host restart
+    // and an activation, and no two TIPs share one.
+    std::map<HWND, std::vector<std::string>> pendingMenuEvents;
+    // The windows to ring for them once the loop turn is over.
+    std::set<HWND> menuRings;
+    EventLoop::Handle menuRing;
     // Context ids start at random, so one an earlier host issued is
     // unlikely to name a context of this host; 0 stays "none".
     uint32_t nextContext = FreshInstance();
@@ -464,12 +485,26 @@ std::string SwitchReply(BackendState &state, Client *client,
     return json;
 }
 
+// For the current owner, who has to be there to hear it and have a window
+// to ring: no other TIP may pull its events. Queues whose TIP is gone, its
+// window with it, are dropped on the way. The doorbell comes once the loop
+// turn is over, and only for events still waiting then.
 void QueueMenuEvent(BackendState &state, std::string event) {
-    state.pendingMenuEvents.push_back(std::move(event));
-    if (state.menuOwner && state.menuOwner->callbackHwnd != nullptr) {
-        PostMessageW(state.menuOwner->callbackHwnd, DoorbellMessage(),
-                     c_MenuDoorbell, 0);
+    if (!state.menuOwner || state.menuOwner->callbackHwnd == nullptr) {
+        return;
     }
+    std::erase_if(state.pendingMenuEvents,
+                  [](const auto &entry) { return !IsWindow(entry.first); });
+    HWND owner = state.menuOwner->callbackHwnd;
+    state.pendingMenuEvents[owner].push_back(std::move(event));
+    state.menuRings.insert(owner);
+    state.menuRing = state.loop->PostDeferred([&state] {
+        for (HWND window : std::exchange(state.menuRings, {})) {
+            if (state.pendingMenuEvents.contains(window)) {
+                PostMessageW(window, DoorbellMessage(), c_MenuDoorbell, 0);
+            }
+        }
+    });
 }
 
 // The owner hears its flyout is gone and stops being the owner.
@@ -478,15 +513,46 @@ void ReleaseMenuOwner(BackendState &state) {
     state.menuOwner.reset();
 }
 
-// Takes the flyout down. The owner hears about it unless it is the one
-// asking, or is gone.
+// Takes the owner's flyout down; a dismissed flyout's own close never comes
+// back. The owner hears about it here unless it is the one asking, or is
+// gone.
 void CloseMenu(BackendState &state, bool notifyOwner) {
-    if (state.menuOwner && notifyOwner) {
+    if (!state.menuOwner) {
+        return;
+    }
+    Flyout *flyout = state.menuOwner->flyout;
+    if (notifyOwner) {
         ReleaseMenuOwner(state);
     } else {
         state.menuOwner.reset();
     }
-    state.switcher.Dismiss();
+    flyout->Dismiss();
+}
+
+// The caller becomes the owner of `flyout`. One already up belongs to an
+// earlier show, and its owner learns it lost the panel first; the other
+// flyout goes down, while the same one takes the new content in place.
+void TakeMenu(BackendState &state, Flyout &flyout, const JsonValue &request,
+              uint32_t context, uint64_t connection) {
+    if (state.menuOwner) {
+        Flyout *previous = state.menuOwner->flyout;
+        ReleaseMenuOwner(state);
+        if (previous != &flyout) {
+            previous->Dismiss();
+        }
+    }
+    state.menuOwner = BackendState::MenuOwner{
+        context, HwndFromWire(request.Uint32Field("callback")), connection,
+        &flyout};
+}
+
+// A TIP that lost its flyout to another one goes on forwarding keys and
+// dismissals until it pulls its closed event; none of that may reach the new
+// owner's flyout.
+bool FromMenuOwner(const BackendState &state, const JsonValue &request) {
+    return state.menuOwner &&
+           state.menuOwner->callbackHwnd ==
+               HwndFromWire(request.Uint32Field("callback"));
 }
 
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
@@ -519,6 +585,22 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
     }
 }
 
+void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
+                        const std::string &id) {
+    if (!state.menuOwner) {
+        return;
+    }
+    switch (kind) {
+    case ContextMenuEvent::Picked:
+        // The rows are not wired to anything yet; each id's action goes here.
+        MACISHTYPE_DEBUG() << "context menu picked " << id;
+        break;
+    case ContextMenuEvent::Closed:
+        ReleaseMenuOwner(state);
+        break;
+    }
+}
+
 // The same string source the stock switcher draws its language lines from.
 std::wstring LocaleDisplayName(const wchar_t *locale) {
     wchar_t name[128] = L"";
@@ -530,17 +612,17 @@ std::wstring LocaleDisplayName(const wchar_t *locale) {
     return std::wstring(name, static_cast<size_t>(length) - 1);
 }
 
-std::optional<SwitcherKey> SwitcherKeyFor(std::string_view key) {
-    static constexpr std::pair<std::string_view, SwitcherKey> c_Keys[] = {
-        {"up", SwitcherKey::Up},
-        {"down", SwitcherKey::Down},
-        {"left", SwitcherKey::Left},
-        {"right", SwitcherKey::Right},
-        {"tab", SwitcherKey::Tab},
-        {"enter", SwitcherKey::Enter},
-        {"escape", SwitcherKey::Escape},
-        {"chordNext", SwitcherKey::ChordNext},
-        {"chordReleased", SwitcherKey::ChordReleased},
+std::optional<FlyoutKey> FlyoutKeyFor(std::string_view key) {
+    static constexpr std::pair<std::string_view, FlyoutKey> c_Keys[] = {
+        {"up", FlyoutKey::Up},
+        {"down", FlyoutKey::Down},
+        {"left", FlyoutKey::Left},
+        {"right", FlyoutKey::Right},
+        {"tab", FlyoutKey::Tab},
+        {"enter", FlyoutKey::Enter},
+        {"escape", FlyoutKey::Escape},
+        {"chordNext", FlyoutKey::ChordNext},
+        {"chordReleased", FlyoutKey::ChordReleased},
     };
     for (const auto &[name, value] : c_Keys) {
         if (name == key) {
@@ -557,11 +639,7 @@ std::optional<SwitcherKey> SwitcherKeyFor(std::string_view key) {
 std::string ShowMenuReply(BackendState &state, Client *client,
                           const JsonValue &request, uint32_t context,
                           uint64_t connection) {
-    // A flyout already up belongs to an earlier show; its owner learns it
-    // lost the panel before the new one takes over.
-    if (state.menuOwner) {
-        ReleaseMenuOwner(state);
-    }
+    TakeMenu(state, state.switcher, request, context, connection);
     bool hud = request.BoolField("hud");
     std::vector<RenderOp> render;
     if (!hud && client != nullptr && client->session) {
@@ -589,8 +667,6 @@ std::string ShowMenuReply(BackendState &state, Client *client,
     if (hud) {
         selected = (selected + 1) % static_cast<int>(entries.size());
     }
-    state.menuOwner = BackendState::MenuOwner{
-        context, HwndFromWire(request.Uint32Field("callback")), connection};
     state.switcher.Show({
         .entries = std::move(entries),
         .selected = selected,
@@ -598,6 +674,50 @@ std::string ShowMenuReply(BackendState &state, Client *client,
         .anchor = POINT{request.IntField("x"), request.IntField("y")},
         .themeMode = state.window.ThemeOverride(),
         .hud = hud,
+    });
+    return RenderReplyJson(render);
+}
+
+// Opens the input method's menu for the caller, ending its session on the
+// way in as the switcher does; the ops finalizing the composition ride the
+// reply. Its rows are not wired to anything yet.
+std::string ShowContextMenuReply(BackendState &state, Client *client,
+                                 const JsonValue &request, uint32_t context,
+                                 uint64_t connection) {
+    TakeMenu(state, state.contextMenu, request, context, connection);
+    std::vector<RenderOp> render;
+    if (client != nullptr && client->session) {
+        render = EndClientSession(state, *client);
+    }
+    using Kind = ContextMenuItemKind;
+    std::vector<ContextMenuItem> items = {
+        {Kind::Toggle, "fullwidthInput", LoadHostString(IDS_MENU_FULLWIDTH)},
+        {Kind::Toggle, "outputToSimplified",
+         LoadHostString(IDS_MENU_SIMPLIFIED)},
+        {Kind::Action, "reverseLookup",
+         LoadHostString(IDS_MENU_FIND_INPUT_CODE)},
+        {Kind::Separator},
+        {Kind::Action, "settings", LoadHostString(IDS_MENU_SETTINGS)},
+        {Kind::Action, "about", LoadHostString(IDS_MENU_ABOUT)},
+    };
+    // Centered on the button it came from. The tray reports the button with
+    // its origin in pixels but its size in DIPs, so the size is scaled back
+    // by the monitor's DPI; a rectangle that still misses the click is not
+    // trusted, and the click itself stands in.
+    POINT anchor = {request.IntField("x"), request.IntField("y")};
+    RECT area = ParseAnchorRect(request);
+    auto dpi = static_cast<int>(
+        DpiForMonitor(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST)));
+    RECT button = {area.left, area.top,
+                   area.left + MulDiv(area.right - area.left, dpi, 96),
+                   area.top + MulDiv(area.bottom - area.top, dpi, 96)};
+    if (button.right > button.left && PtInRect(&button, anchor)) {
+        anchor.x = button.left + (button.right - button.left) / 2;
+    }
+    state.contextMenu.Show({
+        .items = std::move(items),
+        .anchor = anchor,
+        .themeMode = state.window.ThemeOverride(),
     });
     return RenderReplyJson(render);
 }
@@ -665,29 +785,41 @@ std::string Dispatch(BackendState &state, const std::string &request,
     if (method == "showMenu") {
         return ShowMenuReply(state, client, parsed, context, connection);
     }
+    if (method == "showContextMenu") {
+        return ShowContextMenuReply(state, client, parsed, context,
+                                    connection);
+    }
     if (method == "menuKey") {
-        std::optional<SwitcherKey> key =
-            SwitcherKeyFor(parsed.StringField("key"));
+        std::optional<FlyoutKey> key =
+            FlyoutKeyFor(parsed.StringField("key"));
         if (!key) {
             return R"({"ok":false,"error":"unknown-key"})";
         }
-        state.switcher.Key(*key);
+        if (FromMenuOwner(state, parsed)) {
+            state.menuOwner->flyout->Key(*key);
+        }
         return R"({"ok":true})";
     }
     if (method == "pullMenu") {
         std::string json = R"({"ok":true,"events":[)";
-        for (size_t i = 0; i < state.pendingMenuEvents.size(); ++i) {
-            if (i > 0) {
-                json += ',';
+        auto pending = state.pendingMenuEvents.find(
+            HwndFromWire(parsed.Uint32Field("callback")));
+        if (pending != state.pendingMenuEvents.end()) {
+            for (size_t i = 0; i < pending->second.size(); ++i) {
+                if (i > 0) {
+                    json += ',';
+                }
+                json += pending->second[i];
             }
-            json += state.pendingMenuEvents[i];
+            state.pendingMenuEvents.erase(pending);
         }
         json += "]}";
-        state.pendingMenuEvents.clear();
         return json;
     }
     if (method == "dismissMenu") {
-        CloseMenu(state, false);
+        if (FromMenuOwner(state, parsed)) {
+            CloseMenu(state, false);
+        }
         return R"({"ok":true})";
     }
     if (method == "menuSelect") {

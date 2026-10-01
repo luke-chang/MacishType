@@ -234,11 +234,47 @@ std::string ShowMenuRequest(uint32_t context, HWND callback, bool active,
     return json;
 }
 
-std::string MenuKeyRequest(const char *key) {
-    std::string json = R"({"method":"menuKey","key":")";
+std::string ContextMenuRequest(uint32_t context, HWND callback, POINT point,
+                               const RECT *area) {
+    std::string json = R"({"method":"showContextMenu","context":)";
+    json += std::to_string(context);
+    json += R"(,"callback":)";
+    json += std::to_string(HwndToWire(callback));
+    json += R"(,"x":)";
+    json += std::to_string(point.x);
+    json += R"(,"y":)";
+    json += std::to_string(point.y);
+    if (area != nullptr) {
+        json += ',';
+        AppendAnchorRectJson(json, *area);
+    }
+    json += '}';
+    return json;
+}
+
+std::string MenuKeyRequest(HWND callback, const char *key) {
+    std::string json = R"({"method":"menuKey","callback":)";
+    json += std::to_string(HwndToWire(callback));
+    json += R"(,"key":")";
     json += key;
     json += R"("})";
     return json;
+}
+
+// The flyout calls that only its owner may make name the owner by its
+// callback window.
+std::string MenuOwnerRequest(const char *method, HWND callback) {
+    return std::string(R"({"method":")") + method + R"(","callback":)" +
+           std::to_string(HwndToWire(callback)) + '}';
+}
+
+std::string DescribeButton(const RECT *area) {
+    if (area == nullptr) {
+        return "no button rect";
+    }
+    return "button " + std::to_string(area->left) + ',' +
+           std::to_string(area->top) + '-' + std::to_string(area->right) +
+           ',' + std::to_string(area->bottom);
 }
 
 // How the last chinese engine this process saw named itself: a fresh
@@ -940,7 +976,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
         *eaten = FALSE;
         return S_OK;
     }
-    if (_menuOpen) {
+    if (MenuOpen()) {
         // The switcher has the keyboard for as long as it is up: nothing
         // reaches the application, and the keys it answers are forwarded
         // from the down phase, once per press.
@@ -1003,7 +1039,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         *eaten = FALSE;
         return S_OK;
     }
-    if (_menuOpen) {
+    if (MenuOpen()) {
         *eaten = TRUE;
         MenuKeyDown(wparam);
         return S_OK;
@@ -1076,7 +1112,7 @@ void TextService::KeyUp(WPARAM wparam, const char *phase, BOOL *eaten) {
     }
     // Win32 controls act on the key-up, so the switcher's keys are taken on
     // the way up as well; the modifiers keep passing, or the chords break.
-    *eaten = _menuOpen && !IsModifierOnlyKey(wparam) ? TRUE : FALSE;
+    *eaten = MenuOpen() && !IsModifierOnlyKey(wparam) ? TRUE : FALSE;
 }
 
 STDMETHODIMP TextService::OnPreservedKey(ITfContext *, REFGUID, BOOL *eaten) {
@@ -1219,23 +1255,35 @@ void TextService::AdoptMode(const char *source) {
                        << " (source=" << source << ")";
 }
 
-std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
-    auto reply = CallBackend(ShowMenuRequest(
-        _context, _messageWindow, _alphanumeric, _engineId,
-        !SystemHoldsCtrlShift(), Narrow(c_AlphanumericLabel),
-        Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)), anchor, hud));
-    JsonValue parsed;
-    if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
-        // No host means no engines to switch between either.
-        MACISHTYPE_ERROR() << "showMenu rpc unreachable";
+std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
+                                                   const char *method,
+                                                   const std::string &request) {
+    // No host means nothing for the flyout to offer either.
+    auto reply = CallBackend(request);
+    if (!reply) {
+        MACISHTYPE_ERROR() << method << " rpc unreachable";
         return std::nullopt;
     }
-    _menuOpen = true;
+    JsonValue parsed;
+    if (!ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
+        MACISHTYPE_ERROR() << method << " refused: " << *reply;
+        return std::nullopt;
+    }
+    _openFlyout = flyout;
     return parsed;
 }
 
+std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
+    return RequestFlyout(
+        Flyout::Switcher, "showMenu",
+        ShowMenuRequest(_context, _messageWindow, _alphanumeric, _engineId,
+                        !SystemHoldsCtrlShift(), Narrow(c_AlphanumericLabel),
+                        Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)), anchor,
+                        hud));
+}
+
 void TextService::ShowMenu(POINT point) {
-    if (_menuOpen) {
+    if (MenuOpen()) {
         // The full flyout's shield takes a second click before it gets
         // here; one during the chord's HUD, which has no shield, does land
         // and is ignored.
@@ -1245,15 +1293,33 @@ void TextService::ShowMenu(POINT point) {
     if (!reply) {
         return;
     }
-    // The host ended this thread's session on the way in, the way a switch
-    // to alphanumeric does, and the ops finalizing the composition ride the
-    // reply; the next key after the flyout closes starts a session afresh.
+    AdoptEndedSession(*reply);
+}
+
+// The session goes the way a switch to alphanumeric ends it; the next key
+// after the flyout closes starts one afresh.
+void TextService::AdoptEndedSession(const JsonValue &reply) {
     _sessionActive = false;
-    QueueRenderOps(*reply);
+    QueueRenderOps(reply);
     DiscardPressCaches();
     if (!_pulledRender.empty()) {
         ApplyPulledToBestContext();
     }
+}
+
+void TextService::ShowContextMenu(POINT point, const RECT *area) {
+    if (MenuOpen()) {
+        return;
+    }
+    std::optional<JsonValue> reply = RequestFlyout(
+        Flyout::ContextMenu, "showContextMenu",
+        ContextMenuRequest(_context, _messageWindow, point, area));
+    if (!reply) {
+        return;
+    }
+    AdoptEndedSession(*reply);
+    MACISHTYPE_DEBUG() << "context menu opened (click " << point.x << ','
+                       << point.y << ", " << DescribeButton(area) << ')';
 }
 
 // The chord's switcher: the same flyout without its chrome, on the
@@ -1319,7 +1385,7 @@ LRESULT CALLBACK TextService::ClickHookProc(int code, WPARAM wparam,
 void TextService::OnMenuClick() { DismissMenu("click"); }
 
 void TextService::MenuClosed() {
-    _menuOpen = false;
+    _openFlyout = Flyout::None;
     _menuChordActive = false;
     if (_clickHook != nullptr) {
         UnhookWindowsHookEx(_clickHook);
@@ -1331,7 +1397,7 @@ void TextService::MenuClosed() {
 }
 
 void TextService::OnMenuEvent() {
-    auto reply = CallBackend(R"({"method":"pullMenu"})");
+    auto reply = CallBackend(MenuOwnerRequest("pullMenu", _messageWindow));
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed)) {
         MenuClosed();
@@ -1389,7 +1455,7 @@ void TextService::MenuKeyDown(WPARAM wparam) {
 }
 
 void TextService::MenuKey(const char *key) {
-    if (!CallBackend(MenuKeyRequest(key))) {
+    if (!CallBackend(MenuKeyRequest(_messageWindow, key))) {
         // A flyout on a host that is gone is not up any more.
         MACISHTYPE_ERROR() << "menuKey rpc unreachable";
         MenuClosed();
@@ -1408,12 +1474,12 @@ void TextService::MenuChordReleaseCheck() {
 }
 
 void TextService::DismissMenu(const char *source) {
-    if (!_menuOpen) {
+    if (!MenuOpen()) {
         return;
     }
     MenuClosed();
-    CallBackend(R"({"method":"dismissMenu"})");
-    MACISHTYPE_DEBUG() << "switcher dismissed (source=" << source << ")";
+    CallBackend(MenuOwnerRequest("dismissMenu", _messageWindow));
+    MACISHTYPE_DEBUG() << "flyout dismissed (source=" << source << ")";
 }
 
 void TextService::OnThemeChanged() {
@@ -1429,7 +1495,13 @@ void TextService::OnDisplayChanged() {
 
 void TextService::FireChord(const char *phase) {
     MACISHTYPE_INFO() << "chord fired (phase=" << phase << ")";
-    if (_menuOpen) {
+    // The input method's menu goes the way a click elsewhere takes it, and
+    // the chord then does what it does with nothing up: a quick one switches
+    // unseen, a held one brings up the HUD.
+    if (_openFlyout == Flyout::ContextMenu) {
+        DismissMenu("chord");
+    }
+    if (MenuOpen()) {
         _menuChordActive = true;
         MenuKey("chordNext");
         return;

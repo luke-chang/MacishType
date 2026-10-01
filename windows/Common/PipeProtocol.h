@@ -56,9 +56,9 @@
 //     Opening ends the context's session the way a switch to alphanumeric
 //     does, and render carries the ops that finalize its composition.
 //     callback is the doorbell hwnd the flyout's events ring (see
-//     pullMenu); a flyout already up closes for its previous owner first.
-//     A context the host does not know still gets the flyout, with no
-//     session to end.
+//     pullMenu); a flyout already up, of either kind, closes for its
+//     previous owner first. A context the host does not know still gets
+//     the flyout, with no session to end.
 //     hud:true is the chord's version, raised without a click: x and y
 //     are the foreground window's center and only pick the monitor; the
 //     flyout comes up without header or footer and only after a delay;
@@ -66,21 +66,42 @@
 //     raised it being the first step; and the session is left alone
 //     (render is empty) until the pick. A chordReleased that arrives
 //     inside the delay picks without the flyout ever showing.
-//   {"method":"menuKey","key":"down"}  -> {"ok":true}
+//   {"method":"showContextMenu","context":7,"callback":123456,
+//    "x":3046,"y":2112,
+//    "anchor":{"left":3026,"top":2072,"right":3058,"bottom":2120}}
+//     -> {"ok":true,"render":[...]}
+//     Opens the input method's menu for the right click at (x, y), which
+//     picks the monitor; the host decides the rows. anchor is the tray
+//     button's rectangle when OnClick reports one: its origin in pixels
+//     but its size in DIPs, so the host scales the size by the monitor's
+//     DPI and centers the menu on the result, or on the click when the
+//     result misses it. Opening ends the session and takes the flyout
+//     over the way showMenu does.
+//   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}
 //     A key for the open flyout, which never has the keyboard focus
 //     itself: up, down, left, right, tab, enter (Space too), escape;
 //     chordNext for a completed Ctrl+Shift chord, which moves the
-//     selection without switching, and chordReleased once both
-//     modifiers are up, which picks it.
-//   {"method":"pullMenu"}  -> {"ok":true,"events":[{"event":"picked",
-//                               "engine":"js:array30"},{"event":"closed"}]}
-//     Drains the flyout's events, in order, after its doorbell (wparam
-//     c_MenuDoorbell). picked names the engine chosen, or carries
+//     switcher's selection without switching, and chordReleased once
+//     both modifiers are up, which picks it. The menu never gets the
+//     chord: the TIP takes it down first. Only the flyout's owner, named
+//     by callback, reaches it; a TIP that lost the flyout to another
+//     still gets ok.
+//   {"method":"pullMenu","callback":123456}
+//     -> {"ok":true,"events":[{"event":"picked","engine":"js:array30"},
+//                             {"event":"closed"}]}
+//     Drains the events queued for the TIP behind callback, in order,
+//     after its doorbell (wparam c_MenuDoorbell). They are queued by that
+//     window rather than by context: a TIP that lost its flyout to
+//     another still finds its own closed event, and the window, unlike a
+//     context id, stays the same across a re-activation. picked names the engine chosen, or carries
 //     alphanumeric:true for the TIP's own entry; the TIP acts on it with
 //     menuSelect or its own mode switch. closed follows every pick and
 //     comes alone for a dismissal; the TIP takes its keys back on it.
-//   {"method":"dismissMenu"}  -> {"ok":true}
-//     Takes the flyout down for an owner that is going away; no closed
+//     The menu's rows report nothing yet, so it only ever sends closed.
+//   {"method":"dismissMenu","callback":123456}  -> {"ok":true}
+//     Takes the flyout down at its owner's request: a click elsewhere
+//     during the HUD, a chord over the menu, a mode change, the TIP going
+//     away. A request from anyone but the owner is ignored, and no closed
 //     event follows.
 //   {"method":"menuSelect","context":7,"engine":"js:array30"}
 //     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...","name":"...",
@@ -311,6 +332,19 @@ struct CompositionExtent {
     bool operator==(const CompositionExtent &) const = default;
 };
 
+// `"anchor":{...}`, the way ParseAnchorRect reads it back.
+inline void AppendAnchorRectJson(std::string &json, const RECT &rect) {
+    json += R"("anchor":{"left":)";
+    json += std::to_string(rect.left);
+    json += R"(,"top":)";
+    json += std::to_string(rect.top);
+    json += R"(,"right":)";
+    json += std::to_string(rect.right);
+    json += R"(,"bottom":)";
+    json += std::to_string(rect.bottom);
+    json += '}';
+}
+
 // The TIP's candidates forward: the op's identity plus the measured
 // anchor (only when visible; physical screen pixels).
 inline void AppendCandidatesForwardJson(
@@ -321,15 +355,8 @@ inline void AppendCandidatesForwardJson(
     json += R"(,"visible":)";
     json += visible ? "true" : "false";
     if (anchor != nullptr) {
-        json += R"(,"anchor":{"left":)";
-        json += std::to_string(anchor->left);
-        json += R"(,"top":)";
-        json += std::to_string(anchor->top);
-        json += R"(,"right":)";
-        json += std::to_string(anchor->right);
-        json += R"(,"bottom":)";
-        json += std::to_string(anchor->bottom);
-        json += '}';
+        json += ',';
+        AppendAnchorRectJson(json, *anchor);
     }
     if (composition) {
         json += R"(,"composition":{"left":)";

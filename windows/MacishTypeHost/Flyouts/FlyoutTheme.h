@@ -39,6 +39,8 @@ struct FlyoutTheme {
     Wash divider;
     Wash textPrimary;
     Wash textSecondary;
+    // A row that cannot be chosen; the menu's only.
+    Wash textDisabled;
     // What row text turns into once the row carries a fill.
     Wash textOnFill;
     Wash footerText;
@@ -85,5 +87,10 @@ struct ResolvedFlyoutTheme {
 // mode resolves light or dark the way the candidate window does, so the two
 // surfaces cannot disagree.
 ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode);
+
+// The same, for the input method's menu: the stock's flyout-type menu shares
+// the subtle fills and text alphas with the switcher but has a palette and an
+// acrylic recipe of its own. The footer, chip and scrollbar fields go unused.
+ResolvedFlyoutTheme ResolveMenuTheme(ThemeMode mode);
 
 } // namespace MacishType::Windows

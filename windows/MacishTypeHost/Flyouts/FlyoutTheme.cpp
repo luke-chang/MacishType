@@ -116,16 +116,80 @@ FlyoutTheme BuildHighContrastTheme() {
     return theme;
 }
 
+// The switcher's palette with the menu's differences; the subtle fills, the
+// text alphas and the focus ring's outer stroke are the same tokens. The
+// menu's outline is not the switcher's gray stroke but a black wash in both
+// themes, heavier in dark; its divider is a black wash in light and a white
+// one in dark. The tone lands on the flat fallback, so there is no tint over
+// the material; the tones themselves are the fitted values, within a level
+// of the fallback either way.
+constexpr FlyoutTheme c_MenuLightTheme = [] {
+    FlyoutTheme theme = c_LightTheme;
+    theme.panel = 0xF9F9F9;
+    theme.border = {0x000000, 15.0f / 255.0f};
+    theme.divider = {0x000000, 15.0f / 255.0f};
+    // TextFillColorDisabled, about 36% of primary in both themes.
+    theme.textDisabled = {0x000000, 92.0f / 255.0f};
+    // Two steps off the documented FocusStrokeColorInner in both themes:
+    // these are the measured pixels rather than the token.
+    theme.focusInner = {0xFDFDFD, 1.0f};
+    theme.toneLevel = 0.976f;
+    theme.toneAlpha = 0.855f;
+    theme.saturation = 0.85f;
+    return theme;
+}();
+
+constexpr FlyoutTheme c_MenuDarkTheme = [] {
+    FlyoutTheme theme = c_DarkTheme;
+    theme.panel = 0x2C2C2C;
+    theme.border = {0x000000, 51.0f / 255.0f};
+    theme.divider = {0xFFFFFF, 21.0f / 255.0f};
+    theme.textDisabled = {0xFFFFFF, 93.0f / 255.0f};
+    theme.focusInner = {0x0D0D0D, 1.0f};
+    theme.tintOpacity = 0.0f;
+    theme.toneLevel = 0.175f;
+    theme.toneAlpha = 0.961f;
+    theme.saturation = 0.36f;
+    return theme;
+}();
+
+// The switcher's mapping with the menu's differences: labels and marks run
+// at BTNTEXT, which parts from WINDOWTEXT in schemes like the yellow-on-black
+// one, a disabled row is GRAYTEXT, opaque, and the focus ring has no inner
+// stroke.
+FlyoutTheme BuildMenuHighContrastTheme() {
+    FlyoutTheme theme = BuildHighContrastTheme();
+    UINT32 menuText = SysColor(COLOR_BTNTEXT);
+    theme.textPrimary = {menuText, 1.0f};
+    theme.textSecondary = {menuText, 1.0f};
+    theme.textDisabled = {SysColor(COLOR_GRAYTEXT), 1.0f};
+    theme.focusInner.alpha = 0.0f;
+    return theme;
+}
+
+// Light, dark or high contrast, decided the way the candidate window decides
+// it, so the surfaces cannot disagree.
+ResolvedFlyoutTheme Resolve(ThemeMode mode, const FlyoutTheme &light,
+                            const FlyoutTheme &dark,
+                            FlyoutTheme (*highContrast)()) {
+    ThemeColors base = ResolveTheme(mode);
+    ResolvedFlyoutTheme resolved = {};
+    resolved.colors = base.highContrast ? highContrast()
+                      : base.isLight    ? light
+                                        : dark;
+    resolved.accent = base.accent;
+    return resolved;
+}
+
 } // namespace
 
 ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode) {
-    ThemeColors base = ResolveTheme(mode);
-    ResolvedFlyoutTheme resolved = {};
-    resolved.colors = base.highContrast ? BuildHighContrastTheme()
-                      : base.isLight    ? c_LightTheme
-                                        : c_DarkTheme;
-    resolved.accent = base.accent;
-    return resolved;
+    return Resolve(mode, c_LightTheme, c_DarkTheme, &BuildHighContrastTheme);
+}
+
+ResolvedFlyoutTheme ResolveMenuTheme(ThemeMode mode) {
+    return Resolve(mode, c_MenuLightTheme, c_MenuDarkTheme,
+                   &BuildMenuHighContrastTheme);
 }
 
 } // namespace MacishType::Windows

@@ -27,6 +27,10 @@ inline constexpr float c_ShadowMargin = 24.0f;
 inline constexpr float c_ShadowBlur = 6.0f;
 inline constexpr float c_ShadowOffsetY = 6.0f;
 inline constexpr float c_ShadowOpacity = 0.22f;
+// How far the panel keeps in from the work area's edges: the bottom and
+// the right for the switcher's corner, the bottom and both sides for the
+// menu.
+inline constexpr float c_CornerInset = 13.0f;
 } // namespace FlyoutMetrics
 
 // UI-thread base of every flyout: a never-activated, non-redirected popup
@@ -64,7 +68,24 @@ protected:
     // Adopts a DPI; a change reaches the subclass through OnScaleChanged, so
     // whatever baked the old scale is rebuilt.
     void SetDpi(UINT dpi);
-    void SetWindowSize(SIZE size) { _windowSize = size; }
+    // Lays the panel out against the work area and DPI of the monitor that
+    // holds `anchor`, and moves the window where Layout puts it: before every
+    // show, and again whenever the desktop changes under an open flyout.
+    void Reposition(POINT anchor);
+    // Puts the window at the top of the topmost band, showing it if asked.
+    void Raise(bool show);
+    // Device pixels: where the panel rests in its window, and the margin and
+    // inset the window was sized with.
+    struct Frame {
+        D2D1_POINT_2F panelOrigin;
+        LONG margin;
+        LONG inset;
+    };
+    // Sizes the window around a panel of this logical size -- the shadow
+    // margin to the left, to the right and above, and the corner inset below
+    // down to the taskbar, so the panel can slide out from behind it, clipped
+    // by the window edge.
+    Frame FrameAround(float panelWidth, float panelHeight);
     // Paints the whole frame and presents it. A failure drops the swap chain,
     // and the thread's device when that is what went; the next call makes
     // them again under the same composition tree.
@@ -74,6 +95,11 @@ protected:
     void PaintFill(const D2D1_ROUNDED_RECT &panel, const D2D1_RECT_F &clip,
                    UINT32 flat, float tintLevel, float tintOpacity);
 
+    // The palette RefreshMaterial resolves, read afresh on every call.
+    virtual ResolvedFlyoutTheme ThemeFor(ThemeMode mode) const = 0;
+    // Lays the panel out for the work area at the current scale, framing it
+    // with FrameAround; returns where the window's top-left goes on screen.
+    virtual POINT Layout(const RECT &work) = 0;
     // The panel's rectangle in window coordinates, device pixels.
     virtual D2D1_RECT_F PanelRect() const = 0;
     // The fills, then the content over them, both inside the frame Render set
@@ -128,6 +154,8 @@ private:
     bool _acrylic = false;
     bool _bornWithEffects = false;
     bool _creationFailed = false;
+    // Moving the window can bring a DPI change straight back into Reposition.
+    bool _repositioning = false;
 
     Composition _composition;
     EffectsWatch _effects;

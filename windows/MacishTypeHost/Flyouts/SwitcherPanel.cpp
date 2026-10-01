@@ -3,10 +3,8 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <cmath>
 
 #include "../HostStrings.h"
-#include "../MonitorDpi.h"
 #include "FlyoutDrawing.h"
 #include "FlyoutStrings.h"
 #include "SwitcherMetrics.h"
@@ -32,6 +30,10 @@ SwitcherPanel::~SwitcherPanel() {
         KillTimer(Window(), c_AnimationTimer);
         KillTimer(Window(), c_RevealTimer);
     }
+}
+
+ResolvedFlyoutTheme SwitcherPanel::ThemeFor(ThemeMode mode) const {
+    return ResolveFlyoutTheme(mode);
 }
 
 // Everything hanging off the old handle goes with it: the shield posts its
@@ -81,7 +83,7 @@ void SwitcherPanel::Show(SwitcherSnapshot snapshot) {
     _list.PrepareFormats(DWrite(), Scale());
     _list.SetRailOpenHold(Chrome().railOpenHold);
     RefreshMaterial(_snapshot.themeMode);
-    Reposition();
+    Reposition(_snapshot.anchor);
     _list.ResetTransient();
     _hoverFooter = false;
     _pressedFooter = false;
@@ -132,12 +134,12 @@ const SwitcherChrome &SwitcherPanel::Chrome() const {
     return _snapshot.hud ? c_HudChrome : c_FullChrome;
 }
 
-void SwitcherPanel::Key(SwitcherKey key) {
+void SwitcherPanel::Key(FlyoutKey key) {
     // Waiting out the delay, or without a window at all, only the chord's
     // own keys and Escape count; on the way out, nothing does.
-    bool chordKey = key == SwitcherKey::ChordNext ||
-                    key == SwitcherKey::ChordReleased ||
-                    key == SwitcherKey::Escape;
+    bool chordKey = key == FlyoutKey::ChordNext ||
+                    key == FlyoutKey::ChordReleased ||
+                    key == FlyoutKey::Escape;
     if (_phase == Phase::Pending ? !chordKey : !Interactive()) {
         return;
     }
@@ -145,21 +147,21 @@ void SwitcherPanel::Key(SwitcherKey key) {
     int extraStops = Chrome().footer > 0.0f ? 1 : 0;
     int footer = _list.Count();
     switch (key) {
-    case SwitcherKey::Down:
+    case FlyoutKey::Down:
         _list.MoveFocus(1, extraStops);
         break;
-    case SwitcherKey::Up:
+    case FlyoutKey::Up:
         _list.MoveFocus(-1, extraStops);
         break;
-    case SwitcherKey::Left:
-    case SwitcherKey::Right:
+    case FlyoutKey::Left:
+    case FlyoutKey::Right:
         // Nothing to move to sideways: the stock brings the ring up on the
         // current entry and then ignores the key.
         if (_list.Focus() < 0) {
             _list.MoveFocus(0, extraStops);
         }
         break;
-    case SwitcherKey::Tab:
+    case FlyoutKey::Tab:
         if (extraStops == 0) {
             break;
         }
@@ -173,7 +175,7 @@ void SwitcherPanel::Key(SwitcherKey key) {
         }
         _list.MoveFocus(0, 1);
         break;
-    case SwitcherKey::Enter: {
+    case FlyoutKey::Enter: {
         int focus = _list.Focus();
         if (focus < 0) {
             Close();
@@ -187,13 +189,13 @@ void SwitcherPanel::Key(SwitcherKey key) {
         // part.
         break;
     }
-    case SwitcherKey::Escape:
+    case FlyoutKey::Escape:
         Close();
         return;
-    case SwitcherKey::ChordNext:
+    case FlyoutKey::ChordNext:
         _list.SelectNext(_phase != Phase::Pending);
         break;
-    case SwitcherKey::ChordReleased:
+    case FlyoutKey::ChordReleased:
         Pick(_list.Selected());
         return;
     }
@@ -240,53 +242,19 @@ void SwitcherPanel::Close() {
     }
 }
 
-void SwitcherPanel::Reposition() {
-    if (_repositioning) {
-        return;
-    }
-    _repositioning = true;
-    HMONITOR monitor =
-        MonitorFromPoint(_snapshot.anchor, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info = {sizeof(info)};
-    if (!GetMonitorInfoW(monitor, &info)) {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
-    }
-    SetDpi(DpiForMonitor(monitor));
-    Layout(info.rcWork);
-    SIZE size = WindowSize();
-    SetWindowPos(Window(), HWND_TOPMOST, _windowOrigin.x, _windowOrigin.y,
-                 size.cx, size.cy, SWP_NOACTIVATE);
-    _repositioning = false;
-}
-
-void SwitcherPanel::Layout(const RECT &work) {
-    float scale = Scale();
+POINT SwitcherPanel::Layout(const RECT &work) {
     _listHeight = _list.Height();
     _panelHeight = Chrome().header + _listHeight + Chrome().footer;
-    LONG margin = std::lround(FlyoutMetrics::c_ShadowMargin * scale);
-    LONG inset = static_cast<LONG>(M::c_CornerInset * scale);
-    _panelOrigin = {static_cast<float>(margin), static_cast<float>(margin)};
-    // The window reaches all the way down to the taskbar so the panel can be
-    // slid out from behind it and clipped by the window edge, the way the
-    // stock flyout is clipped by the work area.
-    SIZE size = {
-        std::lround((M::c_PanelWidth + 2 * FlyoutMetrics::c_ShadowMargin) *
-                    scale),
-        std::lround(_panelHeight * scale) + margin + inset};
-    SetWindowSize(size);
-    _slideDistance = static_cast<float>(size.cy - margin);
+    Frame frame = FrameAround(M::c_PanelWidth, _panelHeight);
+    _panelOrigin = frame.panelOrigin;
+    SIZE size = WindowSize();
+    _slideDistance = static_cast<float>(size.cy) - _panelOrigin.y;
     // The stock flyout sits 13 logical in from the work area's bottom-right
     // corner, located by matching its screenshot against the tray icons. The
     // window is wider than the panel by the shadow margin on both sides, so
     // add that back; vertically it already ends at the taskbar.
-    _windowOrigin = {work.right - inset + margin - size.cx,
-                     work.bottom - size.cy};
-}
-
-void SwitcherPanel::Raise(bool show) {
-    SetWindowPos(Window(), HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
-                     (show ? SWP_SHOWWINDOW : 0));
+    return {work.right - frame.inset + frame.margin - size.cx,
+            work.bottom - size.cy};
 }
 
 D2D1_RECT_F SwitcherPanel::PanelRect() const {
@@ -467,7 +435,7 @@ void SwitcherPanel::DrawFooter(ID2D1DeviceContext *d2d) {
 void SwitcherPanel::OnScaleChanged() { CreateFormats(); }
 
 void SwitcherPanel::OnDisplayChanged() {
-    Reposition();
+    Reposition(_snapshot.anchor);
     ArmDismiss();
     Raise(false);
 }

@@ -13,6 +13,11 @@ STRINGTABLE
 BEGIN
     IDS_SWITCHER_TITLE "輸入方式"
     IDS_SWITCHER_SETTINGS "MacishType 設定"
+    IDS_MENU_FULLWIDTH "使用全形英數符號"
+    IDS_MENU_SIMPLIFIED "轉換輸出為簡體中文"
+    IDS_MENU_FIND_INPUT_CODE "尋找輸入碼"
+    IDS_MENU_SETTINGS "設定⋯"
+    IDS_MENU_ABOUT "關於 MacishType"
 END
 
 // 0x0409 = en-US.
@@ -21,4 +26,9 @@ STRINGTABLE
 BEGIN
     IDS_SWITCHER_TITLE "Input method"
     IDS_SWITCHER_SETTINGS "MacishType settings"
+    IDS_MENU_FULLWIDTH "Use Full-Width Characters"
+    IDS_MENU_SIMPLIFIED "Convert to Simplified Chinese"
+    IDS_MENU_FIND_INPUT_CODE "Find Input Code"
+    IDS_MENU_SETTINGS "Settings…"
+    IDS_MENU_ABOUT "About MacishType"
 END

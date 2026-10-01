@@ -309,14 +309,16 @@ STDMETHODIMP InputModeButton::GetTooltipString(BSTR *tooltip) {
 // ITfLangBarItemButton -------------------------------------------------------
 
 STDMETHODIMP InputModeButton::OnClick(TfLBIClick click, POINT point,
-                                      const RECT *) {
+                                      const RECT *area) {
     if (_owner == nullptr) {
         return S_OK;
     }
     // The left click opens the switcher, as it does on the stock input
-    // indicator; the right one is left alone.
+    // indicator; the right one opens the input method's menu.
     if (click == TF_LBI_CLK_LEFT) {
         _owner->ShowMenu(point);
+    } else if (click == TF_LBI_CLK_RIGHT) {
+        _owner->ShowContextMenu(point, area);
     }
     return S_OK;
 }

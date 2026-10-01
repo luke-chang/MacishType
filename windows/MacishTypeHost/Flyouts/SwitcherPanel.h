@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../ThemeMode.h"
+#include "FlyoutKey.h"
 #include "FlyoutShield.h"
 #include "FlyoutTiming.h"
 #include "FlyoutWindow.h"
@@ -46,10 +47,12 @@ public:
     // Lays out, positions and slides the flyout in for the snapshot; a
     // flyout already up takes the new content in place.
     void Show(SwitcherSnapshot snapshot);
-    void Key(SwitcherKey key);
+    void Key(FlyoutKey key);
     void Dismiss();
 
 protected:
+    ResolvedFlyoutTheme ThemeFor(ThemeMode mode) const override;
+    POINT Layout(const RECT &work) override;
     D2D1_RECT_F PanelRect() const override;
     void DrawFill(const D2D1_ROUNDED_RECT &panel) override;
     void DrawContent() override;
@@ -64,13 +67,6 @@ private:
     static constexpr UINT_PTR c_RevealTimer = 2;
 
     bool CreateFormats();
-    // Lays the panel out against the work area and DPI of the anchor's
-    // monitor and moves the window there; taken again before every show and
-    // whenever the desktop changes under an open flyout.
-    void Reposition();
-    void Layout(const RECT &work);
-    // Puts the window at the top of the topmost band, showing it if asked.
-    void Raise(bool show);
     // Puts a laid-out panel on screen and slides it in.
     void Reveal();
     // Drops a reveal still waiting on its timer.
@@ -107,7 +103,6 @@ private:
     // picks unseen. Hiding is the slide out, when nothing answers any more.
     enum class Phase { Hidden, Pending, Shown, Hiding };
     Phase _phase = Phase::Hidden;
-    bool _repositioning = false;
     std::wstring _title;
     std::wstring _settingsLabel;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _headerFormat;
@@ -117,10 +112,8 @@ private:
     // Logical.
     float _listHeight = 0.0f;
     float _panelHeight = 0.0f;
-    // Device pixels: where the panel sits inside the window, and where the
-    // window sits on the screen.
+    // Device pixels: where the panel sits inside the window.
     D2D1_POINT_2F _panelOrigin = {};
-    POINT _windowOrigin = {};
     // The slide: how far down the panel starts, and where it is now.
     float _slideDistance = 0.0f;
     float _slideOffset = 0.0f;
