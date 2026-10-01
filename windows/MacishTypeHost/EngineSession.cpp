@@ -234,6 +234,13 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
         case EngineAction::Kind::NavigateCandidates:
             Navigate(action.direction, action.wrapping);
             break;
+        case EngineAction::Kind::Beep:
+            MACISHTYPE_DEBUG() << _engine->Id() << ": beep";
+            // Played after the reply is handed back, so the key does not
+            // wait on it; another request in the same loop turn replaces
+            // this one, keeping the turn to one sound.
+            _beep = _loop->PostDeferred([] { MessageBeep(MB_OK); });
+            break;
         default:
             MACISHTYPE_NOTICE() << "session: unsupported action kind "
                                 << static_cast<int>(action.kind);

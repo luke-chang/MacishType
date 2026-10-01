@@ -33,12 +33,10 @@ Candidate ToCandidate(MacishType::ActionCandidate candidate) {
     return converted;
 }
 
-// The host's form of an action jshost decoded; nullopt for one this
-// host does not carry out.
-std::optional<EngineAction>
-ToEngineAction(MacishType::DecodedAction decoded) {
+// The host's form of an action jshost decoded.
+EngineAction ToEngineAction(MacishType::DecodedAction decoded) {
     return std::visit(
-        [](auto &&action) -> std::optional<EngineAction> {
+        [](auto &&action) -> EngineAction {
             using T = std::decay_t<decltype(action)>;
             if constexpr (std::is_same_v<T,
                                          MacishType::UpdateMarkedTextAction>) {
@@ -100,7 +98,7 @@ ToEngineAction(MacishType::DecodedAction decoded) {
                     std::move(action.heldText), std::move(candidates));
             } else {
                 static_assert(std::is_same_v<T, MacishType::BeepAction>);
-                return std::nullopt;
+                return EngineAction::Beep();
             }
         },
         std::move(decoded));
@@ -358,9 +356,7 @@ EngineHandleResult JavaScriptEngine::InvokeHook(const char *hook,
                         MacishType::decodeAction(_host->context(),
                                                  _host->engineId(), name,
                                                  argc, argv)) {
-                    if (auto action = ToEngineAction(std::move(*decoded))) {
-                        actions.push_back(std::move(*action));
-                    }
+                    actions.push_back(ToEngineAction(std::move(*decoded)));
                 }
             });
         handled = _host->invokeHook(instance.InstanceId(), hook, argument);

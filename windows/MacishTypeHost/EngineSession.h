@@ -145,6 +145,7 @@ private:
         EventLoop::Handle expiry;
     };
     Message _message;
+    EventLoop::Handle _beep;
     bool _isAssociating = false;
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.

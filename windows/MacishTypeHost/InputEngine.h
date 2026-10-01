@@ -44,6 +44,7 @@ struct EngineAction {
         ResetContext,
         FlushStaged,
         EnterAssociatedMode,
+        Beep,
     };
 
     Kind kind;
@@ -139,6 +140,7 @@ struct EngineAction {
         action.wrapping = wrapping;
         return action;
     }
+    static EngineAction Beep() { return EngineAction{Kind::Beep}; }
 };
 
 struct EngineHandleResult {
