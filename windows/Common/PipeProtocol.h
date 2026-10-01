@@ -42,7 +42,7 @@
 //     it rides the reply because no doorbell reaches a context that is no
 //     longer active. Empty once focusOut has already taken the
 //     composition.
-//   {"method":"showMenu","context":7,"callback":123456,"active":false,
+//   {"method":"showSwitcher","context":7,"callback":123456,"active":false,
 //    "engine":"...","chord":true,"alphanumericLabel":"A",
 //    "alphanumericText":"ABC","x":2700,"y":2100}
 //     -> {"ok":true,"render":[...]}
@@ -76,7 +76,7 @@
 //     but its size in DIPs, so the host scales the size by the monitor's
 //     DPI and centers the menu on the result, or on the click when the
 //     result misses it. Opening ends the session and takes the flyout
-//     over the way showMenu does.
+//     over the way showSwitcher does.
 //   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}
 //     A key for the open flyout, which never has the keyboard focus
 //     itself: up, down, left, right, tab, enter (Space too), escape;

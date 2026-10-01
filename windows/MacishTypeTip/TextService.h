@@ -119,7 +119,7 @@ public:
 
     // The taskbar button's click: asks the host to open the switcher
     // flyout by the point, ending this thread's composition ahead of it.
-    void ShowMenu(POINT point);
+    void ShowSwitcher(POINT point);
     // The taskbar button's right click: asks the host for the input
     // method's menu over the button, `area` being the button's rectangle
     // when the tray gives one, ending this thread's composition ahead of it

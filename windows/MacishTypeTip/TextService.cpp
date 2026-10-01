@@ -204,12 +204,12 @@ std::string MenuSelectRequest(const std::string &engineId,
 
 // `hud` asks for the chord's version of the flyout; `point` is then the
 // foreground window's center rather than a click.
-std::string ShowMenuRequest(uint32_t context, HWND callback, bool active,
-                            const std::string &engineId, bool chord,
-                            const std::string &alphanumericLabel,
-                            const std::string &alphanumericText,
-                            POINT point, bool hud) {
-    std::string json = R"({"method":"showMenu","context":)";
+std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
+                                const std::string &engineId, bool chord,
+                                const std::string &alphanumericLabel,
+                                const std::string &alphanumericText,
+                                POINT point, bool hud) {
+    std::string json = R"({"method":"showSwitcher","context":)";
     json += std::to_string(context);
     json += R"(,"callback":)";
     json += std::to_string(HwndToWire(callback));
@@ -1275,14 +1275,15 @@ std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
 
 std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
     return RequestFlyout(
-        Flyout::Switcher, "showMenu",
-        ShowMenuRequest(_context, _messageWindow, _alphanumeric, _engineId,
-                        !SystemHoldsCtrlShift(), Narrow(c_AlphanumericLabel),
-                        Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)), anchor,
-                        hud));
+        Flyout::Switcher, "showSwitcher",
+        ShowSwitcherRequest(_context, _messageWindow, _alphanumeric, _engineId,
+                            !SystemHoldsCtrlShift(),
+                            Narrow(c_AlphanumericLabel),
+                            Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)),
+                            anchor, hud));
 }
 
-void TextService::ShowMenu(POINT point) {
+void TextService::ShowSwitcher(POINT point) {
     if (MenuOpen()) {
         // The full flyout's shield takes a second click before it gets
         // here; one during the chord's HUD, which has no shield, does land

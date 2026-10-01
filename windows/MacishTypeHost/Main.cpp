@@ -636,9 +636,9 @@ std::optional<FlyoutKey> FlyoutKeyFor(std::string_view key) {
 // then every engine, with the caller's position marked. As the chord's HUD
 // it leaves the session alone and starts one entry down, the chord that
 // raised it being the first step.
-std::string ShowMenuReply(BackendState &state, Client *client,
-                          const JsonValue &request, uint32_t context,
-                          uint64_t connection) {
+std::string ShowSwitcherReply(BackendState &state, Client *client,
+                              const JsonValue &request, uint32_t context,
+                              uint64_t connection) {
     TakeMenu(state, state.switcher, request, context, connection);
     bool hud = request.BoolField("hud");
     std::vector<RenderOp> render;
@@ -782,8 +782,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
         json += "}";
         return json;
     }
-    if (method == "showMenu") {
-        return ShowMenuReply(state, client, parsed, context, connection);
+    if (method == "showSwitcher") {
+        return ShowSwitcherReply(state, client, parsed, context, connection);
     }
     if (method == "showContextMenu") {
         return ShowContextMenuReply(state, client, parsed, context,

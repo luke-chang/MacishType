@@ -316,7 +316,7 @@ STDMETHODIMP InputModeButton::OnClick(TfLBIClick click, POINT point,
     // The left click opens the switcher, as it does on the stock input
     // indicator; the right one opens the input method's menu.
     if (click == TF_LBI_CLK_LEFT) {
-        _owner->ShowMenu(point);
+        _owner->ShowSwitcher(point);
     } else if (click == TF_LBI_CLK_RIGHT) {
         _owner->ShowContextMenu(point, area);
     }
