@@ -57,6 +57,7 @@ EngineAction ToEngineAction(MacishType::DecodedAction decoded) {
                 MacishType::CandidateWindowOverrides &window = action.window;
                 converted.options = {window.pageSize,
                                      std::move(window.indexLabels),
+                                     window.vertical,
                                      window.handleNavigationKeys,
                                      window.handleIndexLabelKeys,
                                      window.indexLabelDigitsRequireShift};
@@ -198,7 +199,7 @@ CandidateWindowConfiguration JavaScriptEngine::WindowConfiguration() const {
         MacishType::resolvedCandidateWindowConfig(*_host);
     config.indexLabels = resolved.indexLabels;
     config.pageSize = resolved.pageSize;
-    config.vertical = true;
+    config.vertical = resolved.vertical;
     config.handleNavigationKeys = resolved.handleNavigationKeys;
     config.handleIndexLabelKeys = resolved.handleIndexLabelKeys;
     config.indexLabelDigitsRequireShift = resolved.indexLabelDigitsRequireShift;
@@ -234,7 +235,6 @@ bool JavaScriptEngine::EnsureLoaded() {
         MACISHTYPE_ERROR() << Id() << ": engine failed to load";
         return false;
     }
-    _host->setLayoutVertical(true);
     MACISHTYPE_INFO() << Id() << ": engine loaded";
     return true;
 }

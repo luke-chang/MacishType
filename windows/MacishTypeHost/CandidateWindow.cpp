@@ -169,7 +169,7 @@ void CandidateWindow::SetStyle(Style style) {
 void CandidateWindow::UpdateCandidates(
     std::vector<Candidate> candidates, int initialHighlight,
     const CandidateWindowConfiguration &configuration, uint32_t renderId) {
-    _configuration = configuration;
+    _configuration = Presentable(configuration);
     _currentRenderId = renderId;
     _currentShown = false;
     ++_generation;
@@ -185,7 +185,7 @@ void CandidateWindow::UpdateCandidates(
 void CandidateWindow::ShowMessage(
     std::string text, const CandidateWindowConfiguration &configuration,
     uint32_t renderId) {
-    _configuration = configuration;
+    _configuration = Presentable(configuration);
     _currentRenderId = renderId;
     _currentShown = false;
     ++_generation;
@@ -276,6 +276,17 @@ bool CandidateWindow::HasCandidates() const {
 
 bool CandidateWindow::HasMessage() const {
     return _impl != nullptr && !_impl->message.empty();
+}
+
+CandidateWindowConfiguration
+CandidateWindow::Presentable(CandidateWindowConfiguration configuration) const {
+    switch (_style) {
+    case Style::Winish:
+        // Winish lays candidates out in a column only.
+        configuration.vertical = true;
+        break;
+    }
+    return configuration;
 }
 
 PageRange CandidateWindow::Page() const {

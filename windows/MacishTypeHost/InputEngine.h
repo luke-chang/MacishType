@@ -26,6 +26,7 @@ struct Candidate {
 struct CandidateOptions {
     std::optional<int> pageSize;
     std::optional<std::string> indexLabels;
+    std::optional<bool> vertical;
     std::optional<bool> handleNavigationKeys;
     std::optional<bool> handleIndexLabelKeys;
     std::optional<bool> indexLabelDigitsRequireShift;
@@ -202,7 +203,7 @@ enum class NavigationDirection {
 struct CandidateWindowConfiguration {
     std::string indexLabels = "1234567890";
     int pageSize = 9;
-    bool vertical = true;
+    bool vertical = false;
     int fontSize = 14;
     bool handleNavigationKeys = true;
     bool handleIndexLabelKeys = true;

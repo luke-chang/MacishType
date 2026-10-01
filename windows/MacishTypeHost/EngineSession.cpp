@@ -55,7 +55,7 @@ CandidateWindowConfiguration EngineSession::CurrentConfiguration() const {
     if (_window->Delegate() == this && _window->HasCandidates()) {
         return _window->Configuration();
     }
-    return EffectiveConfiguration();
+    return _window->Presentable(EffectiveConfiguration());
 }
 
 EngineSession::~EngineSession() { Deactivate(); }
@@ -126,6 +126,7 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
     CandidateWindowConfiguration config = EffectiveConfiguration();
     config.pageSize = options.pageSize.value_or(config.pageSize);
     config.indexLabels = options.indexLabels.value_or(config.indexLabels);
+    config.vertical = options.vertical.value_or(config.vertical);
     config.handleNavigationKeys =
         options.handleNavigationKeys.value_or(config.handleNavigationKeys);
     config.handleIndexLabelKeys =

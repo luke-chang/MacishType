@@ -82,7 +82,7 @@ private:
     CandidateWindowConfiguration EffectiveConfiguration() const;
     // What governs keys and events right now: the published configuration
     // (publish options included) while this session's candidates show, the
-    // engine's base otherwise.
+    // engine's base otherwise; either way as the window's style presents it.
     CandidateWindowConfiguration CurrentConfiguration() const;
     void ClearCompositionState();
     // Commits `insertion` (empty = end without committing) and clears the

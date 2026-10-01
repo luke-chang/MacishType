@@ -99,9 +99,14 @@ public:
     bool HasMessage() const;
     bool HasSelection() const;
     PageRange Page() const;
+    // The published configuration, already through Presentable.
     const CandidateWindowConfiguration &Configuration() const {
         return _configuration;
     }
+    // `configuration` as the active style draws it: a field the style
+    // cannot honor comes back at the value it shows instead.
+    CandidateWindowConfiguration
+    Presentable(CandidateWindowConfiguration configuration) const;
 
     // Shared state read by impls.
     EventLoop *Loop() const { return _loop; }
