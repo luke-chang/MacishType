@@ -300,7 +300,7 @@ void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
             ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
             : nullptr;
     client.session = std::make_unique<EngineSession>(
-        engine, &state.window, &state.intl, dictionary,
+        engine, &state.window, state.loop, &state.intl, dictionary,
         [&state](std::vector<RenderOp> ops) {
             for (RenderOp &op : ops) {
                 state.pendingRender.push_back(std::move(op));

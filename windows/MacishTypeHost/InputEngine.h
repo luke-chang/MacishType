@@ -59,6 +59,9 @@ struct EngineAction {
     std::optional<std::vector<Candidate>> associatedCandidates;
     // UpdateCandidates and UpdateMessage options (contract vocabulary).
     int anchorAt = 0;
+    // UpdateMessage: milliseconds until the message retires; 0 or less keeps
+    // it up.
+    int duration = 0;
     int initialHighlight = 0;
     CandidateOptions options;
     int index = -1;
@@ -86,10 +89,12 @@ struct EngineAction {
     }
     // A message takes the candidate list's place: empty text withdraws a
     // showing message and is a no-op while candidates show.
-    static EngineAction UpdateMessage(std::string text, int anchorAt = 0) {
+    static EngineAction UpdateMessage(std::string text, int anchorAt = 0,
+                                      int duration = 0) {
         EngineAction action{Kind::UpdateMessage};
         action.text = std::move(text);
         action.anchorAt = anchorAt;
+        action.duration = duration;
         return action;
     }
     // Carries the committed candidate in candidates[0]; the host reports it

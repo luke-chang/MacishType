@@ -32,7 +32,7 @@ public:
     // `dictionary` is the associated-mode follow-up table (owned by the
     // backend, null when the engine keeps the mode off).
     EngineSession(InputEngine *engine, CandidateWindow *window,
-                  MacishType::IntlCache *intl,
+                  EventLoop *loop, MacishType::IntlCache *intl,
                   const MacishType::AssociatedDictionary::Handle *dictionary,
                   RenderSink sink, RenderIdSource nextRenderId);
     ~EngineSession() override;
@@ -121,12 +121,13 @@ private:
     void PublishCandidates(std::vector<Candidate> items,
                            int initialHighlight, int anchorAt,
                            const CandidateOptions &options = {});
-    void PublishMessage(std::string text, int anchorAt);
+    void PublishMessage(std::string text, int anchorAt, int duration);
     uint32_t PushCandidatesOp(bool visible, int anchorAt);
     void EmitRender(std::vector<RenderOp> ops);
 
     InputEngine *_engine;
     CandidateWindow *_window;
+    EventLoop *_loop;
     MacishType::IntlCache *_intl;
     const MacishType::AssociatedDictionary::Handle *_dictionary;
     RenderSink _sink;
@@ -137,8 +138,13 @@ private:
     // Leading prefix of the marked text already confirmed for commit.
     std::string _stagedText;
     // Shown in the candidate list's place; any candidate publish and the
-    // composition's end clear it.
-    std::string _message;
+    // composition's end clear it, its countdown along with the text.
+    struct Message {
+        std::string text;
+        // Retires the message when a published duration runs out.
+        EventLoop::Handle expiry;
+    };
+    Message _message;
     bool _isAssociating = false;
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.

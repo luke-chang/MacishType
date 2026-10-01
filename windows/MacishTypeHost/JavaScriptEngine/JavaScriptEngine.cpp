@@ -65,8 +65,8 @@ ToEngineAction(MacishType::DecodedAction decoded) {
                 return converted;
             } else if constexpr (std::is_same_v<
                                      T, MacishType::UpdateMessageAction>) {
-                return EngineAction::UpdateMessage(std::move(action.text),
-                                                   action.anchorAt);
+                return EngineAction::UpdateMessage(
+                    std::move(action.text), action.anchorAt, action.duration);
             } else if constexpr (std::is_same_v<T, MacishType::CommitAction>) {
                 return EngineAction::Commit(
                     ToCandidate(std::move(action.candidate)));

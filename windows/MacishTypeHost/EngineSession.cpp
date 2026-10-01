@@ -1,6 +1,7 @@
 #include "EngineSession.h"
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 #include "MacishType/GraphemeIndex.h"
@@ -16,17 +17,18 @@ constexpr int c_MaxApplyDepth = 8;
 } // namespace
 
 EngineSession::EngineSession(
-    InputEngine *engine, CandidateWindow *window, MacishType::IntlCache *intl,
+    InputEngine *engine, CandidateWindow *window, EventLoop *loop,
+    MacishType::IntlCache *intl,
     const MacishType::AssociatedDictionary::Handle *dictionary,
     RenderSink sink, RenderIdSource nextRenderId)
-    : _engine(engine), _window(window), _intl(intl), _dictionary(dictionary),
-      _sink(std::move(sink)), _nextRenderId(std::move(nextRenderId)),
-      _state(engine->CreateState()) {}
+    : _engine(engine), _window(window), _loop(loop), _intl(intl),
+      _dictionary(dictionary), _sink(std::move(sink)),
+      _nextRenderId(std::move(nextRenderId)), _state(engine->CreateState()) {}
 
 EngineContext EngineSession::MakeContext() const {
     return {.markedText = _markedText,
             .stagedText = _stagedText,
-            .message = _message,
+            .message = _message.text,
             .isComposing = Composing(),
             .isAssociating = _isAssociating};
 }
@@ -120,7 +122,7 @@ uint32_t EngineSession::PushCandidatesOp(bool visible, int anchorAt) {
 void EngineSession::PublishCandidates(std::vector<Candidate> items,
                                       int initialHighlight, int anchorAt,
                                       const CandidateOptions &options) {
-    _message.clear();
+    _message = {};
     CandidateWindowConfiguration config = EffectiveConfiguration();
     config.pageSize = options.pageSize.value_or(config.pageSize);
     config.indexLabels = options.indexLabels.value_or(config.indexLabels);
@@ -138,18 +140,26 @@ void EngineSession::PublishCandidates(std::vector<Candidate> items,
                               renderId);
 }
 
-void EngineSession::PublishMessage(std::string text, int anchorAt) {
+void EngineSession::PublishMessage(std::string text, int anchorAt,
+                                   int duration) {
     if (text.empty()) {
         // Withdrawing only ever takes down a message; a showing candidate
         // list is left alone.
-        if (!_message.empty()) {
+        if (!_message.text.empty()) {
             PublishCandidates({}, 0, 0);
         }
         return;
     }
-    _message = std::move(text);
+    // Drops the previous countdown even when the text is the same.
+    _message = {std::move(text), {}};
     uint32_t renderId = PushCandidatesOp(true, anchorAt);
-    _window->ShowMessage(_message, EffectiveConfiguration(), renderId);
+    _window->ShowMessage(_message.text, EffectiveConfiguration(), renderId);
+    if (duration > 0) {
+        // Fires outside any key call, so the ops go out through the sink.
+        _message.expiry = _loop->PostDelayed(
+            std::chrono::milliseconds(duration),
+            [this] { RunInOps([&] { PublishMessage({}, 0, 0); }); });
+    }
 }
 
 void EngineSession::DigestActions(std::vector<EngineAction> actions) {
@@ -194,7 +204,8 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
                               action.options);
             break;
         case EngineAction::Kind::UpdateMessage:
-            PublishMessage(std::move(action.text), action.anchorAt);
+            PublishMessage(std::move(action.text), action.anchorAt,
+                           action.duration);
             break;
         case EngineAction::Kind::Commit: {
             // -1: no candidate-list index backs an engine-driven commit.
@@ -234,7 +245,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
 void EngineSession::ClearCompositionState() {
     SetMarkedText({});
     _stagedText.clear();
-    _message.clear();
+    _message = {};
     _isAssociating = false;
     _state->Reset();
 }
