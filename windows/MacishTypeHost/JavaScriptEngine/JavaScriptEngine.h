@@ -67,9 +67,6 @@ private:
     JSValue MakeEvent(const EngineContext &context, const WebKeyEvent *key,
                       const Candidate *candidate, int absoluteIndex,
                       const CandidateWindowState &window);
-    // Lifecycle hooks return nothing to the session, so their mutators
-    // have nowhere to go.
-    void RunLifecycleHook(const char *hook, JsEngineState &instance);
 
     JsEngineInfo _info;
     std::string _id;

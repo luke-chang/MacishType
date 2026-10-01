@@ -268,23 +268,25 @@ void JavaScriptEngine::ReportUnavailable() {
                         << ": keys pass through, the engine is not loaded";
 }
 
+// Lifecycle hooks receive no event, so they run without an action handler.
 void JavaScriptEngine::Activate(EngineState &state) {
     if (JsEngineState *instance = Instance(state)) {
         _host->incrementActive();
-        RunLifecycleHook("activate", *instance);
+        _host->invokeHook(instance->InstanceId(), "activate", JS_UNDEFINED);
     }
 }
 
 void JavaScriptEngine::Deactivate(EngineState &state) {
     if (JsEngineState *instance = Instance(state)) {
-        RunLifecycleHook("deactivate", *instance);
+        _host->invokeHook(instance->InstanceId(), "deactivate", JS_UNDEFINED);
         _host->decrementActive();
     }
 }
 
 void JavaScriptEngine::CompositionEnded(EngineState &state) {
     if (JsEngineState *instance = Instance(state)) {
-        RunLifecycleHook("compositionEnded", *instance);
+        _host->invokeHook(instance->InstanceId(), "compositionEnded",
+                          JS_UNDEFINED);
     }
 }
 
@@ -388,16 +390,6 @@ JSValue JavaScriptEngine::MakeEvent(const EngineContext &context,
     }
     return _host->makeEvent(staging, key, confirmingPtr, absoluteIndex,
                             ToJsConfig(window.configuration));
-}
-
-void JavaScriptEngine::RunLifecycleHook(const char *hook,
-                                        JsEngineState &instance) {
-    EngineHandleResult result = InvokeHook(hook, instance, JS_UNDEFINED);
-    if (!result.actions.empty()) {
-        MACISHTYPE_NOTICE() << Id() << ": " << result.actions.size()
-                            << " mutator(s) queued from " << hook
-                            << " have no effect on this host";
-    }
 }
 
 } // namespace MacishType::Windows
