@@ -869,10 +869,24 @@ std::vector<std::string> preferredLanguages() {
 
 std::optional<ManifestData>
 parseManifest(const std::filesystem::path &manifestPath,
-              const std::vector<std::string> &languages) {
+              const std::vector<std::string> &languages,
+              std::string *error) {
+    if (error != nullptr) {
+        error->clear();
+    }
+    auto rejected = [&](std::string reason,
+                        std::source_location where =
+                            std::source_location::current()) {
+        if (logEnabled(Logger::Level::Notice)) {
+            LogLine(Logger::Level::Notice, where) << reason;
+        }
+        if (error != nullptr && error->empty()) {
+            *error = std::move(reason);
+        }
+    };
     auto content = readFile(manifestPath);
     if (!content) {
-        MACISHTYPE_NOTICE() << "Cannot read manifest: " << manifestPath;
+        rejected("Cannot read manifest: " + manifestPath.string());
         return std::nullopt;
     }
 
@@ -886,11 +900,10 @@ parseManifest(const std::filesystem::path &manifestPath,
                                           content->size(),
                                           manifestPathText.c_str()));
         if (root.isException()) {
-            MACISHTYPE_NOTICE() << "Invalid manifest JSON " << manifestPath
-                                << ": " << Qjs::exceptionText(ctx);
+            rejected("Invalid manifest JSON " + manifestPathText + ": " +
+                     Qjs::exceptionText(ctx));
         } else if (!JS_IsObject(root.get())) {
-            MACISHTYPE_NOTICE() << "Manifest is not a JSON object: "
-                                << manifestPath;
+            rejected("Manifest is not a JSON object: " + manifestPathText);
         } else {
             ManifestData data;
 
@@ -1103,10 +1116,9 @@ parseManifest(const std::filesystem::path &manifestPath,
             }
 
             if (data.entry.empty()) {
-                MACISHTYPE_NOTICE()
-                    << "Manifest `entry` must be a non-empty string "
-                       "(required): "
-                    << manifestPath;
+                rejected("Manifest `entry` must be a non-empty string "
+                         "(required): " +
+                         manifestPathText);
             } else {
                 result = std::move(data);
             }

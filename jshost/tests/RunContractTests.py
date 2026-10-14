@@ -87,9 +87,8 @@ def run_verbs(cli, engine, commands, extra_args=()):
     return result.stdout
 
 
-def run_cli(cli, fixture, extra_args=(), allow_failure=False):
-    """Runs the CLI and returns the joined text of every log event, one per
-    line, mirroring the daemon log the .sh suite greps."""
+def cli_events(cli, fixture, extra_args=(), allow_failure=False):
+    """Runs the CLI against a fixture engine and returns its JSON events."""
     cmd = [
         str(cli),
         *RUNTIME_ARGS,
@@ -103,15 +102,22 @@ def run_cli(cli, fixture, extra_args=(), allow_failure=False):
         raise RuntimeError(
             f"CLI exited {result.returncode} for {fixture}:\n{result.stdout}"
             f"\n{result.stderr}")
-    texts = []
+    events = []
     for line in result.stdout.splitlines():
         try:
-            event = json.loads(line)
+            events.append(json.loads(line))
         except json.JSONDecodeError:
             continue
-        if event.get("event") == "log":
-            texts.append(event.get("text", ""))
-    return "\n".join(texts)
+    return events
+
+
+def run_cli(cli, fixture, extra_args=(), allow_failure=False):
+    """Runs the CLI and returns the joined text of every log event, one per
+    line, mirroring the daemon log the .sh suite greps."""
+    return "\n".join(event.get("text", "")
+                     for event in cli_events(cli, fixture, extra_args,
+                                             allow_failure)
+                     if event.get("event") == "log")
 
 
 class Failures:
@@ -205,6 +211,16 @@ def main():
                    "its awaited fetch settles during load "
                    "(synchronous fallback)",
                    0 <= tla < tla_loaded, log_text)
+
+    # The load failure's reason reaches the caller, not only the log.
+    events = cli_events(cli, "throwfixture", allow_failure=True)
+    reasons = [event.get("reason", "") for event in events
+               if event.get("event") == "load-failed"]
+    failures.check("LoadFailure",
+                   "load() reports why the entry module failed",
+                   any(reason.startswith("Entry module rejected: Error: boom")
+                       for reason in reasons),
+                   json.dumps(events, ensure_ascii=False))
 
     # menu: the CLI half of the manifest-menu contract, hand-written because
     # its assertions need stdin verbs, counting, and a second run (the

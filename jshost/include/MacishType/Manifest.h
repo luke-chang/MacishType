@@ -126,9 +126,12 @@ bool isValidEngineId(std::string_view name);
 
 // Parses and validates manifest.json using a throwaway QuickJS context.
 // `languages` are BCP 47 preferences used to resolve localized names.
+// `error`, when given, receives why the manifest was rejected: the text of
+// the notice logged.
 std::optional<ManifestData>
 parseManifest(const std::filesystem::path &manifestPath,
-              const std::vector<std::string> &languages);
+              const std::vector<std::string> &languages,
+              std::string *error = nullptr);
 
 // BCP 47 preferences via the installed PlatformInfo seam, most preferred
 // first; empty when none is installed.

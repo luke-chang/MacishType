@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <source_location>
 #include <string>
 #include <thread>
 #include <variant>
@@ -70,15 +71,18 @@ public:
         IntlCache &intl;
     };
 
-    static std::unique_ptr<JsEngineHost> load(LoadParams params);
+    // `error`, when given, receives why loading failed (the first failure
+    // logged, a watchdog kill included) and is cleared on success.
+    static std::unique_ptr<JsEngineHost> load(LoadParams params,
+                                              std::string *error = nullptr);
 
     ~JsEngineHost();
     JsEngineHost(const JsEngineHost &) = delete;
     JsEngineHost &operator=(const JsEngineHost &) = delete;
 
     // One JS engine-class instance per text-field session.
-    // Returns 0 when construction fails.
-    uint64_t createInstance();
+    // Returns 0 when construction fails; `error` as for load().
+    uint64_t createInstance(std::string *error = nullptr);
     void destroyInstance(uint64_t instanceId);
 
     // Calls a duck-typed hook when the instance defines it. `argument` is
@@ -301,6 +305,13 @@ private:
     void dispatchStorageEvent(const std::string &key);
 
     bool initialize();
+    // Logs a failure and keeps it for load() and createInstance() to report.
+    // The first one kept wins, so a watchdog kill is what gets reported, not
+    // the "interrupted" exception that follows it.
+    bool fail(std::string reason,
+              std::source_location where = std::source_location::current());
+    // Hands the kept failure to `error` (cleared on success) and forgets it.
+    bool takeFailure(bool succeeded, std::string *error);
     bool evaluateScript(const std::filesystem::path &path,
                         const char *scriptName);
     bool evaluateEntryModule();
@@ -535,6 +546,7 @@ private:
     ManifestData manifest_;
     std::vector<std::string> languages_;
     std::string userAgent_;
+    std::string failure_;
 
     JSRuntime *runtime_ = nullptr;
     JSContext *ctx_ = nullptr;

@@ -23,7 +23,8 @@
 //   {"do":"quit"}
 // Every output line on stdout is one JSON event:
 //   {"event":"log","level":"info","text":"..."}
-//   {"event":"loaded"} / {"event":"load-failed"}
+//   {"event":"loaded"} / {"event":"load-failed","error":"load","reason":"..."}
+//   {"event":"instance-failed","reason":"..."}
 //   {"event":"action","name":"commit","args":["哈囉"]}
 //   {"event":"key-result","handled":true}
 //   {"event":"menu","items":[...]} / {"event":"menu-flip","changed":true}
@@ -543,11 +544,16 @@ int main(int argc, char **argv) {
     CliEventLoop loop;
 
     std::string engineId = options->engineDir.filename().string();
-    auto manifest = parseManifest(options->engineDir / "manifest.json",
-                                  options->languages);
-    if (!manifest) {
-        emitLine("{\"event\":\"load-failed\",\"error\":\"manifest\"}");
+    std::string reason;
+    auto loadFailed = [&](const char *stage) {
+        emitLine(std::string("{\"event\":\"load-failed\",\"error\":\"") +
+                 stage + "\",\"reason\":\"" + jsonEscape(reason) + "\"}");
         return 1;
+    };
+    auto manifest = parseManifest(options->engineDir / "manifest.json",
+                                  options->languages, &reason);
+    if (!manifest) {
+        return loadFailed("manifest");
     }
     JsEngineHost::MenuStore menuStore;
     if (!options->menuStorePath.empty()) {
@@ -570,10 +576,9 @@ int main(int argc, char **argv) {
         .menuStore = std::move(menuStore),
         .eventLoop = &loop,
         .intl = intlCache,
-    });
+    }, &reason);
     if (!host) {
-        emitLine("{\"event\":\"load-failed\",\"error\":\"load\"}");
-        return 1;
+        return loadFailed("load");
     }
     emitLine("{\"event\":\"loaded\",\"engine\":\"" + jsonEscape(engineId) +
              "\"}");
@@ -588,10 +593,13 @@ int main(int argc, char **argv) {
         if (instanceId != 0) {
             return;
         }
-        instanceId = host->createInstance();
-        if (instanceId != 0) {
-            host->incrementActive();
+        instanceId = host->createInstance(&reason);
+        if (instanceId == 0) {
+            emitLine("{\"event\":\"instance-failed\",\"reason\":\"" +
+                     jsonEscape(reason) + "\"}");
+            return;
         }
+        host->incrementActive();
     };
     auto deactivate = [&]() {
         if (instanceId == 0) {

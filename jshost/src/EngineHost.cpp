@@ -181,9 +181,10 @@ std::filesystem::path associatedDictionaryPath(const std::string &language) {
 
 // Loading --------------------------------------------------------------
 
-std::unique_ptr<JsEngineHost> JsEngineHost::load(LoadParams params) {
+std::unique_ptr<JsEngineHost> JsEngineHost::load(LoadParams params,
+                                                std::string *error) {
     std::unique_ptr<JsEngineHost> host(new JsEngineHost(std::move(params)));
-    if (!host->initialize()) {
+    if (!host->takeFailure(host->initialize(), error)) {
         return nullptr;
     }
     return host;
@@ -237,13 +238,30 @@ JsEngineHost::~JsEngineHost() {
     }
 }
 
+bool JsEngineHost::takeFailure(bool succeeded, std::string *error) {
+    if (error != nullptr) {
+        *error = succeeded ? std::string() : std::move(failure_);
+    }
+    failure_.clear();
+    return succeeded;
+}
+
+bool JsEngineHost::fail(std::string reason, std::source_location where) {
+    if (logEnabled(Logger::Level::Error)) {
+        LogLine(Logger::Level::Error, where) << reason;
+    }
+    if (failure_.empty()) {
+        failure_ = std::move(reason);
+    }
+    return false;
+}
+
 bool JsEngineHost::initialize() {
     std::error_code errorCode;
     canonicalRoot_ = std::filesystem::canonical(engineRoot_, errorCode);
     if (errorCode) {
-        MACISHTYPE_ERROR() << "Cannot resolve engine root " << engineRoot_
-                           << ": " << errorCode.message();
-        return false;
+        return fail("Cannot resolve engine root " + engineRoot_.string() +
+                    ": " + errorCode.message());
     }
     loadedFilePaths_.insert((canonicalRoot_ / "manifest.json").string());
 
@@ -291,10 +309,8 @@ bool JsEngineHost::initialize() {
     auto glue = resources->locateRuntimeScript("hostglue.js");
     auto runtimeJs = resources->locateRuntimeScript("globals.js");
     if (glue.empty() || runtimeJs.empty()) {
-        MACISHTYPE_ERROR()
-            << "Shared runtime scripts not found (hostglue.js / globals.js); "
-               "is the host fully installed?";
-        return false;
+        return fail("Shared runtime scripts not found (hostglue.js / "
+                    "globals.js); is the host fully installed?");
     }
     if (!evaluateScript(glue, "hostglue.js") ||
         !evaluateScript(runtimeJs, "globals.js")) {
@@ -309,9 +325,8 @@ bool JsEngineHost::initialize() {
     // Warm at load so ICU's character-break data is paid here, not on the
     // first keystroke.
     if (!warmGraphemeSegmenter(intlCache())) {
-        MACISHTYPE_ERROR() << "ICU grapheme segmentation unavailable; "
-                              "is the ICU data bundle installed?";
-        return false;
+        return fail("ICU grapheme segmentation unavailable; "
+                    "is the ICU data bundle installed?");
     }
     if (!evaluateEntryModule()) {
         return false;
@@ -324,16 +339,14 @@ bool JsEngineHost::evaluateScript(const std::filesystem::path &path,
                                   const char *scriptName) {
     auto content = readFileBytes(path);
     if (!content) {
-        MACISHTYPE_ERROR() << "Cannot read " << path;
-        return false;
+        return fail("Cannot read " + path.string());
     }
     Entry entry(*this);
     Qjs::Value result(ctx_, JS_Eval(ctx_, content->c_str(), content->size(),
                                     scriptName, JS_EVAL_TYPE_GLOBAL));
     if (result.isException()) {
-        MACISHTYPE_ERROR() << scriptName
-                           << " failed: " << Qjs::exceptionText(ctx_);
-        return false;
+        return fail(std::string(scriptName) + " failed: " +
+                    Qjs::exceptionText(ctx_));
     }
     return true;
 }
@@ -344,24 +357,18 @@ bool JsEngineHost::pushSettings(const std::string &valuesJson) {
     Qjs::Value setter(
         ctx_, JS_GetPropertyStr(ctx_, global.get(), "__MacishType_setSettings"));
     if (!setter.isFunction()) {
-        MACISHTYPE_ERROR() << "globals.js did not define "
-                              "__MacishType_setSettings";
-        return false;
+        return fail("globals.js did not define __MacishType_setSettings");
     }
     Qjs::Value values(ctx_, JS_ParseJSON(ctx_, valuesJson.c_str(),
                                          valuesJson.size(), "settings"));
     if (values.isException()) {
-        MACISHTYPE_ERROR() << "Invalid settings values: "
-                           << Qjs::exceptionText(ctx_);
-        return false;
+        return fail("Invalid settings values: " + Qjs::exceptionText(ctx_));
     }
     JSValue argument = values.get();
     Qjs::Value result(
         ctx_, JS_Call(ctx_, setter.get(), JS_UNDEFINED, 1, &argument));
     if (result.isException()) {
-        MACISHTYPE_ERROR() << "Settings push failed: "
-                           << Qjs::exceptionText(ctx_);
-        return false;
+        return fail("Settings push failed: " + Qjs::exceptionText(ctx_));
     }
     // Refresh the snapshot menu conditions resolve `settings.<key>` against.
     settingsValues_.clear();
@@ -554,8 +561,8 @@ bool JsEngineHost::injectModules() {
         Qjs::Value setter(
             ctx_, JS_GetPropertyStr(ctx_, global.get(), setterName));
         if (!setter.isFunction()) {
-            MACISHTYPE_ERROR() << "globals.js did not define " << setterName;
-            return false;
+            return fail(std::string("globals.js did not define ") +
+                        setterName);
         }
         Qjs::Value result;
         if (moduleName == "fontCoverage") {
@@ -596,9 +603,8 @@ bool JsEngineHost::injectModules() {
             JS_FreeValue(ctx_, arguments[2]);
         }
         if (result.isException()) {
-            MACISHTYPE_ERROR() << "Module injection failed for " << moduleName
-                               << ": " << Qjs::exceptionText(ctx_);
-            return false;
+            return fail("Module injection failed for " + moduleName + ": " +
+                        Qjs::exceptionText(ctx_));
         }
     }
     return true;
@@ -674,15 +680,13 @@ JsEngineHost::associatedFollowups(const std::string &heldChar) {
 bool JsEngineHost::evaluateEntryModule() {
     auto resolved = resolveEnginePath("./" + manifest_.entry);
     if (auto *error = std::get_if<PathError>(&resolved)) {
-        MACISHTYPE_ERROR() << "Entry module: " << error->message;
-        return false;
+        return fail("Entry module: " + error->message);
     }
     auto &entryPath = std::get<ResolvedPath>(resolved);
     auto content = readFileBytes(entryPath.fileSystemPath);
     if (!content) {
-        MACISHTYPE_ERROR() << "Cannot read entry module "
-                           << entryPath.fileSystemPath;
-        return false;
+        return fail("Cannot read entry module " +
+                    entryPath.fileSystemPath.string());
     }
     loadedFilePaths_.insert(entryPath.fileSystemPath.string());
 
@@ -699,9 +703,8 @@ bool JsEngineHost::evaluateEntryModule() {
     }
     Qjs::Value compiled(ctx_, compiledModule);
     if (compiled.isException()) {
-        MACISHTYPE_ERROR() << "Entry module compile failed: "
-                           << Qjs::exceptionText(ctx_);
-        return false;
+        return fail("Entry module compile failed: " +
+                    Qjs::exceptionText(ctx_));
     }
     auto *module =
         static_cast<JSModuleDef *>(JS_VALUE_GET_PTR(compiled.get()));
@@ -714,9 +717,7 @@ bool JsEngineHost::evaluateEntryModule() {
 
     Qjs::Value evaluation(ctx_, JS_EvalFunction(ctx_, compiled.release()));
     if (evaluation.isException()) {
-        MACISHTYPE_ERROR() << "Entry module threw: "
-                           << Qjs::exceptionText(ctx_);
-        return false;
+        return fail("Entry module threw: " + Qjs::exceptionText(ctx_));
     }
     drainJobs();
 
@@ -739,30 +740,24 @@ bool JsEngineHost::evaluateEntryModule() {
         case JS_PROMISE_REJECTED: {
             Qjs::Value reason(ctx_,
                               JS_PromiseResult(ctx_, evaluation.get()));
-            MACISHTYPE_ERROR() << "Entry module rejected: "
-                               << Qjs::errorText(ctx_, reason.get());
-            return false;
+            return fail("Entry module rejected: " +
+                        Qjs::errorText(ctx_, reason.get()));
         }
         default:
-            MACISHTYPE_ERROR()
-                << "Entry module did not settle synchronously; top-level "
-                   "await on pending work is unsupported";
-            return false;
+            return fail("Entry module did not settle synchronously; "
+                        "top-level await on pending work is unsupported");
         }
     }
 
     Qjs::Value moduleNamespace(ctx_, JS_GetModuleNamespace(ctx_, module));
     if (moduleNamespace.isException()) {
-        MACISHTYPE_ERROR() << "Cannot access entry module namespace: "
-                           << Qjs::exceptionText(ctx_);
-        return false;
+        return fail("Cannot access entry module namespace: " +
+                    Qjs::exceptionText(ctx_));
     }
     Qjs::Value defaultExport(
         ctx_, JS_GetPropertyStr(ctx_, moduleNamespace.get(), "default"));
     if (!defaultExport.isFunction()) {
-        MACISHTYPE_ERROR()
-            << "Entry module has no constructible default export";
-        return false;
+        return fail("Entry module has no constructible default export");
     }
     engineClass_ = defaultExport.release();
     return true;
@@ -770,13 +765,18 @@ bool JsEngineHost::evaluateEntryModule() {
 
 // Instances ------------------------------------------------------------
 
-uint64_t JsEngineHost::createInstance() {
+uint64_t JsEngineHost::createInstance(std::string *error) {
+    // Whatever failed since load (a settings push, a hook's watchdog) is not
+    // this construction's reason.
+    failure_.clear();
     Entry entry(*this);
     Qjs::Value instance(
         ctx_, JS_CallConstructor(ctx_, engineClass_, 0, nullptr));
-    if (instance.isException()) {
-        MACISHTYPE_ERROR() << "Engine constructor threw: "
-                           << Qjs::exceptionText(ctx_);
+    bool constructed = !instance.isException();
+    if (!constructed) {
+        fail("Engine constructor threw: " + Qjs::exceptionText(ctx_));
+    }
+    if (!takeFailure(constructed, error)) {
         return 0;
     }
     uint64_t instanceId = nextInstanceId_++;
@@ -1002,9 +1002,8 @@ int JsEngineHost::interruptHandler(JSRuntime *runtime, void *opaque) {
     auto *host = static_cast<JsEngineHost *>(opaque);
     if (host->callDepth_ > 0 &&
         std::chrono::steady_clock::now() > host->deadline_) {
-        MACISHTYPE_ERROR() << "Watchdog: terminating " << host->engineId_
-                           << " after " << host->watchdogBudget_.count()
-                           << "s";
+        host->fail("Watchdog: terminating " + host->engineId_ + " after " +
+                   std::to_string(host->watchdogBudget_.count()) + "s");
         return 1;
     }
     return 0;
