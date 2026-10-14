@@ -2,6 +2,68 @@
   "entry": "index.js",
   "name": { "en": "Menu Bad Fixture" },
   "intendedLanguage": "zh-Hant",
+  "settings": [
+    { "fields": [] },
+    { "title": "No Fields" },
+    {
+      "title": "Broken Fields",
+      "fields": [
+        { "key": "slider", "type": "slider", "label": "Slider" },
+        { "key": "", "type": "toggle", "label": "Empty Key", "default": false },
+        { "key": "noDefault", "type": "toggle", "label": "No Default" },
+        {
+          "key": "localizedOption",
+          "type": "picker",
+          "label": "Localized Option",
+          "options": ["plain", { "text": { "en": "Localized" } }]
+        },
+        {
+          "key": "numericDescription",
+          "type": "textField",
+          "label": "Numeric Description",
+          "description": 7
+        },
+        {
+          "key": "brokenRule",
+          "type": "toggle",
+          "label": "Broken Rule",
+          "default": false,
+          "hiddenWhen": { "key": "noDefault" }
+        },
+        { "key": "unknownFeature", "type": "system" },
+        {
+          "key": "hugeIndex",
+          "type": "picker",
+          "label": "Huge Index",
+          "options": ["only"],
+          "default": 1e20
+        }
+      ]
+    },
+    {
+      "title": "First",
+      "fields": [
+        {
+          "key": "dupSetting",
+          "type": "toggle",
+          "label": "Original",
+          "default": false
+        }
+      ]
+    },
+    {
+      "title": "Second",
+      "fields": [
+        { "key": "dupSetting", "type": "toggle", "label": "Broken Duplicate" },
+        {
+          "key": "dupSetting",
+          "type": "toggle",
+          "label": "Duplicate",
+          "default": true
+        }
+      ]
+    }
+  ],
   "menu": [
     {
       "key": "good",
@@ -44,6 +106,12 @@
       "default": true,
       "disabledWhen": null
     },
-    "not-an-object"
+    "not-an-object",
+    {
+      "key": "numericLabel",
+      "type": "toggle",
+      "label": { "en": 5 },
+      "default": false
+    }
   ]
 }

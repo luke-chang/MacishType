@@ -393,10 +393,7 @@ void EngineSession::queueAction(const std::string &name, int argc,
     if (name == "updateCandidates") {
         UpdateCandidatesAction action;
         if (argc >= 1 && JS_IsArray(argv[0])) {
-            Qjs::Value length(ctx,
-                              JS_GetPropertyStr(ctx, argv[0], "length"));
-            uint32_t count = 0;
-            JS_ToUint32(ctx, &count, length.get());
+            uint32_t count = Qjs::arrayLength(ctx, argv[0]);
             if (count > kMaxListItems) {
                 MACISHTYPE_NOTICE() << host_->engineId()
                                     << ": candidate list truncated from "
@@ -493,10 +490,7 @@ void EngineSession::queueAction(const std::string &name, int argc,
         action.heldChar = Qjs::textArgument(ctx, argc, argv, 0);
         if (argc >= 2 && JS_IsArray(argv[1])) {
             std::vector<std::string> candidates;
-            Qjs::Value length(ctx,
-                              JS_GetPropertyStr(ctx, argv[1], "length"));
-            uint32_t count = 0;
-            JS_ToUint32(ctx, &count, length.get());
+            uint32_t count = Qjs::arrayLength(ctx, argv[1]);
             if (count > kMaxListItems) {
                 MACISHTYPE_NOTICE() << host_->engineId()
                                     << ": associated list truncated from "

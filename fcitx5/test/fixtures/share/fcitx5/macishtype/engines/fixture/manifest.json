@@ -44,6 +44,27 @@
           "default": true
         },
         {
+          "key": "pick",
+          "type": "picker",
+          "label": { "en": "Pick" },
+          "default": "Bopomofo",
+          "options": ["Pinyin", { "text": "Bopomofo", "value": "bopo" }]
+        },
+        {
+          "key": "valueNotTag",
+          "type": "picker",
+          "label": { "en": "Value Not Tag" },
+          "default": "bopo",
+          "options": ["Pinyin", { "text": "Bopomofo", "value": "bopo" }]
+        },
+        {
+          "key": "letters",
+          "type": "multiSelect",
+          "label": { "en": "Letters" },
+          "default": [1, "x"],
+          "options": ["x", { "text": "Y", "value": "why" }]
+        },
+        {
           "key": "enableAssociatedMode",
           "type": "system",
           "default": true

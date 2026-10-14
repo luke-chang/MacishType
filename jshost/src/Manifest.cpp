@@ -1,8 +1,12 @@
 #include "MacishType/Manifest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <functional>
+#include <set>
 #include <sstream>
+#include <variant>
 
 #include <quickjs.h>
 
@@ -131,54 +135,6 @@ std::string resolveLocalizedName(JSContext *ctx, JSValueConst nameValue,
     return result;
 }
 
-// PickerOption: a shorthand string, or {text, value?, tag?}. The token
-// identity chain (tag → plain string value → plain text literal → value
-// JSON) gives every usable option a stable storage identifier.
-std::optional<SettingsFieldOption>
-parseSettingsOption(JSContext *ctx, JSValueConst optionValue,
-                    const std::vector<std::string> &languages) {
-    SettingsFieldOption option;
-    if (JS_IsString(optionValue)) {
-        std::string text = Qjs::toString(ctx, optionValue);
-        option.token = text;
-        option.label = text;
-        option.valueJson = Qjs::jsonStringify(ctx, optionValue);
-        return option;
-    }
-    if (!JS_IsObject(optionValue)) {
-        return std::nullopt;
-    }
-    Qjs::Value text(ctx, JS_GetPropertyStr(ctx, optionValue, "text"));
-    option.label = resolveLocalizedName(ctx, text.get(), languages);
-    const bool plainText = JS_IsString(text.get());
-
-    Qjs::Value value(ctx, JS_GetPropertyStr(ctx, optionValue, "value"));
-    if (!JS_IsUndefined(value.get())) {
-        option.valueJson = Qjs::jsonStringify(ctx, value.get());
-    } else if (plainText) {
-        // Value defaults to the text literal.
-        option.valueJson = Qjs::jsonStringify(ctx, text.get());
-    }
-
-    Qjs::Value tag(ctx, JS_GetPropertyStr(ctx, optionValue, "tag"));
-    if (JS_IsString(tag.get())) {
-        option.token = Qjs::toString(ctx, tag.get());
-    } else if (JS_IsString(value.get())) {
-        option.token = Qjs::toString(ctx, value.get());
-    } else if (plainText) {
-        option.token = Qjs::toString(ctx, text.get());
-    } else {
-        option.token = option.valueJson;
-    }
-    if (option.label.empty()) {
-        option.label = option.token;
-    }
-    if (option.valueJson.empty() || option.token.empty()) {
-        return std::nullopt;
-    }
-    return option;
-}
-
 std::string replaceFirst(std::string text, const char *placeholder,
                          const std::string &value) {
     auto position = text.find(placeholder);
@@ -234,9 +190,7 @@ std::string conditionToText(JSContext *ctx, JSValueConst condition,
     }
     auto joinChildren = [&](JSValueConst array, const std::string &glue) {
         std::string joined;
-        Qjs::Value length(ctx, JS_GetPropertyStr(ctx, array, "length"));
-        uint32_t count = 0;
-        JS_ToUint32(ctx, &count, length.get());
+        uint32_t count = Qjs::arrayLength(ctx, array);
         for (uint32_t i = 0; i < count; i++) {
             Qjs::Value child(ctx, JS_GetPropertyUint32(ctx, array, i));
             std::string text = conditionToText(ctx, child.get(), sections);
@@ -286,10 +240,7 @@ std::string conditionToText(JSContext *ctx, JSValueConst condition,
         }
         std::string values;
         if (JS_IsArray(operand.get())) {
-            Qjs::Value length(
-                ctx, JS_GetPropertyStr(ctx, operand.get(), "length"));
-            uint32_t count = 0;
-            JS_ToUint32(ctx, &count, length.get());
+            uint32_t count = Qjs::arrayLength(ctx, operand.get());
             for (uint32_t i = 0; i < count; i++) {
                 Qjs::Value item(ctx,
                                 JS_GetPropertyUint32(ctx, operand.get(), i));
@@ -324,100 +275,441 @@ std::string conditionToText(JSContext *ctx, JSValueConst condition,
     return {};
 }
 
+// Copies a condition out into evaluatable form — the JSValues die with the
+// throwaway parse runtime. Returns nullopt on any grammar violation; the
+// caller drops the declaring item.
+std::optional<Condition> parseCondition(JSContext *ctx, JSValueConst value);
+
+// JSON null reads as an absent property, as macOS decodeIfPresent does.
+bool isAbsent(JSValueConst value) {
+    return JS_IsUndefined(value) || JS_IsNull(value);
+}
+
+// An optional condition property: absent leaves `out` empty, a malformed
+// one returns false.
+bool readCondition(JSContext *ctx, JSValueConst value,
+                   std::optional<Condition> &out) {
+    if (isAbsent(value)) {
+        out.reset();
+        return true;
+    }
+    out = parseCondition(ctx, value);
+    return out.has_value();
+}
+
+// A string, or an object whose values are all strings.
+bool isLocalizable(JSContext *ctx, JSValueConst value) {
+    if (JS_IsString(value)) {
+        return true;
+    }
+    if (!JS_IsObject(value) || JS_IsArray(value)) {
+        return false;
+    }
+    JSPropertyEnum *properties = nullptr;
+    uint32_t count = 0;
+    if (JS_GetOwnPropertyNames(ctx, &properties, &count, value,
+                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) != 0) {
+        return false;
+    }
+    bool allStrings = true;
+    for (uint32_t i = 0; i < count && allStrings; i++) {
+        Qjs::Value entry(ctx, JS_GetProperty(ctx, value, properties[i].atom));
+        allStrings = JS_IsString(entry.get());
+    }
+    JS_FreePropertyEnum(ctx, properties, count);
+    return allStrings;
+}
+
+// An option index or tag. An index must fit the 64-bit integer the macOS
+// host decodes it into.
+bool isPickerDefault(JSContext *ctx, JSValueConst value) {
+    if (JS_IsString(value)) {
+        return true;
+    }
+    constexpr double kIndexLimit = 9223372036854775808.0; // 2^63
+    auto number = Qjs::numberValue(ctx, value);
+    return number && *number == std::floor(*number) &&
+           *number >= -kIndexLimit && *number < kIndexLimit;
+}
+
+struct ParsedOption {
+    SettingsFieldOption option;
+    // What a default names the option by: the declared tag, else a plain
+    // text. An option with localized text and no tag has none.
+    std::optional<std::string> tag;
+};
+
+// PickerOption: a shorthand string, or {text, value?, tag?}; nullopt when
+// it is malformed. The token identity chain (tag → plain string value →
+// plain text literal → value JSON) gives every option a stable storage
+// identifier.
+std::optional<ParsedOption>
+parseSettingsOption(JSContext *ctx, JSValueConst optionValue,
+                    const std::vector<std::string> &languages) {
+    ParsedOption parsed;
+    SettingsFieldOption &option = parsed.option;
+    if (JS_IsString(optionValue)) {
+        std::string text = Qjs::toString(ctx, optionValue);
+        option.valueJson = Qjs::jsonStringify(ctx, optionValue);
+        option.token = text.empty() ? option.valueJson : text;
+        option.label = option.token;
+        parsed.tag = std::move(text);
+        return parsed;
+    }
+    if (!JS_IsObject(optionValue) || JS_IsArray(optionValue)) {
+        return std::nullopt;
+    }
+    Qjs::Value text(ctx, JS_GetPropertyStr(ctx, optionValue, "text"));
+    if (!isLocalizable(ctx, text.get())) {
+        return std::nullopt;
+    }
+    std::optional<std::string> plainText;
+    if (JS_IsString(text.get())) {
+        plainText = Qjs::toString(ctx, text.get());
+    }
+
+    Qjs::Value value(ctx, JS_GetPropertyStr(ctx, optionValue, "value"));
+    if (!JS_IsUndefined(value.get())) {
+        option.valueJson = Qjs::jsonStringify(ctx, value.get());
+    } else if (plainText) {
+        // Value defaults to the text literal.
+        option.valueJson = Qjs::jsonStringify(ctx, text.get());
+    } else {
+        // A localized text has no literal for the value to default to.
+        return std::nullopt;
+    }
+
+    std::optional<std::string> tag =
+        Qjs::stringProperty(ctx, optionValue, "tag");
+    if (tag) {
+        option.token = *tag;
+    } else if (JS_IsString(value.get())) {
+        option.token = Qjs::toString(ctx, value.get());
+    } else if (plainText) {
+        option.token = *plainText;
+    }
+    // An empty token still names a usable option; dropping it would shift
+    // every index-based default after it.
+    if (option.token.empty()) {
+        option.token = option.valueJson;
+    }
+    option.label = resolveLocalizedName(ctx, text.get(), languages);
+    if (option.label.empty()) {
+        option.label = option.token;
+    }
+    parsed.tag = tag ? std::move(tag) : std::move(plainText);
+    return parsed;
+}
+
+// The option a default reference (an index, or a tag — never a value)
+// names; nullopt when it names none.
+std::optional<size_t>
+resolveOptionReference(JSContext *ctx, JSValueConst reference,
+                       const std::vector<std::optional<std::string>> &tags) {
+    if (JS_IsString(reference)) {
+        std::string tag = Qjs::toString(ctx, reference);
+        for (size_t i = 0; i < tags.size(); i++) {
+            if (tags[i] == tag) {
+                return i;
+            }
+        }
+        return std::nullopt;
+    }
+    double index = Qjs::numberValue(ctx, reference).value_or(-1);
+    if (index >= 0 && index < static_cast<double>(tags.size())) {
+        return static_cast<size_t>(index);
+    }
+    return std::nullopt;
+}
+
+struct ParsedField {
+    SettingsField field;
+    // The declared conditions, for the sentences rendered once the whole
+    // schema is known.
+    Qjs::Value disabledWhen;
+    Qjs::Value hiddenWhen;
+};
+
+// A settings field, or why it cannot be used. The rules are the macOS
+// host's, except that an empty key is refused here. `notice` hears about
+// default references that name no option.
+std::variant<ParsedField, std::string>
+parseSettingsField(JSContext *ctx, JSValueConst value,
+                   const std::vector<std::string> &languages,
+                   const std::function<void(const std::string &)> &notice) {
+    if (!JS_IsObject(value) || JS_IsArray(value)) {
+        return std::string("not an object");
+    }
+    auto property = [&](const char *name) {
+        return Qjs::Value(ctx, JS_GetPropertyStr(ctx, value, name));
+    };
+    ParsedField parsed;
+    SettingsField &field = parsed.field;
+    std::optional<std::string> type = Qjs::stringProperty(ctx, value, "type");
+    if (!type) {
+        return std::string("missing type");
+    }
+    field.type = std::move(*type);
+    field.key = Qjs::stringProperty(ctx, value, "key").value_or("");
+    if (field.key.empty()) {
+        return std::string("key must be a non-empty string");
+    }
+    Qjs::Value fallback = property("default");
+    bool hasDefault = !isAbsent(fallback.get());
+
+    if (field.type == "system") {
+        if (field.key != "enableAssociatedMode") {
+            return "unsupported system key: " + field.key;
+        }
+        if (hasDefault && !JS_IsBool(fallback.get())) {
+            return std::string("invalid default");
+        }
+        field.defaultJson =
+            hasDefault ? Qjs::jsonStringify(ctx, fallback.get()) : "false";
+        return parsed;
+    }
+    if (field.type != "toggle" && field.type != "textField" &&
+        field.type != "number" && field.type != "picker" &&
+        field.type != "multiSelect") {
+        return "unknown settings field type: " + field.type;
+    }
+
+    Qjs::Value label = property("label");
+    if (!isLocalizable(ctx, label.get())) {
+        return std::string("missing label");
+    }
+    field.label = resolveLocalizedName(ctx, label.get(), languages);
+    // Empty when absent; nullopt when mistyped.
+    auto optionalLocalized =
+        [&](const char *name) -> std::optional<std::string> {
+        Qjs::Value text = property(name);
+        if (isAbsent(text.get())) {
+            return std::string();
+        }
+        if (!isLocalizable(ctx, text.get())) {
+            return std::nullopt;
+        }
+        return resolveLocalizedName(ctx, text.get(), languages);
+    };
+    std::optional<std::string> description = optionalLocalized("description");
+    if (!description) {
+        return std::string("invalid description");
+    }
+    field.description = std::move(*description);
+    parsed.disabledWhen = property("disabledWhen");
+    parsed.hiddenWhen = property("hiddenWhen");
+    if (!readCondition(ctx, parsed.disabledWhen.get(), field.disabledWhen) ||
+        !readCondition(ctx, parsed.hiddenWhen.get(), field.hiddenWhen)) {
+        return std::string("invalid condition");
+    }
+
+    if (field.type == "toggle") {
+        if (!JS_IsBool(fallback.get())) {
+            return std::string("toggle requires a boolean default");
+        }
+        field.defaultJson = Qjs::jsonStringify(ctx, fallback.get());
+    } else if (field.type == "textField") {
+        std::optional<std::string> placeholder =
+            optionalLocalized("placeholder");
+        if (!placeholder) {
+            return std::string("invalid placeholder");
+        }
+        field.placeholder = std::move(*placeholder);
+        if (hasDefault && !JS_IsString(fallback.get())) {
+            return std::string("invalid default");
+        }
+        field.defaultJson =
+            hasDefault ? Qjs::jsonStringify(ctx, fallback.get()) : "\"\"";
+    } else if (field.type == "number") {
+        if (!JS_IsNumber(fallback.get())) {
+            return std::string("number requires a numeric default");
+        }
+        field.defaultJson = Qjs::jsonStringify(ctx, fallback.get());
+        for (auto [name, bound] : {std::pair{"min", &field.min},
+                                   std::pair{"max", &field.max},
+                                   std::pair{"step", &field.step}}) {
+            Qjs::Value raw = property(name);
+            if (isAbsent(raw.get())) {
+                continue;
+            }
+            *bound = Qjs::numberValue(ctx, raw.get());
+            if (!*bound) {
+                return std::string("invalid ") + name;
+            }
+        }
+    } else {
+        Qjs::Value options = property("options");
+        if (!JS_IsArray(options.get())) {
+            return std::string("options must be an array");
+        }
+        std::vector<std::optional<std::string>> tags;
+        uint32_t optionCount = Qjs::arrayLength(ctx, options.get());
+        for (uint32_t oi = 0; oi < optionCount; oi++) {
+            Qjs::Value optionValue(
+                ctx, JS_GetPropertyUint32(ctx, options.get(), oi));
+            auto option = parseSettingsOption(ctx, optionValue.get(), languages);
+            if (!option) {
+                return "invalid option " + std::to_string(oi);
+            }
+            field.options.push_back(std::move(option->option));
+            tags.push_back(std::move(option->tag));
+        }
+
+        if (field.type == "picker") {
+            Qjs::Value style = property("style");
+            if (!isAbsent(style.get())) {
+                std::string styleName = JS_IsString(style.get())
+                                            ? Qjs::toString(ctx, style.get())
+                                            : "";
+                if (styleName != "auto" && styleName != "menu" &&
+                    styleName != "radioGroup") {
+                    return std::string("invalid style");
+                }
+            }
+            if (hasDefault && !isPickerDefault(ctx, fallback.get())) {
+                return std::string("invalid default");
+            }
+            if (field.options.empty()) {
+                field.defaultJson = "null";
+                return parsed;
+            }
+            size_t chosen = 0;
+            if (hasDefault) {
+                if (auto index =
+                        resolveOptionReference(ctx, fallback.get(), tags)) {
+                    chosen = *index;
+                } else {
+                    notice("default names no option, using the first");
+                }
+            }
+            field.defaultOptions.push_back(chosen);
+            field.defaultJson = field.options[chosen].valueJson;
+            return parsed;
+        }
+
+        uint32_t referenceCount = 0;
+        if (hasDefault) {
+            if (!JS_IsArray(fallback.get())) {
+                return std::string("invalid default");
+            }
+            referenceCount = Qjs::arrayLength(ctx, fallback.get());
+            for (uint32_t di = 0; di < referenceCount; di++) {
+                Qjs::Value reference(
+                    ctx, JS_GetPropertyUint32(ctx, fallback.get(), di));
+                if (!isPickerDefault(ctx, reference.get())) {
+                    return std::string("invalid default");
+                }
+            }
+        }
+        field.defaultJson = "[";
+        for (uint32_t di = 0; di < referenceCount; di++) {
+            Qjs::Value reference(
+                ctx, JS_GetPropertyUint32(ctx, fallback.get(), di));
+            auto index = resolveOptionReference(ctx, reference.get(), tags);
+            if (!index) {
+                notice("default entry " + std::to_string(di) +
+                       " names no option, skipped");
+                continue;
+            }
+            if (!field.defaultOptions.empty()) {
+                field.defaultJson += ',';
+            }
+            field.defaultOptions.push_back(*index);
+            field.defaultJson += field.options[*index].valueJson;
+        }
+        field.defaultJson += ']';
+    }
+    return parsed;
+}
+
 std::vector<SettingsSection>
 parseSettingsSections(JSContext *ctx, JSValueConst settingsValue,
-                      const std::vector<std::string> &languages) {
+                      const std::vector<std::string> &languages,
+                      const std::filesystem::path &manifestPath) {
     std::vector<SettingsSection> sections;
     if (!JS_IsArray(settingsValue)) {
+        if (!JS_IsUndefined(settingsValue)) {
+            MACISHTYPE_NOTICE() << "manifest settings ignored (not an array): "
+                                << manifestPath;
+        }
         return sections;
     }
-    auto arrayLength = [&](JSValueConst array) {
-        Qjs::Value length(ctx, JS_GetPropertyStr(ctx, array, "length"));
-        uint32_t count = 0;
-        JS_ToUint32(ctx, &count, length.get());
-        return count;
-    };
 
     // Condition sentences reference other fields' labels, so they render
     // in a second pass once the whole schema is assembled.
     struct PendingCondition {
         size_t section;
         size_t field;
-        std::string disabledJson;
-        std::string hiddenJson;
+        Qjs::Value disabledWhen;
+        Qjs::Value hiddenWhen;
     };
     std::vector<PendingCondition> pendingConditions;
+    // Keys are unique across sections. Only fields that pass validation
+    // claim one, so the first usable declaration wins.
+    std::set<std::string> seenKeys;
 
-    uint32_t sectionCount = arrayLength(settingsValue);
+    uint32_t sectionCount = Qjs::arrayLength(ctx, settingsValue);
     for (uint32_t si = 0; si < sectionCount; si++) {
+        auto droppedSection = [&](const char *reason) {
+            MACISHTYPE_NOTICE() << "manifest settings section " << si
+                                << " dropped (" << reason
+                                << "): " << manifestPath;
+        };
         Qjs::Value sectionValue(ctx,
                                 JS_GetPropertyUint32(ctx, settingsValue, si));
-        SettingsSection section;
+        if (!JS_IsObject(sectionValue.get()) ||
+            JS_IsArray(sectionValue.get())) {
+            droppedSection("not an object");
+            continue;
+        }
         Qjs::Value title(ctx,
                          JS_GetPropertyStr(ctx, sectionValue.get(), "title"));
-        section.title = resolveLocalizedName(ctx, title.get(), languages);
-
+        if (!isLocalizable(ctx, title.get())) {
+            droppedSection("missing title");
+            continue;
+        }
         Qjs::Value fields(ctx,
                           JS_GetPropertyStr(ctx, sectionValue.get(),
                                             "fields"));
         if (!JS_IsArray(fields.get())) {
+            droppedSection("fields must be an array");
             continue;
         }
-        uint32_t fieldCount = arrayLength(fields.get());
+        SettingsSection section;
+        section.title = resolveLocalizedName(ctx, title.get(), languages);
+        // A mistyped caption is ignored rather than costing the section.
+        Qjs::Value description(
+            ctx, JS_GetPropertyStr(ctx, sectionValue.get(), "description"));
+        if (isLocalizable(ctx, description.get())) {
+            section.description =
+                resolveLocalizedName(ctx, description.get(), languages);
+        }
+
+        uint32_t fieldCount = Qjs::arrayLength(ctx, fields.get());
         for (uint32_t fi = 0; fi < fieldCount; fi++) {
+            auto fieldNotice = [&](const std::string &what) {
+                MACISHTYPE_NOTICE() << "manifest settings field " << si << "."
+                                    << fi << " " << what << ": "
+                                    << manifestPath;
+            };
             Qjs::Value fieldValue(
                 ctx, JS_GetPropertyUint32(ctx, fields.get(), fi));
-            Qjs::Value key(ctx,
-                           JS_GetPropertyStr(ctx, fieldValue.get(), "key"));
-            Qjs::Value type(ctx,
-                            JS_GetPropertyStr(ctx, fieldValue.get(), "type"));
-            if (!JS_IsString(key.get()) || !JS_IsString(type.get())) {
+            auto parsed = parseSettingsField(ctx, fieldValue.get(), languages,
+                                             fieldNotice);
+            if (auto *problem = std::get_if<std::string>(&parsed)) {
+                fieldNotice("dropped (" + *problem + ")");
                 continue;
             }
-            SettingsField field;
-            field.key = Qjs::toString(ctx, key.get());
-            field.type = Qjs::toString(ctx, type.get());
-
-            auto localized = [&](const char *name) {
-                Qjs::Value value(
-                    ctx, JS_GetPropertyStr(ctx, fieldValue.get(), name));
-                return resolveLocalizedName(ctx, value.get(), languages);
-            };
-            field.label = localized("label");
-            field.description = localized("description");
-            field.placeholder = localized("placeholder");
-
-            auto rawJson = [&](const char *name) {
-                Qjs::Value value(
-                    ctx, JS_GetPropertyStr(ctx, fieldValue.get(), name));
-                return Qjs::jsonStringify(ctx, value.get());
-            };
-            field.defaultJson = rawJson("default");
-            std::string disabledJson = rawJson("disabledWhen");
-            std::string hiddenJson = rawJson("hiddenWhen");
-            if (!disabledJson.empty() || !hiddenJson.empty()) {
-                pendingConditions.push_back({sections.size(),
-                                             section.fields.size(),
-                                             std::move(disabledJson),
-                                             std::move(hiddenJson)});
+            auto &[field, disabledWhen, hiddenWhen] =
+                std::get<ParsedField>(parsed);
+            if (!seenKeys.insert(field.key).second) {
+                fieldNotice("dropped (duplicate key: " + field.key + ")");
+                continue;
             }
-
-            field.min = Qjs::numberProperty(ctx, fieldValue.get(), "min");
-            field.max = Qjs::numberProperty(ctx, fieldValue.get(), "max");
-            field.step = Qjs::numberProperty(ctx, fieldValue.get(), "step");
-
-            Qjs::Value options(
-                ctx, JS_GetPropertyStr(ctx, fieldValue.get(), "options"));
-            if (JS_IsArray(options.get())) {
-                uint32_t optionCount = arrayLength(options.get());
-                for (uint32_t oi = 0; oi < optionCount; oi++) {
-                    Qjs::Value optionValue(
-                        ctx, JS_GetPropertyUint32(ctx, options.get(), oi));
-                    if (auto parsed = parseSettingsOption(
-                            ctx, optionValue.get(), languages)) {
-                        field.options.push_back(std::move(*parsed));
-                    }
-                }
+            if (field.disabledWhen || field.hiddenWhen) {
+                pendingConditions.push_back(
+                    {sections.size(), section.fields.size(),
+                     std::move(disabledWhen), std::move(hiddenWhen)});
             }
             section.fields.push_back(std::move(field));
         }
@@ -426,39 +718,25 @@ parseSettingsSections(JSContext *ctx, JSValueConst settingsValue,
 
     for (const auto &pending : pendingConditions) {
         auto &field = sections[pending.section].fields[pending.field];
-        auto render = [&](const std::string &json, const char *sentence) {
-            Qjs::Value condition(ctx, JS_ParseJSON(ctx, json.c_str(),
-                                                   json.size(), "condition"));
-            std::string text = conditionToText(ctx, condition.get(), sections);
-            return text.empty()
-                       ? std::string()
-                       : replaceFirst(translated(sentence), "%1", text);
-        };
         // One wording for both condition kinds (hidden/disabled): the
         // practical meaning to the user is the same.
-        if (!pending.disabledJson.empty()) {
-            field.disabledWhenText =
-                render(pending.disabledJson, "Has no effect when %1.");
-        }
-        if (!pending.hiddenJson.empty()) {
-            field.hiddenWhenText =
-                render(pending.hiddenJson, "Has no effect when %1.");
-        }
+        auto render = [&](const Qjs::Value &condition) {
+            std::string text = conditionToText(ctx, condition.get(), sections);
+            return text.empty() ? std::string()
+                                : replaceFirst(
+                                      translated("Has no effect when %1."),
+                                      "%1", text);
+        };
+        field.disabledWhenText = render(pending.disabledWhen);
+        field.hiddenWhenText = render(pending.hiddenWhen);
     }
     return sections;
 }
 
-// Copies a condition out into evaluatable form — the JSValues die with the
-// throwaway parse runtime. Returns nullopt on any grammar violation; the
-// caller drops the declaring item.
-std::optional<Condition> parseCondition(JSContext *ctx, JSValueConst value);
-
 std::optional<std::vector<Condition>> parseConditionArray(JSContext *ctx,
                                                           JSValueConst array) {
     std::vector<Condition> children;
-    Qjs::Value length(ctx, JS_GetPropertyStr(ctx, array, "length"));
-    uint32_t count = 0;
-    JS_ToUint32(ctx, &count, length.get());
+    uint32_t count = Qjs::arrayLength(ctx, array);
     children.reserve(count);
     for (uint32_t i = 0; i < count; i++) {
         Qjs::Value child(ctx, JS_GetPropertyUint32(ctx, array, i));
@@ -543,10 +821,7 @@ std::optional<Condition> parseCondition(JSContext *ctx, JSValueConst value) {
             if (!JS_IsArray(operand.get())) {
                 return std::nullopt;
             }
-            Qjs::Value length(
-                ctx, JS_GetPropertyStr(ctx, operand.get(), "length"));
-            uint32_t count = 0;
-            JS_ToUint32(ctx, &count, length.get());
+            uint32_t count = Qjs::arrayLength(ctx, operand.get());
             leaf.operands.reserve(count);
             for (uint32_t i = 0; i < count; i++) {
                 Qjs::Value element(
@@ -650,7 +925,8 @@ parseManifest(const std::filesystem::path &manifestPath,
             Qjs::Value settings(
                 ctx, JS_GetPropertyStr(ctx, root.get(), "settings"));
             data.settingsSections =
-                parseSettingsSections(ctx, settings.get(), languages);
+                parseSettingsSections(ctx, settings.get(), languages,
+                                      manifestPath);
 
             // modules: {name: true, ...}
             Qjs::Value modules(ctx,
@@ -696,10 +972,7 @@ parseManifest(const std::filesystem::path &manifestPath,
             // order; the contract has each broken one drop on its own.
             Qjs::Value menu(ctx, JS_GetPropertyStr(ctx, root.get(), "menu"));
             if (JS_IsArray(menu.get())) {
-                Qjs::Value menuCount(
-                    ctx, JS_GetPropertyStr(ctx, menu.get(), "length"));
-                uint32_t items = 0;
-                JS_ToUint32(ctx, &items, menuCount.get());
+                uint32_t items = Qjs::arrayLength(ctx, menu.get());
                 for (uint32_t i = 0; i < items; i++) {
                     Qjs::Value item(ctx,
                                     JS_GetPropertyUint32(ctx, menu.get(), i));
@@ -725,15 +998,8 @@ parseManifest(const std::filesystem::path &manifestPath,
                             bool &valid) -> std::optional<Condition> {
                         Qjs::Value condition(
                             ctx, JS_GetPropertyStr(ctx, item.get(), name));
-                        // JSON null counts as absent (macOS decodeIfPresent
-                        // parity), not as a broken condition.
-                        if (condition.isUndefined() ||
-                            JS_IsNull(condition.get())) {
-                            valid = true;
-                            return std::nullopt;
-                        }
-                        auto parsed = parseCondition(ctx, condition.get());
-                        valid = parsed.has_value();
+                        std::optional<Condition> parsed;
+                        valid = readCondition(ctx, condition.get(), parsed);
                         return parsed;
                     };
 
@@ -757,8 +1023,7 @@ parseManifest(const std::filesystem::path &manifestPath,
                             ctx,
                             JS_GetPropertyStr(ctx, item.get(), "default"));
                         if (!JS_IsString(key.get()) ||
-                            (!JS_IsString(itemLabel.get()) &&
-                             !JS_IsObject(itemLabel.get())) ||
+                            !isLocalizable(ctx, itemLabel.get()) ||
                             !JS_IsBool(defaultValue.get())) {
                             dropped(
                                 "toggle requires key, label, and a boolean "

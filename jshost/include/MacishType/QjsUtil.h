@@ -182,6 +182,17 @@ inline std::string textProperty(JSContext *ctx, JSValueConst object,
     return optionalText(ctx, value.get());
 }
 
+// 0 for anything that is not an array.
+inline uint32_t arrayLength(JSContext *ctx, JSValueConst value) {
+    if (!JS_IsArray(value)) {
+        return 0;
+    }
+    Value length(ctx, JS_GetPropertyStr(ctx, value, "length"));
+    uint32_t count = 0;
+    JS_ToUint32(ctx, &count, length.get());
+    return count;
+}
+
 // JSON text of a JS value; empty for undefined or stringify failure.
 inline std::string jsonStringify(JSContext *ctx, JSValueConst value) {
     if (JS_IsUndefined(value)) {
@@ -209,9 +220,7 @@ inline JsonValue toJsonValue(JSContext *ctx, JSValueConst value) {
         result.data = toString(ctx, value);
     } else if (JS_IsArray(value)) {
         std::vector<JsonValue> elements;
-        Value length(ctx, JS_GetPropertyStr(ctx, value, "length"));
-        uint32_t count = 0;
-        JS_ToUint32(ctx, &count, length.get());
+        uint32_t count = arrayLength(ctx, value);
         elements.reserve(count);
         for (uint32_t i = 0; i < count; i++) {
             Value element(ctx, JS_GetPropertyUint32(ctx, value, i));

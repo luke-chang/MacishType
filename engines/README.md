@@ -409,6 +409,11 @@ Array of sections rendered in the engine's Settings tab. Each section:
 }
 ```
 
+Broken sections and fields are dropped + logged: a section without a
+`title` or a `fields` array, and a field missing a required property,
+carrying a mistyped optional one, or declaring a malformed picker option
+or condition.
+
 #### Field types
 
 The standard field types (`toggle`, `textField`, `number`, `picker`,
@@ -416,7 +421,7 @@ The standard field types (`toggle`, `textField`, `number`, `picker`,
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `key` | string | yes | Unique within the engine. |
+| `key` | string | yes | Non-empty and unique within the engine; duplicate keys keep the first declaration. |
 | `type` | string | yes | One of `toggle`, `textField`, `number`, `picker`, `multiSelect`. |
 | `label` | Localizable | yes | Row label. |
 | `description` | Localizable | | Caption under the control. |

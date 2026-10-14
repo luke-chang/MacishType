@@ -29,9 +29,19 @@ struct SettingsField {
     std::string label;
     std::string description;
     std::string placeholder;
+    // What the engine reads while the user has changed nothing: the
+    // declared default, or the type's fallback, with option references
+    // (index or tag) replaced by those options' values.
     std::string defaultJson;
-    // Human-readable renderings of disabledWhen/hiddenWhen (the conditions
-    // are not evaluated on this host; these feed the option tooltip).
+    // The options a picker or multiSelect default names, as indices into
+    // `options`; a picker with options always has exactly one.
+    std::vector<size_t> defaultOptions;
+    // For evaluateCondition over the current settings values, which it
+    // looks up by settings key.
+    std::optional<Condition> disabledWhen;
+    std::optional<Condition> hiddenWhen;
+    // The same conditions as sentences, for a host that shows them instead
+    // of evaluating them (fcitx5's option tooltip).
     std::string disabledWhenText;
     std::string hiddenWhenText;
     std::vector<SettingsFieldOption> options;
@@ -42,6 +52,8 @@ struct SettingsField {
 
 struct SettingsSection {
     std::string title;
+    // Shown below the section; empty when absent.
+    std::string description;
     std::vector<SettingsField> fields;
 };
 

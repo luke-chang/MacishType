@@ -322,15 +322,8 @@ JsEngineHost::ActionHandler dumpingActionHandler(JSContext *ctx,
         if (name == "updateMarkedText" && argc >= 1) {
             staging.markedText = Qjs::textArgument(ctx, argc, argv, 0);
         } else if (name == "updateCandidates" && argc >= 1) {
-            uint32_t count = 0;
-            if (JS_IsArray(argv[0])) {
-                // Reading `length` off a non-array throws, and the
-                // exception would sit in the context unclaimed.
-                Qjs::Value length(ctx,
-                                  JS_GetPropertyStr(ctx, argv[0], "length"));
-                JS_ToUint32(ctx, &count, length.get());
-            }
-            staging.candidateCount = static_cast<int>(count);
+            staging.candidateCount =
+                static_cast<int>(Qjs::arrayLength(ctx, argv[0]));
             staging.message.clear();
         } else if (name == "updateMessage" && argc >= 1) {
             staging.message = Qjs::textArgument(ctx, argc, argv, 0);

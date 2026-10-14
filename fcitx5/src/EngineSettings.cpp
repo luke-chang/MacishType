@@ -4,7 +4,6 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
-#include <set>
 
 #include <fcitx-utils/stringutils.h>
 
@@ -155,29 +154,6 @@ bool isIntegral(double value) {
     return std::floor(value) == value && value >= INT_MIN && value <= INT_MAX;
 }
 
-// The token the picker starts on: an explicit default (tag string or
-// option index), else the first option.
-std::string pickerDefaultToken(const SettingsField &field) {
-    if (!field.defaultJson.empty()) {
-        if (auto index = numberFromJson(field.defaultJson);
-            index && isIntegral(*index) && *index >= 0 &&
-            static_cast<size_t>(*index) < field.options.size()) {
-            return field.options[static_cast<size_t>(*index)].token;
-        }
-        if (auto tag = stringFromJson(field.defaultJson)) {
-            for (const auto &option : field.options) {
-                if (option.token == *tag) {
-                    return option.token;
-                }
-            }
-            MACISHTYPE_NOTICE() << "Settings field " << field.key
-                                << ": default matches no option, using the "
-                                   "first";
-        }
-    }
-    return field.options.front().token;
-}
-
 } // namespace
 
 void FieldAnnotation::dumpDescription(fcitx::RawConfig &config) const {
@@ -201,26 +177,22 @@ EngineSettings::EngineSettings(const std::vector<SettingsSection> &sections,
                                bool associatedAvailable,
                                bool layoutDirectionFixed)
     : associatedAvailable_(associatedAvailable) {
-    std::set<std::string> usedNames;
     // The orientation picker takes the candidate-window section first (macOS
     // parity), and only when the manifest does not fix the direction. Its key
     // is reserved so a colliding manifest field is skipped rather than
-    // throwing in addOption.
+    // throwing in addOption; the manifest parser has already dropped empty
+    // and duplicate keys.
     if (!layoutDirectionFixed) {
         materializeOrientation();
-        usedNames.insert("orientation");
     }
     for (const auto &section : sections) {
         for (const auto &field : section.fields) {
-            std::string name = encodeOptionName(field.key);
-            // Duplicates would throw in addOption.
-            if (field.key.empty() || !usedNames.insert(name).second) {
+            if (!layoutDirectionFixed && field.key == "orientation") {
                 MACISHTYPE_NOTICE()
-                    << "Settings field skipped (empty or duplicate key): "
-                    << field.key;
+                    << "Settings field skipped (reserved key): " << field.key;
                 continue;
             }
-            materializeField(field, name);
+            materializeField(field, encodeOptionName(field.key));
         }
     }
 }
@@ -252,11 +224,12 @@ void EngineSettings::materializeField(const SettingsField &field,
 
     if (field.type == "system") {
         // System fields surface only when the host backs the feature for
-        // this engine (macOS availability gating). enableAssociatedMode is
-        // backed when a dictionary is bundled; its label comes from the
-        // host since a system field carries none. Other/unavailable system
-        // fields stay gated — no option, no value pushed.
-        if (field.key == "enableAssociatedMode" && associatedAvailable_) {
+        // this engine (macOS availability gating). enableAssociatedMode, the
+        // only one the manifest parser keeps, is backed when a dictionary is
+        // bundled; its label comes from the host since a system field
+        // carries none. Without the dictionary it stays gated — no option,
+        // no value pushed.
+        if (associatedAvailable_) {
             auto option = std::make_unique<ToggleOption>(
                 this, name, translated("Enable associated words"),
                 boolFromJson(field.defaultJson).value_or(false),
@@ -347,7 +320,8 @@ void EngineSettings::materializeField(const SettingsField &field,
                 annotation.enumLabels.push_back(choice.label);
             }
             auto option = std::make_unique<PickerOption>(
-                this, name, label, pickerDefaultToken(field),
+                this, name, label,
+                field.options[field.defaultOptions.front()].token,
                 fcitx::NoConstrain<std::string>{},
                 fcitx::DefaultMarshaller<std::string>{}, annotation);
             bound.kind = Kind::Picker;
@@ -355,9 +329,8 @@ void EngineSettings::materializeField(const SettingsField &field,
             options_.push_back(std::move(option));
         }
     } else {
-        // multiSelect has no equivalent widget; unknown types are future
-        // schema. Either way the manifest default still reaches the
-        // engine.
+        // multiSelect has no equivalent widget; its default still reaches
+        // the engine.
         MACISHTYPE_NOTICE() << "Unsupported settings field type '"
                             << field.type << "' hidden: " << field.key;
     }
@@ -428,27 +401,16 @@ std::string EngineSettings::valuesToJson() const {
         case Kind::Picker: {
             const std::string &token =
                 static_cast<const PickerOption *>(bound.option)->value();
-            const SettingsFieldOption *chosen = nullptr;
+            // A stale token (hand-edited ini) falls back to the schema
+            // default.
+            std::string valueJson = bound.schema.defaultJson;
             for (const auto &choice : bound.schema.options) {
                 if (choice.token == token) {
-                    chosen = &choice;
+                    valueJson = choice.valueJson;
                     break;
                 }
             }
-            if (chosen == nullptr) {
-                // A stale token (hand-edited ini); fall back to the
-                // schema default.
-                std::string defaultToken = pickerDefaultToken(bound.schema);
-                for (const auto &choice : bound.schema.options) {
-                    if (choice.token == defaultToken) {
-                        chosen = &choice;
-                        break;
-                    }
-                }
-            }
-            if (chosen != nullptr) {
-                append(bound.schema.key, chosen->valueJson);
-            }
+            append(bound.schema.key, valueJson);
             break;
         }
         }

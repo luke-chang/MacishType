@@ -915,14 +915,8 @@ JsEngineHost::reverseLookup(const std::string &character) {
                            << Qjs::exceptionText(ctx_);
         return codes;
     }
-    if (!JS_IsArray(result.get())) {
-        return codes;
-    }
-    Qjs::Value lengthValue(ctx_,
-                           JS_GetPropertyStr(ctx_, result.get(), "length"));
-    uint32_t length = 0;
-    JS_ToUint32(ctx_, &length, lengthValue.get());
-    uint32_t limit = std::min(length, kReverseLookupMaxMarshaledCodes);
+    uint32_t limit = std::min(Qjs::arrayLength(ctx_, result.get()),
+                              kReverseLookupMaxMarshaledCodes);
     for (uint32_t i = 0; i < limit; i++) {
         Qjs::Value item(ctx_, JS_GetPropertyUint32(ctx_, result.get(), i));
         ReverseCode code;

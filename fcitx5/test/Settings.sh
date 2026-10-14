@@ -52,7 +52,13 @@ check "an ini-hostile key is described under its encoded option name" "$out1" \
     '["%23%5Bodd%5D%2Fkey%3D%20", "Boolean", "Odd"'
 check_absent "gated system field stays out of the description" "$out1" 'enableAssociatedMode'
 check "initial push resolves picker token to its value" "$log1content" \
-    'settings {"flag":true,"note":"hello","mode":{"kind":"b"},"#[odd]/key= ":true}'
+    'settings {"flag":true,"note":"hello","mode":{"kind":"b"},"#[odd]/key= ":true,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
+check "a picker's string default matches an option's tag" "$log1content" \
+    '"pick":"bopo"'
+check "a picker's string default never matches a value" "$log1content" \
+    '"valueNotTag":"Pinyin"'
+check "a multiSelect default resolves to its options' values" "$log1content" \
+    '"letters":["why","x"]'
 check_absent "gated system field is not pushed" "$log1content" '"enableAssociatedMode"'
 check_absent "a mid-session config change does not disturb the session" \
     "$log1content" 'settings-changed'
@@ -67,12 +73,12 @@ ISOLATED_LOG="$log2" ISOLATED_CONFIG_HOME="$(mktemp -d)" \
     "$root/test/Isolated.sh" fixture \
     setconfig:mode=alpha refocus 'waitlog:1:settings-changed' > /dev/null
 check "the change applies at the next activate, not before" "$(cat "$log2")" \
-    'settings-changed {"flag":true,"note":"hello","mode":{"kind":"a"},"#[odd]/key= ":true}'
+    'settings-changed {"flag":true,"note":"hello","mode":{"kind":"a"},"#[odd]/key= ":true,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
 
 # Run 3: a fresh daemon over the persisted config starts from the new value.
 ISOLATED_LOG="$log3" ISOLATED_CONFIG_HOME="$config_home" \
     "$root/test/Isolated.sh" fixture > /dev/null
 check "persisted values apply on the next load" "$(cat "$log3")" \
-    'settings {"flag":true,"note":"hello","mode":{"kind":"a"},"#[odd]/key= ":false}'
+    'settings {"flag":true,"note":"hello","mode":{"kind":"a"},"#[odd]/key= ":false,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
 
 echo "Settings checks passed."
