@@ -135,6 +135,8 @@ private:
                                        WPARAM wparam, LPARAM lparam);
     bool Create();
     bool NeedsNewWindow() const;
+    // Whether a window composed now gets a working host backdrop.
+    bool BackdropReady() const;
     void ReleaseWindow();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
@@ -152,7 +154,7 @@ private:
     ThemeMode _themeMode = ThemeMode::Auto;
     ResolvedFlyoutTheme _theme = {};
     bool _acrylic = false;
-    bool _bornWithEffects = false;
+    bool _bornWithBackdrop = false;
     bool _creationFailed = false;
     // Moving the window can bring a DPI change straight back into Reposition.
     bool _repositioning = false;

@@ -10,6 +10,7 @@
 #include "../DWriteHelpers.h"
 #include "../HostStrings.h"
 #include "../MonitorDpi.h"
+#include "../SystemTheme.h"
 #include "../UICompositor.h"
 #include "WinishBand.h"
 #include "WinishMetrics.h"
@@ -1761,6 +1762,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     // top-level windows and what the effects watch posts; re-render with
     // freshly resolved colors.
     case WM_SETTINGCHANGE:
+        NoteThemeNotification(message, wparam);
         if (lparam != 0 &&
             wcscmp(reinterpret_cast<const wchar_t *>(lparam),
                    L"ImmersiveColorSet") == 0) {
@@ -1772,6 +1774,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     case WM_THEMECHANGED:
     case WM_SYSCOLORCHANGE:
     case c_EffectsMessage:
+        NoteThemeNotification(message, wparam);
         self->RenderFrame();
         self->RepaintTooltips();
         return 0;

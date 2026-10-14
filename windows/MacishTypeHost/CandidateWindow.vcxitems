@@ -8,6 +8,7 @@
   <ItemGroup>
     <ClCompile Include="$(MSBuildThisFileDirectory)CandidateWindow.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)EventLoop.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)SystemTheme.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)UIEffects.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)UIThread.cpp" />
     <ClCompile Include="$(MSBuildThisFileDirectory)WinishCandidateWindow\WinishCandidateWindow.cpp" />

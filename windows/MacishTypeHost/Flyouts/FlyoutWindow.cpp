@@ -7,6 +7,7 @@
 #include "../../Common/Log.h"
 #include "../D2DHelpers.h"
 #include "../MonitorDpi.h"
+#include "../SystemTheme.h"
 #include "FlyoutMaterial.h"
 
 #pragma comment(lib, "coremessaging")
@@ -88,20 +89,26 @@ bool FlyoutWindow::Create() {
     _dpi = GetDpiForWindow(_window);
     _scale = static_cast<float>(_dpi) / 96.0f;
     _effects.Watch(_window, c_ThemeMessage);
-    _bornWithEffects = _effects.Live();
+    _bornWithBackdrop = BackdropReady();
     return true;
 }
 
 // DWM settles whether a window may have a live host backdrop when it
-// composes it and never revisits that, so one composed while effects were
-// unavailable keeps a dead material, and only a new window brings it back.
+// composes it and never revisits that, so one composed before the backdrop
+// was ready keeps a dead material, and only a new window brings it back.
 bool FlyoutWindow::NeedsNewWindow() const {
-    return !_bornWithEffects && _effects.Live();
+    return !_bornWithBackdrop && BackdropReady();
+}
+
+// The settle goes first so it reads the flag while high contrast is on.
+bool FlyoutWindow::BackdropReady() const {
+    return !HighContrastSettling() && _effects.Live();
 }
 
 void FlyoutWindow::ReleaseWindow() {
     _effects.Release();
     _composition = {};
+    _bornWithBackdrop = false;
     if (_window != nullptr) {
         HWND window = _window;
         _window = nullptr;
@@ -139,7 +146,9 @@ bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
 void FlyoutWindow::RefreshMaterial(ThemeMode mode) {
     _themeMode = mode;
     _theme = ThemeFor(mode);
-    _acrylic = _window != nullptr && _effects.Live();
+    // A window with a dead backdrop stays flat until it is rebuilt, and every
+    // window does while DWM's blur is not back.
+    _acrylic = _bornWithBackdrop && BackdropReady();
     if (_composition.backdrop == nullptr) {
         return;
     }
@@ -307,10 +316,11 @@ LRESULT FlyoutWindow::HandleMessage(UINT message, WPARAM wparam,
     // An IME surface never takes the focus, whatever is clicked on it.
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
-    // High contrast switches announce themselves only through these two.
+    // Theme, color and effects changes.
     case c_ThemeMessage:
     case WM_THEMECHANGED:
     case WM_SYSCOLORCHANGE:
+        NoteThemeNotification(message, wparam);
         if (IsWindowVisible(_window)) {
             RefreshMaterial(_themeMode);
             OnThemeChanged();
@@ -320,6 +330,7 @@ LRESULT FlyoutWindow::HandleMessage(UINT message, WPARAM wparam,
     // Also carries SPI_SETWORKAREA, which moves whatever hangs off the work
     // area.
     case WM_SETTINGCHANGE:
+        NoteThemeNotification(message, wparam);
         if (IsWindowVisible(_window)) {
             RefreshMaterial(_themeMode);
             OnThemeChanged();
