@@ -146,6 +146,12 @@ extension JavaScriptEngine {
                 do {
                     let item = try arr.decode(MenuItem.self)
                     if let key = item.key {
+                        guard !key.isEmpty else {
+                            Logger.javaScriptEngine.error(
+                                "manifest menu item dropped — key must not be empty"
+                            )
+                            continue
+                        }
                         guard !key.hasPrefix("settings.") else {
                             Logger.javaScriptEngine.error(
                                 "manifest menu item '\(key, privacy: .public)' dropped — 'settings.' prefix is reserved for condition references"
@@ -428,11 +434,17 @@ extension JavaScriptEngine {
                 }
             }
 
-            private enum TypeKey: String, CodingKey { case type }
+            private enum TypeKey: String, CodingKey { case type, key }
 
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: TypeKey.self)
                 let type = try c.decode(String.self, forKey: .type)
+                guard try !c.decode(String.self, forKey: .key).isEmpty else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: TypeKey.key, in: c,
+                        debugDescription: "settings field key must not be empty"
+                    )
+                }
                 switch type {
                 case "picker":      self = .picker(try PickerField(from: decoder))
                 case "toggle":      self = .toggle(try ToggleField(from: decoder))

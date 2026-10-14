@@ -189,6 +189,7 @@ struct ManifestTests {
                 {"fields": []},
                 {"title": "OK", "fields": [
                     {"type": "bogus", "key": "a", "label": "A"},
+                    {"type": "toggle", "key": "", "label": "E", "default": true},
                     {"type": "toggle", "key": "b", "label": "B", "default": false},
                     {"type": "number", "key": "c", "label": "C"}]},
                 42
@@ -196,14 +197,15 @@ struct ManifestTests {
             """)
         let sections = try #require(manifest.settings)
         #expect(sections.count == 1)  // titleless section and bare 42 dropped
-        #expect(sections[0].fields.map(\.key) == ["b"])  // bogus type and defaultless number dropped
+        #expect(sections[0].fields.map(\.key) == ["b"])  // bogus type, empty key, and defaultless number dropped
     }
 
     @Test func systemFieldsAcceptOnlySupportedKeys() throws {
         let manifest = try decode("""
             {"entry": "e", "settings": [{"title": "S", "fields": [
                 {"type": "system", "key": "enableAssociatedMode"},
-                {"type": "system", "key": "unknownFeature"}]}]}
+                {"type": "system", "key": "unknownFeature"},
+                {"type": "system", "key": ""}]}]}
             """)
         let all = fields(manifest)
         #expect(all.count == 1)
@@ -211,6 +213,19 @@ struct ManifestTests {
             Issue.record("expected the supported system field to survive")
             return
         }
+    }
+
+    // MARK: Menu
+
+    @Test func menuTogglesWithAnEmptyKeyAreDropped() throws {
+        let manifest = try decode("""
+            {"entry": "e", "menu": [
+                {"type": "toggle", "key": "", "label": "E", "default": true},
+                {"type": "divider"},
+                {"type": "toggle", "key": "a", "label": "A", "default": false}]}
+            """)
+        let items = try #require(manifest.menu)
+        #expect(items.map(\.key) == [nil, "a"])
     }
 
     // MARK: Picker options and defaults
