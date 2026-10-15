@@ -44,12 +44,13 @@ CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
     if (!_isAssociating) {
         return config;
     }
-    // The contract's associated-mode expansion: digit selection with the
-    // page capped to match. Everything else — the expanded view included —
-    // behaves as in ordinary typing, a deliberate departure from the
-    // built-in IME, whose association window cannot expand.
+    // The contract's associated-mode expansion: plain digit selection with
+    // the page capped to match. Everything else — the expanded view
+    // included — behaves as in ordinary typing, a deliberate departure from
+    // the built-in IME, whose association window cannot expand.
     config.indexLabels = "1234567890";
     config.pageSize = std::min(config.pageSize, 10);
+    config.indexLabelDigitsRequireShift = false;
     return config;
 }
 
@@ -376,12 +377,9 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
                 return reply;
             }
         }
-        // Labels match the typed character, which may take Shift to type;
-        // Ctrl, Alt, or Meta keeps a key from being a label.
-        bool labelModified = event.ctrlKey || event.altKey || event.metaKey;
-        if (config.handleIndexLabelKeys && !labelModified) {
+        if (config.handleIndexLabelKeys) {
             // A label with no candidate behind it goes on to the engine.
-            if (auto pageIndex = config.CandidateIndexFor(event.key);
+            if (auto pageIndex = config.CandidateIndexFor(event);
                 pageIndex && _window->CommitCandidateAt(*pageIndex)) {
                 reply.handled = true;
                 return reply;

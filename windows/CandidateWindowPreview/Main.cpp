@@ -19,6 +19,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -79,6 +80,7 @@ HWND g_promptEdit = nullptr;
 HWND g_messageEdit = nullptr;
 HWND g_expandableCheck = nullptr;
 HWND g_suspendCheck = nullptr;
+HWND g_shiftDigitsCheck = nullptr;
 HWND g_statusText = nullptr;
 HFONT g_uiFont = nullptr;
 HFONT g_statusFont = nullptr;
@@ -189,6 +191,8 @@ CandidateWindowConfiguration ReadConfiguration() {
     config.fontSize = fontSize > 0 ? fontSize : 14;
     config.expandable =
         SendMessageW(g_expandableCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    config.indexLabelDigitsRequireShift =
+        SendMessageW(g_shiftDigitsCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
     config.prompt = Narrow(WindowText(g_promptEdit));
     return config;
 }
@@ -269,7 +273,6 @@ void ForwardKey(const WebKeyEvent &event) {
             return;
         }
         const CandidateWindowConfiguration &config = window->Configuration();
-        bool modified = HasAnyModifier(event);
         if (config.handleNavigationKeys) {
             if (std::optional<NavigationIntent> intent =
                     NavigationIntentFor(event)) {
@@ -279,7 +282,7 @@ void ForwardKey(const WebKeyEvent &event) {
                 }
                 return;
             }
-            if (!modified &&
+            if (!HasAnyModifier(event) &&
                 (event.code == "Enter" || event.code == "NumpadEnter")) {
                 window->CommitSelectedCandidate();
                 return;
@@ -290,12 +293,29 @@ void ForwardKey(const WebKeyEvent &event) {
                 return;
             }
         }
-        if (config.handleIndexLabelKeys && !modified) {
-            if (auto pageIndex = config.CandidateIndexFor(event.key)) {
+        if (config.handleIndexLabelKeys) {
+            if (auto pageIndex = config.CandidateIndexFor(event)) {
                 window->CommitCandidateAt(*pageIndex);
             }
         }
     });
+}
+
+// The character the active layout types for the key in the current
+// keyboard state, as the text service reports it.
+std::string TypedCharacter(UINT virtualKey) {
+    BYTE keyState[256] = {};
+    GetKeyboardState(keyState);
+    wchar_t buffer[8] = {};
+    // Flag 0x4 leaves the kernel's dead-key state alone.
+    int produced = ToUnicodeEx(virtualKey,
+                               MapVirtualKeyW(virtualKey, MAPVK_VK_TO_VSC),
+                               keyState, buffer, ARRAYSIZE(buffer), 0x4,
+                               GetKeyboardLayout(0));
+    if (produced <= 0 || buffer[0] < 0x20) {
+        return {};
+    }
+    return Narrow(std::wstring_view(buffer, static_cast<size_t>(produced)));
 }
 
 std::optional<WebKeyEvent> KeyEventFor(WPARAM virtualKey) {
@@ -336,18 +356,16 @@ std::optional<WebKeyEvent> KeyEventFor(WPARAM virtualKey) {
         break;
     default:
         if (virtualKey >= '0' && virtualKey <= '9') {
-            event.key = std::string(1, static_cast<char>(virtualKey));
+            event.code = std::string("Digit") + static_cast<char>(virtualKey);
         } else if (virtualKey >= VK_NUMPAD0 && virtualKey <= VK_NUMPAD9) {
-            event.key = std::string(
-                1, static_cast<char>('0' + virtualKey - VK_NUMPAD0));
+            event.code = std::string("Numpad") +
+                         static_cast<char>('0' + (virtualKey - VK_NUMPAD0));
         } else if (virtualKey >= 'A' && virtualKey <= 'Z') {
-            // Custom index labels may be letters; unmodified keys read
-            // lowercase.
-            event.key = std::string(
-                1, static_cast<char>('a' + virtualKey - 'A'));
+            event.code = std::string("Key") + static_cast<char>(virtualKey);
         } else {
             return std::nullopt;
         }
+        event.key = TypedCharacter(static_cast<UINT>(virtualKey));
         break;
     }
     return event;
@@ -647,21 +665,24 @@ void CreateControls(const wchar_t *initialCandidates) {
     g_suspendCheck = MakeControl(L"BUTTON", L"Suspend highlight",
                                  BS_AUTOCHECKBOX, 314, 176, 140, 20);
 
-    MakeControl(L"STATIC", L"Prompt:", 0, 314, 204, 160, 16);
+    g_shiftDigitsCheck = MakeControl(L"BUTTON", L"Shift-gated digit labels",
+                                     BS_AUTOCHECKBOX, 314, 200, 160, 20);
+
+    MakeControl(L"STATIC", L"Prompt:", 0, 314, 228, 160, 16);
     g_promptEdit = MakeControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 314,
-                               222, 160, 22);
+                               246, 160, 22);
 
     // Any text here shows the message panel in place of the candidates.
-    MakeControl(L"STATIC", L"Message:", 0, 314, 250, 160, 16);
+    MakeControl(L"STATIC", L"Message:", 0, 314, 274, 160, 16);
     g_messageEdit = MakeControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL,
-                                314, 268, 160, 22);
+                                314, 292, 160, 22);
 
     // An etched rule turns the trailing line into a status bar instead of
     // stray blank space. It must precede the status control: the scripts
     // read the last-created static as the event log.
-    MakeControl(L"STATIC", L"", SS_ETCHEDHORZ, 0, 307, 486, 2);
+    MakeControl(L"STATIC", L"", SS_ETCHEDHORZ, 0, 331, 486, 2);
     g_statusText = MakeControl(L"STATIC", L"No delegate callbacks yet", 0, 12,
-                               312, 462, 15);
+                               336, 462, 15);
 
     BuildFonts();
     UpdateEditHint();
@@ -964,7 +985,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
                               nullptr, instance, nullptr);
     // The DPI is only knowable once the window has landed on a monitor.
     g_shellDpi = GetDpiForWindow(g_window);
-    RECT bounds = {0, 0, Scaled(486), Scaled(332)};
+    RECT bounds = {0, 0, Scaled(486), Scaled(356)};
     AdjustWindowRectExForDpi(&bounds, windowStyle, FALSE, 0, g_shellDpi);
     SetWindowPos(g_window, nullptr, 0, 0, bounds.right - bounds.left,
                  bounds.bottom - bounds.top,
@@ -980,7 +1001,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         randomCandidates = RandomCandidateText();
         initialCandidates = randomCandidates.c_str();
     }
-    std::wstring uiLanguage;
     if (g_autoMode) {
         if (argValue(L"--short")) {
             initialCandidates = c_ShortCandidates;
@@ -989,7 +1009,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
             g_fillCount = _wtoi(fill);
         }
         if (const wchar_t *language = argValue(L"--uilang ")) {
-            uiLanguage = argToken(language);
+            // Process-wide: the panel loads its strings on the UI thread,
+            // the prompt on the loop thread.
+            std::wstring list = argToken(language) + L'\0';
+            SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, list.c_str(),
+                                           nullptr);
         }
         autoExpanded = argValue(L"--expanded") != nullptr;
     }
@@ -1007,6 +1031,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         if (argValue(L"--suspend")) {
             SendMessageW(g_suspendCheck, BM_SETCHECK, BST_CHECKED, 0);
         }
+        if (argValue(L"--shift-digits")) {
+            SendMessageW(g_shiftDigitsCheck, BM_SETCHECK, BST_CHECKED, 0);
+        }
         if (const wchar_t *message = argValue(L"--message ")) {
             SetWindowTextW(g_messageEdit, argToken(message).c_str());
         }
@@ -1023,13 +1050,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     // topmost over other apps.
     g_candidateWindow->SetOwnerWindow(g_window);
     g_candidateWindow->SetThemeOverride(g_themeMode);
-    if (!uiLanguage.empty()) {
-        // String lookup is per-thread; the panel loads on the UI thread.
-        g_uiThread->Post([list = uiLanguage + L'\0']() {
-            SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, list.c_str(),
-                                          nullptr);
-        });
-    }
     g_loopThread = std::thread([]() {
         while (!g_loopQuit.load()) {
             g_loop->RunOnce(std::chrono::milliseconds(50));

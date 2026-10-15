@@ -3,7 +3,9 @@
 #include <algorithm>
 
 #include "../../Common/StringConvert.h"
+#include "../HostStrings.h"
 #include "WinishPanel.h"
+#include "WinishStrings.h"
 
 namespace MacishType::Windows {
 
@@ -35,6 +37,16 @@ bool RevealsOnly(NavigationDirection direction) {
     default:
         return false;
     }
+}
+
+// The engine's own prompt, else a note that the digit labels take Shift.
+std::wstring PromptFor(const CandidateWindowConfiguration &config) {
+    if (!config.prompt.empty()) {
+        return Widen(config.prompt);
+    }
+    return config.ShiftGatesDigitLabels()
+               ? LoadHostString(IDS_PROMPT_SHIFT_DIGITS)
+               : std::wstring();
 }
 
 } // namespace
@@ -178,7 +190,7 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.expandShown = config.expandable;
     snapshot.expandEnabled = CanToggleExpanded();
     snapshot.indexColumn = !config.indexLabels.empty();
-    snapshot.prompt = Widen(config.prompt);
+    snapshot.prompt = PromptFor(config);
     post(std::move(snapshot));
 }
 

@@ -207,7 +207,8 @@ struct CandidateWindowConfiguration {
     int fontSize = 14;
     bool handleNavigationKeys = true;
     bool handleIndexLabelKeys = true;
-    // Carried to engine events; CandidateIndexFor does not consult it.
+    // Digit labels answer to Shift plus the digit's physical key, and a
+    // bare digit selects nothing.
     bool indexLabelDigitsRequireShift = false;
     // The window may offer the expanded (multi-column) view; when false,
     // Left/Right page instead of collapsing/expanding and Tab does nothing.
@@ -215,9 +216,11 @@ struct CandidateWindowConfiguration {
     // Panel-level text drawn with the candidate list; empty draws nothing.
     std::string prompt;
 
-    // Page-relative index when `key` is a label character; whitespace and
-    // multi-unit keys are never labels.
-    std::optional<int> CandidateIndexFor(const std::string &key) const;
+    // Page-relative index of the label the key selects, by the rule in
+    // indexLabelPositionForKey.
+    std::optional<int> CandidateIndexFor(const WebKeyEvent &event) const;
+    // Whether the page's label slots include a digit that takes Shift.
+    bool ShiftGatesDigitLabels() const;
 };
 
 // Contract vocabulary for `navigateCandidates` directions.

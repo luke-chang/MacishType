@@ -1,24 +1,23 @@
 #include "CandidateWindow.h"
 
 #include <algorithm>
+#include <string_view>
 
+#include "MacishType/IndexLabels.h"
 #include "WinishCandidateWindow/WinishCandidateWindow.h"
 
 namespace MacishType::Windows {
 
-std::optional<int>
-CandidateWindowConfiguration::CandidateIndexFor(const std::string &key) const {
-    if (key.size() != 1 || key[0] == ' ') {
-        return std::nullopt;
-    }
-    size_t limit = std::min(indexLabels.size(),
-                            static_cast<size_t>(std::max(pageSize, 0)));
-    for (size_t i = 0; i < limit; i++) {
-        if (indexLabels[i] == key[0]) {
-            return static_cast<int>(i);
-        }
-    }
-    return std::nullopt;
+std::optional<int> CandidateWindowConfiguration::CandidateIndexFor(
+    const WebKeyEvent &event) const {
+    return indexLabelPositionForKey(event, indexLabels, pageSize,
+                                    indexLabelDigitsRequireShift);
+}
+
+bool CandidateWindowConfiguration::ShiftGatesDigitLabels() const {
+    std::string_view shown = shownIndexLabels(indexLabels, pageSize);
+    return indexLabelDigitsRequireShift &&
+           std::any_of(shown.begin(), shown.end(), isDigitIndexLabel);
 }
 
 std::optional<NavigationIntent> NavigationIntentFor(const WebKeyEvent &event) {
