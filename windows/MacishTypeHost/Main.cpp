@@ -4,7 +4,6 @@
 
 #include <windows.h>
 
-#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -29,17 +28,15 @@
 #include "AlertSound.h"
 #include "CandidateWindow.h"
 #include "DataTablePath.h"
+#include "EngineCatalog.h"
 #include "EngineSession.h"
 #include "EventLoop.h"
-#include "ExampleEngine/ExampleEngine.h"
 #include "Flyouts/ContextMenuFlyout.h"
 #include "Flyouts/FlyoutStrings.h"
 #include "Flyouts/SwitcherFlyout.h"
 #include "HostLocale.h"
 #include "HostStrings.h"
 #include "IcuProbe.h"
-#include "JavaScriptEngine/EngineDiscovery.h"
-#include "JavaScriptEngine/JavaScriptEngine.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
 #include "MonitorDpi.h"
@@ -77,7 +74,8 @@ struct Client {
     uint32_t context = 0;
     HWND callbackHwnd = nullptr;
     DWORD pid = 0;
-    size_t chineseIndex = 0;
+    // The engine this context was last on.
+    std::string engineId;
     std::unique_ptr<EngineSession> session;
     // The connection that last served this client — its TIP thread holds
     // one at a time — and when. The peer closing that connection takes
@@ -129,19 +127,14 @@ struct BackendState {
                       }),
           instance(FreshInstance()) {}
     ~BackendState() {
-        // Sessions go while the ICU cache and dictionaries they point at
-        // are still alive, and no process wait may fire into a dead state.
+        // Sessions go while the engines, the ICU cache, and the
+        // dictionaries they point at are still alive, and no process wait
+        // may fire into a dead state.
         ForgetAllClients(*this);
     }
 
     EventLoop *loop;
     AlertSound alertSound{loop};
-    ExampleEngine engine;
-    std::vector<InputEngine *> chineseEngines{&engine};
-    // The engine last typed in: a context the host has not seen before
-    // starts on it rather than at the rotation's head. Held as an id
-    // because a reload renumbers the list.
-    std::string lastChineseEngineId;
     // Declared before the window: reverse destruction keeps the UI thread
     // alive to run the window's posted teardown.
     UIThread uiThread;
@@ -197,11 +190,10 @@ struct BackendState {
     // switches.
     std::map<std::string, MacishType::AssociatedDictionary::Handle>
         associatedDictionaries;
-    std::vector<std::string> languages;
     JsHostEventLoop jsHostLoop{loop};
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
-    std::vector<std::unique_ptr<JavaScriptEngine>> jsEngines;
+    EngineCatalog engines{&jsHostLoop, &intl};
     // Render ops produced outside a keyEvent call stack (mouse paths),
     // always the active client's; drained by pullRender, or prepended
     // into the next handled keyEvent reply.
@@ -222,19 +214,6 @@ struct BackendState {
             nextContext = 1;
         }
         return issued;
-    }
-
-    std::optional<size_t> IndexOfEngine(const std::string &engineId) const {
-        for (size_t i = 0; i < chineseEngines.size(); ++i) {
-            if (chineseEngines[i]->Id() == engineId) {
-                return i;
-            }
-        }
-        return std::nullopt;
-    }
-
-    size_t LastChineseEngineIndex() const {
-        return IndexOfEngine(lastChineseEngineId).value_or(0);
     }
 
     Client *Find(uint32_t context) {
@@ -397,25 +376,6 @@ void ForgetAllClients(BackendState &state) {
     DropClientsIf(state, [](const Client &) { return true; });
 }
 
-// Callers drop every session first: the old engines are destroyed with the
-// list.
-void LoadJsEngines(BackendState &state) {
-    state.chineseEngines.assign({&state.engine});
-    state.jsEngines.clear();
-    for (JsEngineInfo &info : DiscoverJsEngines(state.languages)) {
-        if (info.manifest.intendedLanguage != c_HostLanguage) {
-            MACISHTYPE_INFO() << "engine " << info.folder << " targets "
-                              << info.manifest.intendedLanguage
-                              << ", no profile for it";
-            continue;
-        }
-        state.jsEngines.push_back(std::make_unique<JavaScriptEngine>(
-            std::move(info), &state.jsHostLoop, &state.intl,
-            state.languages));
-        state.chineseEngines.push_back(state.jsEngines.back().get());
-    }
-}
-
 // Applies a snapshot and keeps it to compare the next one against.
 void ApplySettings(BackendState &state, SettingsSnapshot settings) {
     state.alertSound.SetEnabled(settings.engineAlertSounds);
@@ -474,25 +434,41 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
     json += '"';
 }
 
-InputEngine *UseChineseEngine(BackendState &state, size_t chineseIndex) {
-    InputEngine *engine = state.chineseEngines[chineseIndex];
-    state.lastChineseEngineId = engine->Id();
-    return engine;
+// The engine a request names, else the one the client was on, else where a
+// context the host has not seen starts.
+InputEngine *EngineFor(const BackendState &state, const Client *client,
+                       const std::string &requested) {
+    if (InputEngine *engine = state.engines.FindInRotation(requested)) {
+        return engine;
+    }
+    if (client != nullptr) {
+        if (InputEngine *engine =
+                state.engines.FindInRotation(client->engineId)) {
+            return engine;
+        }
+    }
+    return state.engines.LastUsed();
 }
 
-// Moves the client onto the engine at chineseIndex and echoes the result.
-// rebuilt says whether the host knew the context and rebuilt its session;
-// render finalizes the previous session's composition.
+// Puts the client, if there is one, on `engine`, which new contexts then
+// start on too.
+void UseEngine(BackendState &state, Client *client, const InputEngine &engine) {
+    if (client != nullptr) {
+        client->engineId = engine.Id();
+    }
+    state.engines.Use(engine);
+}
+
+// Moves the client onto `engine` and echoes the result. rebuilt says
+// whether the host knew the context and rebuilt its session; render
+// finalizes the previous session's composition.
 std::string SwitchReply(BackendState &state, Client *client,
-                        size_t chineseIndex) {
+                        InputEngine *engine) {
     std::vector<RenderOp> render;
     bool rebuilt = client != nullptr && client->session != nullptr;
-    if (client != nullptr) {
-        client->chineseIndex = chineseIndex;
-    }
+    UseEngine(state, client, *engine);
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
-    InputEngine *engine = UseChineseEngine(state, chineseIndex);
     if (rebuilt) {
         bool wasActive = state.active == client;
         render = EndClientSession(state, *client);
@@ -592,13 +568,12 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
                            R"({"event":"picked","alphanumeric":true})");
             break;
         }
-        if (index < 1 ||
-            static_cast<size_t>(index) > state.chineseEngines.size()) {
+        const std::vector<InputEngine *> &rotation = state.engines.Rotation();
+        if (index < 1 || static_cast<size_t>(index) > rotation.size()) {
             break;
         }
         std::string json = R"({"event":"picked","engine":")";
-        AppendJsonEscaped(
-            json, state.chineseEngines[static_cast<size_t>(index) - 1]->Id());
+        AppendJsonEscaped(json, rotation[static_cast<size_t>(index) - 1]->Id());
         json += R"("})";
         QueueMenuEvent(state, std::move(json));
         break;
@@ -675,18 +650,17 @@ std::string ShowSwitcherReply(BackendState &state, Client *client,
                        LocaleDisplayName(L"en-US"),
                        Widen(request.StringField("alphanumericText"))});
     std::wstring language = LocaleDisplayName(c_HostLocale);
-    for (const InputEngine *engine : state.chineseEngines) {
+    const InputEngine *current =
+        request.BoolField("active")
+            ? nullptr
+            : EngineFor(state, client, request.StringField("engine"));
+    int selected = 0;
+    for (const InputEngine *engine : state.engines.Rotation()) {
+        if (engine == current) {
+            selected = static_cast<int>(entries.size());
+        }
         entries.push_back(
             {Widen(engine->Label()), language, Widen(engine->Name())});
-    }
-    int selected = 0;
-    if (!request.BoolField("active") && !state.chineseEngines.empty()) {
-        size_t index =
-            state.IndexOfEngine(request.StringField("engine"))
-                .value_or(client != nullptr ? client->chineseIndex
-                                            : state.LastChineseEngineIndex());
-        selected = 1 + static_cast<int>(
-                           std::min(index, state.chineseEngines.size() - 1));
     }
     if (hud) {
         selected = (selected + 1) % static_cast<int>(entries.size());
@@ -783,18 +757,16 @@ std::string Dispatch(BackendState &state, const std::string &request,
             uint32_t issued = state.IssueContext();
             client = &state.clients[issued];
             client->context = issued;
-            client->chineseIndex = state.LastChineseEngineIndex();
             client->pid = parsed.Uint32Field("pid");
             state.WatchProcess(client->pid);
             Touch(*client, connection);
         }
         client->callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
         // The TIP carries its thread's engine choice as it does the mode;
-        // the client's index is the resolved mirror.
-        if (auto index = state.IndexOfEngine(parsed.StringField("engine"))) {
-            client->chineseIndex = *index;
-        }
-        InputEngine *engine = UseChineseEngine(state, client->chineseIndex);
+        // the client's id is the resolved mirror.
+        InputEngine *engine =
+            EngineFor(state, client, parsed.StringField("engine"));
+        UseEngine(state, client, *engine);
         // A session whose instance failed to construct tries again.
         if (!SessionReady(*client, *engine)) {
             BuildSession(state, *client, engine);
@@ -847,11 +819,12 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return R"({"ok":true})";
     }
     if (method == "menuSelect") {
-        auto index = state.IndexOfEngine(parsed.StringField("engine"));
-        if (!index) {
+        InputEngine *engine =
+            state.engines.FindInRotation(parsed.StringField("engine"));
+        if (engine == nullptr) {
             return R"({"ok":false,"error":"unknown-engine"})";
         }
-        return SwitchReply(state, client, *index);
+        return SwitchReply(state, client, engine);
     }
     if (method == "deactivate") {
         std::vector<RenderOp> render;
@@ -913,7 +886,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
     if (method == "reload") {
         CloseMenu(state, true);
         ForgetAllClients(state);
-        LoadJsEngines(state);
+        state.engines.LoadJsEngines();
         return R"({"ok":true})";
     }
     return R"({"ok":false,"error":"unknown-method"})";
@@ -940,8 +913,7 @@ int wmain() {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
                                "degrade to code points";
     }
-    state.languages = PreferredLanguages();
-    LoadJsEngines(state);
+    state.engines.LoadJsEngines();
     // Watched before it is read, so a change landing in between still
     // counts.
     if (!state.settingsWatcher.Start()) {
@@ -987,7 +959,7 @@ int wmain() {
         return 1;
     }
     std::string engineIds;
-    for (InputEngine *engine : state.chineseEngines) {
+    for (InputEngine *engine : state.engines.Rotation()) {
         engineIds += engineIds.empty() ? "" : " ";
         engineIds += engine->Id();
     }
@@ -997,7 +969,7 @@ int wmain() {
     // left to the first activate they stall that thread's focus change.
     // The pipe is already listening, so a TIP that just spawned this host
     // finds it in time and only its handshake waits for the parse.
-    for (InputEngine *engine : state.chineseEngines) {
+    for (InputEngine *engine : state.engines.Rotation()) {
         if (engine->AssociatedModeEnabled()) {
             state.AssociatedDictionaryFor(engine->IntendedLanguage());
         }
