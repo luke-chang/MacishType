@@ -5,7 +5,6 @@
 #include <string_view>
 #include <vector>
 
-#include <fcitx-utils/utf8.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/text.h>
@@ -13,6 +12,7 @@
 #include "AlertSound.h"
 #include "I18n.h"
 #include <MacishType/GraphemeIndex.h>
+#include <MacishType/IndexLabels.h>
 #include <MacishType/QjsUtil.h>
 #include "Log.h"
 #include "OneShotTimer.h"
@@ -61,12 +61,6 @@ joinReverseCodes(const std::vector<JsEngineHost::ReverseCode> &codes) {
 
 bool isEscapeLikeKey(const WebKeyEvent &web) {
     return web.code == "Escape" || web.key == "Clear";
-}
-
-// The label class the digit-Shift requirement governs: a single ASCII
-// digit (macOS isDigitIndexLabel parity).
-bool isDigitLabel(const std::string &text) {
-    return text.size() == 1 && text[0] >= '0' && text[0] <= '9';
 }
 
 } // namespace
@@ -198,40 +192,12 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
     if (web.ctrlKey || web.metaKey) {
         return false;
     }
-    if (windowConfig_.handleIndexLabelKeys && !web.altKey) {
-        // Under the digit-Shift requirement a physical digit key selects
-        // only with Shift held and a produced digit character never selects,
-        // keeping plain digits typeable; an unknown code degrades to
-        // character matching. " " labels are blank slots (position reserved,
-        // not selectable), so a space key never matches them.
-        std::string lookup;
-        auto namedDigit = digitForWebCode(web.code);
-        if (windowConfig_.indexLabelDigitsRequireShift && namedDigit) {
-            if (web.shiftKey) {
-                lookup.assign(1, *namedDigit);
-            }
-        } else if (isSingleGrapheme(intl_, web.key) &&
-                   web.key != " " &&
-                   !(windowConfig_.indexLabelDigitsRequireShift &&
-                     isDigitLabel(web.key))) {
-            lookup = web.key;
-        }
-        if (!lookup.empty()) {
-            int labelIndex = 0;
-            bool matched = false;
-            auto range =
-                fcitx::utf8::MakeUTF8CharRange(windowConfig_.indexLabels);
-            for (auto iterator = std::begin(range);
-                 iterator != std::end(range); ++iterator, ++labelIndex) {
-                if (std::string(iterator.charRange().first,
-                                iterator.charRange().second) == lookup) {
-                    matched = true;
-                    break;
-                }
-            }
-            if (matched && confirmCandidateOnPage(labelIndex)) {
-                return true;
-            }
+    if (windowConfig_.handleIndexLabelKeys) {
+        auto labelIndex = indexLabelPositionForKey(
+            web, windowConfig_.indexLabels, windowConfig_.pageSize,
+            windowConfig_.indexLabelDigitsRequireShift);
+        if (labelIndex && confirmCandidateOnPage(*labelIndex)) {
+            return true;
         }
     }
     if (windowConfig_.handleNavigationKeys) {
@@ -812,22 +778,16 @@ void EngineSession::renderCandidates(int initialCursor) {
     // label text to the candidate, so render them as no label at all to keep
     // rows aligned. One page's worth; the list applies them per page.
     std::vector<std::string> labels;
-    auto labelRange =
-        fcitx::utf8::MakeUTF8CharRange(windowConfig_.indexLabels);
-    for (auto iterator = std::begin(labelRange);
-         iterator != std::end(labelRange) &&
-         labels.size() < static_cast<size_t>(pageSize);
-         ++iterator) {
-        std::string labelText(iterator.charRange().first,
-                              iterator.charRange().second);
-        if (labelText == " ") {
+    for (char label : shownIndexLabels(windowConfig_.indexLabels, pageSize)) {
+        std::string labelText(1, label);
+        if (label == ' ') {
             labels.push_back("");
             continue;
         }
         // A gated digit label must not read as a key that selects on its
         // own, so it shows the modifier it needs.
         if (windowConfig_.indexLabelDigitsRequireShift &&
-            isDigitLabel(labelText)) {
+            isDigitIndexLabel(label)) {
             labels.push_back("⇧" + labelText + " ");
             continue;
         }

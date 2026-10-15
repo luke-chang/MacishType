@@ -143,7 +143,7 @@ ignores sections for implementations it does not provide.
 | `pageSize` | integer 1–11 | `9` | Candidates per page. |
 | `handleNavigationKeys` | boolean | `true` | When true, the host intercepts standard nav keys (arrows / Tab / Page / Home / End) and Enter while the candidate window is visible — `handleKey` / `handleAssociatedKey` never see them. Set false to route those keys to the engine. One case stays with the engine either way: in associated mode with nothing highlighted, Enter has no candidate to commit, so it dismisses like any other unhandled key. |
 | `handleIndexLabelKeys` | boolean | `true` | When true, the host intercepts the `indexLabels` keys that address a candidate while the candidate window is visible (see below). Set false to route every label key to the engine. |
-| `indexLabelDigitsRequireShift` | boolean | `false` | Digit labels select only with Shift + the physical key that names them (main row or keypad); non-digit labels keep plain character matching. How the requirement is presented to the user is host-specific. The same matching the host's [associated-mode windows](#associated-mode-selection-keys) use — set it directly for engine-driven windows that want it. |
+| `indexLabelDigitsRequireShift` | boolean | `false` | Digit labels select only with Shift + the physical key that names them (main row or keypad), and a digit key selects nothing else; other labels keep plain character matching. How the requirement is presented to the user is host-specific. The same matching the host's [associated-mode windows](#associated-mode-selection-keys) use — set it directly for engine-driven windows that want it. |
 | `associatedModeIndexLabels` | `"numbers"` \| `"shiftNumbers"` \| `"inherit"` | `"numbers"` | The engine's preference for the associated-mode window's selection keys, honored unless the user forces number keys or Shift + number keys in the host's settings. A declaration, not a window field: the host expands it into `indexLabels`, `pageSize`, and `indexLabelDigitsRequireShift` when an associated-mode window opens, and it never appears in the per-event snapshot. See [Associated-mode selection keys](#associated-mode-selection-keys). |
 
 `indexLabels` distinguishes two empty-looking values:
@@ -221,11 +221,13 @@ Digit selection uses the fixed labels `"1234567890"` with `pageSize`
 capped at 10. Under **Shift + number keys**, each digit label is
 selected with Shift + the physical key that names it — main row
 (`Digit1`…`Digit0`) or keypad (`Numpad1`…`Numpad0`) — independent of
-keyboard layout. Non-digit labels are unaffected by the requirement and
-keep plain character matching. Each host signals the requirement in its
-own presentation. Engines read the requirement from the per-event
-snapshot, whose [`candidateIndex`](#candidate-window-snapshot) applies
-the same rule.
+keyboard layout. A digit key selects nothing else, so under the
+requirement the characters Shift types on the digit keys (`!`, `@`, … on
+a US layout) never select as labels. Other labels are unaffected by the
+requirement and keep plain character matching. Each host signals the
+requirement in its own presentation. Engines read the requirement from
+the per-event snapshot, whose
+[`candidateIndex`](#candidate-window-snapshot) applies the same rule.
 
 The Shift requirement itself is the ordinary
 `indexLabelDigitsRequireShift` configuration field: an engine running a

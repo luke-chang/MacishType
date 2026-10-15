@@ -64,8 +64,8 @@ export interface CandidateWindowState {
    * When true (an associated-mode window under the Shift + number keys
    * policy), each digit label is selected with Shift + the physical key
    * that names it — main row `Digit1`…`Digit0` or keypad
-   * `Numpad1`…`Numpad0` — independent of keyboard layout. Non-digit
-   * labels keep plain character matching.
+   * `Numpad1`…`Numpad0` — independent of keyboard layout. A digit key
+   * selects nothing else; other labels keep plain character matching.
    */
   readonly indexLabelDigitsRequireShift: boolean;
   /**
@@ -671,10 +671,10 @@ export interface CandidateWindow {
   handleIndexLabelKeys?: boolean;
   /**
    * When true, each digit label is selected with Shift + the physical
-   * key that names it — main row or keypad; non-digit labels keep plain
-   * character matching. How the requirement is presented to the user is
-   * host-specific. The same field the host's associated-mode policy
-   * sets on its own windows.
+   * key that names it — main row or keypad — and a digit key selects
+   * nothing else; other labels keep plain character matching. How the
+   * requirement is presented to the user is host-specific. The same
+   * field the host's associated-mode policy sets on its own windows.
    */
   indexLabelDigitsRequireShift?: boolean;
   /**
