@@ -3,7 +3,12 @@
 #include <windows.h>
 
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
+
+#include "StringConvert.h"
 
 namespace MacishType::Windows {
 
@@ -11,6 +16,8 @@ namespace MacishType::Windows {
 // other type reads as absent, so callers treat it like a missing value.
 class RegistryKey {
 public:
+    static constexpr size_t c_MaxKeyNameLength = 255;
+
     RegistryKey() = default;
     explicit RegistryKey(HKEY key) : _key(key) {}
     ~RegistryKey() { Reset(); }
@@ -66,6 +73,44 @@ public:
             return std::nullopt;
         }
         return value;
+    }
+
+    std::optional<std::vector<std::wstring>>
+    ReadMultiString(const wchar_t *name) const {
+        DWORD size = 0;
+        if (RegGetValueW(_key, nullptr, name, RRF_RT_REG_MULTI_SZ, nullptr,
+                         nullptr, &size) != ERROR_SUCCESS) {
+            return std::nullopt;
+        }
+        std::wstring buffer;
+        LSTATUS status = ERROR_SUCCESS;
+        // A write between the size query and the read can grow the value;
+        // the read then reports the size it needs.
+        do {
+            buffer.resize((size + sizeof(wchar_t) - 1) / sizeof(wchar_t));
+            size = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
+            status = RegGetValueW(_key, nullptr, name, RRF_RT_REG_MULTI_SZ,
+                                  nullptr, buffer.data(), &size);
+        } while (status == ERROR_MORE_DATA);
+        if (status != ERROR_SUCCESS) {
+            return std::nullopt;
+        }
+        buffer.resize(size / sizeof(wchar_t));
+        return SplitNulList(buffer);
+    }
+
+    std::vector<std::wstring> SubkeyNames() const {
+        std::vector<std::wstring> names;
+        for (DWORD index = 0;; ++index) {
+            wchar_t name[c_MaxKeyNameLength + 1];
+            DWORD length = ARRAYSIZE(name);
+            if (RegEnumKeyExW(_key, index, name, &length, nullptr, nullptr,
+                              nullptr, nullptr) != ERROR_SUCCESS) {
+                break;
+            }
+            names.emplace_back(name, length);
+        }
+        return names;
     }
 
 private:

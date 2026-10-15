@@ -160,7 +160,7 @@ void ReportPipeOwner() {
     CloseHandle(pipe);
     std::wstring self = ProcessImageNtPath(GetCurrentProcessId());
     if (!owner.imagePath.empty() && !self.empty() &&
-        SameNtPath(owner.imagePath, self)) {
+        SameIgnoringCase(owner.imagePath, self)) {
         MACISHTYPE_INFO() << "pipe server: another instance owns the pipe";
         return;
     }

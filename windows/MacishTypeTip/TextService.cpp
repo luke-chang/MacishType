@@ -187,6 +187,11 @@ std::string DeactivateRequest(uint32_t context, bool release = false) {
     return json;
 }
 
+std::string PullRenderRequest(uint32_t context) {
+    return R"({"method":"pullRender","context":)" + std::to_string(context) +
+           '}';
+}
+
 std::string FocusOutRequest(uint32_t context) {
     return R"({"method":"focusOut","context":)" + std::to_string(context) +
            '}';
@@ -417,6 +422,11 @@ constexpr UINT c_SettleAnchorMessage = WM_APP + 2;
 // A button press seen by the HUD's mouse hook, carried out of the hook.
 constexpr UINT c_MenuClickMessage = WM_APP + 3;
 
+// Carries the switch to alphanumeric out of the activate that found no
+// engine: that activate can run inside the open/close compartment's change
+// notification, where a write to the compartment does not stick.
+constexpr UINT c_NoEngineMessage = WM_APP + 4;
+
 // The service whose HUD the thread's mouse hook is watching for.
 thread_local TextService *t_clickWatcher = nullptr;
 
@@ -453,6 +463,10 @@ LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
         }
         if (message == c_MenuClickMessage) {
             service->OnMenuClick();
+            return 0;
+        }
+        if (message == c_NoEngineMessage) {
+            service->OnNoEngine();
             return 0;
         }
         if (message == WM_SETTINGCHANGE && lparam != 0 &&
@@ -746,11 +760,12 @@ void TextService::FocusGained(ITfDocumentMgr *document) {
     if (!TrackFocusedDocument(document)) {
         return;
     }
-    // Ops pulled for the old focus must not land in the new one, and the
-    // stale context must not receive mode ops either.
-    _pulledRender.clear();
+    // The stale context must not receive mode ops, and ops for the old
+    // focus must not land in the new one: those pulled before, and those
+    // the activate hands over.
     TrackContext(nullptr);
     EnsureSessionActive();
+    _pulledRender.clear();
 }
 
 void TextService::FocusLost() {
@@ -845,16 +860,36 @@ void TextService::EnsureSessionActive() {
     auto reply =
         CallBackend(ActivateRequest(_context, _messageWindow, _engineId));
     JsonValue parsed;
-    _sessionActive =
-        reply && ParseJson(*reply, &parsed) && parsed.BoolField("ok");
+    bool parsedReply = reply && ParseJson(*reply, &parsed);
+    _sessionActive = parsedReply && parsed.BoolField("ok");
+    _noEngine = parsedReply && parsed.StringField("error") == "no-engine";
     if (_sessionActive) {
         _context = parsed.Uint32Field("context", _context);
     }
     MACISHTYPE_DEBUG() << "activate sent ok=" << (_sessionActive ? 1 : 0)
                        << " context=" << _context << ' ' << ProcessTag();
+    if (parsedReply) {
+        // What was still queued for the context, a session the host ended
+        // among it, lands ahead of anything the new session renders.
+        QueueRenderOps(parsed);
+        if (!_pulledRender.empty()) {
+            RequestApplyPulled(nullptr);
+        }
+    }
     if (_sessionActive) {
         SyncModeFromReply(parsed, "activate");
         UpdateModeButton();
+    } else if (_noEngine) {
+        // Every engine is turned off: the thread types alphanumeric until
+        // the user switches back. Keys pass through meanwhile, there being
+        // no session to take them.
+        PostMessageW(_messageWindow, c_NoEngineMessage, 0, 0);
+    }
+}
+
+void TextService::OnNoEngine() {
+    if (_noEngine && !_alphanumeric) {
+        SwitchMode(true, "no-engine");
     }
 }
 
@@ -920,9 +955,11 @@ TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
     verdict.identity = KeyIdentity(lparam);
     bool parsed = reply && ParseJson(*reply, &verdict.reply);
     if (parsed && verdict.reply.BoolField("inactive")) {
-        // Another context is active on the host (a focus change this
-        // thread never saw): re-activate and send the same key once more,
-        // so it neither reaches that session nor falls through.
+        // The host runs no session for this context: another one is
+        // active (a focus change this thread never saw), or the host ended
+        // it when its engine went away. Re-activate and send the same key
+        // once more, so it neither reaches another session nor falls
+        // through.
         MACISHTYPE_DEBUG() << "key answered inactive, re-activating "
                            << ProcessTag();
         _sessionActive = false;
@@ -1616,9 +1653,10 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
     // A switch always lands on an engine.
     _alphanumeric = false;
     if (!parsed.BoolField("rebuilt")) {
-        // The host does not know this context (a host restart, or a
-        // thread that never activated). The echo is fine, the session is
-        // not: the next activate is issued a context.
+        // The host had no session for this context: it does not know it
+        // (a host restart, or a thread that never activated), or it ended
+        // the session when its engine went away. The echo is fine, the
+        // session is not: the next activate starts one.
         _sessionActive = false;
         MACISHTYPE_DEBUG() << "mode reply without rebuild (source="
                            << source << ")";
@@ -1913,12 +1951,26 @@ void TextService::ApplyRender(ITfContext *context, const JsonValue &reply,
 }
 
 void TextService::OnRenderPending() {
-    auto reply = CallBackend(R"({"method":"pullRender"})");
+    auto reply = CallBackend(PullRenderRequest(_context));
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed)) {
         return;
     }
     QueueRenderOps(parsed);
+    if (parsed.BoolField("sessionEnded") && _sessionActive) {
+        // The host ended the session when its engine went away. The thread
+        // in front activates again now, to show the engine it lands on; one
+        // behind must not take the session from it, and activates when it
+        // comes back.
+        _sessionActive = false;
+        BOOL threadFocus = FALSE;
+        if (_threadMgr != nullptr) {
+            _threadMgr->IsThreadFocus(&threadFocus);
+        }
+        if (threadFocus && _focusedDocument != nullptr) {
+            EnsureSessionActive();
+        }
+    }
     if (_pulledRender.empty() || _currentContext == nullptr) {
         return;
     }

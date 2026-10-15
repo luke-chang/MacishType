@@ -27,12 +27,22 @@ public:
     // session on them must be gone first.
     void LoadJsEngines();
 
-    // What the switcher lists, in order; never empty.
+    // Arranges the rotation: the engines `order` names first, the rest in
+    // discovery order, leaving out the `disabled` ones; ids match as the
+    // registry keys they name do. Returns whether the rotation changed.
+    bool SetRotationSettings(std::vector<std::wstring> order,
+                             std::vector<std::wstring> disabled);
+
+    // Every engine, in discovery order.
+    const std::vector<InputEngine *> &All() const { return _engines; }
+    // What the switcher lists, in order; empty when every engine is turned
+    // off.
     const std::vector<InputEngine *> &Rotation() const { return _rotation; }
     InputEngine *FindInRotation(const std::string &id) const;
+    bool InRotation(const InputEngine *engine) const;
 
     // The engine last typed in, else the rotation's head: where a context
-    // the host has not seen starts.
+    // the host has not seen starts. Null when the rotation is empty.
     InputEngine *LastUsed() const;
     void Use(const InputEngine &engine) { _lastUsedId = engine.Id(); }
 
@@ -46,6 +56,8 @@ private:
     ExampleEngine _example;
     std::vector<std::unique_ptr<JavaScriptEngine>> _jsEngines;
     std::vector<InputEngine *> _engines{&_example};
+    std::vector<std::wstring> _order;
+    std::vector<std::wstring> _disabled;
     std::vector<InputEngine *> _rotation{&_example};
     // An id, because a reload rebuilds the lists.
     std::string _lastUsedId;

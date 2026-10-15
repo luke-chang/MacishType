@@ -116,6 +116,9 @@ public:
     // A mouse button went down in one of this thread's windows while the
     // chord's HUD was up (TSF thread): the HUD goes, the click stays.
     void OnMenuClick();
+    // The host had no engine to activate (TSF thread): the thread types
+    // alphanumeric, unless a later activate found one.
+    void OnNoEngine();
 
     // The taskbar button's click: asks the host to open the switcher
     // flyout by the point, ending this thread's composition ahead of it.
@@ -412,6 +415,8 @@ private:
 
     PipeClient _pipe;
     bool _sessionActive = false;
+    // The last activate found no engine to run on.
+    bool _noEngine = false;
     // The host's name for this thread's session, 0 until the first
     // activate; survives focus changes and reconnects to the same host.
     uint32_t _context = 0;

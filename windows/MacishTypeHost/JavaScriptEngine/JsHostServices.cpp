@@ -135,16 +135,9 @@ std::vector<std::string> PreferredLanguages() {
                                        &size)) {
         return {};
     }
-    // A double-NUL-terminated list.
     std::vector<std::string> languages;
-    std::wstring_view rest(buffer);
-    while (!rest.empty() && rest.front() != L'\0') {
-        size_t end = rest.find(L'\0');
-        languages.push_back(Narrow(rest.substr(0, end)));
-        if (end == std::wstring_view::npos) {
-            break;
-        }
-        rest.remove_prefix(end + 1);
+    for (const std::wstring &language : SplitNulList(buffer)) {
+        languages.push_back(Narrow(language));
     }
     return languages;
 }

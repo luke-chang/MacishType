@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 // UTF-8 <-> UTF-16: the pipe speaks UTF-8, Win32 speaks wide.
 
@@ -39,6 +40,30 @@ inline std::string Narrow(std::wstring_view wide) {
                         static_cast<int>(wide.size()), utf8.data(), bytes,
                         nullptr, nullptr);
     return utf8;
+}
+
+// The strings of a NUL-separated list an empty string ends: REG_MULTI_SZ,
+// and the MUI language lists.
+inline std::vector<std::wstring> SplitNulList(std::wstring_view list) {
+    std::vector<std::wstring> strings;
+    while (!list.empty() && list.front() != L'\0') {
+        size_t end = list.find(L'\0');
+        strings.emplace_back(list.substr(0, end));
+        if (end == std::wstring_view::npos) {
+            break;
+        }
+        list.remove_prefix(end + 1);
+    }
+    return strings;
+}
+
+// Ordinal comparison without regard to case, the way NTFS and the registry
+// compare names.
+inline bool SameIgnoringCase(std::wstring_view first,
+                             std::wstring_view second) {
+    return CompareStringOrdinal(first.data(), static_cast<int>(first.size()),
+                                second.data(), static_cast<int>(second.size()),
+                                TRUE) == CSTR_EQUAL;
 }
 
 } // namespace MacishType::Windows

@@ -17,7 +17,8 @@
 //     the context ids it holds (they belonged to the previous host).
 //   {"method":"activate","context":0,"pid":123,"callback":123456,
 //    "engine":"..."}
-//     -> {"ok":true,"context":7,"engine":"...","label":"...","name":"..."}
+//     -> {"ok":true,"context":7,"engine":"...","label":"...","name":"...",
+//         "render":[...]}
 //     Sent only in chinese mode: alphanumeric is the TIP's own per-thread
 //     mode with no session behind it, so a thread typing English never
 //     reaches the host. context 0 (or one the host does not know) asks
@@ -32,16 +33,21 @@
 //     icon, and name the engine's name in the user's language, which the
 //     TIP spells out on the langbar button and its tooltip. callback is
 //     the TIP's doorbell hwnd as uint32 (window handles are 32-bit
-//     significant).
+//     significant). render hands over what was still queued for the
+//     context, such as the closing ops of a session the host ended; the
+//     TIP applies it before anything the new session renders, except on a
+//     focus change, where it belongs to the document focus left and the
+//     TIP drops it. With every engine turned off the reply is
+//     {"ok":false,"error":"no-engine","render":[...]} and no context is
+//     issued: the TIP switches the thread to alphanumeric.
 //   {"method":"deactivate","context":7,"release":true}
 //     -> {"ok":true,"render":[...]}
 //     Ends the context's session: focus left, the thread switched to
 //     alphanumeric, or with release the TIP is going away and the host
 //     forgets the context. render finalizes the composition (a commit of
-//     the staged prefix or an end op, behind any mouse ops still queued);
-//     it rides the reply because no doorbell reaches a context that is no
-//     longer active. Empty once focusOut has already taken the
-//     composition.
+//     the staged prefix or an end op, behind any ops still queued for the
+//     context); it rides the reply, so it lands before the TIP lets go of
+//     the context. Empty once focusOut has already taken the composition.
 //   {"method":"showSwitcher","context":7,"callback":123456,"active":false,
 //    "engine":"...","chord":true,"alphanumericLabel":"A",
 //    "alphanumericText":"ABC","x":2700,"y":2100}
@@ -108,11 +114,13 @@
 //         "render":[...]}
 //     Switches to the engine named. The reply echoes the resulting state
 //     and render finalizes the previous session's composition.
-//     rebuilt=false means the host does not know the context: the caller
-//     re-activates instead of trusting the echo.
+//     rebuilt=false means the host has no session for the context (it does
+//     not know it, or ended its session): the caller re-activates instead
+//     of trusting the echo.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
-//     A key from a context other than the active one answers
+//     A key from a context other than the active one, or one whose session
+//     the host ended, answers
 //     {"handled":false,"inactive":true}: the TIP re-activates and sends
 //     the key again, so it neither reaches another context's session nor
 //     falls through to the application.
@@ -123,8 +131,12 @@
 //     (required only when visible; physical screen pixels). composition
 //     spans the composing text, for placements that sit beside it; the
 //     TIP omits it when the host answered for it unreliably.
-//   {"method":"pullRender"}  -> {"ok":true,"render":[...]}
-//     Drains the ops the host queued for a doorbell (mouse selection).
+//   {"method":"pullRender","context":7}
+//     -> {"ok":true,"sessionEnded":true,"render":[...]}
+//     Drains the ops the host queued for the context behind a doorbell: a
+//     mouse selection, or the closing ops of a session the host ended
+//     because its engine went away. sessionEnded, present only then, has
+//     the TIP activate again at once.
 //   {"method":"focusOut","context":7} -> {"ok":true,"staged":"ab"}
 //   {"method":"reload"}      -> {"ok":true}
 //
@@ -176,8 +188,8 @@ inline constexpr DWORD c_CallTimeoutMs = 3500;
 inline constexpr int c_CircuitBreakerThreshold = 2;
 
 // Doorbell for host-initiated work: the host posts this registered message
-// to the hwnd the TIP passed in. wparam 0 is a render (mouse selection) for
-// the active context, pulled via pullRender; c_MenuDoorbell is a switcher
+// to the hwnd the TIP passed in. wparam 0 is a render queued for one of the
+// TIP's contexts, pulled via pullRender; c_MenuDoorbell is a switcher
 // event for the context that opened the flyout, pulled via pullMenu -- its
 // own value because opening the flyout ends the session, so there is no
 // active context by the time the flyout has anything to say.

@@ -60,8 +60,13 @@ std::string KeyReplyJson(const EngineSession::KeyReply &reply) {
     return json;
 }
 
-std::string RenderReplyJson(const std::vector<RenderOp> &render) {
-    std::string json = R"({"ok":true,"render":)";
+std::string RenderReplyJson(const std::vector<RenderOp> &render,
+                            bool sessionEnded = false) {
+    std::string json = R"({"ok":true,)";
+    if (sessionEnded) {
+        json += R"("sessionEnded":true,)";
+    }
+    json += R"("render":)";
     AppendRenderOpsJson(json, render);
     json += "}";
     return json;
@@ -76,6 +81,13 @@ struct Client {
     DWORD pid = 0;
     // The engine this context was last on.
     std::string engineId;
+    // Render ops produced outside a keyEvent call stack (mouse paths, or a
+    // session the host ended). Declared first: the session's sink writes
+    // into it.
+    std::vector<RenderOp> pendingRender;
+    // The doorbell due once the loop turn is over (RingDoorbell); declared
+    // before the session for the same reason.
+    EventLoop::Handle doorbell;
     std::unique_ptr<EngineSession> session;
     // The connection that last served this client — its TIP thread holds
     // one at a time — and when. The peer closing that connection takes
@@ -194,10 +206,6 @@ struct BackendState {
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
     EngineCatalog engines{&jsHostLoop, &intl};
-    // Render ops produced outside a keyEvent call stack (mouse paths),
-    // always the active client's; drained by pullRender, or prepended
-    // into the next handled keyEvent reply.
-    std::vector<RenderOp> pendingRender;
     uint32_t renderIdCounter = 0;
     SettingsSnapshot settings;
     // Last, so it is gone before anything a settings change reaches.
@@ -279,6 +287,33 @@ struct BackendState {
     }
 };
 
+// Rings the client's TIP to pull once the loop turn is over, and only if
+// there is still something to pull then: queued ops, or the news that its
+// session ended. Ops a reply took along in the meantime ring nothing, and
+// a turn's rings come as one.
+void RingDoorbell(BackendState &state, Client &client) {
+    client.doorbell = state.loop->PostDeferred([&client] {
+        if (client.callbackHwnd != nullptr &&
+            (!client.pendingRender.empty() || !client.session)) {
+            PostMessageW(client.callbackHwnd, DoorbellMessage(), 0, 0);
+        }
+    });
+}
+
+// Queues ops for the client's TIP and rings it to pull them.
+void QueueRender(BackendState &state, Client &client,
+                 std::vector<RenderOp> ops) {
+    for (RenderOp &op : ops) {
+        client.pendingRender.push_back(std::move(op));
+    }
+    RingDoorbell(state, client);
+}
+
+std::vector<RenderOp> TakePendingRender(Client *client) {
+    return client != nullptr ? std::exchange(client->pendingRender, {})
+                             : std::vector<RenderOp>();
+}
+
 // Builds (or rebuilds) the client's session on `engine`; the caller
 // activates it when the client is the active one.
 void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
@@ -289,17 +324,8 @@ void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
     client.session = std::make_unique<EngineSession>(
         engine, &state.window, state.loop, &state.intl, dictionary,
         &state.alertSound,
-        [&state](std::vector<RenderOp> ops) {
-            for (RenderOp &op : ops) {
-                state.pendingRender.push_back(std::move(op));
-            }
-            // Only the active session renders through the doorbell, and
-            // its TIP is the one to ring.
-            if (state.active != nullptr &&
-                state.active->callbackHwnd != nullptr) {
-                PostMessageW(state.active->callbackHwnd, DoorbellMessage(), 0,
-                             0);
-            }
+        [&state, &client](std::vector<RenderOp> ops) {
+            QueueRender(state, client, std::move(ops));
         },
         [&state]() { return ++state.renderIdCounter; });
 }
@@ -312,33 +338,62 @@ bool SessionReady(const Client &client, const InputEngine &engine) {
 }
 
 // Starts a fresh session on `client`: whoever was active is deactivated
-// first (an activate of the active client itself restarts it), and
-// nothing queued for the previous owner may reach the new one.
+// first (an activate of the active client itself restarts it).
 void ActivateClient(BackendState &state, Client &client) {
     if (state.active != nullptr && state.active != &client &&
         state.active->session) {
         state.active->session->Deactivate();
     }
     client.session->Deactivate();
-    state.pendingRender.clear();
     state.active = &client;
     client.session->Activate();
 }
 
-// Ends the client's session and hands back the ops that finalize its
-// composition (a commit of the staged prefix, or an end), queued behind
-// whatever mouse ops were still waiting for it: no doorbell reaches a
-// context that is no longer active, so they ride the reply. Only the
-// active client has any; another client's composition is long gone.
-std::vector<RenderOp> EndClientSession(BackendState &state, Client &client) {
-    std::vector<RenderOp> render;
+// The active client's composition ends, its closing ops queued for the TIP.
+void TerminateIfActive(BackendState &state, Client &client) {
     if (state.active == &client) {
         client.session->Terminate();
-        render = std::exchange(state.pendingRender, {});
         state.active = nullptr;
     }
-    client.session->Deactivate();
-    return render;
+}
+
+// Ends the client's session, if it has one, and hands back every op its TIP
+// still has to apply: whatever was queued for it, then the ops that
+// finalize the composition (a commit of the staged prefix, or an end). They
+// ride the reply, so they land before the TIP lets go of the context. Only
+// the active client composes; another client's composition is long gone.
+std::vector<RenderOp> EndClientSession(BackendState &state, Client &client) {
+    if (client.session) {
+        TerminateIfActive(state, client);
+        client.session->Deactivate();
+    }
+    return std::exchange(client.pendingRender, {});
+}
+
+// Takes the client off its engine, for when the engine leaves. The doorbell
+// brings its TIP to pull the closing ops and learn the session ended, so it
+// activates again onto an engine still there.
+void DropClientSession(BackendState &state, Client &client) {
+    TerminateIfActive(state, client);
+    client.session.reset();
+    RingDoorbell(state, client);
+}
+
+// The text that survives the app ending the composition: what the queue
+// still meant to commit, then the staged prefix. The app's own ending
+// supersedes the queued ops.
+std::string FocusOutStaged(Client &client) {
+    std::string staged;
+    for (const RenderOp &op : client.pendingRender) {
+        if (op.kind == RenderOp::Kind::Commit) {
+            staged += op.text;
+        }
+    }
+    client.pendingRender.clear();
+    if (client.session) {
+        staged += client.session->FocusOut();
+    }
+    return staged;
 }
 
 // Returns the iterator after the erased client.
@@ -350,7 +405,6 @@ ForgetClient(BackendState &state, std::map<uint32_t, Client>::iterator it) {
             client.session->Deactivate();
         }
         state.active = nullptr;
-        state.pendingRender.clear();
     }
     DWORD pid = client.pid;
     auto next = state.clients.erase(it);
@@ -372,23 +426,20 @@ int DropClientsIf(BackendState &state, Predicate predicate) {
     return dropped;
 }
 
+// Takes the matching clients off their engines (DropClientSession); done
+// before an engine goes, since ending a session runs the engine's hooks.
+template <typename Predicate>
+void DropSessionsIf(BackendState &state, Predicate predicate) {
+    for (auto &entry : state.clients) {
+        Client &client = entry.second;
+        if (client.session && predicate(*client.session->Engine())) {
+            DropClientSession(state, client);
+        }
+    }
+}
+
 void ForgetAllClients(BackendState &state) {
     DropClientsIf(state, [](const Client &) { return true; });
-}
-
-// Applies a snapshot and keeps it to compare the next one against.
-void ApplySettings(BackendState &state, SettingsSnapshot settings) {
-    state.alertSound.SetEnabled(settings.engineAlertSounds);
-    state.settings = std::move(settings);
-}
-
-void RefreshSettings(BackendState &state) {
-    std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
-    if (!settings || *settings == state.settings) {
-        return;
-    }
-    MACISHTYPE_INFO() << "settings changed";
-    ApplySettings(state, std::move(*settings));
 }
 
 void ReapProcess(BackendState &state, DWORD pid) {
@@ -435,7 +486,7 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
 }
 
 // The engine a request names, else the one the client was on, else where a
-// context the host has not seen starts.
+// context the host has not seen starts; null when every engine is off.
 InputEngine *EngineFor(const BackendState &state, const Client *client,
                        const std::string &requested) {
     if (InputEngine *engine = state.engines.FindInRotation(requested)) {
@@ -460,7 +511,7 @@ void UseEngine(BackendState &state, Client *client, const InputEngine &engine) {
 }
 
 // Moves the client onto `engine` and echoes the result. rebuilt says
-// whether the host knew the context and rebuilt its session; render
+// whether the host had a session for the context and rebuilt it; render
 // finalizes the previous session's composition.
 std::string SwitchReply(BackendState &state, Client *client,
                         InputEngine *engine) {
@@ -469,12 +520,14 @@ std::string SwitchReply(BackendState &state, Client *client,
     UseEngine(state, client, *engine);
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
-    if (rebuilt) {
+    if (client != nullptr) {
         bool wasActive = state.active == client;
         render = EndClientSession(state, *client);
-        BuildSession(state, *client, engine);
-        if (wasActive) {
-            ActivateClient(state, *client);
+        if (rebuilt) {
+            BuildSession(state, *client, engine);
+            if (wasActive) {
+                ActivateClient(state, *client);
+            }
         }
     }
     json += ',';
@@ -527,6 +580,36 @@ void CloseMenu(BackendState &state, bool notifyOwner) {
         state.menuOwner.reset();
     }
     flyout->Dismiss();
+}
+
+// The switcher's rows stand for the old rotation, and a session on an
+// engine that left it ends.
+void RotationChanged(BackendState &state) {
+    if (state.menuOwner && state.menuOwner->flyout == &state.switcher) {
+        CloseMenu(state, true);
+    }
+    DropSessionsIf(state, [&state](const InputEngine &engine) {
+        return !state.engines.InRotation(&engine);
+    });
+}
+
+// Applies a snapshot and keeps it to compare the next one against.
+void ApplySettings(BackendState &state, SettingsSnapshot settings) {
+    state.alertSound.SetEnabled(settings.engineAlertSounds);
+    if (state.engines.SetRotationSettings(settings.engineOrder,
+                                          settings.disabledEngines)) {
+        RotationChanged(state);
+    }
+    state.settings = std::move(settings);
+}
+
+void RefreshSettings(BackendState &state) {
+    std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
+    if (!settings || *settings == state.settings) {
+        return;
+    }
+    MACISHTYPE_INFO() << "settings changed";
+    ApplySettings(state, std::move(*settings));
 }
 
 // The caller becomes the owner of `flyout`. One already up belongs to an
@@ -641,7 +724,7 @@ std::string ShowSwitcherReply(BackendState &state, Client *client,
     TakeMenu(state, state.switcher, request, context, connection);
     bool hud = request.BoolField("hud");
     std::vector<RenderOp> render;
-    if (!hud && client != nullptr && client->session) {
+    if (!hud && client != nullptr) {
         render = EndClientSession(state, *client);
     }
     std::vector<SwitcherEntry> entries;
@@ -684,7 +767,7 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
                                  uint64_t connection) {
     TakeMenu(state, state.contextMenu, request, context, connection);
     std::vector<RenderOp> render;
-    if (client != nullptr && client->session) {
+    if (client != nullptr) {
         render = EndClientSession(state, *client);
     }
     using Kind = ContextMenuItemKind;
@@ -744,6 +827,17 @@ std::string Dispatch(BackendState &state, const std::string &request,
                R"(","instance":)" + std::to_string(state.instance) + "}";
     }
     if (method == "activate") {
+        // The TIP carries its thread's engine choice as it does the mode;
+        // the client's id is the resolved mirror.
+        InputEngine *engine =
+            EngineFor(state, client, parsed.StringField("engine"));
+        if (engine == nullptr) {
+            // Every engine is turned off: the thread types alphanumeric.
+            std::string json = R"({"ok":false,"error":"no-engine","render":)";
+            AppendRenderOpsJson(json, TakePendingRender(client));
+            json += "}";
+            return json;
+        }
         if (client == nullptr) {
             // A context this host never issued belongs to a previous
             // host; the TIP gets a fresh one either way.
@@ -762,10 +856,9 @@ std::string Dispatch(BackendState &state, const std::string &request,
             Touch(*client, connection);
         }
         client->callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
-        // The TIP carries its thread's engine choice as it does the mode;
-        // the client's id is the resolved mirror.
-        InputEngine *engine =
-            EngineFor(state, client, parsed.StringField("engine"));
+        // Queued for the previous session; what this one renders on its way
+        // in follows through the doorbell.
+        std::vector<RenderOp> queued = TakePendingRender(client);
         UseEngine(state, client, *engine);
         // A session whose instance failed to construct tries again.
         if (!SessionReady(*client, *engine)) {
@@ -775,6 +868,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
         std::string json = R"({"ok":true,"context":)" +
                            std::to_string(client->context) + ',';
         AppendEngineStateJson(json, engine);
+        json += R"(,"render":)";
+        AppendRenderOpsJson(json, queued);
         json += "}";
         return json;
     }
@@ -829,9 +924,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
     if (method == "deactivate") {
         std::vector<RenderOp> render;
         if (client != nullptr) {
-            if (client->session) {
-                render = EndClientSession(state, *client);
-            }
+            render = EndClientSession(state, *client);
             if (parsed.BoolField("release")) {
                 ForgetClient(state, state.clients.find(context));
             }
@@ -851,12 +944,12 @@ std::string Dispatch(BackendState &state, const std::string &request,
         // Undelivered mouse ops ride the next reply the TIP will apply;
         // an unhandled reply is discarded by the TIP, so those keep
         // waiting for the doorbell's pullRender instead.
-        if (reply.handled && !state.pendingRender.empty()) {
+        if (reply.handled && !client->pendingRender.empty()) {
             reply.render.insert(
                 reply.render.begin(),
-                std::make_move_iterator(state.pendingRender.begin()),
-                std::make_move_iterator(state.pendingRender.end()));
-            state.pendingRender.clear();
+                std::make_move_iterator(client->pendingRender.begin()),
+                std::make_move_iterator(client->pendingRender.end()));
+            client->pendingRender.clear();
         }
         return KeyReplyJson(reply);
     }
@@ -871,14 +964,13 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return R"({"ok":true})";
     }
     if (method == "pullRender") {
-        std::string json = RenderReplyJson(state.pendingRender);
-        state.pendingRender.clear();
-        return json;
+        return RenderReplyJson(TakePendingRender(client),
+                               client != nullptr && !client->session);
     }
     if (method == "focusOut") {
         std::string json = R"({"ok":true,"staged":")";
-        if (client != nullptr && client->session) {
-            AppendJsonEscaped(json, client->session->FocusOut());
+        if (client != nullptr) {
+            AppendJsonEscaped(json, FocusOutStaged(*client));
         }
         json += R"("})";
         return json;
@@ -968,8 +1060,9 @@ int wmain() {
     // The follow-up tables are parsed here, off every user-visible path;
     // left to the first activate they stall that thread's focus change.
     // The pipe is already listening, so a TIP that just spawned this host
-    // finds it in time and only its handshake waits for the parse.
-    for (InputEngine *engine : state.engines.Rotation()) {
+    // finds it in time and only its handshake waits for the parse. Engines
+    // turned off get theirs too, so turning one on finds it ready.
+    for (InputEngine *engine : state.engines.All()) {
         if (engine->AssociatedModeEnabled()) {
             state.AssociatedDictionaryFor(engine->IntendedLanguage());
         }

@@ -4,6 +4,8 @@
 
 #include <vector>
 
+#include "../Common/StringConvert.h"
+
 extern HMODULE g_module; // DllMain.cpp
 
 namespace MacishType::Windows {
@@ -70,12 +72,7 @@ std::vector<std::wstring> UserUILanguages() {
                                      &size)) {
         return {};
     }
-    std::vector<std::wstring> names;
-    for (const wchar_t *name = buffer.c_str(); *name != L'\0';
-         name += wcslen(name) + 1) {
-        names.emplace_back(name);
-    }
-    return names;
+    return SplitNulList(buffer);
 }
 
 std::vector<LANGID> LanguageChain() {

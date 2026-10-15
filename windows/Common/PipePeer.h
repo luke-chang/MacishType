@@ -4,7 +4,6 @@
 
 #include <filesystem>
 #include <string>
-#include <string_view>
 
 // Who is at the other end of a pipe. Both ends compare the peer's executable
 // image against the one they expect, as NT device paths
@@ -86,13 +85,6 @@ inline PipeServerIdentity PipeServerOf(HANDLE pipe) {
         server.imagePath = ProcessImageNtPath(pid);
     }
     return server;
-}
-
-// NTFS names compare case-insensitively.
-inline bool SameNtPath(std::wstring_view left, std::wstring_view right) {
-    return CompareStringOrdinal(left.data(), static_cast<int>(left.size()),
-                                right.data(), static_cast<int>(right.size()),
-                                TRUE) == CSTR_EQUAL;
 }
 
 } // namespace MacishType::Windows

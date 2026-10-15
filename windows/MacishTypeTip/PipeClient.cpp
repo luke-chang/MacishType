@@ -196,7 +196,7 @@ bool PipeClient::ServerIsInstalledHost() {
     }
     PipeServerIdentity server = PipeServerOf(_pipe);
     if (!_expectedHostPath.empty() && !server.imagePath.empty() &&
-        SameNtPath(server.imagePath, _expectedHostPath)) {
+        SameIgnoringCase(server.imagePath, _expectedHostPath)) {
         return true;
     }
     // One line per stranger: the breaker probes every few seconds, and a
