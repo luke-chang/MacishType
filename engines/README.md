@@ -1159,8 +1159,8 @@ those keys without rebuilding the tables:
   where the label sits, not whether that slot holds a candidate: compare
   against `pageEnd - pageStart` to tell "not a selection key" from "a
   selection key with nothing behind it". Passing the key event applies
-  the full rule: Option-modified keys never select, and digit labels
-  require Shift + a physical digit key while
+  the full rule: a key with `ctrlKey`, `altKey`, or `metaKey` set never
+  selects, and digit labels require Shift + a physical digit key while
   `indexLabelDigitsRequireShift` is on. A bare character string matches
   by produced character; a character carries no keystroke identity, so
   digit labels never match through the string form while the requirement
@@ -1172,7 +1172,8 @@ those keys without rebuilding the tables:
   ```
 
 - `navigationIntent(event)` — the same `{ direction, options }` pair the
-  host would use, or `null` for non-nav keys. Pass it straight to
+  host would use, or `null` for non-nav keys. A key with `ctrlKey`,
+  `altKey`, or `metaKey` set never navigates. Pass it straight to
   `navigateCandidates`:
 
   ```js

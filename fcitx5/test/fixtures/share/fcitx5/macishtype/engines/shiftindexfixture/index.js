@@ -17,11 +17,19 @@ export default class {
         `ci-event-noshift ${cw.candidateIndex({ key: "1", code: "Digit1", shiftKey: false })}`,
       );
       console.log(`ci-string-digit ${cw.candidateIndex("1")}`);
+      console.log(`ci-string-first ${cw.candidateIndex("ba")}`);
+      console.log(`ci-string-cluster ${cw.candidateIndex("b́")}`);
       console.log(
         `ci-unknown-code ${cw.candidateIndex({ key: "a", code: "", shiftKey: false })}`,
       );
       console.log(
         `ci-alt ${cw.candidateIndex({ key: "a", code: "KeyA", altKey: true })}`,
+      );
+      console.log(
+        `ci-ctrl ${cw.candidateIndex({ key: "a", code: "KeyA", ctrlKey: true })}`,
+      );
+      console.log(
+        `ci-meta ${cw.candidateIndex({ key: "a", code: "KeyA", metaKey: true })}`,
       );
       return true;
     }

@@ -5,6 +5,7 @@
 #include "Checks.h"
 #include "MacishType/IndexLabels.h"
 
+using MacishType::indexLabelPositionForCharacter;
 using MacishType::indexLabelPositionForKey;
 using MacishType::WebKeyEvent;
 
@@ -73,4 +74,22 @@ void testIndexLabels(Checks &checks) {
            "Shift + a digit key selects its digit, not what it types");
     expect(keyEvent("!", "Slash"), "!@#123", 6, true, 0,
            "a symbol typed off the digit keys still selects its label");
+
+    auto expectCharacter = [&checks](const char *character, bool requireShift,
+                                     std::optional<int> expected,
+                                     const char *what) {
+        checks.expect(indexLabelPositionForCharacter(character, "a1b2 ", 5,
+                                                     requireShift) == expected,
+                      what);
+    };
+    expectCharacter("b", false, 2, "a character selects its label");
+    expectCharacter("1", false, 1, "a digit character selects its label");
+    expectCharacter("1", true, std::nullopt,
+                    "a digit character never selects under the requirement");
+    expectCharacter(" ", false, std::nullopt,
+                    "a space character never selects a blank slot");
+    expectCharacter("", false, std::nullopt,
+                    "an empty character selects nothing");
+    expectCharacter("ab", false, std::nullopt,
+                    "more than one character selects nothing");
 }

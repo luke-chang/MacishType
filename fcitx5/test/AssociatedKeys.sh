@@ -130,8 +130,16 @@ check "the same physical key without Shift answers nothing" \
     "$candidate_index" 'ci-event-noshift null'
 check "a bare digit character never matches while the requirement is on" \
     "$candidate_index" 'ci-string-digit null'
+check "a string matches by its first character" \
+    "$candidate_index" 'ci-string-first 2'
+check "a first character extended past its label never matches" \
+    "$candidate_index" 'ci-string-cluster null'
 check "an unknown code degrades to character matching" \
     "$candidate_index" 'ci-unknown-code 0'
 check "an Option-modified key never selects" \
     "$candidate_index" 'ci-alt null'
+check "a Ctrl-modified key never selects" \
+    "$candidate_index" 'ci-ctrl null'
+check "a Meta-modified key never selects" \
+    "$candidate_index" 'ci-meta null'
 echo "Associated-mode selection-key checks passed."

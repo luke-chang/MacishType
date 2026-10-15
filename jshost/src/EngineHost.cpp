@@ -10,6 +10,7 @@
 #include "MacishType/EventData.h"
 #include "MacishType/FontCoverage.h"
 #include "MacishType/HostSeams.h"
+#include "MacishType/IndexLabels.h"
 #include "MacishType/LanguageTag.h"
 #include "MacishType/Log.h"
 #include "MacishType/QjsUtil.h"
@@ -2193,6 +2194,41 @@ JSValue JsEngineHost::nativeEncodeUtf8(JSContext *ctx, JSValueConst thisVal,
     return result;
 }
 
+JSValue JsEngineHost::nativeIndexLabelPositionForKey(JSContext *ctx,
+                                                     JSValueConst thisVal,
+                                                     int argc,
+                                                     JSValueConst *argv) {
+    (void)thisVal;
+    (void)argc;
+    if (!JS_IsObject(argv[0])) {
+        return JS_NULL;
+    }
+    auto flag = [&](const char *name) {
+        return Qjs::boolProperty(ctx, argv[0], name).value_or(false);
+    };
+    WebKeyEvent event;
+    event.key = Qjs::stringProperty(ctx, argv[0], "key").value_or("");
+    event.code = Qjs::stringProperty(ctx, argv[0], "code").value_or("");
+    event.shiftKey = flag("shiftKey");
+    event.ctrlKey = flag("ctrlKey");
+    event.altKey = flag("altKey");
+    event.metaKey = flag("metaKey");
+    std::optional<int> position = indexLabelPositionForKey(
+        event, Qjs::toString(ctx, argv[1]),
+        Qjs::intValue(ctx, argv[2]).value_or(0), JS_ToBool(ctx, argv[3]) == 1);
+    return position ? JS_NewInt32(ctx, *position) : JS_NULL;
+}
+
+JSValue JsEngineHost::nativeIndexLabelPositionForCharacter(
+    JSContext *ctx, JSValueConst thisVal, int argc, JSValueConst *argv) {
+    (void)thisVal;
+    (void)argc;
+    std::optional<int> position = indexLabelPositionForCharacter(
+        Qjs::toString(ctx, argv[0]), Qjs::toString(ctx, argv[1]),
+        Qjs::intValue(ctx, argv[2]).value_or(0), JS_ToBool(ctx, argv[3]) == 1);
+    return position ? JS_NewInt32(ctx, *position) : JS_NULL;
+}
+
 void JsEngineHost::registerBridgeGlobals() {
     Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
     auto define = [&](const char *name, JSCFunction *function, int length) {
@@ -2232,6 +2268,10 @@ void JsEngineHost::registerBridgeGlobals() {
     define("__MacishTypeHost_registerMakeResponse",
            &JsEngineHost::nativeRegisterMakeResponse, 1);
     define("__MacishTypeHost_utf8Decode", &JsEngineHost::nativeUtf8Decode, 1);
+    define("__MacishTypeHost_indexLabelPositionForKey",
+           &JsEngineHost::nativeIndexLabelPositionForKey, 4);
+    define("__MacishTypeHost_indexLabelPositionForCharacter",
+           &JsEngineHost::nativeIndexLabelPositionForCharacter, 4);
     define("__MacishTypeHost_intlSegment",
            &JsEngineHost::nativeIntlSegment, 3);
     define("__MacishTypeHost_intlDateTimeResolve",

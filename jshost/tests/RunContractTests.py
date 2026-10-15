@@ -44,6 +44,14 @@ CHECK_RE = re.compile(
 # would otherwise be skipped or capture the wrong field silently.
 CHECK_CALL_RE = re.compile(r'^[ \t]*check[ \t]', re.M)
 CHECK_ABSENT_CALL_RE = re.compile(r'^[ \t]*check_absent[ \t]', re.M)
+# Suites that keep several logs name the log variable on the second line:
+#   check "desc" \
+#       "$log" 'expected'
+VARIABLE_CHECK_RE = re.compile(
+    r'^check "(?P<desc>[^"]+)"\s*\\\s*\n'
+    r'\s*"\$(?P<variable>\w+)" \'(?P<expected>[^\']*)\'',
+    re.M,
+)
 
 
 def parse_checks(sh_name):
@@ -71,6 +79,20 @@ def parse_checks(sh_name):
         raise RuntimeError(
             f"{sh_name}.sh has {absent} check_absent call(s), which this "
             f"runner does not port; assert them here by hand")
+    return checks
+
+
+def parse_variable_checks(sh_name, variable):
+    """The checks in <sh_name>.sh that grep the log held in `variable`."""
+    content = (SH_DIR / f"{sh_name}.sh").read_text(encoding="utf-8")
+    checks = [(match.group("desc"), match.group("expected"))
+              for match in VARIABLE_CHECK_RE.finditer(content)
+              if match.group("variable") == variable]
+    uses = content.count(f'"${variable}"')
+    if not checks or len(checks) != uses:
+        raise RuntimeError(
+            f"{sh_name}.sh greps ${variable} {uses} time(s) but {len(checks)} "
+            f"check(s) parsed; VARIABLE_CHECK_RE misses a line shape")
     return checks
 
 
@@ -369,6 +391,19 @@ def main():
     ])
     failures.check("Navigation", "navigationIntent ignores non-boolean modifiers",
                    "intentfx loose itemForward up none" in out, out)
+    failures.check("Navigation", "Ctrl or Meta disqualifies a navigation key",
+                   "intentfx mods none none" in out, out)
+
+    # candidateIndex's own rules (AssociatedKeys.sh's other checks need the
+    # session layer): KeyQ replays the helper against synthetic events.
+    out = run_verbs(cli, FIXTURE_ENGINES / "shiftindexfixture", [
+        '{"do":"activate"}',
+        '{"do":"key","key":"q","code":"KeyQ"}',
+        '{"do":"quit"}',
+    ])
+    for desc, expected in parse_variable_checks("AssociatedKeys",
+                                                "candidate_index"):
+        failures.check("AssociatedKeys", desc, expected in out, out)
 
     # event.beep() reaches the host as a no-arg action, and repeat calls
     # within one event collapse: KeyA beeps once, KeyZ three times, so two

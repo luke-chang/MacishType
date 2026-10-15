@@ -101,9 +101,12 @@ check_absent "commitSelectedCandidate with no window commits nothing" \
 # intentfixture opts out of handleNavigationKeys/handleIndexLabelKeys and
 # replays navigationIntent()/candidateIndex() itself. Tab=65289:23,
 # Shift+Tab=65056:23:1, Alt+Down=65364:116:8, Shift+Down=65364:116:1,
-# ArrowRight=65363:114, space=32:65.
+# Ctrl+Down=65364:116:4, Super+Down=65364:116:64, ArrowRight=65363:114,
+# space=32:65.
 moved="$("$root/test/Isolated.sh" intentfixture 97:38 65363:114)"
 altdown="$("$root/test/Isolated.sh" intentfixture 97:38 65364:116:8)"
+ctrldown="$("$root/test/Isolated.sh" intentfixture 97:38 65364:116:4)"
+metadown="$("$root/test/Isolated.sh" intentfixture 97:38 65364:116:64)"
 shiftdown="$("$root/test/Isolated.sh" intentfixture 97:38 65364:116:1)"
 wrapfwd="$("$root/test/Isolated.sh" intentfixture 97:38 65366:117 65366:117 65289:23)"
 wrapback="$("$root/test/Isolated.sh" intentfixture 97:38 65056:23:1)"
@@ -114,6 +117,10 @@ check "navigationIntent drives an arrow through navigateCandidates" \
     "$(last_cand "$moved")" '"text": "c2"}], "cursor": 1'
 check "Option disqualifies a navigation key" \
     "$altdown" '"keyval": 65364, "handled": false'
+check "Ctrl disqualifies a navigation key" \
+    "$ctrldown" '"keyval": 65364, "handled": false'
+check "Meta disqualifies a navigation key" \
+    "$metadown" '"keyval": 65364, "handled": false'
 check "Shift disqualifies a non-Tab navigation key" \
     "$shiftdown" '"keyval": 65364, "handled": false'
 check "Tab wraps forward from the last candidate to the first" \

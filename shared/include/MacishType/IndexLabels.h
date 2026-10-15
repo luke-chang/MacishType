@@ -31,10 +31,34 @@ inline std::string_view shownIndexLabels(std::string_view labels,
     return labels.substr(0, static_cast<size_t>(std::max(pageSize, 0)));
 }
 
-// The host's index-label keystroke rule: the page-relative position of the
-// label a key selects. A " " label is a blank slot no key selects. Labels
-// must be ASCII printable, as isValidIndexLabels enforces on engine
+// The page-relative position of `label` among the slots a page offers.
+// Labels must be ASCII printable, as isValidIndexLabels enforces on engine
 // configuration, so a byte offset is a label position.
+inline std::optional<int> indexLabelPosition(char label,
+                                             std::string_view labels,
+                                             int pageSize) {
+    size_t position = shownIndexLabels(labels, pageSize).find(label);
+    if (position == std::string_view::npos) {
+        return std::nullopt;
+    }
+    return static_cast<int>(position);
+}
+
+// The label a typed character selects with no keystroke behind it. A " "
+// label is a blank slot nothing selects.
+inline std::optional<int>
+indexLabelPositionForCharacter(std::string_view character,
+                               std::string_view labels, int pageSize,
+                               bool digitsRequireShift) {
+    if (character.size() != 1 || character[0] == ' ' ||
+        (digitsRequireShift && isDigitIndexLabel(character[0]))) {
+        return std::nullopt;
+    }
+    return indexLabelPosition(character[0], labels, pageSize);
+}
+
+// The host's index-label keystroke rule: the page-relative position of the
+// label a key selects.
 inline std::optional<int> indexLabelPositionForKey(const WebKeyEvent &event,
                                                    std::string_view labels,
                                                    int pageSize,
@@ -42,24 +66,14 @@ inline std::optional<int> indexLabelPositionForKey(const WebKeyEvent &event,
     if (event.ctrlKey || event.altKey || event.metaKey) {
         return std::nullopt;
     }
-    char label = 0;
-    std::optional<char> digit = digitForWebCode(event.code);
-    if (digitsRequireShift && digit) {
-        if (!event.shiftKey) {
-            return std::nullopt;
+    if (digitsRequireShift) {
+        if (std::optional<char> digit = digitForWebCode(event.code)) {
+            return event.shiftKey ? indexLabelPosition(*digit, labels, pageSize)
+                                  : std::nullopt;
         }
-        label = *digit;
-    } else if (event.key.size() == 1 && event.key[0] != ' ' &&
-               !(digitsRequireShift && isDigitIndexLabel(event.key[0]))) {
-        label = event.key[0];
-    } else {
-        return std::nullopt;
     }
-    size_t position = shownIndexLabels(labels, pageSize).find(label);
-    if (position == std::string_view::npos) {
-        return std::nullopt;
-    }
-    return static_cast<int>(position);
+    return indexLabelPositionForCharacter(event.key, labels, pageSize,
+                                          digitsRequireShift);
 }
 
 } // namespace MacishType

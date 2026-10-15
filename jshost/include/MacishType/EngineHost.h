@@ -429,6 +429,17 @@ private:
                                     int argc, JSValueConst *argv);
     static JSValue nativeEncodeUtf8(JSContext *ctx, JSValueConst thisVal,
                                     int argc, JSValueConst *argv);
+    // The lookups behind hostglue's candidateIndex, so engines get the rule
+    // the hosts dispatch with (IndexLabels.h). Each takes the key event (a
+    // plain object of its contract fields) or the character, then the
+    // window's indexLabels, pageSize, and indexLabelDigitsRequireShift.
+    static JSValue nativeIndexLabelPositionForKey(JSContext *ctx,
+                                                  JSValueConst thisVal,
+                                                  int argc, JSValueConst *argv);
+    static JSValue nativeIndexLabelPositionForCharacter(JSContext *ctx,
+                                                        JSValueConst thisVal,
+                                                        int argc,
+                                                        JSValueConst *argv);
     // Segments a string via ICU (UAX #29) at grapheme/word/sentence
     // granularity, returning boundary offsets in UTF-16 code units (the
     // ECMA-402 index unit). Backs the hostglue Intl.Segmenter, which

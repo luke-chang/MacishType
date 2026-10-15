@@ -51,13 +51,19 @@
     __MacishTypeHost_beginFetch(String(input), resolve, reject);
   };
 
+  // The first character (grapheme cluster) of `text`, under the same
+  // locale-neutral segmentation the host's own character indices use.
+  const firstCharacter = (text) => {
+    if (text.length < 2) return text;
+    const { boundaries } = __MacishTypeHost_intlSegment("", "grapheme", text);
+    return text.slice(0, boundaries[1]);
+  };
+
   // Assembles the event object handed to engine hooks. `data` is built by
   // the C++ session per invocation; mutators queue through the
   // __MacishTypeHost_action dispatcher and apply after the hook returns.
   // Each passes its own event first: the dispatcher acts only for the event
   // of the hook running now.
-  const digitKeyPattern = /^(?:Digit|Numpad)([0-9])$/;
-
   globalThis.__MacishTypeHost_makeEvent = function (data) {
     const event = Object.assign({}, data.fields);
     const states = data.modifierStates || {};
@@ -65,24 +71,6 @@
 
     const cw = data.candidateWindow;
     const digitsRequireShift = cw.indexLabelDigitsRequireShift === true;
-    // indexLabels is contract-validated ASCII printable, so code-unit
-    // indices are character indices.
-    const lookupLabel = (label) => {
-      const index = cw.indexLabels.indexOf(label);
-      return index < 0 || index >= cw.pageSize ? null : index;
-    };
-    const matchCharacter = (text) => {
-      if (typeof text !== "string" || text.length === 0) return null;
-      // Only the first character is looked up, never a whitespace one (a
-      // " " label is a blank slot: it reserves the position but is not
-      // selectable).
-      const first = Array.from(text)[0];
-      if (/\s/u.test(first)) return null;
-      // A bare character carries no keystroke identity, so digit labels
-      // never match through it while the Shift requirement is on.
-      if (digitsRequireShift && first >= "0" && first <= "9") return null;
-      return lookupLabel(first);
-    };
     event.candidateWindow = {
       isVisible: cw.isVisible,
       indexLabels: cw.indexLabels,
@@ -93,30 +81,38 @@
       indexLabelDigitsRequireShift: digitsRequireShift,
       pageStart: cw.pageStart,
       pageEnd: cw.pageEnd,
+      // Answered by the rule the host dispatches with. A key event field
+      // counts only when it carries the contract's type.
       candidateIndex(value) {
-        if (typeof value === "string") return matchCharacter(value);
-        if (!value || typeof value !== "object") return null;
-        // Option-modified keys never select, mirroring the host dispatch.
-        if (value.altKey === true) return null;
-        // Physical digit keys — main row or keypad; the key's digit looks
-        // itself up in the labels, independent of layout.
-        const digitMatch = digitKeyPattern.exec(value.code || "");
-        if (digitsRequireShift && digitMatch) {
-          return value.shiftKey === true ? lookupLabel(digitMatch[1]) : null;
+        if (typeof value === "string") {
+          // Only the first character is looked up.
+          return __MacishTypeHost_indexLabelPositionForCharacter(
+            firstCharacter(value), cw.indexLabels, cw.pageSize,
+            digitsRequireShift);
         }
-        // Named keys ("Enter", "Tab") are not label characters.
-        const key = value.key;
-        if (typeof key !== "string" || Array.from(key).length !== 1) return null;
-        return matchCharacter(key);
+        if (!value || typeof value !== "object") return null;
+        const key = {
+          key: typeof value.key === "string" ? value.key : "",
+          code: typeof value.code === "string" ? value.code : "",
+          shiftKey: value.shiftKey === true,
+          ctrlKey: value.ctrlKey === true,
+          altKey: value.altKey === true,
+          metaKey: value.metaKey === true,
+        };
+        return __MacishTypeHost_indexLabelPositionForKey(
+          key, cw.indexLabels, cw.pageSize, digitsRequireShift);
       },
       // Mirrors the host's nav-key table (dispatchCandidateWindowKey) for
       // engines that opt out of handleNavigationKeys. Tab is the only nav
       // key that reads a modifier (Shift, to reverse) and the only one that
-      // wraps; Option — or Shift on any other key — disqualifies the key,
-      // leaving it to the engine.
+      // wraps; Ctrl, Alt, or Meta — or Shift on any other key — disqualifies
+      // the key, leaving it to the engine.
       navigationIntent(keyEvent) {
         if (!keyEvent || typeof keyEvent !== "object") return null;
-        if (keyEvent.altKey === true) return null;
+        if (keyEvent.ctrlKey === true || keyEvent.altKey === true ||
+            keyEvent.metaKey === true) {
+          return null;
+        }
         if (keyEvent.code === "Tab") {
           return {
             direction:

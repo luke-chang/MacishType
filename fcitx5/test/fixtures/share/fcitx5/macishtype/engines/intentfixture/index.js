@@ -2,8 +2,8 @@
 // candidateWindow helpers itself, so navigationIntent() and candidateIndex()
 // results are observable: intents feed navigateCandidates, a matched index
 // label commits "ci<index>", everything else passes through unhandled. KeyZ
-// logs the intents for hand-built key objects whose modifiers are not
-// booleans.
+// logs the intents for hand-built key objects: modifiers that are not
+// booleans, then Ctrl and Meta.
 export default class {
   handleKey(event) {
     if (event.code === "KeyZ") {
@@ -13,6 +13,10 @@ export default class {
         `intentfx loose ${direction({ code: "Tab", shiftKey: 1 })} ` +
           `${direction({ code: "ArrowUp", altKey: "no" })} ` +
           `${direction({ code: "ArrowUp", shiftKey: true })}`,
+      );
+      console.log(
+        `intentfx mods ${direction({ code: "ArrowUp", ctrlKey: true })} ` +
+          `${direction({ code: "ArrowUp", metaKey: true })}`,
       );
       return true;
     }

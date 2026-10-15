@@ -83,8 +83,8 @@ export interface CandidateWindowState {
    * whether that slot holds a candidate — compare against
    * `pageEnd - pageStart` for that. Pair with `commitCandidateAtIndex`
    * to commit by index label. Passing the key event applies the host's
-   * full rule — Option-modified keys never select, and digit labels
-   * require Shift + a physical digit key under
+   * full rule — a key with `ctrlKey`, `altKey`, or `metaKey` set never
+   * selects, and digit labels require Shift + a physical digit key under
    * `indexLabelDigitsRequireShift`; a bare character matches by produced
    * character, so digit labels never match through the string form while
    * the requirement is on.
@@ -95,7 +95,8 @@ export interface CandidateWindowState {
    * to pass straight to `navigateCandidates`, or null if the event
    * isn't a nav key. Same mapping the host uses internally — for
    * engines that opt out of `handleNavigationKeys` and want to emit
-   * the action themselves without reimplementing the keyCode table.
+   * the action themselves without reimplementing the keyCode table. A
+   * key with `ctrlKey`, `altKey`, or `metaKey` set never navigates.
    *
    * @example
    *   const intent = event.candidateWindow.navigationIntent(event);
