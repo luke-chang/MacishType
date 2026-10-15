@@ -17,6 +17,8 @@
 
 namespace MacishType::Windows {
 
+class AlertSound;
+
 // One focused text field's engine session: owns the marked-text staging,
 // gates the candidate window's policy keys, forwards the rest to the
 // engine, and digests the engine's actions into render ops for the TIP.
@@ -34,7 +36,8 @@ public:
     EngineSession(InputEngine *engine, CandidateWindow *window,
                   EventLoop *loop, MacishType::IntlCache *intl,
                   const MacishType::AssociatedDictionary::Handle *dictionary,
-                  RenderSink sink, RenderIdSource nextRenderId);
+                  AlertSound *alertSound, RenderSink sink,
+                  RenderIdSource nextRenderId);
     ~EngineSession() override;
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
@@ -130,6 +133,7 @@ private:
     EventLoop *_loop;
     MacishType::IntlCache *_intl;
     const MacishType::AssociatedDictionary::Handle *_dictionary;
+    AlertSound *_alertSound;
     RenderSink _sink;
     RenderIdSource _nextRenderId;
     std::unique_ptr<EngineState> _state;
@@ -145,7 +149,6 @@ private:
         EventLoop::Handle expiry;
     };
     Message _message;
-    EventLoop::Handle _beep;
     bool _isAssociating = false;
     // Non-null while HandleKey is on the stack: delegate-produced ops
     // append to the in-flight reply instead of the sink.

@@ -26,6 +26,7 @@
 #include "../Common/PipeProtocol.h"
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
+#include "AlertSound.h"
 #include "CandidateWindow.h"
 #include "DataTablePath.h"
 #include "EngineSession.h"
@@ -43,6 +44,8 @@
 #include "JavaScriptEngine/JsHostServices.h"
 #include "MonitorDpi.h"
 #include "PipeServer.h"
+#include "SettingsStore.h"
+#include "SettingsWatcher.h"
 #include "UIThread.h"
 
 namespace {
@@ -90,6 +93,7 @@ constexpr size_t c_MaxClients = 64;
 struct BackendState;
 void ReapProcess(BackendState &state, DWORD pid);
 void ForgetAllClients(BackendState &state);
+void RefreshSettings(BackendState &state);
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index);
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id);
@@ -131,6 +135,7 @@ struct BackendState {
     }
 
     EventLoop *loop;
+    AlertSound alertSound{loop};
     ExampleEngine engine;
     std::vector<InputEngine *> chineseEngines{&engine};
     // The engine last typed in: a context the host has not seen before
@@ -202,6 +207,9 @@ struct BackendState {
     // into the next handled keyEvent reply.
     std::vector<RenderOp> pendingRender;
     uint32_t renderIdCounter = 0;
+    SettingsSnapshot settings;
+    // Last, so it is gone before anything a settings change reaches.
+    SettingsWatcher settingsWatcher{loop, [this] { RefreshSettings(*this); }};
 
     static uint32_t FreshInstance() {
         uint32_t value = std::random_device{}();
@@ -301,6 +309,7 @@ void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
             : nullptr;
     client.session = std::make_unique<EngineSession>(
         engine, &state.window, state.loop, &state.intl, dictionary,
+        &state.alertSound,
         [&state](std::vector<RenderOp> ops) {
             for (RenderOp &op : ops) {
                 state.pendingRender.push_back(std::move(op));
@@ -405,6 +414,21 @@ void LoadJsEngines(BackendState &state) {
             state.languages));
         state.chineseEngines.push_back(state.jsEngines.back().get());
     }
+}
+
+// Applies a snapshot and keeps it to compare the next one against.
+void ApplySettings(BackendState &state, SettingsSnapshot settings) {
+    state.alertSound.SetEnabled(settings.engineAlertSounds);
+    state.settings = std::move(settings);
+}
+
+void RefreshSettings(BackendState &state) {
+    std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
+    if (!settings || *settings == state.settings) {
+        return;
+    }
+    MACISHTYPE_INFO() << "settings changed";
+    ApplySettings(state, std::move(*settings));
 }
 
 void ReapProcess(BackendState &state, DWORD pid) {
@@ -918,6 +942,14 @@ int wmain() {
     }
     state.languages = PreferredLanguages();
     LoadJsEngines(state);
+    // Watched before it is read, so a change landing in between still
+    // counts.
+    if (!state.settingsWatcher.Start()) {
+        MACISHTYPE_NOTICE() << "settings changes apply after a restart";
+    }
+    if (std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot()) {
+        ApplySettings(state, std::move(*settings));
+    }
     PipeServer server(
         &loop,
         [&](const std::string &request, uint64_t connection) {

@@ -9,6 +9,7 @@
 
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
+#include "AlertSound.h"
 
 namespace MacishType::Windows {
 
@@ -20,9 +21,10 @@ EngineSession::EngineSession(
     InputEngine *engine, CandidateWindow *window, EventLoop *loop,
     MacishType::IntlCache *intl,
     const MacishType::AssociatedDictionary::Handle *dictionary,
-    RenderSink sink, RenderIdSource nextRenderId)
+    AlertSound *alertSound, RenderSink sink, RenderIdSource nextRenderId)
     : _engine(engine), _window(window), _loop(loop), _intl(intl),
-      _dictionary(dictionary), _sink(std::move(sink)),
+      _dictionary(dictionary), _alertSound(alertSound),
+      _sink(std::move(sink)),
       _nextRenderId(std::move(nextRenderId)), _state(engine->CreateState()) {}
 
 EngineContext EngineSession::MakeContext() const {
@@ -237,10 +239,7 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
             break;
         case EngineAction::Kind::Beep:
             MACISHTYPE_DEBUG() << _engine->Id() << ": beep";
-            // Played after the reply is handed back, so the key does not
-            // wait on it; another request in the same loop turn replaces
-            // this one, keeping the turn to one sound.
-            _beep = _loop->PostDeferred([] { MessageBeep(MB_OK); });
+            _alertSound->Play();
             break;
         default:
             MACISHTYPE_NOTICE() << "session: unsupported action kind "

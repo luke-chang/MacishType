@@ -180,10 +180,14 @@
     <ClCompile Include="JavaScriptEngine\JavaScriptEngine.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostEventLoop.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostServices.cpp" />
+    <ClCompile Include="LoopWait.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
+    <ClCompile Include="SettingsStore.cpp" />
+    <ClCompile Include="SettingsWatcher.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="AlertSound.h" />
     <ClInclude Include="DataTablePath.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
@@ -213,8 +217,11 @@
     <ClInclude Include="JavaScriptEngine\JsEngineState.h" />
     <ClInclude Include="JavaScriptEngine\JsHostEventLoop.h" />
     <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
+    <ClInclude Include="LoopWait.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="SettingsStore.h" />
+    <ClInclude Include="SettingsWatcher.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />
