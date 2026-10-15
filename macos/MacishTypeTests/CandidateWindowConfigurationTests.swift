@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 
 struct CandidateWindowConfigurationTests {
@@ -38,12 +39,12 @@ struct CandidateWindowConfigurationTests {
     @Test func keystrokeLookupWithoutShiftRequirementMatchesByCharacter() {
         let config = CandidateWindowConfiguration()  // "1234567890", pageSize 9
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: false, option: false, character: "1") == 0)
+            forWebCode: "Digit1", modifiers: [], character: "1") == 0)
         // Shift+1 produces "!" — no label matches, so nothing selects.
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: true, option: false, character: "!") == nil)
+            forWebCode: "Digit1", modifiers: [.shift], character: "!") == nil)
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: false, option: false, character: nil) == nil)
+            forWebCode: "Digit1", modifiers: [], character: nil) == nil)
     }
 
     @Test func shiftRequirementMatchesPhysicalDigitsOnly() {
@@ -51,34 +52,42 @@ struct CandidateWindowConfigurationTests {
         config.indexLabelDigitsRequireShift = true
         config.pageSize = 10
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: true, option: false, character: "!") == 0)
+            forWebCode: "Digit1", modifiers: [.shift], character: "!") == 0)
         #expect(config.candidateIndex(
-            forWebCode: "Digit9", shift: true, option: false, character: "(") == 8)
+            forWebCode: "Digit9", modifiers: [.shift], character: "(") == 8)
         #expect(config.candidateIndex(
-            forWebCode: "Digit0", shift: true, option: false, character: ")") == 9)
+            forWebCode: "Digit0", modifiers: [.shift], character: ")") == 9)
         // Without Shift the digit stays with the engine / client.
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: false, option: false, character: "1") == nil)
+            forWebCode: "Digit1", modifiers: [], character: "1") == nil)
         // A non-digit key never selects, whatever character it produces.
         #expect(config.candidateIndex(
-            forWebCode: "KeyA", shift: true, option: false, character: "A") == nil)
+            forWebCode: "KeyA", modifiers: [.shift], character: "A") == nil)
     }
 
     @Test func shiftRequirementHonorsThePageSizePrefix() {
         var config = CandidateWindowConfiguration()  // pageSize 9
         config.indexLabelDigitsRequireShift = true
         #expect(config.candidateIndex(
-            forWebCode: "Digit0", shift: true, option: false, character: ")") == nil)
+            forWebCode: "Digit0", modifiers: [.shift], character: ")") == nil)
     }
 
     @Test func optionNeverSelects() {
         var config = CandidateWindowConfiguration()
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: false, option: true, character: "1") == nil)
+            forWebCode: "Digit1", modifiers: [.option], character: "1") == nil)
         config.indexLabelDigitsRequireShift = true
         config.pageSize = 10
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: true, option: true, character: "!") == nil)
+            forWebCode: "Digit1", modifiers: [.shift, .option], character: "!") == nil)
+    }
+
+    @Test func controlAndCommandNeverSelect() {
+        let config = CandidateWindowConfiguration()
+        #expect(config.candidateIndex(
+            forWebCode: "Digit1", modifiers: [.control], character: "1") == nil)
+        #expect(config.candidateIndex(
+            forWebCode: "Digit1", modifiers: [.command], character: "1") == nil)
     }
 
     /// Unknown or empty codes degrade to character matching (parity with
@@ -86,12 +95,12 @@ struct CandidateWindowConfigurationTests {
     @Test func unknownCodesDegradeToCharacterMatching() {
         var config = CandidateWindowConfiguration()
         #expect(config.candidateIndex(
-            forWebCode: "", shift: false, option: false, character: "1") == 0)
+            forWebCode: "", modifiers: [], character: "1") == 0)
         config.indexLabelDigitsRequireShift = true
         config.indexLabels = "a1b2"
         config.pageSize = 4
         #expect(config.candidateIndex(
-            forWebCode: "", shift: false, option: false, character: "a") == 0)
+            forWebCode: "", modifiers: [], character: "a") == 0)
     }
 
     /// Matching is by label content, not key position: each digit key
@@ -102,11 +111,11 @@ struct CandidateWindowConfigurationTests {
         config.indexLabels = "01234"
         config.pageSize = 5
         #expect(config.candidateIndex(
-            forWebCode: "Digit0", shift: true, option: false, character: ")") == 0)
+            forWebCode: "Digit0", modifiers: [.shift], character: ")") == 0)
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: true, option: false, character: "!") == 1)
+            forWebCode: "Digit1", modifiers: [.shift], character: "!") == 1)
         #expect(config.candidateIndex(
-            forWebCode: "Digit5", shift: true, option: false, character: "%") == nil)
+            forWebCode: "Digit5", modifiers: [.shift], character: "%") == nil)
     }
 
     @Test func keypadDigitsSelectWithShift() {
@@ -114,9 +123,9 @@ struct CandidateWindowConfigurationTests {
         config.indexLabelDigitsRequireShift = true
         config.pageSize = 10
         #expect(config.candidateIndex(
-            forWebCode: "Numpad1", shift: true, option: false, character: "1") == 0)
+            forWebCode: "Numpad1", modifiers: [.shift], character: "1") == 0)
         #expect(config.candidateIndex(
-            forWebCode: "Numpad1", shift: false, option: false, character: "1") == nil)
+            forWebCode: "Numpad1", modifiers: [], character: "1") == nil)
     }
 
     /// Non-digit labels keep plain character selection under the digit
@@ -127,11 +136,11 @@ struct CandidateWindowConfigurationTests {
         config.indexLabels = "a1b2"
         config.pageSize = 4
         #expect(config.candidateIndex(
-            forWebCode: "KeyA", shift: false, option: false, character: "a") == 0)
+            forWebCode: "KeyA", modifiers: [], character: "a") == 0)
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: true, option: false, character: "!") == 1)
+            forWebCode: "Digit1", modifiers: [.shift], character: "!") == 1)
         #expect(config.candidateIndex(
-            forWebCode: "KeyA", shift: false, option: false, character: "1") == nil)
+            forWebCode: "KeyA", modifiers: [], character: "1") == nil)
     }
 
     @Test func missingAndEmptyLabelsNeverMatch() {
@@ -140,12 +149,12 @@ struct CandidateWindowConfigurationTests {
         config.pageSize = 10
         config.indexLabels = " 234567890"
         #expect(config.candidateIndex(
-            forWebCode: "Digit1", shift: true, option: false, character: "!") == nil)
+            forWebCode: "Digit1", modifiers: [.shift], character: "!") == nil)
         #expect(config.candidateIndex(
-            forWebCode: "Digit2", shift: true, option: false, character: "@") == 1)
+            forWebCode: "Digit2", modifiers: [.shift], character: "@") == 1)
         config.indexLabels = ""
         #expect(config.candidateIndex(
-            forWebCode: "Digit2", shift: true, option: false, character: "@") == nil)
+            forWebCode: "Digit2", modifiers: [.shift], character: "@") == nil)
     }
 
     // MARK: Navigation intent
@@ -153,11 +162,11 @@ struct CandidateWindowConfigurationTests {
     @Test func tabNavigatesItemsWithWrapping() throws {
         let config = CandidateWindowConfiguration()
         let forward = try #require(config.navigationIntent(
-            keyCode: KeyCode.tab, shift: false, option: false))
+            keyCode: KeyCode.tab, modifiers: []))
         #expect(forward.direction == .itemForward && forward.wrapping)
 
         let backward = try #require(config.navigationIntent(
-            keyCode: KeyCode.tab, shift: true, option: false))
+            keyCode: KeyCode.tab, modifiers: [.shift]))
         #expect(backward.direction == .itemBackward && backward.wrapping)
     }
 
@@ -171,25 +180,40 @@ struct CandidateWindowConfigurationTests {
         ]
         for (keyCode, direction) in expected {
             let intent = try #require(config.navigationIntent(
-                keyCode: keyCode, shift: false, option: false))
+                keyCode: keyCode, modifiers: []))
             #expect(intent.direction == direction)
             #expect(!intent.wrapping)
         }
     }
 
-    /// Option always leaves the key to the engine; Shift does too on
-    /// everything except Tab.
+    /// Control, Option, and Command always leave the key to the engine;
+    /// Shift does too on everything except Tab.
     @Test func modifiersDisqualifyNavigation() {
         let config = CandidateWindowConfiguration()
-        #expect(config.navigationIntent(keyCode: KeyCode.tab, shift: false, option: true) == nil)
-        #expect(config.navigationIntent(keyCode: KeyCode.leftArrow, shift: true, option: false) == nil)
-        #expect(config.navigationIntent(keyCode: KeyCode.pageDown, shift: true, option: false) == nil)
+        #expect(config.navigationIntent(keyCode: KeyCode.tab, modifiers: [.option]) == nil)
+        #expect(config.navigationIntent(keyCode: KeyCode.downArrow, modifiers: [.control]) == nil)
+        #expect(config.navigationIntent(keyCode: KeyCode.downArrow, modifiers: [.command]) == nil)
+        #expect(config.navigationIntent(keyCode: KeyCode.leftArrow, modifiers: [.shift]) == nil)
+        #expect(config.navigationIntent(keyCode: KeyCode.pageDown, modifiers: [.shift]) == nil)
+    }
+
+    /// Arrows carry `.function` and `.numericPad`, keypad keys `.numericPad`,
+    /// without the user holding anything.
+    @Test func flagsMacOSSetsItselfDisqualifyNothing() throws {
+        var config = CandidateWindowConfiguration()
+        let intent = try #require(config.navigationIntent(
+            keyCode: KeyCode.downArrow, modifiers: [.function, .numericPad]))
+        #expect(intent.direction == .down)
+        config.indexLabelDigitsRequireShift = true
+        config.pageSize = 10
+        #expect(config.candidateIndex(
+            forWebCode: "Numpad1", modifiers: [.shift, .numericPad], character: "1") == 0)
     }
 
     @Test func nonNavigationKeysYieldNoIntent() {
         let config = CandidateWindowConfiguration()
-        #expect(config.navigationIntent(keyCode: 0, shift: false, option: false) == nil)
-        #expect(config.navigationIntent(keyCode: KeyCode.space, shift: false, option: false) == nil)
+        #expect(config.navigationIntent(keyCode: 0, modifiers: []) == nil)
+        #expect(config.navigationIntent(keyCode: KeyCode.space, modifiers: []) == nil)
     }
 
     // MARK: Validators

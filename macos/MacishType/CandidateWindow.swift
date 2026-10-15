@@ -98,15 +98,17 @@ struct CandidateWindowConfiguration: Equatable {
     }
 
     /// Keystroke lookup shared by the controller and the JS bridge.
-    /// Option-modified keys never select; an unknown `code` degrades to
-    /// character matching.
+    /// Control-, Option-, or Command-modified keys never select; an unknown
+    /// `code` degrades to character matching. Only Shift, Control, Option,
+    /// and Command are read from `modifiers`, so flags macOS sets on its own
+    /// (`.numericPad` on the keypad) don't disqualify a key.
     func candidateIndex(
-        forWebCode code: String, shift: Bool, option: Bool, character: Character?
+        forWebCode code: String, modifiers: NSEvent.ModifierFlags, character: Character?
     ) -> Int? {
-        guard !option else { return nil }
+        guard modifiers.isDisjoint(with: [.control, .option, .command]) else { return nil }
         if indexLabelDigitsRequireShift,
            let digit = KeyboardEventMapping.digitCharacter(forWebCode: code) {
-            return shift ? candidateIndex(for: digit) : nil
+            return modifiers.contains(.shift) ? candidateIndex(for: digit) : nil
         }
         guard let character else { return nil }
         return candidateIndex(forTypedCharacter: character)
@@ -122,19 +124,21 @@ struct CandidateWindowConfiguration: Equatable {
 
     /// Standard nav-key lookup: arrows / Tab / Page / Home / End. Returns nil
     /// when `keyCode` isn't a nav key, or when a modifier disqualifies it.
-    /// Cmd / Ctrl are filtered upstream so they never reach here.
     ///
     /// Tab is the only nav key that reads a modifier (Shift, to reverse). Holding
-    /// Option — or Shift on any other key — means it's no longer a plain
-    /// navigation key, so leave it for the engine (e.g. an engine's paging binding).
+    /// Control, Option, or Command — or Shift on any other key — means it's no
+    /// longer a plain navigation key, so leave it for the engine (e.g. an
+    /// engine's paging binding). Other flags are ignored: macOS sets
+    /// `.function` on the arrows and Page / Home / End, and `.numericPad` on
+    /// the arrows.
     func navigationIntent(
-        keyCode: UInt16, shift: Bool, option: Bool
+        keyCode: UInt16, modifiers: NSEvent.ModifierFlags
     ) -> (direction: NavigationDirection, wrapping: Bool)? {
-        guard !option else { return nil }
+        guard modifiers.isDisjoint(with: [.control, .option, .command]) else { return nil }
         if keyCode == KeyCode.tab {
-            return (shift ? .itemBackward : .itemForward, true)
+            return (modifiers.contains(.shift) ? .itemBackward : .itemForward, true)
         }
-        guard !shift else { return nil }
+        guard !modifiers.contains(.shift) else { return nil }
         switch keyCode {
         case KeyCode.leftArrow:  return (.left, false)
         case KeyCode.rightArrow: return (.right, false)

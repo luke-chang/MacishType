@@ -76,13 +76,13 @@ extension JavaScriptEngine {
         // null, not undefined: the contract has engines test it directly.
         event.setObject(candidateWindow.message ?? NSNull(),
                         forKeyedSubscript: "message" as NSString)
-        attachCandidateWindow(to: event, candidateWindow: candidateWindow)
+        Self.attachCandidateWindow(to: event, candidateWindow: candidateWindow)
     }
 
-    private func attachCandidateWindow(
+    static func attachCandidateWindow(
         to event: JSValue, candidateWindow: CandidateWindowState
     ) {
-        let cw = JSValue(newObjectIn: jsContext)!
+        let cw = JSValue(newObjectIn: event.context)!
         cw.setObject(candidateWindow.isVisible,
                      forKeyedSubscript: "isVisible" as NSString)
         cw.setObject(candidateWindow.configuration.indexLabels,
@@ -113,11 +113,9 @@ extension JavaScriptEngine {
             }
             guard value.isObject else { return NSNull() }
             let code = Self.optString(value, "code") ?? ""
-            let shift = Self.optBool(value, "shiftKey") ?? false
-            let option = Self.optBool(value, "altKey") ?? false
             let keyText = Self.optString(value, "key")
             guard let index = configuration.candidateIndex(
-                forWebCode: code, shift: shift, option: option,
+                forWebCode: code, modifiers: Self.modifierFlags(of: value),
                 character: keyText.flatMap { $0.count == 1 ? $0.first : nil }) else {
                 return NSNull()
             }
@@ -127,11 +125,9 @@ extension JavaScriptEngine {
         let navigationIntent: @convention(block) (JSValue) -> Any = { jsEvent in
             guard jsEvent.isObject else { return NSNull() }
             let code = Self.optString(jsEvent, "code") ?? ""
-            let shift = Self.optBool(jsEvent, "shiftKey") ?? false
-            let option = Self.optBool(jsEvent, "altKey") ?? false
             guard let keyCode = KeyboardEventMapping.keyCode(forWebCode: code),
                   let intent = candidateWindow.configuration.navigationIntent(
-                    keyCode: keyCode, shift: shift, option: option
+                    keyCode: keyCode, modifiers: Self.modifierFlags(of: jsEvent)
                   ) else {
                 return NSNull()
             }
@@ -196,6 +192,16 @@ extension JavaScriptEngine {
     private static func optBool(_ obj: JSValue?, _ key: String) -> Bool? {
         guard let v = resolved(obj?.objectForKeyedSubscript(key)), v.isBoolean else { return nil }
         return v.toBool()
+    }
+
+    /// Inverse of the four modifier fields `makeEvent` writes.
+    private static func modifierFlags(of jsEvent: JSValue) -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if optBool(jsEvent, "shiftKey") == true { flags.insert(.shift) }
+        if optBool(jsEvent, "ctrlKey") == true { flags.insert(.control) }
+        if optBool(jsEvent, "altKey") == true { flags.insert(.option) }
+        if optBool(jsEvent, "metaKey") == true { flags.insert(.command) }
+        return flags
     }
 
     /// Reads a String from `obj[key]`. Returns nil for missing / non-string

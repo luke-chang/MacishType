@@ -91,4 +91,31 @@ struct JavaScriptBridgeTests {
         #expect(JavaScriptEngine.textArray(nil) == nil)
         #expect(JavaScriptEngine.textArray(evaluate("[]")) == [])
     }
+
+    /// The candidate window helpers read a key event's modifier fields as
+    /// the QuickJS hosts do: only a boolean counts, and any of Control, Alt,
+    /// or Meta declines the key.
+    @Test func candidateWindowHelpersReadTheModifierFields() throws {
+        let context = try #require(JSContext())
+        let event = try #require(JSValue(newObjectIn: context))
+        JavaScriptEngine.attachCandidateWindow(to: event, candidateWindow: CandidateWindowState(
+            isVisible: true, configuration: CandidateWindowConfiguration(),
+            message: nil, pageRange: 0..<9))
+        context.setObject(event.objectForKeyedSubscript("candidateWindow"),
+                          forKeyedSubscript: "cw" as NSString)
+        func run(_ script: String) -> JSValue? { context.evaluateScript(script) }
+
+        // Index 1, not 0: a null result converts to 0.
+        #expect(run("cw.candidateIndex({code: 'Digit2', key: '2'})")?.toInt32() == 1)
+        #expect(run("cw.candidateIndex({code: 'Digit2', key: '2', ctrlKey: 1})")?.toInt32() == 1)
+        #expect(run("cw.navigationIntent({code: 'ArrowDown'}).direction")?.toString() == "down")
+        #expect(run("cw.navigationIntent({code: 'Tab', shiftKey: true}).direction")?.toString()
+            == "itemBackward")
+        for field in ["ctrlKey", "altKey", "metaKey"] {
+            #expect(run("cw.candidateIndex({code: 'Digit2', key: '2', \(field): true})")?.isNull
+                == true)
+            #expect(run("cw.navigationIntent({code: 'ArrowDown', \(field): true})")?.isNull
+                == true)
+        }
+    }
 }

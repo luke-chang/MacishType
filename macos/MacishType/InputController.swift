@@ -704,18 +704,13 @@ private extension InputController {
             // and the key travels on to the engine like any other.
             if let index = cfg.candidateIndex(
                 forWebCode: KeyboardEventMapping.webCode(for: keyEvent.keyCode),
-                shift: pureMods.contains(.shift),
-                option: pureMods.contains(.option), character: character),
+                modifiers: pureMods, character: character),
                CandidateWindow.shared.commitCandidate(at: index) {
                 return true
             }
         }
         if cfg.handleNavigationKeys {
-            if let intent = cfg.navigationIntent(
-                keyCode: keyEvent.keyCode,
-                shift: pureMods.contains(.shift),
-                option: pureMods.contains(.option)
-            ) {
+            if let intent = cfg.navigationIntent(keyCode: keyEvent.keyCode, modifiers: pureMods) {
                 CandidateWindow.shared.handleNavigation(
                     direction: intent.direction, wrapping: intent.wrapping)
                 return true
