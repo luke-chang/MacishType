@@ -1,6 +1,8 @@
-// Self-test for the index-label keystroke rule.
+// Self-test for the index-label keystroke rule and the associated-mode
+// selection keys.
 
 #include <optional>
+#include <string>
 
 #include "Checks.h"
 #include "MacishType/IndexLabels.h"
@@ -10,6 +12,13 @@ using MacishType::indexLabelPositionForKey;
 using MacishType::WebKeyEvent;
 
 namespace {
+
+// The fields withAssociatedSelectionKeys touches, as hosts name them.
+struct Configuration {
+    std::string indexLabels;
+    int pageSize;
+    bool indexLabelDigitsRequireShift;
+};
 
 WebKeyEvent keyEvent(const char *key, const char *code, bool shift = false) {
     WebKeyEvent event;
@@ -92,4 +101,62 @@ void testIndexLabels(Checks &checks) {
                     "an empty character selects nothing");
     expectCharacter("ab", false, std::nullopt,
                     "more than one character selects nothing");
+
+    using MacishType::AssociatedIndexLabels;
+    using MacishType::AssociatedSelectionKeys;
+    using MacishType::parseAssociatedIndexLabels;
+    using MacishType::parseAssociatedSelectionKeys;
+    checks.expect(parseAssociatedSelectionKeys("followEngine") ==
+                      AssociatedSelectionKeys::FollowEngine,
+                  "followEngine parses");
+    checks.expect(parseAssociatedSelectionKeys("shiftNumbers") ==
+                      AssociatedSelectionKeys::ShiftNumbers,
+                  "shiftNumbers parses as a setting");
+    checks.expect(!parseAssociatedSelectionKeys("Numbers"),
+                  "a setting matches case-sensitively");
+    checks.expect(parseAssociatedIndexLabels("numbers") ==
+                      AssociatedIndexLabels::Numbers,
+                  "numbers parses as a declaration");
+    checks.expect(parseAssociatedIndexLabels("inherit") ==
+                      AssociatedIndexLabels::Inherit,
+                  "inherit parses");
+    checks.expect(!parseAssociatedIndexLabels("followEngine"),
+                  "a setting is no declaration");
+
+    auto expectAssociated =
+        [&checks](AssociatedSelectionKeys setting,
+                  std::optional<AssociatedIndexLabels> declaration,
+                  int pageSize, bool engineRequiresShift, const char *labels,
+                  int expectedPageSize, bool requireShift, const char *what) {
+            Configuration config = MacishType::withAssociatedSelectionKeys(
+                Configuration{"asdfghjkl;", pageSize, engineRequiresShift},
+                setting, declaration);
+            checks.expect(config.indexLabels == labels &&
+                              config.pageSize == expectedPageSize &&
+                              config.indexLabelDigitsRequireShift ==
+                                  requireShift,
+                          what);
+        };
+    expectAssociated(AssociatedSelectionKeys::Numbers,
+                     AssociatedIndexLabels::Inherit, 12, true, "1234567890",
+                     10, false,
+                     "a setting of numbers overrides inherit and Shift");
+    expectAssociated(AssociatedSelectionKeys::ShiftNumbers,
+                     AssociatedIndexLabels::Numbers, 6, false, "1234567890",
+                     6, true,
+                     "a setting of Shift + numbers overrides numbers");
+    expectAssociated(AssociatedSelectionKeys::FollowEngine,
+                     AssociatedIndexLabels::Numbers, 12, true, "1234567890",
+                     10, false, "following numbers caps the page at ten");
+    expectAssociated(AssociatedSelectionKeys::FollowEngine,
+                     AssociatedIndexLabels::ShiftNumbers, 9, false,
+                     "1234567890", 9, true,
+                     "following shiftNumbers takes Shift");
+    expectAssociated(AssociatedSelectionKeys::FollowEngine,
+                     AssociatedIndexLabels::Inherit, 12, true, "asdfghjkl;",
+                     12, true,
+                     "following inherit keeps the engine's labels and Shift");
+    expectAssociated(AssociatedSelectionKeys::FollowEngine, std::nullopt, 12,
+                     true, "1234567890", 10, false,
+                     "an engine declaring nothing gets numbers");
 }

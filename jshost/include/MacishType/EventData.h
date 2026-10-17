@@ -1,9 +1,11 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include <quickjs.h>
 
+#include "MacishType/IndexLabels.h"
 #include "MacishType/PageRange.h"
 #include "MacishType/WebKeyEvent.h"
 
@@ -35,12 +37,10 @@ bool isValidFontSize(double fontSize);
 bool isValidIndexLabels(const std::string &labels);
 bool isValidLayoutDirection(const std::string &direction);
 
-// The host's associated-mode selection-keys setting.
-enum class AssociatedSelectionKeys { FollowEngine, Numbers, ShiftNumbers };
-
-CandidateWindowConfig
-resolvedAssociatedCandidateWindowConfig(const JsEngineHost &host,
-                                        AssociatedSelectionKeys userPolicy);
+// The engine's associatedModeIndexLabels declaration, for the host's
+// withAssociatedSelectionKeys; nullopt when it makes none.
+std::optional<AssociatedIndexLabels>
+declaredAssociatedIndexLabels(const JsEngineHost &host);
 
 // A candidate being confirmed; payload is borrowed from the caller.
 struct EventCandidate {

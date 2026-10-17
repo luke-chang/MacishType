@@ -107,36 +107,14 @@ CandidateWindowConfig resolvedCandidateWindowConfig(const JsEngineHost &host) {
     return config;
 }
 
-CandidateWindowConfig
-resolvedAssociatedCandidateWindowConfig(const JsEngineHost &host,
-                                        AssociatedSelectionKeys userPolicy) {
-    CandidateWindowConfig config = resolvedCandidateWindowConfig(host);
-    auto applyDigitLabels = [&config](bool requireShift) {
-        config.indexLabels = "1234567890";
-        config.pageSize = std::min(config.pageSize, 10);
-        config.indexLabelDigitsRequireShift = requireShift;
-    };
-    switch (userPolicy) {
-    case AssociatedSelectionKeys::Numbers:
-        applyDigitLabels(false);
-        return config;
-    case AssociatedSelectionKeys::ShiftNumbers:
-        applyDigitLabels(true);
-        return config;
-    case AssociatedSelectionKeys::FollowEngine:
-        break;
-    }
-    std::string declaration = "numbers";
+std::optional<AssociatedIndexLabels>
+declaredAssociatedIndexLabels(const JsEngineHost &host) {
     if (auto value = host.candidateWindowField("associatedModeIndexLabels")) {
         if (auto *text = std::get_if<std::string>(&*value)) {
-            declaration = *text;
+            return parseAssociatedIndexLabels(*text);
         }
     }
-    if (declaration == "inherit") {
-        return config;
-    }
-    applyDigitLabels(declaration == "shiftNumbers");
-    return config;
+    return std::nullopt;
 }
 
 JSValue buildEventData(JSContext *ctx, const EventStaging &staging,

@@ -76,4 +76,73 @@ inline std::optional<int> indexLabelPositionForKey(const WebKeyEvent &event,
                                           digitsRequireShift);
 }
 
+// The host's associated-mode selection-keys setting.
+enum class AssociatedSelectionKeys { FollowEngine, Numbers, ShiftNumbers };
+
+// The setting a stored value names; nullopt for anything else.
+inline std::optional<AssociatedSelectionKeys>
+parseAssociatedSelectionKeys(std::string_view setting) {
+    if (setting == "followEngine") {
+        return AssociatedSelectionKeys::FollowEngine;
+    }
+    if (setting == "numbers") {
+        return AssociatedSelectionKeys::Numbers;
+    }
+    if (setting == "shiftNumbers") {
+        return AssociatedSelectionKeys::ShiftNumbers;
+    }
+    return std::nullopt;
+}
+
+// An engine's associatedModeIndexLabels declaration.
+enum class AssociatedIndexLabels { Numbers, ShiftNumbers, Inherit };
+
+// The declaration a manifest value names; nullopt for anything else.
+inline std::optional<AssociatedIndexLabels>
+parseAssociatedIndexLabels(std::string_view declaration) {
+    if (declaration == "numbers") {
+        return AssociatedIndexLabels::Numbers;
+    }
+    if (declaration == "shiftNumbers") {
+        return AssociatedIndexLabels::ShiftNumbers;
+    }
+    if (declaration == "inherit") {
+        return AssociatedIndexLabels::Inherit;
+    }
+    return std::nullopt;
+}
+
+// The associated-mode window's configuration made from the ordinary one
+// (any type with indexLabels, pageSize, and indexLabelDigitsRequireShift):
+// a setting that forces digits wins, else the engine's declaration
+// decides, numbers when it makes none. Digits cap the page at their ten
+// labels; inherit leaves the engine's own labels.
+template <typename Configuration>
+Configuration
+withAssociatedSelectionKeys(Configuration config,
+                            AssociatedSelectionKeys setting,
+                            std::optional<AssociatedIndexLabels> declaration) {
+    bool requireShift = false;
+    switch (setting) {
+    case AssociatedSelectionKeys::Numbers:
+        break;
+    case AssociatedSelectionKeys::ShiftNumbers:
+        requireShift = true;
+        break;
+    case AssociatedSelectionKeys::FollowEngine: {
+        AssociatedIndexLabels labels =
+            declaration.value_or(AssociatedIndexLabels::Numbers);
+        if (labels == AssociatedIndexLabels::Inherit) {
+            return config;
+        }
+        requireShift = labels == AssociatedIndexLabels::ShiftNumbers;
+        break;
+    }
+    }
+    config.indexLabels = "1234567890";
+    config.pageSize = std::min(config.pageSize, 10);
+    config.indexLabelDigitsRequireShift = requireShift;
+    return config;
+}
+
 } // namespace MacishType

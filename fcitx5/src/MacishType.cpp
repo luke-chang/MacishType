@@ -79,17 +79,6 @@ bool resolveLayoutVertical(const std::string &token) {
     return value != nullptr && *value == "True";
 }
 
-AssociatedSelectionKeys
-resolveAssociatedSelectionKeys(const std::string &token) {
-    if (token == "numbers") {
-        return AssociatedSelectionKeys::Numbers;
-    }
-    if (token == "shiftNumbers") {
-        return AssociatedSelectionKeys::ShiftNumbers;
-    }
-    return AssociatedSelectionKeys::FollowEngine;
-}
-
 // Compact label shown in panels: the manifest label when declared, else
 // the first character of the display name.
 std::string labelForEngine(const EngineInfo &engine) {
@@ -1045,8 +1034,8 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name) {
 }
 
 AssociatedSelectionKeys InputMethodEngine::associatedSelectionKeys() const {
-    return resolveAssociatedSelectionKeys(
-        config_.associatedSelectionKeys.value());
+    return parseAssociatedSelectionKeys(config_.associatedSelectionKeys.value())
+        .value_or(AssociatedSelectionKeys::FollowEngine);
 }
 
 const EngineInfo *

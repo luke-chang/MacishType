@@ -78,8 +78,8 @@ EngineSession::EngineSession(JsEngineHost *host,
     host_->incrementActive();
     instanceId_ = host_->createInstance();
     windowConfig_ = resolvedCandidateWindowConfig(*host_);
-    associatedWindowConfig_ =
-        resolvedAssociatedCandidateWindowConfig(*host_, selectionKeys);
+    associatedWindowConfig_ = withAssociatedSelectionKeys(
+        windowConfig_, selectionKeys, declaredAssociatedIndexLabels(*host_));
 }
 
 EngineSession::~EngineSession() {

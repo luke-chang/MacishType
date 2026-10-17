@@ -1470,8 +1470,8 @@ void JsEngineHost::setCandidateWindowField(const std::string &field,
                 << text;
             return;
         }
-        if (field == "associatedModeIndexLabels" && text != "numbers" &&
-            text != "shiftNumbers" && text != "inherit") {
+        if (field == "associatedModeIndexLabels" &&
+            !parseAssociatedIndexLabels(text)) {
             MACISHTYPE_NOTICE()
                 << "candidateWindow.associatedModeIndexLabels: invalid value "
                    "ignored: "
