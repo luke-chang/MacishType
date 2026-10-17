@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "MacishType/IndexLabels.h"
+
 #include "../Common/SettingsNames.h"
 
 namespace MacishType::Windows {
@@ -27,6 +29,8 @@ struct EngineUserSettings {
 // a value that is absent or of another type reads as its default.
 struct SettingsSnapshot {
     bool engineAlertSounds = SettingsNames::c_EngineAlertSoundsDefault;
+    AssociatedSelectionKeys associatedModeSelectionKeys =
+        AssociatedSelectionKeys::FollowEngine;
     // Engine ids, as the registry holds them.
     std::vector<std::wstring> engineOrder;
     // By the name of the engine's key; only engines with a value set.

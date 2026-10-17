@@ -350,7 +350,8 @@ void ActivateClient(BackendState &state, Client &client) {
     client.session->Activate(
         engine->AssociatedModeEnabled()
             ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
-            : nullptr);
+            : nullptr,
+        state.settings.associatedModeSelectionKeys);
 }
 
 // The active client's composition ends, its closing ops queued for the TIP.

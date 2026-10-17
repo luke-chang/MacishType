@@ -39,16 +39,11 @@ CandidateWindowState EngineSession::MakeWindowState() const {
 
 CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
     CandidateWindowConfiguration config = _engine->WindowConfiguration();
-    if (!_isAssociating) {
-        return config;
+    if (_isAssociating) {
+        return withAssociatedSelectionKeys(
+            std::move(config), _associatedKeys,
+            _engine->AssociatedModeIndexLabels());
     }
-    // The contract's associated-mode expansion: plain digit selection with
-    // the page capped to match. Everything else — the expanded view
-    // included — behaves as in ordinary typing, a deliberate departure from
-    // the built-in IME, whose association window cannot expand.
-    config.indexLabels = "1234567890";
-    config.pageSize = std::min(config.pageSize, 10);
-    config.indexLabelDigitsRequireShift = false;
     return config;
 }
 
@@ -62,13 +57,15 @@ CandidateWindowConfiguration EngineSession::CurrentConfiguration() const {
 EngineSession::~EngineSession() { Deactivate(); }
 
 void EngineSession::Activate(
-    const MacishType::AssociatedDictionary::Handle *dictionary) {
+    const MacishType::AssociatedDictionary::Handle *dictionary,
+    AssociatedSelectionKeys associatedKeys) {
     // Activating an active session restarts it, keeping the engine's
     // activations paired with deactivations.
     if (_activated) {
         Deactivate();
     }
     _dictionary = dictionary;
+    _associatedKeys = associatedKeys;
     _window->Hide();
     _window->SetDelegate(this);
     _engine->Activate(*_state);

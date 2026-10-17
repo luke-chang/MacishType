@@ -13,6 +13,12 @@ inline constexpr wchar_t c_RootPath[] = L"Software\\MacishType";
 inline constexpr wchar_t c_EngineAlertSounds[] = L"engineAlertSounds";
 inline constexpr bool c_EngineAlertSoundsDefault = true;
 
+// REG_SZ, the keys that select in the associated-mode window: followEngine
+// (the default, left to the engine's associatedModeIndexLabels), numbers,
+// or shiftNumbers.
+inline constexpr wchar_t c_AssociatedModeSelectionKeys[] =
+    L"associatedModeSelectionKeys";
+
 // REG_MULTI_SZ of engine ids, the order the engines rotate in. Engines it
 // leaves out follow in discovery order.
 inline constexpr wchar_t c_EngineOrder[] = L"engineOrder";

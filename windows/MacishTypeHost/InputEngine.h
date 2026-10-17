@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "MacishType/IndexLabels.h"
 #include "MacishType/PageRange.h"
 
 #include "../Common/WebKeyEvent.h"
@@ -267,10 +268,19 @@ public:
     virtual std::string Name() const { return Label(); }
 
     // The window configuration the engine declares (the contract's manifest
-    // candidateWindow block). The session reads it afresh whenever it needs
-    // it and layers a publish's options on top.
+    // candidateWindow block), engine writes included. A session reads it
+    // afresh each time, so a write applies from the next list; a publish's
+    // options layer on top.
     virtual CandidateWindowConfiguration WindowConfiguration() const {
         return {};
+    }
+
+    // The engine's preference for the associated-mode window's keys (the
+    // contract's associatedModeIndexLabels), which the user's setting can
+    // override; nullopt when it states none. Taken like WindowConfiguration.
+    virtual std::optional<AssociatedIndexLabels>
+    AssociatedModeIndexLabels() const {
+        return std::nullopt;
     }
 
     virtual std::unique_ptr<EngineState> CreateState() {

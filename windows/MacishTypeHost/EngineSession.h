@@ -40,10 +40,12 @@ public:
     EngineSession &operator=(const EngineSession &) = delete;
 
     // Takes the window over and starts the engine's session, restarting it
-    // when it is already active. `dictionary` is the associated-mode
-    // follow-up table until the next activation (owned by the backend, null
-    // while the engine keeps the mode off).
-    void Activate(const MacishType::AssociatedDictionary::Handle *dictionary);
+    // when it is already active. Until the next activation the session
+    // keeps `dictionary`, the associated-mode follow-up table (owned by the
+    // backend, null while the engine keeps the mode off), and the user's
+    // `associatedKeys` for the associated-mode window.
+    void Activate(const MacishType::AssociatedDictionary::Handle *dictionary,
+                  AssociatedSelectionKeys associatedKeys);
     // Ends the engine's session and clears the composition (Terminate
     // first when its finalizing ops are wanted). Hides the window only
     // while this session still owns it, so a deactivate that lands after
@@ -81,7 +83,9 @@ private:
     const GraphemeIndex &MarkedIndex();
     EngineContext MakeContext() const;
     CandidateWindowState MakeWindowState() const;
-    // Associated mode swaps in the contract's digit-selection expansion.
+    // What the next list starts from: the engine's configuration as it
+    // stands now, under the user's settings; the associated-mode one while
+    // associating.
     CandidateWindowConfiguration EffectiveConfiguration() const;
     // What governs keys and events right now: the published configuration
     // (publish options included) while this session's candidates show, the
@@ -133,6 +137,8 @@ private:
     EventLoop *_loop;
     MacishType::IntlCache *_intl;
     const MacishType::AssociatedDictionary::Handle *_dictionary = nullptr;
+    AssociatedSelectionKeys _associatedKeys =
+        AssociatedSelectionKeys::FollowEngine;
     AlertSound *_alertSound;
     RenderSink _sink;
     RenderIdSource _nextRenderId;

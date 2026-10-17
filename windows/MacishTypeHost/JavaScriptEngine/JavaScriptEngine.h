@@ -35,6 +35,8 @@ public:
     bool AssociatedModeEnabled() const override;
     void ApplyUserSettings(const EngineUserSettings &settings) override;
     CandidateWindowConfiguration WindowConfiguration() const override;
+    std::optional<AssociatedIndexLabels>
+    AssociatedModeIndexLabels() const override;
 
     std::unique_ptr<EngineState> CreateState() override;
     bool HasInstance(const EngineState &state) const override;

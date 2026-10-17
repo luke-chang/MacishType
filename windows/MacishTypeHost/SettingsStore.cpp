@@ -1,5 +1,7 @@
 #include "SettingsStore.h"
 
+#include <utility>
+
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
@@ -53,6 +55,22 @@ std::string ReadString(const RegistryKey &key, const wchar_t *name,
                             << ", not a REG_SZ";
     }
     return value ? Narrow(*value) : std::string();
+}
+
+std::optional<AssociatedSelectionKeys>
+ReadAssociatedKeys(const RegistryKey &root) {
+    const wchar_t *name = Names::c_AssociatedModeSelectionKeys;
+    std::string stored = ReadString(root, name, {});
+    if (stored.empty()) {
+        return std::nullopt;
+    }
+    std::optional<AssociatedSelectionKeys> setting =
+        parseAssociatedSelectionKeys(stored);
+    if (!setting) {
+        MACISHTYPE_NOTICE() << "settings: ignoring " << ValueLabel({}, name)
+                            << " = " << stored;
+    }
+    return setting;
 }
 
 std::vector<std::wstring> ReadEngineOrder(const RegistryKey &root) {
@@ -138,6 +156,8 @@ std::optional<SettingsSnapshot> ReadSettingsSnapshot() {
     }
     settings.engineAlertSounds = ReadBool(root, Names::c_EngineAlertSounds)
                                      .value_or(settings.engineAlertSounds);
+    settings.associatedModeSelectionKeys =
+        ReadAssociatedKeys(root).value_or(settings.associatedModeSelectionKeys);
     settings.engineOrder = ReadEngineOrder(root);
     std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
         engines = ReadEngineSettings(root);

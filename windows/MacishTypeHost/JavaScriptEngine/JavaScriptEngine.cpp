@@ -150,6 +150,25 @@ ToJsConfig(const CandidateWindowConfiguration &config) {
     return result;
 }
 
+// `resolved` in this host's terms, with the engine's font size.
+CandidateWindowConfiguration
+FromJsConfig(const MacishType::CandidateWindowConfig &resolved,
+             const MacishType::JsEngineHost &host) {
+    CandidateWindowConfiguration config;
+    config.indexLabels = resolved.indexLabels;
+    config.pageSize = resolved.pageSize;
+    config.vertical = resolved.vertical;
+    config.handleNavigationKeys = resolved.handleNavigationKeys;
+    config.handleIndexLabelKeys = resolved.handleIndexLabelKeys;
+    config.indexLabelDigitsRequireShift = resolved.indexLabelDigitsRequireShift;
+    if (auto fontSize = host.candidateWindowField("fontSize")) {
+        if (const double *value = std::get_if<double>(&*fontSize)) {
+            config.fontSize = static_cast<int>(std::lround(*value));
+        }
+    }
+    return config;
+}
+
 } // namespace
 
 JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
@@ -212,24 +231,19 @@ void JavaScriptEngine::ResolveSettings() {
 }
 
 CandidateWindowConfiguration JavaScriptEngine::WindowConfiguration() const {
-    CandidateWindowConfiguration config;
     if (_host == nullptr) {
-        return config;
+        return {};
     }
-    MacishType::CandidateWindowConfig resolved =
-        MacishType::resolvedCandidateWindowConfig(*_host);
-    config.indexLabels = resolved.indexLabels;
-    config.pageSize = resolved.pageSize;
-    config.vertical = resolved.vertical;
-    config.handleNavigationKeys = resolved.handleNavigationKeys;
-    config.handleIndexLabelKeys = resolved.handleIndexLabelKeys;
-    config.indexLabelDigitsRequireShift = resolved.indexLabelDigitsRequireShift;
-    if (auto fontSize = _host->candidateWindowField("fontSize")) {
-        if (const double *value = std::get_if<double>(&*fontSize)) {
-            config.fontSize = static_cast<int>(std::lround(*value));
-        }
+    return FromJsConfig(MacishType::resolvedCandidateWindowConfig(*_host),
+                        *_host);
+}
+
+std::optional<AssociatedIndexLabels>
+JavaScriptEngine::AssociatedModeIndexLabels() const {
+    if (_host == nullptr) {
+        return std::nullopt;
     }
-    return config;
+    return MacishType::declaredAssociatedIndexLabels(*_host);
 }
 
 bool JavaScriptEngine::EnsureLoaded() {
