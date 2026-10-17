@@ -1,5 +1,7 @@
 #include "SettingsStore.h"
 
+#include "../Common/JsonReader.h"
+#include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
 #include "../Common/RegistryKey.h"
 #include "../Common/StringConvert.h"
@@ -9,6 +11,15 @@ namespace MacishType::Windows {
 namespace Names = SettingsNames;
 
 namespace {
+
+// An engine's key, below the root.
+std::wstring EngineKeyPath(std::wstring_view id) {
+    return std::wstring(Names::c_EnginesPath) + L'\\' + std::wstring(id);
+}
+
+std::wstring FullPath(const std::wstring &path) {
+    return std::wstring(Names::c_RootPath) + L'\\' + path;
+}
 
 // How the log names a value: `where` is its key's path below the root,
 // empty for the root itself.
@@ -82,7 +93,7 @@ ReadEngineSettings(const RegistryKey &root) {
                                << ", error " << status;
             return std::nullopt;
         }
-        std::wstring where = std::wstring(Names::c_EnginesPath) + L'\\' + id;
+        std::wstring where = EngineKeyPath(id);
         EngineUserSettings settings;
         settings.enabled = ReadBool(engine, Names::c_Enabled, where)
                                .value_or(Names::c_EnabledDefault);
@@ -135,6 +146,77 @@ std::optional<SettingsSnapshot> ReadSettingsSnapshot() {
     }
     settings.engines = std::move(*engines);
     return settings;
+}
+
+std::optional<std::map<std::string, bool>>
+ReadManifestMenu(std::wstring_view engineId) {
+    std::map<std::string, bool> values;
+    std::wstring where = EngineKeyPath(engineId);
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key = RegistryKey::Open(
+        HKEY_CURRENT_USER, FullPath(where).c_str(), KEY_READ, &status);
+    if (!key) {
+        if (status == ERROR_FILE_NOT_FOUND) {
+            return values;
+        }
+        MACISHTYPE_ERROR() << "cannot read engine key " << Narrow(where)
+                           << ", error " << status;
+        return std::nullopt;
+    }
+    // Only the host writes it, so anything wrong in it is a fault.
+    std::optional<std::wstring> stored = key.ReadString(Names::c_ManifestMenu);
+    if (!stored) {
+        if (key.HasValue(Names::c_ManifestMenu)) {
+            MACISHTYPE_FAULT() << "settings: ignoring "
+                               << ValueLabel(where, Names::c_ManifestMenu)
+                               << ", not a REG_SZ";
+        }
+        return values;
+    }
+    JsonValue parsed;
+    if (!ParseJson(Narrow(*stored), &parsed) || !parsed.IsObject()) {
+        MACISHTYPE_FAULT() << "settings: ignoring "
+                           << ValueLabel(where, Names::c_ManifestMenu)
+                           << ", not a JSON object";
+        return values;
+    }
+    for (const auto &[name, value] : parsed.fields) {
+        if (value.type == JsonValue::Type::Boolean) {
+            values.insert_or_assign(name, value.boolean);
+        } else {
+            MACISHTYPE_FAULT() << "settings: ignoring "
+                               << ValueLabel(where, Names::c_ManifestMenu)
+                               << " entry " << name << ", not a boolean";
+        }
+    }
+    return values;
+}
+
+void WriteManifestMenu(
+    std::wstring_view engineId,
+    const std::vector<std::pair<std::string, bool>> &values) {
+    std::string json = "{";
+    for (const auto &[name, value] : values) {
+        if (json.size() > 1) {
+            json += ',';
+        }
+        json += '"';
+        AppendJsonEscaped(json, name);
+        json += "\":";
+        json += value ? "true" : "false";
+    }
+    json += '}';
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key = RegistryKey::Create(
+        HKEY_CURRENT_USER, FullPath(EngineKeyPath(engineId)).c_str(),
+        KEY_SET_VALUE, &status);
+    if (key) {
+        status = key.WriteString(Names::c_ManifestMenu, Widen(json));
+    }
+    if (status != ERROR_SUCCESS) {
+        MACISHTYPE_ERROR() << "cannot store the menu values of "
+                           << Narrow(engineId) << ", error " << status;
+    }
 }
 
 } // namespace MacishType::Windows

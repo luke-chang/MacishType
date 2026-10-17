@@ -13,6 +13,7 @@
 #include "MacishType/QjsUtil.h"
 
 #include "../../Common/Log.h"
+#include "../../Common/StringConvert.h"
 #include "../SettingsStore.h"
 #include "EngineSettingsValues.h"
 #include "JsEngineState.h"
@@ -238,14 +239,25 @@ bool JavaScriptEngine::EnsureLoaded() {
     if (_loadFailed) {
         return false;
     }
-    // Menu values start from their manifest defaults every launch; this
-    // host has no store for them.
+    std::wstring id = Widen(_id);
+    MacishType::JsEngineHost::MenuStore menuStore;
+    // Values that cannot be read stay as stored: this load starts from the
+    // defaults and writes nothing over them.
+    if (auto stored = ReadManifestMenu(id)) {
+        menuStore.initial = std::move(*stored);
+        // The first change can come from inside load(), before _host is
+        // set; storing the values needs nothing else.
+        menuStore.onChange = [id](const auto &values) {
+            WriteManifestMenu(id, values);
+        };
+    }
     _host = MacishType::JsEngineHost::load({
         .engineId = _info.folder,
         .engineRoot = _info.root,
         .settingsValuesJson = _settingsJson,
         .manifest = _info.manifest,
         .languages = _languages,
+        .menuStore = std::move(menuStore),
         .eventLoop = _hostLoop,
         .intl = *_intl,
     });

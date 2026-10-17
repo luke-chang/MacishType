@@ -36,4 +36,9 @@ inline constexpr wchar_t c_EnableAssociatedMode[] = L"enableAssociatedMode";
 // multiSelect an array of them.
 inline constexpr wchar_t c_ManifestSettings[] = L"manifestSettings";
 
+// REG_SZ under a JS engine's key, written by the host: a JSON object of
+// the manifest menu values, by key. Unlike the settings it holds the whole
+// set, defaults included.
+inline constexpr wchar_t c_ManifestMenu[] = L"manifestMenu";
+
 } // namespace MacishType::Windows::SettingsNames

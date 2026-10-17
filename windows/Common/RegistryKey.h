@@ -109,6 +109,12 @@ public:
         return names;
     }
 
+    LSTATUS WriteString(const wchar_t *name, const std::wstring &value) const {
+        return RegSetValueExW(
+            _key, name, 0, REG_SZ, reinterpret_cast<const BYTE *>(value.c_str()),
+            static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    }
+
 private:
     // The value's data in UTF-16 units, its terminating NULs included.
     std::optional<std::wstring> ReadText(const wchar_t *name,

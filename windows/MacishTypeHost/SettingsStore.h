@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,5 +42,17 @@ struct SettingsSnapshot {
 // nullopt when a settings key exists but cannot be read, which says nothing
 // about the values in it.
 std::optional<SettingsSnapshot> ReadSettingsSnapshot();
+
+// The menu values the host stored for engine `engineId` (manifestMenu),
+// read when the engine loads rather than with the snapshot: the host writes
+// them itself. Damaged entries are skipped, and the seeding that follows
+// writes any declared item they held back over them. nullopt when the
+// engine's key exists but cannot be read.
+std::optional<std::map<std::string, bool>>
+ReadManifestMenu(std::wstring_view engineId);
+
+// Replaces the stored values with `values`; a failure is only logged.
+void WriteManifestMenu(std::wstring_view engineId,
+                       const std::vector<std::pair<std::string, bool>> &values);
 
 } // namespace MacishType::Windows
