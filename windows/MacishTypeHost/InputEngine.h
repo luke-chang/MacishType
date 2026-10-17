@@ -13,6 +13,8 @@
 
 namespace MacishType::Windows {
 
+struct EngineUserSettings;
+
 struct Candidate {
     std::string text;
     std::string annotation;
@@ -316,8 +318,14 @@ public:
 
     // Whether a committed single character may open the associated-mode
     // window from the host dictionary (the contract's
-    // enableAssociatedMode setting).
+    // enableAssociatedMode setting). Read as a session activates.
     virtual bool AssociatedModeEnabled() const { return false; }
+
+    // The user's settings for this engine, given whenever they change.
+    // They reach a session as it activates, never one already running.
+    virtual void ApplyUserSettings(const EngineUserSettings &settings) {
+        (void)settings;
+    }
 
     // The window confirmed a candidate (index key, Enter, mouse click);
     // a null candidate (index -1) is a suspended highlight's empty

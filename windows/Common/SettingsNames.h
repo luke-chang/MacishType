@@ -25,4 +25,15 @@ inline constexpr wchar_t c_EnginesPath[] = L"Engines";
 inline constexpr wchar_t c_Enabled[] = L"enabled";
 inline constexpr bool c_EnabledDefault = true;
 
+// REG_DWORD 0 or 1 under an engine's key. Absent means the engine's own
+// default: the manifest's enableAssociatedMode system field, or on for the
+// native engine. A JS engine that does not declare the field has no
+// associated mode.
+inline constexpr wchar_t c_EnableAssociatedMode[] = L"enableAssociatedMode";
+
+// REG_SZ under a JS engine's key: a JSON object of the manifest settings the
+// user changed, by key. A picker holds the chosen option's value, a
+// multiSelect an array of them.
+inline constexpr wchar_t c_ManifestSettings[] = L"manifestSettings";
+
 } // namespace MacishType::Windows::SettingsNames

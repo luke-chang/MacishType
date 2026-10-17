@@ -17,14 +17,12 @@ namespace {
 constexpr int c_MaxApplyDepth = 8;
 } // namespace
 
-EngineSession::EngineSession(
-    InputEngine *engine, CandidateWindow *window, EventLoop *loop,
-    MacishType::IntlCache *intl,
-    const MacishType::AssociatedDictionary::Handle *dictionary,
-    AlertSound *alertSound, RenderSink sink, RenderIdSource nextRenderId)
+EngineSession::EngineSession(InputEngine *engine, CandidateWindow *window,
+                             EventLoop *loop, MacishType::IntlCache *intl,
+                             AlertSound *alertSound, RenderSink sink,
+                             RenderIdSource nextRenderId)
     : _engine(engine), _window(window), _loop(loop), _intl(intl),
-      _dictionary(dictionary), _alertSound(alertSound),
-      _sink(std::move(sink)),
+      _alertSound(alertSound), _sink(std::move(sink)),
       _nextRenderId(std::move(nextRenderId)), _state(engine->CreateState()) {}
 
 EngineContext EngineSession::MakeContext() const {
@@ -63,7 +61,14 @@ CandidateWindowConfiguration EngineSession::CurrentConfiguration() const {
 
 EngineSession::~EngineSession() { Deactivate(); }
 
-void EngineSession::Activate() {
+void EngineSession::Activate(
+    const MacishType::AssociatedDictionary::Handle *dictionary) {
+    // Activating an active session restarts it, keeping the engine's
+    // activations paired with deactivations.
+    if (_activated) {
+        Deactivate();
+    }
+    _dictionary = dictionary;
     _window->Hide();
     _window->SetDelegate(this);
     _engine->Activate(*_state);

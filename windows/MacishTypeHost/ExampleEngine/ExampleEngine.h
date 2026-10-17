@@ -19,11 +19,16 @@ public:
                                  EngineState &state, const WebKeyEvent &event,
                                  const CandidateWindowState &window) override;
 
-    bool AssociatedModeEnabled() const override { return true; }
+    bool AssociatedModeEnabled() const override {
+        return _associatedModeEnabled;
+    }
+    void ApplyUserSettings(const EngineUserSettings &settings) override;
 
 private:
     std::vector<Candidate> LookupCandidates(const std::string &marked) const;
     std::vector<EngineAction> ComposingActions(std::string marked) const;
+
+    bool _associatedModeEnabled = true;
 };
 
 } // namespace MacishType::Windows

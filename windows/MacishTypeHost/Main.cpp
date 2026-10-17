@@ -207,6 +207,7 @@ struct BackendState {
     // so they are destroyed first.
     EngineCatalog engines{&jsHostLoop, &intl};
     uint32_t renderIdCounter = 0;
+    // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
     // Last, so it is gone before anything a settings change reaches.
     SettingsWatcher settingsWatcher{loop, [this] { RefreshSettings(*this); }};
@@ -317,13 +318,8 @@ std::vector<RenderOp> TakePendingRender(Client *client) {
 // Builds (or rebuilds) the client's session on `engine`; the caller
 // activates it when the client is the active one.
 void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
-    const MacishType::AssociatedDictionary::Handle *dictionary =
-        engine->AssociatedModeEnabled()
-            ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
-            : nullptr;
     client.session = std::make_unique<EngineSession>(
-        engine, &state.window, state.loop, &state.intl, dictionary,
-        &state.alertSound,
+        engine, &state.window, state.loop, &state.intl, &state.alertSound,
         [&state, &client](std::vector<RenderOp> ops) {
             QueueRender(state, client, std::move(ops));
         },
@@ -337,16 +333,24 @@ bool SessionReady(const Client &client, const InputEngine &engine) {
            client.session->HasInstance();
 }
 
+// Ends the active client's session; no client is active after.
+void DeactivateActive(BackendState &state) {
+    if (state.active != nullptr && state.active->session) {
+        state.active->session->Deactivate();
+    }
+    state.active = nullptr;
+}
+
 // Starts a fresh session on `client`: whoever was active is deactivated
 // first (an activate of the active client itself restarts it).
 void ActivateClient(BackendState &state, Client &client) {
-    if (state.active != nullptr && state.active != &client &&
-        state.active->session) {
-        state.active->session->Deactivate();
-    }
-    client.session->Deactivate();
+    DeactivateActive(state);
     state.active = &client;
-    client.session->Activate();
+    InputEngine *engine = client.session->Engine();
+    client.session->Activate(
+        engine->AssociatedModeEnabled()
+            ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
+            : nullptr);
 }
 
 // The active client's composition ends, its closing ops queued for the TIP.
@@ -401,10 +405,7 @@ std::map<uint32_t, Client>::iterator
 ForgetClient(BackendState &state, std::map<uint32_t, Client>::iterator it) {
     Client &client = it->second;
     if (state.active == &client) {
-        if (client.session) {
-            client.session->Deactivate();
-        }
-        state.active = nullptr;
+        DeactivateActive(state);
     }
     DWORD pid = client.pid;
     auto next = state.clients.erase(it);
@@ -593,11 +594,21 @@ void RotationChanged(BackendState &state) {
     });
 }
 
+// Parses the follow-up table of every engine with associated mode on, the
+// engines turned off included, so that turning an engine or its associated
+// mode on does not stall the next activate.
+void PreloadAssociatedDictionaries(BackendState &state) {
+    for (InputEngine *engine : state.engines.All()) {
+        if (engine->AssociatedModeEnabled()) {
+            state.AssociatedDictionaryFor(engine->IntendedLanguage());
+        }
+    }
+}
+
 // Applies a snapshot and keeps it to compare the next one against.
 void ApplySettings(BackendState &state, SettingsSnapshot settings) {
     state.alertSound.SetEnabled(settings.engineAlertSounds);
-    if (state.engines.SetRotationSettings(settings.engineOrder,
-                                          settings.disabledEngines)) {
+    if (state.engines.ApplySettings(settings)) {
         RotationChanged(state);
     }
     state.settings = std::move(settings);
@@ -610,6 +621,7 @@ void RefreshSettings(BackendState &state) {
     }
     MACISHTYPE_INFO() << "settings changed";
     ApplySettings(state, std::move(*settings));
+    PreloadAssociatedDictionaries(state);
 }
 
 // The caller becomes the owner of `flyout`. One already up belongs to an
@@ -860,6 +872,9 @@ std::string Dispatch(BackendState &state, const std::string &request,
         // in follows through the doorbell.
         std::vector<RenderOp> queued = TakePendingRender(client);
         UseEngine(state, client, *engine);
+        // Before the build: an engine hands a new instance its latest
+        // settings only while none of its sessions is running.
+        DeactivateActive(state);
         // A session whose instance failed to construct tries again.
         if (!SessionReady(*client, *engine)) {
             BuildSession(state, *client, engine);
@@ -978,7 +993,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
     if (method == "reload") {
         CloseMenu(state, true);
         ForgetAllClients(state);
-        state.engines.LoadJsEngines();
+        state.engines.LoadJsEngines(state.settings);
+        PreloadAssociatedDictionaries(state);
         return R"({"ok":true})";
     }
     return R"({"ok":false,"error":"unknown-method"})";
@@ -1005,7 +1021,7 @@ int wmain() {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
                                "degrade to code points";
     }
-    state.engines.LoadJsEngines();
+    state.engines.LoadJsEngines(state.settings);
     // Watched before it is read, so a change landing in between still
     // counts.
     if (!state.settingsWatcher.Start()) {
@@ -1060,13 +1076,8 @@ int wmain() {
     // The follow-up tables are parsed here, off every user-visible path;
     // left to the first activate they stall that thread's focus change.
     // The pipe is already listening, so a TIP that just spawned this host
-    // finds it in time and only its handshake waits for the parse. Engines
-    // turned off get theirs too, so turning one on finds it ready.
-    for (InputEngine *engine : state.engines.All()) {
-        if (engine->AssociatedModeEnabled()) {
-            state.AssociatedDictionaryFor(engine->IntendedLanguage());
-        }
-    }
+    // finds it in time and only its handshake waits for the parse.
+    PreloadAssociatedDictionaries(state);
     // The host runs until it is terminated: a Windows-subsystem process has
     // no console to stop it from, and nothing asks it to wind down.
     for (;;) {

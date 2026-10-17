@@ -13,6 +13,7 @@
 #include "MacishType/QjsUtil.h"
 
 #include "../../Common/Log.h"
+#include "../SettingsStore.h"
 #include "EngineSettingsValues.h"
 #include "JsEngineState.h"
 
@@ -157,9 +158,8 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
     : _info(std::move(info)), _id("js:" + _info.folder), _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
       _associatedAvailable(MacishType::associatedDictionaryAvailable(
-          _info.manifest.intendedLanguage)),
-      _associatedEnabled(DefaultAssociatedModeEnabled(_info.manifest,
-                                                      _associatedAvailable)) {
+          _info.manifest.intendedLanguage)) {
+    ResolveSettings();
 }
 
 JavaScriptEngine::~JavaScriptEngine() = default;
@@ -188,6 +188,26 @@ std::string JavaScriptEngine::IntendedLanguage() const {
 
 bool JavaScriptEngine::AssociatedModeEnabled() const {
     return _associatedEnabled;
+}
+
+void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
+    if (settings.enableAssociatedMode == _storedAssociatedMode &&
+        settings.manifestSettingsJson == _storedSettingsJson) {
+        return;
+    }
+    _storedAssociatedMode = settings.enableAssociatedMode;
+    _storedSettingsJson = settings.manifestSettingsJson;
+    ResolveSettings();
+}
+
+void JavaScriptEngine::ResolveSettings() {
+    _associatedEnabled = ResolvedAssociatedMode(
+        _info.manifest, _associatedAvailable, _storedAssociatedMode);
+    _settingsJson = SettingsValuesJson(
+        _info.manifest, _storedSettingsJson,
+        _associatedAvailable ? std::optional<bool>(_associatedEnabled)
+                             : std::nullopt,
+        Id());
 }
 
 CandidateWindowConfiguration JavaScriptEngine::WindowConfiguration() const {
@@ -223,8 +243,7 @@ bool JavaScriptEngine::EnsureLoaded() {
     _host = MacishType::JsEngineHost::load({
         .engineId = _info.folder,
         .engineRoot = _info.root,
-        .settingsValuesJson =
-            DefaultSettingsValuesJson(_info.manifest, _associatedAvailable),
+        .settingsValuesJson = _settingsJson,
         .manifest = _info.manifest,
         .languages = _languages,
         .eventLoop = _hostLoop,
@@ -242,6 +261,11 @@ bool JavaScriptEngine::EnsureLoaded() {
 std::unique_ptr<EngineState> JavaScriptEngine::CreateState() {
     if (!EnsureLoaded()) {
         return std::make_unique<EngineState>();
+    }
+    // The instance reads the settings as it is constructed; a session
+    // still running on the engine keeps the values it started with.
+    if (_activeSessions == 0) {
+        _host->updateSettings(_settingsJson);
     }
     uint64_t instanceId = _host->createInstance();
     if (instanceId == 0) {
@@ -269,8 +293,12 @@ void JavaScriptEngine::ReportUnavailable() {
 }
 
 // Lifecycle hooks receive no event, so they run without an action handler.
+// A session starting is where settings changed since reach the engine
+// (jshost raises settingschange only when they differ).
 void JavaScriptEngine::Activate(EngineState &state) {
     if (JsEngineState *instance = Instance(state)) {
+        _host->updateSettings(_settingsJson);
+        ++_activeSessions;
         _host->incrementActive();
         _host->invokeHook(instance->InstanceId(), "activate", JS_UNDEFINED);
     }
@@ -280,6 +308,7 @@ void JavaScriptEngine::Deactivate(EngineState &state) {
     if (JsEngineState *instance = Instance(state)) {
         _host->invokeHook(instance->InstanceId(), "deactivate", JS_UNDEFINED);
         _host->decrementActive();
+        --_activeSessions;
     }
 }
 

@@ -31,19 +31,19 @@ public:
     using RenderSink = std::function<void(std::vector<RenderOp>)>;
     using RenderIdSource = std::function<uint32_t()>;
 
-    // `dictionary` is the associated-mode follow-up table (owned by the
-    // backend, null when the engine keeps the mode off).
     EngineSession(InputEngine *engine, CandidateWindow *window,
                   EventLoop *loop, MacishType::IntlCache *intl,
-                  const MacishType::AssociatedDictionary::Handle *dictionary,
                   AlertSound *alertSound, RenderSink sink,
                   RenderIdSource nextRenderId);
     ~EngineSession() override;
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
 
-    // Takes the window over and starts the engine's session.
-    void Activate();
+    // Takes the window over and starts the engine's session, restarting it
+    // when it is already active. `dictionary` is the associated-mode
+    // follow-up table until the next activation (owned by the backend, null
+    // while the engine keeps the mode off).
+    void Activate(const MacishType::AssociatedDictionary::Handle *dictionary);
     // Ends the engine's session and clears the composition (Terminate
     // first when its finalizing ops are wanted). Hides the window only
     // while this session still owns it, so a deactivate that lands after
@@ -132,7 +132,7 @@ private:
     CandidateWindow *_window;
     EventLoop *_loop;
     MacishType::IntlCache *_intl;
-    const MacishType::AssociatedDictionary::Handle *_dictionary;
+    const MacishType::AssociatedDictionary::Handle *_dictionary = nullptr;
     AlertSound *_alertSound;
     RenderSink _sink;
     RenderIdSource _nextRenderId;

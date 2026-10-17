@@ -5,6 +5,8 @@
 #include <map>
 #include <string>
 
+#include "../SettingsStore.h"
+
 namespace MacishType::Windows {
 
 namespace {
@@ -52,6 +54,10 @@ std::string Lowered(std::string text) {
 }
 
 } // namespace
+
+void ExampleEngine::ApplyUserSettings(const EngineUserSettings &settings) {
+    _associatedModeEnabled = settings.enableAssociatedMode.value_or(true);
+}
 
 std::vector<Candidate>
 ExampleEngine::LookupCandidates(const std::string &marked) const {

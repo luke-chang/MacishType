@@ -8,6 +8,7 @@
 #include "JavaScriptEngine/JavaScriptEngine.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
+#include "SettingsStore.h"
 
 namespace MacishType::Windows {
 
@@ -18,7 +19,7 @@ EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
 
 EngineCatalog::~EngineCatalog() = default;
 
-void EngineCatalog::LoadJsEngines() {
+void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
     _engines.assign({&_example});
     _jsEngines.clear();
     for (JsEngineInfo &info : DiscoverJsEngines(_languages)) {
@@ -30,24 +31,26 @@ void EngineCatalog::LoadJsEngines() {
         }
         auto engine = std::make_unique<JavaScriptEngine>(
             std::move(info), _jsHostLoop, _intl, _languages);
-        if (Widen(engine->Id()).size() > RegistryKey::c_MaxKeyNameLength) {
+        std::wstring id = Widen(engine->Id());
+        if (id.size() > RegistryKey::c_MaxKeyNameLength) {
             MACISHTYPE_NOTICE() << "engine " << engine->Id()
                                 << " skipped: its id is too long to name "
                                    "its settings key";
             continue;
         }
+        engine->ApplyUserSettings(settings.Engine(id));
         _engines.push_back(engine.get());
         _jsEngines.push_back(std::move(engine));
     }
-    RebuildRotation();
+    RebuildRotation(settings);
 }
 
-bool EngineCatalog::SetRotationSettings(std::vector<std::wstring> order,
-                                        std::vector<std::wstring> disabled) {
-    _order = std::move(order);
-    _disabled = std::move(disabled);
+bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {
+    for (InputEngine *engine : _engines) {
+        engine->ApplyUserSettings(settings.Engine(Widen(engine->Id())));
+    }
     std::vector<InputEngine *> previous = _rotation;
-    RebuildRotation();
+    RebuildRotation(settings);
     if (_rotation.empty() && !previous.empty()) {
         MACISHTYPE_NOTICE() << "every engine is turned off; input is "
                                "alphanumeric only";
@@ -76,22 +79,21 @@ InputEngine *EngineCatalog::LastUsed() const {
     return _rotation.empty() ? nullptr : _rotation.front();
 }
 
-void EngineCatalog::RebuildRotation() {
-    // Where `id` first sits in `list`, or the list's size.
-    auto position = [](const std::vector<std::wstring> &list,
-                       const std::wstring &id) {
-        auto found = std::find_if(list.begin(), list.end(),
-                                  [&id](const std::wstring &entry) {
-                                      return SameIgnoringCase(entry, id);
-                                  });
-        return static_cast<size_t>(found - list.begin());
-    };
+void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
+    const std::vector<std::wstring> &order = settings.engineOrder;
     std::vector<std::pair<size_t, InputEngine *>> ranked;
     for (InputEngine *engine : _engines) {
         std::wstring id = Widen(engine->Id());
-        if (position(_disabled, id) == _disabled.size()) {
-            ranked.emplace_back(position(_order, id), engine);
+        if (!settings.Engine(id).enabled) {
+            continue;
         }
+        // Where the order first names it, or past the end.
+        auto found = std::find_if(order.begin(), order.end(),
+                                  [&id](const std::wstring &entry) {
+                                      return SameIgnoringCase(entry, id);
+                                  });
+        ranked.emplace_back(static_cast<size_t>(found - order.begin()),
+                            engine);
     }
     // Stable, so the engines the order leaves out keep discovery order.
     std::stable_sort(ranked.begin(), ranked.end(),

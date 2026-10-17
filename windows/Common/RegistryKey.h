@@ -75,28 +75,24 @@ public:
         return value;
     }
 
+    // A REG_SZ only: a REG_EXPAND_SZ reads as absent, not expanded.
+    std::optional<std::wstring> ReadString(const wchar_t *name) const {
+        std::optional<std::wstring> data =
+            ReadText(name, RRF_RT_REG_SZ | RRF_NOEXPAND);
+        if (size_t end = data ? data->find(L'\0') : std::wstring::npos;
+            end != std::wstring::npos) {
+            data->resize(end);
+        }
+        return data;
+    }
+
     std::optional<std::vector<std::wstring>>
     ReadMultiString(const wchar_t *name) const {
-        DWORD size = 0;
-        if (RegGetValueW(_key, nullptr, name, RRF_RT_REG_MULTI_SZ, nullptr,
-                         nullptr, &size) != ERROR_SUCCESS) {
+        std::optional<std::wstring> data = ReadText(name, RRF_RT_REG_MULTI_SZ);
+        if (!data) {
             return std::nullopt;
         }
-        std::wstring buffer;
-        LSTATUS status = ERROR_SUCCESS;
-        // A write between the size query and the read can grow the value;
-        // the read then reports the size it needs.
-        do {
-            buffer.resize((size + sizeof(wchar_t) - 1) / sizeof(wchar_t));
-            size = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
-            status = RegGetValueW(_key, nullptr, name, RRF_RT_REG_MULTI_SZ,
-                                  nullptr, buffer.data(), &size);
-        } while (status == ERROR_MORE_DATA);
-        if (status != ERROR_SUCCESS) {
-            return std::nullopt;
-        }
-        buffer.resize(size / sizeof(wchar_t));
-        return SplitNulList(buffer);
+        return SplitNulList(*data);
     }
 
     std::vector<std::wstring> SubkeyNames() const {
@@ -114,6 +110,31 @@ public:
     }
 
 private:
+    // The value's data in UTF-16 units, its terminating NULs included.
+    std::optional<std::wstring> ReadText(const wchar_t *name,
+                                         DWORD flags) const {
+        DWORD size = 0;
+        if (RegGetValueW(_key, nullptr, name, flags, nullptr, nullptr,
+                         &size) != ERROR_SUCCESS) {
+            return std::nullopt;
+        }
+        std::wstring buffer;
+        LSTATUS status = ERROR_SUCCESS;
+        // A write between the size query and the read can grow the value;
+        // the read then reports the size it needs.
+        do {
+            buffer.resize((size + sizeof(wchar_t) - 1) / sizeof(wchar_t));
+            size = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
+            status = RegGetValueW(_key, nullptr, name, flags, nullptr,
+                                  buffer.data(), &size);
+        } while (status == ERROR_MORE_DATA);
+        if (status != ERROR_SUCCESS) {
+            return std::nullopt;
+        }
+        buffer.resize(size / sizeof(wchar_t));
+        return buffer;
+    }
+
     void Reset() {
         if (_key != nullptr) {
             RegCloseKey(_key);

@@ -12,6 +12,7 @@ namespace MacishType::Windows {
 
 class JavaScriptEngine;
 class JsHostEventLoop;
+struct SettingsSnapshot;
 
 // The engines this host runs, in discovery order (the native engine first,
 // then the JS engines by folder name), and the rotation the user steps
@@ -23,15 +24,16 @@ public:
     EngineCatalog(const EngineCatalog &) = delete;
     EngineCatalog &operator=(const EngineCatalog &) = delete;
 
-    // Rediscovers the JS engines. The previous ones are destroyed, so every
+    // Rediscovers the JS engines, giving them their part of `settings`, the
+    // snapshot last applied. The previous ones are destroyed, so every
     // session on them must be gone first.
-    void LoadJsEngines();
+    void LoadJsEngines(const SettingsSnapshot &settings);
 
-    // Arranges the rotation: the engines `order` names first, the rest in
-    // discovery order, leaving out the `disabled` ones; ids match as the
-    // registry keys they name do. Returns whether the rotation changed.
-    bool SetRotationSettings(std::vector<std::wstring> order,
-                             std::vector<std::wstring> disabled);
+    // Gives every engine its settings and arranges the rotation: the
+    // engines engineOrder names first, the rest in discovery order, leaving
+    // out the ones turned off; ids match as the registry keys they name do.
+    // Returns whether the rotation changed.
+    bool ApplySettings(const SettingsSnapshot &settings);
 
     // Every engine, in discovery order.
     const std::vector<InputEngine *> &All() const { return _engines; }
@@ -47,7 +49,7 @@ public:
     void Use(const InputEngine &engine) { _lastUsedId = engine.Id(); }
 
 private:
-    void RebuildRotation();
+    void RebuildRotation(const SettingsSnapshot &settings);
 
     JsHostEventLoop *_jsHostLoop;
     MacishType::IntlCache *_intl;
@@ -56,8 +58,6 @@ private:
     ExampleEngine _example;
     std::vector<std::unique_ptr<JavaScriptEngine>> _jsEngines;
     std::vector<InputEngine *> _engines{&_example};
-    std::vector<std::wstring> _order;
-    std::vector<std::wstring> _disabled;
     std::vector<InputEngine *> _rotation{&_example};
     // An id, because a reload rebuilds the lists.
     std::string _lastUsedId;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@ public:
     std::string Name() const override;
     std::string IntendedLanguage() const override;
     bool AssociatedModeEnabled() const override;
+    void ApplyUserSettings(const EngineUserSettings &settings) override;
     CandidateWindowConfiguration WindowConfiguration() const override;
 
     std::unique_ptr<EngineState> CreateState() override;
@@ -57,6 +59,8 @@ public:
                               const CandidateWindowState &window) override;
 
 private:
+    // Derives what the engine runs with from the user's settings.
+    void ResolveSettings();
     bool EnsureLoaded();
     JsEngineState *Instance(EngineState &state) const;
     void ReportUnavailable();
@@ -74,7 +78,14 @@ private:
     std::vector<std::string> _languages;
     MacishType::HostEventLoop *_hostLoop;
     bool _associatedAvailable;
-    bool _associatedEnabled;
+    // What the user stored, as EngineUserSettings holds it.
+    std::optional<bool> _storedAssociatedMode;
+    std::string _storedSettingsJson;
+    bool _associatedEnabled = false;
+    // The manifest.settings values the next session boundary pushes.
+    std::string _settingsJson;
+    // Sessions between their Activate and Deactivate.
+    int _activeSessions = 0;
     std::unique_ptr<MacishType::JsEngineHost> _host;
     bool _loadFailed = false;
     bool _reportedUnavailable = false;
