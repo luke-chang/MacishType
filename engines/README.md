@@ -751,16 +751,24 @@ source of truth. Highlights:
 #### Numeric keypad keys
 
 Recommended convention (what macOS input methods do): keypad character
-keys — every `code` starting with `"Numpad"` except `"NumpadEnter"` —
+keys — a `code` starting with `"Numpad"` and a one-character `key` —
 never enter the composition. Swallow them while composing, pass them
 through when idle, before interpreting characters:
 
 ```js
-if (event.code.startsWith("Numpad") && event.code !== "NumpadEnter"
+if (event.code.startsWith("Numpad") && event.key.length === 1
     && !event.metaKey && !event.ctrlKey && !event.altKey) {
   return event.isComposing;   // swallow while composing, pass through when idle
 }
 ```
+
+With NumLock off, the keypad's keys arrive as the keys they stand for —
+`key: "ArrowUp"`, `"Home"`, `"PageDown"`, `"Delete"`, `"Clear"` and so
+on, still with their keypad `code` — so the check above leaves them to be
+handled like those keys. Match such named keys by `key` (`event.key ===
+"ArrowLeft"`) and they work from either place. The host navigates the
+candidate window with them as it does with the dedicated keys, and
+`navigationIntent` reads them the same way.
 
 While the candidate window is visible, keypad digits matching an index
 label are consumed by the host's label dispatch before `handleKey`
@@ -770,14 +778,15 @@ Shift on digit labels, Shift + a keypad digit selects just like Shift +
 a main-row digit, while plain keypad digits stay with the engine (see
 [Associated-mode selection keys](#associated-mode-selection-keys)).
 
-Two named keypad keys:
+Two keypad keys with handling of their own:
 
 - **NumpadEnter** should behave like Return — compare
   `event.key === "Enter"`, which covers both.
-- **Clear** has `code: "NumLock"` (W3C position semantics) and
-  `key: "Clear"`. Treat it like Escape while composing (match
-  `event.key === "Clear"` alongside `"Escape"`); when idle with no window
-  up, let it pass through for the client to handle.
+- **Clear** has `key: "Clear"`: the Mac keypad's Clear key, whose `code`
+  is `"NumLock"` (W3C position semantics), and keypad 5 with NumLock off,
+  whose `code` stays `"Numpad5"`. Treat it like Escape while composing
+  (match `event.key === "Clear"` alongside `"Escape"`); when idle with no
+  window up, let it pass through for the client to handle.
 
 #### Host fallback
 
@@ -1172,9 +1181,10 @@ those keys without rebuilding the tables:
   ```
 
 - `navigationIntent(event)` — the same `{ direction, options }` pair the
-  host would use, or `null` for non-nav keys. A key with `ctrlKey`,
-  `altKey`, or `metaKey` set never navigates. Pass it straight to
-  `navigateCandidates`:
+  host would use, or `null` for non-nav keys. Nav keys are recognized by
+  `key`, or by `code` when `key` is empty or `"Unidentified"`. A key with
+  `ctrlKey`, `altKey`, or `metaKey` set never navigates. Pass it straight
+  to `navigateCandidates`:
 
   ```js
   const intent = event.candidateWindow.navigationIntent(event);

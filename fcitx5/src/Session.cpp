@@ -59,10 +59,6 @@ joinReverseCodes(const std::vector<JsEngineHost::ReverseCode> &codes) {
     return result;
 }
 
-bool isEscapeLikeKey(const WebKeyEvent &web) {
-    return web.code == "Escape" || web.key == "Clear";
-}
-
 } // namespace
 
 EngineSession::EngineSession(JsEngineHost *host,
@@ -220,31 +216,10 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
 
 std::optional<std::string>
 EngineSession::navigationDirectionFor(const WebKeyEvent &web) {
-    if (web.code == "ArrowUp") {
-        return "up";
+    if (std::optional<std::string_view> direction = navigationDirection(web)) {
+        return std::string(*direction);
     }
-    if (web.code == "ArrowDown") {
-        return "down";
-    }
-    if (web.code == "ArrowLeft") {
-        return "left";
-    }
-    if (web.code == "ArrowRight") {
-        return "right";
-    }
-    if (web.code == "PageUp") {
-        return "pageUp";
-    }
-    if (web.code == "PageDown") {
-        return "pageDown";
-    }
-    if (web.code == "Home") {
-        return "home";
-    }
-    if (web.code == "End") {
-        return "end";
-    }
-    if (web.code == "Tab") {
+    if (navigationKeyName(web) == "Tab") {
         return web.shiftKey ? "itemBackward" : "itemForward";
     }
     return std::nullopt;

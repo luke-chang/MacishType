@@ -13,6 +13,7 @@ int main() {
     testDictionaries(checks);
     testGraphemeIndex(checks);
     testIndexLabels(checks);
+    testKeyEvents(checks);
     testLanguageTags(checks);
     testUtf8Validation(checks);
 

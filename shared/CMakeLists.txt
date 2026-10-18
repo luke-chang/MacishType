@@ -46,6 +46,7 @@ if(PROJECT_IS_TOP_LEVEL)
         tests/DictionaryTests.cpp
         tests/GraphemeTests.cpp
         tests/IndexLabelTests.cpp
+        tests/KeyEventTests.cpp
         tests/LanguageTagTests.cpp
         tests/Main.cpp
         tests/Utf8Tests.cpp

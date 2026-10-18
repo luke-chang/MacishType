@@ -5,8 +5,8 @@
 
 const validCompositionCharacters = new Set("abcdefghijklmnopqrstuvwxyz");
 
-// Escape or keypad Clear. Clear's web code is "NumLock" (W3C position
-// semantics), so match it by key.
+// Escape or keypad Clear, matched by key: Clear's code is that of the key it
+// sits on ("NumLock" or "Numpad5").
 function isEscapeKey(event) {
   return event.code === "Escape" || event.key === "Clear";
 }
@@ -73,9 +73,10 @@ export default class JSExternalEngine {
   /** @param {KeyEvent} event */
   handleKey(event) {
     // Numeric-keypad rule: keypad character keys never compose — swallow
-    // while composing, pass through when idle. Modifier combos and
-    // NumpadEnter stay on their normal paths (Clear's code is "NumLock").
-    if (event.code.startsWith("Numpad") && event.code !== "NumpadEnter"
+    // while composing, pass through when idle. Modifier combos and the
+    // keypad's named keys (NumpadEnter, and the NumLock-off arrows and
+    // Clear) stay on their normal paths.
+    if (event.code.startsWith("Numpad") && event.key.length === 1
         && !event.metaKey && !event.ctrlKey && !event.altKey) {
       return event.isComposing;
     }

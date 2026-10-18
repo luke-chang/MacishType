@@ -16,5 +16,6 @@ struct Checks {
 void testDictionaries(Checks &checks);
 void testGraphemeIndex(Checks &checks);
 void testIndexLabels(Checks &checks);
+void testKeyEvents(Checks &checks);
 void testLanguageTags(Checks &checks);
 void testUtf8Validation(Checks &checks);

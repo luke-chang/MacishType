@@ -2194,27 +2194,35 @@ JSValue JsEngineHost::nativeEncodeUtf8(JSContext *ctx, JSValueConst thisVal,
     return result;
 }
 
+namespace {
+// The key event hostglue hands a native: a plain object of its contract
+// fields.
+WebKeyEvent webKeyEventFrom(JSContext *ctx, JSValueConst object) {
+    WebKeyEvent event;
+    if (!JS_IsObject(object)) {
+        return event;
+    }
+    auto flag = [&](const char *name) {
+        return Qjs::boolProperty(ctx, object, name).value_or(false);
+    };
+    event.key = Qjs::stringProperty(ctx, object, "key").value_or("");
+    event.code = Qjs::stringProperty(ctx, object, "code").value_or("");
+    event.shiftKey = flag("shiftKey");
+    event.ctrlKey = flag("ctrlKey");
+    event.altKey = flag("altKey");
+    event.metaKey = flag("metaKey");
+    return event;
+}
+} // namespace
+
 JSValue JsEngineHost::nativeIndexLabelPositionForKey(JSContext *ctx,
                                                      JSValueConst thisVal,
                                                      int argc,
                                                      JSValueConst *argv) {
     (void)thisVal;
     (void)argc;
-    if (!JS_IsObject(argv[0])) {
-        return JS_NULL;
-    }
-    auto flag = [&](const char *name) {
-        return Qjs::boolProperty(ctx, argv[0], name).value_or(false);
-    };
-    WebKeyEvent event;
-    event.key = Qjs::stringProperty(ctx, argv[0], "key").value_or("");
-    event.code = Qjs::stringProperty(ctx, argv[0], "code").value_or("");
-    event.shiftKey = flag("shiftKey");
-    event.ctrlKey = flag("ctrlKey");
-    event.altKey = flag("altKey");
-    event.metaKey = flag("metaKey");
     std::optional<int> position = indexLabelPositionForKey(
-        event, Qjs::toString(ctx, argv[1]),
+        webKeyEventFrom(ctx, argv[0]), Qjs::toString(ctx, argv[1]),
         Qjs::intValue(ctx, argv[2]).value_or(0), JS_ToBool(ctx, argv[3]) == 1);
     return position ? JS_NewInt32(ctx, *position) : JS_NULL;
 }
@@ -2227,6 +2235,18 @@ JSValue JsEngineHost::nativeIndexLabelPositionForCharacter(
         Qjs::toString(ctx, argv[0]), Qjs::toString(ctx, argv[1]),
         Qjs::intValue(ctx, argv[2]).value_or(0), JS_ToBool(ctx, argv[3]) == 1);
     return position ? JS_NewInt32(ctx, *position) : JS_NULL;
+}
+
+JSValue JsEngineHost::nativeNavigationDirection(JSContext *ctx,
+                                                JSValueConst thisVal,
+                                                int argc, JSValueConst *argv) {
+    (void)thisVal;
+    (void)argc;
+    std::optional<std::string_view> direction =
+        navigationDirection(webKeyEventFrom(ctx, argv[0]));
+    return direction ? JS_NewStringLen(ctx, direction->data(),
+                                       direction->size())
+                     : JS_NULL;
 }
 
 void JsEngineHost::registerBridgeGlobals() {
@@ -2272,6 +2292,8 @@ void JsEngineHost::registerBridgeGlobals() {
            &JsEngineHost::nativeIndexLabelPositionForKey, 4);
     define("__MacishTypeHost_indexLabelPositionForCharacter",
            &JsEngineHost::nativeIndexLabelPositionForCharacter, 4);
+    define("__MacishTypeHost_navigationDirection",
+           &JsEngineHost::nativeNavigationDirection, 1);
     define("__MacishTypeHost_intlSegment",
            &JsEngineHost::nativeIntlSegment, 3);
     define("__MacishTypeHost_intlDateTimeResolve",

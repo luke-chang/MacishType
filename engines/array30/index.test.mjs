@@ -199,6 +199,15 @@ test("keypad Clear clears the composition like Escape", () => {
   assert.ok(clear.last("resetContext"));
 });
 
+test("keypad 5 with NumLock off clears the composition like Escape", () => {
+  const engine = freshEngine();
+  compose(engine, ["t"]);
+  const clear = makeEvent({ isComposing: true, code: "Numpad5", key: "Clear" });
+  engine.handleKey(clear);
+  assert.equal(engine.code, "");
+  assert.ok(clear.last("resetContext"));
+});
+
 test("keypad character keys never compose (numeric-keypad rule)", () => {
   const engine = freshEngine();
   // Idle: keypad `*` must not start a wildcard; the key passes to the client.
@@ -322,9 +331,18 @@ test("paging keys navigate only with the right modifiers", () => {
   engine.handleKey(equal);
   assert.equal(equal.last("navigateCandidates").args[0], "pageForward");
 
-  const shiftRight = makeEvent({ ...visible, code: "ArrowRight", shiftKey: true });
+  const shiftRight = makeEvent({
+    ...visible, code: "ArrowRight", key: "ArrowRight", shiftKey: true,
+  });
   engine.handleKey(shiftRight);
   assert.equal(shiftRight.last("navigateCandidates").args[0], "pageForward");
+
+  // The keypad's arrows with NumLock off page the same way.
+  const keypadLeft = makeEvent({
+    ...visible, code: "Numpad4", key: "ArrowLeft", shiftKey: true,
+  });
+  engine.handleKey(keypadLeft);
+  assert.equal(keypadLeft.last("navigateCandidates").args[0], "pageBackward");
 
   // Shift+= is "+", not a page.
   const shiftEqual = makeEvent({ ...visible, code: "Equal", shiftKey: true });

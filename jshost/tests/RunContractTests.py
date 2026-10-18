@@ -393,6 +393,13 @@ def main():
                    "intentfx loose itemForward up none" in out, out)
     failures.check("Navigation", "Ctrl or Meta disqualifies a navigation key",
                    "intentfx mods none none" in out, out)
+    failures.check("Navigation",
+                   "a keypad key with NumLock off navigates by its key",
+                   "intentfx keypad pageDown none" in out, out)
+    failures.check("Navigation", "a remapped key navigates as the key it names",
+                   "intentfx remap left none itemForward" in out, out)
+    failures.check("Navigation", "a key without a name navigates by its code",
+                   "intentfx unnamed down" in out, out)
 
     # candidateIndex's own rules (AssociatedKeys.sh's other checks need the
     # session layer): KeyQ replays the helper against synthetic events.

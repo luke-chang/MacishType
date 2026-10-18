@@ -8,9 +8,11 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$MACISHTYPE_TEST_INSTALLED" ] || make -s -C "$root" dev-install > /dev/null
 
 # navfixture: KeyA=97:38 shows c0..c8 suspended, pageSize 3 (3 pages).
-# PageDown=65366:117, ArrowDown=65364:116.
+# PageDown=65366:117, ArrowDown=65364:116, and the keypad's PageDown with
+# NumLock off, KP_Page_Down on the keypad 3 key=65435:89.
 paged="$("$root/test/Isolated.sh" navfixture 97:38 65366:117)"
 revealed="$("$root/test/Isolated.sh" navfixture 97:38 65364:116)"
+keypadpaged="$("$root/test/Isolated.sh" navfixture 97:38 65435:89)"
 
 check() {
     if printf '%s\n' "$2" | grep -qF "$3"; then
@@ -39,6 +41,8 @@ last_cand() { printf '%s\n' "$1" | grep '"event": "candidates"' | tail -1; }
 # Page key jumps to the next page (c3 is the first candidate of page 2).
 check "a page key navigates to the next page from a suspended highlight" \
     "$paged" '"text": "c3"'
+check "the keypad's PageDown with NumLock off pages like PageDown" \
+    "$keypadpaged" '"text": "c3"'
 # Arrow key only reveals the first candidate: stays on page 1, no c3.
 check_absent "an arrow key does not page from a suspended highlight" \
     "$revealed" '"text": "c3"'

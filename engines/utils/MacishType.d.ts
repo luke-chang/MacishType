@@ -95,8 +95,10 @@ export interface CandidateWindowState {
    * to pass straight to `navigateCandidates`, or null if the event
    * isn't a nav key. Same mapping the host uses internally — for
    * engines that opt out of `handleNavigationKeys` and want to emit
-   * the action themselves without reimplementing the keyCode table. A
-   * key with `ctrlKey`, `altKey`, or `metaKey` set never navigates.
+   * the action themselves without reimplementing the keyCode table. Nav
+   * keys are recognized by `key`, or by `code` when `key` is empty or
+   * `"Unidentified"`. A key with `ctrlKey`, `altKey`, or `metaKey` set
+   * never navigates.
    *
    * @example
    *   const intent = event.candidateWindow.navigationIntent(event);
@@ -361,12 +363,15 @@ export interface KeyEvent extends EventContext, EventMutators {
    * Mac's physical Clear key on the numpad reports `code: "NumLock"` per
    * the W3C UI Events spec — Clear sits where NumLock lives on PC keyboards.
    *
+   * With NumLock off, keypad keys keep their `"Numpad*"` code while `key`
+   * names the key they stand for.
+   *
    * Recommended handling ("Numeric keypad keys" in the README): keypad
-   * character keys (`"Numpad*"` except `"NumpadEnter"`) never enter the
-   * composition — swallow while composing, pass through when idle.
-   * NumpadEnter behaves like Return (match `key === "Enter"`, which covers
-   * both); Clear behaves like Escape while composing (match
-   * `key === "Clear"` — its code is `"NumLock"`).
+   * character keys (a `"Numpad*"` code with a one-character `key`) never
+   * enter the composition — swallow while composing, pass through when
+   * idle. NumpadEnter behaves like Return (match `key === "Enter"`, which
+   * covers both); Clear behaves like Escape while composing (match
+   * `key === "Clear"` — its code is `"NumLock"` or `"Numpad5"`).
    *
    * Format examples: `"KeyA"` / `"Digit1"` / `"Space"` / `"Enter"` /
    * `"ArrowLeft"` / `"ShiftLeft"` / `"Numpad0"` / `"F1"`.

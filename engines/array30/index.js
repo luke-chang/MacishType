@@ -204,8 +204,8 @@ function isSelectionDigit(event) {
   return event.key.length === 1 && event.key >= "0" && event.key <= "9";
 }
 
-// Escape or keypad Clear. Clear's web code is "NumLock" (W3C position
-// semantics), so match it by key.
+// Escape or keypad Clear, matched by key: Clear's code is that of the key it
+// sits on ("NumLock" or "Numpad5").
 function isEscapeKey(event) {
   return event.code === "Escape" || event.key === "Clear";
 }
@@ -347,8 +347,9 @@ export default class ArrayEngine {
     }
     // Numeric-keypad rule: keypad character keys never compose (keypad `*`
     // must not start a wildcard) — swallow while composing, pass through
-    // when idle. Modifier combos and NumpadEnter stay on their normal paths.
-    if (event.code.startsWith("Numpad") && event.code !== "NumpadEnter"
+    // when idle. Modifier combos and the keypad's named keys (NumpadEnter,
+    // and the NumLock-off arrows and Clear) stay on their normal paths.
+    if (event.code.startsWith("Numpad") && event.key.length === 1
         && !event.metaKey && !event.ctrlKey && !event.altKey) {
       return event.isComposing;
     }
@@ -390,11 +391,12 @@ export default class ArrayEngine {
       event.navigateCandidates("pageBackward");
       return true;
     }
-    if (event.code === "ArrowRight" && shift) {
+    // Arrows by key, so the keypad's count too with NumLock off.
+    if (event.key === "ArrowRight" && shift) {
       event.navigateCandidates("pageForward");
       return true;
     }
-    if (event.code === "ArrowLeft" && shift) {
+    if (event.key === "ArrowLeft" && shift) {
       event.navigateCandidates("pageBackward");
       return true;
     }

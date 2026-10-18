@@ -59,6 +59,17 @@
     return text.slice(0, boundaries[1]);
   };
 
+  // The key event fields the host's rules read, each counted only when it
+  // carries the contract's type.
+  const keyEventFields = (value) => ({
+    key: typeof value.key === "string" ? value.key : "",
+    code: typeof value.code === "string" ? value.code : "",
+    shiftKey: value.shiftKey === true,
+    ctrlKey: value.ctrlKey === true,
+    altKey: value.altKey === true,
+    metaKey: value.metaKey === true,
+  });
+
   // Assembles the event object handed to engine hooks. `data` is built by
   // the C++ session per invocation; mutators queue through the
   // __MacishTypeHost_action dispatcher and apply after the hook returns.
@@ -81,8 +92,7 @@
       indexLabelDigitsRequireShift: digitsRequireShift,
       pageStart: cw.pageStart,
       pageEnd: cw.pageEnd,
-      // Answered by the rule the host dispatches with. A key event field
-      // counts only when it carries the contract's type.
+      // Answered by the rule the host dispatches with.
       candidateIndex(value) {
         if (typeof value === "string") {
           // Only the first character is looked up.
@@ -91,48 +101,29 @@
             digitsRequireShift);
         }
         if (!value || typeof value !== "object") return null;
-        const key = {
-          key: typeof value.key === "string" ? value.key : "",
-          code: typeof value.code === "string" ? value.code : "",
-          shiftKey: value.shiftKey === true,
-          ctrlKey: value.ctrlKey === true,
-          altKey: value.altKey === true,
-          metaKey: value.metaKey === true,
-        };
         return __MacishTypeHost_indexLabelPositionForKey(
-          key, cw.indexLabels, cw.pageSize, digitsRequireShift);
+          keyEventFields(value), cw.indexLabels, cw.pageSize,
+          digitsRequireShift);
       },
-      // Mirrors the host's nav-key table (dispatchCandidateWindowKey) for
-      // engines that opt out of handleNavigationKeys. Tab is the only nav
-      // key that reads a modifier (Shift, to reverse) and the only one that
-      // wraps; Ctrl, Alt, or Meta — or Shift on any other key — disqualifies
-      // the key, leaving it to the engine.
+      // The host's nav-key table (navigationDirection) for engines that opt
+      // out of handleNavigationKeys. Tab is the only nav key that reads a
+      // modifier (Shift, to reverse) and the only one that wraps; Ctrl, Alt,
+      // or Meta — or Shift on any other key — disqualifies the key, leaving
+      // it to the engine.
       navigationIntent(keyEvent) {
         if (!keyEvent || typeof keyEvent !== "object") return null;
-        if (keyEvent.ctrlKey === true || keyEvent.altKey === true ||
-            keyEvent.metaKey === true) {
-          return null;
-        }
-        if (keyEvent.code === "Tab") {
+        const key = keyEventFields(keyEvent);
+        if (key.ctrlKey || key.altKey || key.metaKey) return null;
+        // Named as navigationKeyName names it: key, or code without one.
+        if ((key.key || key.code) === "Tab") {
           return {
-            direction:
-              keyEvent.shiftKey === true ? "itemBackward" : "itemForward",
+            direction: key.shiftKey ? "itemBackward" : "itemForward",
             options: { wrapping: true },
           };
         }
-        if (keyEvent.shiftKey === true) return null;
-        switch (keyEvent.code) {
-          case "ArrowUp": return { direction: "up" };
-          case "ArrowDown": return { direction: "down" };
-          case "ArrowLeft": return { direction: "left" };
-          case "ArrowRight": return { direction: "right" };
-          case "PageUp": return { direction: "pageUp" };
-          case "PageDown": return { direction: "pageDown" };
-          case "Home": return { direction: "home" };
-          case "End": return { direction: "end" };
-          default:
-            return null;
-        }
+        if (key.shiftKey) return null;
+        const direction = __MacishTypeHost_navigationDirection(key);
+        return direction === null ? null : { direction };
       },
     };
 
