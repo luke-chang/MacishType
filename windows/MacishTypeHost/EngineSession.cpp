@@ -324,7 +324,7 @@ void EngineSession::EnterAssociated(
 }
 
 void EngineSession::Navigate(std::string_view direction, bool wrapping) {
-    if (auto known = NavigationDirectionFor(std::string(direction))) {
+    if (auto known = NavigationDirectionFor(direction)) {
         _window->HandleNavigation(*known, wrapping);
     } else {
         MACISHTYPE_NOTICE() << "session: unknown navigation direction "
@@ -359,8 +359,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
                 reply.handled = true;
                 return reply;
             }
-            if (!HasAnyModifier(event) &&
-                (event.code == "Enter" || event.code == "NumpadEnter")) {
+            if (!HasAnyModifier(event) && keyName(event) == "Enter") {
                 // Contract exception: with nothing picked in associated
                 // mode there is no candidate to commit, so Enter falls
                 // through to dismiss instead.
@@ -373,7 +372,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
             // Tab and Shift+Tab toggle the expanded view, which a window
             // that does not expand ignores; the engine never sees them.
             if (!event.ctrlKey && !event.altKey && !event.metaKey &&
-                event.code == "Tab") {
+                keyName(event) == "Tab") {
                 _window->ToggleExpanded();
                 reply.handled = true;
                 return reply;

@@ -21,25 +21,18 @@ bool CandidateWindowConfiguration::ShiftGatesDigitLabels() const {
 }
 
 std::optional<NavigationIntent> NavigationIntentFor(const WebKeyEvent &event) {
-    if (HasAnyModifier(event)) {
+    if (keyName(event) == "Tab") {
         return std::nullopt;
     }
-    static constexpr std::pair<std::string_view, std::string_view> c_Keys[] = {
-        {"ArrowDown", "down"},    {"ArrowUp", "up"},
-        {"ArrowRight", "right"},  {"ArrowLeft", "left"},
-        {"PageDown", "pageDown"}, {"PageUp", "pageUp"},
-        {"Home", "home"},         {"End", "end"},
-    };
-    for (const auto &[code, direction] : c_Keys) {
-        if (event.code == code) {
-            return NavigationIntent{direction, true};
-        }
+    std::optional<NavigationIntent> intent = navigationIntent(event);
+    if (intent) {
+        intent->wrapping = true;
     }
-    return std::nullopt;
+    return intent;
 }
 
 std::optional<NavigationDirection>
-NavigationDirectionFor(const std::string &direction) {
+NavigationDirectionFor(std::string_view direction) {
     if (direction == "up") {
         return NavigationDirection::Up;
     }

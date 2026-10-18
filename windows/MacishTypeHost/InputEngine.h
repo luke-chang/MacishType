@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -228,17 +229,13 @@ struct CandidateWindowConfiguration {
 
 // Contract vocabulary for `navigateCandidates` directions.
 std::optional<NavigationDirection>
-NavigationDirectionFor(const std::string &direction);
+NavigationDirectionFor(std::string_view direction);
 
 // The navigation a key asks of a window showing candidates, as the session
-// dispatches it and navigationIntent hands it to engines: a plain arrow,
-// PageUp, PageDown, Home, or End by its code, always wrapping.
+// dispatches it and navigationIntent hands it to engines: the shared rule
+// (navigationIntent in WebKeyEvent.h) with every direction wrapping, less
+// Tab, which toggles the expanded view.
 std::optional<NavigationIntent> NavigationIntentFor(const WebKeyEvent &event);
-
-// Escape or keypad Clear (whose web code is "NumLock", so match by key).
-inline bool IsEscapeLikeKey(const WebKeyEvent &event) {
-    return event.code == "Escape" || event.key == "Clear";
-}
 
 struct CandidateWindowState {
     bool isVisible = false;
@@ -309,7 +306,7 @@ public:
         (void)context;
         (void)state;
         (void)window;
-        if (IsEscapeLikeKey(event)) {
+        if (isEscapeLikeKey(event)) {
             return EngineHandleResult::Handled(
                 {EngineAction::FlushStaged()});
         }

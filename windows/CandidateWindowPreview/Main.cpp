@@ -33,6 +33,7 @@
 
 namespace {
 
+using MacishType::keyName;
 using MacishType::NavigationIntent;
 using MacishType::WebKeyEvent;
 using MacishType::Windows::Candidate;
@@ -276,19 +277,17 @@ void ForwardKey(const WebKeyEvent &event) {
         if (config.handleNavigationKeys) {
             if (std::optional<NavigationIntent> intent =
                     NavigationIntentFor(event)) {
-                if (auto direction = NavigationDirectionFor(
-                        std::string(intent->direction))) {
+                if (auto direction = NavigationDirectionFor(intent->direction)) {
                     window->HandleNavigation(*direction, intent->wrapping);
                 }
                 return;
             }
-            if (!HasAnyModifier(event) &&
-                (event.code == "Enter" || event.code == "NumpadEnter")) {
+            if (!HasAnyModifier(event) && keyName(event) == "Enter") {
                 window->CommitSelectedCandidate();
                 return;
             }
             if (!event.ctrlKey && !event.altKey && !event.metaKey &&
-                event.code == "Tab") {
+                keyName(event) == "Tab") {
                 window->ToggleExpanded();
                 return;
             }
@@ -325,34 +324,34 @@ std::optional<WebKeyEvent> KeyEventFor(WPARAM virtualKey) {
     event.altKey = (GetKeyState(VK_MENU) & 0x8000) != 0;
     switch (virtualKey) {
     case VK_UP:
-        event.code = "ArrowUp";
+        event.code = event.key = "ArrowUp";
         break;
     case VK_DOWN:
-        event.code = "ArrowDown";
+        event.code = event.key = "ArrowDown";
         break;
     case VK_LEFT:
-        event.code = "ArrowLeft";
+        event.code = event.key = "ArrowLeft";
         break;
     case VK_RIGHT:
-        event.code = "ArrowRight";
+        event.code = event.key = "ArrowRight";
         break;
     case VK_PRIOR:
-        event.code = "PageUp";
+        event.code = event.key = "PageUp";
         break;
     case VK_NEXT:
-        event.code = "PageDown";
+        event.code = event.key = "PageDown";
         break;
     case VK_HOME:
-        event.code = "Home";
+        event.code = event.key = "Home";
         break;
     case VK_END:
-        event.code = "End";
+        event.code = event.key = "End";
         break;
     case VK_RETURN:
-        event.code = "Enter";
+        event.code = event.key = "Enter";
         break;
     case VK_TAB:
-        event.code = "Tab";
+        event.code = event.key = "Tab";
         break;
     default:
         if (virtualKey >= '0' && virtualKey <= '9') {

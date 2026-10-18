@@ -93,19 +93,20 @@ ExampleEngine::HandleKey(const EngineContext &context, EngineState &,
                          const CandidateWindowState &window) {
     (void)window;
     // Keypad character keys never compose: swallow while composing, pass
-    // through when idle.
-    if (event.code.rfind("Numpad", 0) == 0 && event.code != "NumpadEnter" &&
+    // through when idle. The keypad's named keys (NumpadEnter, and the
+    // NumLock-off arrows and Clear) go on like the keys they name.
+    if (event.code.starts_with("Numpad") && IsCharacterKey(event) &&
         !event.metaKey && !event.ctrlKey && !event.altKey) {
         return context.isComposing ? EngineHandleResult::HandledEmpty()
                                    : EngineHandleResult::NotHandled();
     }
 
     if (context.isComposing) {
-        if (IsEscapeLikeKey(event)) {
+        if (isEscapeLikeKey(event)) {
             return EngineHandleResult::Handled(
                 {EngineAction::ResetContext()});
         }
-        if (event.code == "Space") {
+        if (event.key == " ") {
             auto candidates = LookupCandidates(context.markedText);
             if (!candidates.empty()) {
                 return EngineHandleResult::Handled(
@@ -114,7 +115,7 @@ ExampleEngine::HandleKey(const EngineContext &context, EngineState &,
             return EngineHandleResult::Handled(
                 {EngineAction::ResetContext()});
         }
-        if (event.code == "Backspace") {
+        if (event.key == "Backspace") {
             std::string shrunk =
                 context.markedText.substr(0, context.markedText.size() - 1);
             if (shrunk.empty()) {

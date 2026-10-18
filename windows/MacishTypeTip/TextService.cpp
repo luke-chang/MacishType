@@ -84,19 +84,14 @@ bool IsTransitoryContext(ITfContext *context) {
     return (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
 }
 
-// The contract's `key` is the character itself for a printable key and a
-// name ("Enter", "Backspace") for the rest, so one code point separates
-// the two.
+// What a key types: a character key's character, unless it is a control
+// character.
 std::string PassthroughText(const WebKeyEvent &event) {
-    if (event.key.empty()) {
+    if (!IsCharacterKey(event)) {
         return {};
     }
     unsigned char lead = static_cast<unsigned char>(event.key.front());
-    size_t codePoint = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
-    if (codePoint != event.key.size() || lead < 0x20 || lead == 0x7F) {
-        return {};
-    }
-    return event.key;
+    return lead < 0x20 || lead == 0x7F ? std::string() : event.key;
 }
 
 // Code point rather than grapheme: the text service carries no segmenter.
@@ -991,7 +986,7 @@ void TextService::ClaimPassthrough(ITfContext *context,
         return;
     }
     verdict.commitEdit.append = PassthroughText(event);
-    verdict.commitEdit.eraseTail = event.code == "Backspace";
+    verdict.commitEdit.eraseTail = event.key == "Backspace";
     verdict.claimed = true;
     verdict.handled = true;
     MACISHTYPE_DEBUG() << "transitory document: took " << event.code;
