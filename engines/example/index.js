@@ -5,10 +5,10 @@
 
 const validCompositionCharacters = new Set("abcdefghijklmnopqrstuvwxyz");
 
-// Escape or keypad Clear, matched by key: Clear's code is that of the key it
-// sits on ("NumLock" or "Numpad5").
+// Escape or keypad Clear, matched by key so that remapped keys count as the
+// keys they name.
 function isEscapeKey(event) {
-  return event.code === "Escape" || event.key === "Clear";
+  return event.key === "Escape" || event.key === "Clear";
 }
 
 // A-Z → common zh-Hant characters, for exercising the system-provided
@@ -84,10 +84,10 @@ export default class JSExternalEngine {
     if (event.isComposing) {
       if (isEscapeKey(event)) {
         event.flushStaged();
-      } else if (event.code === "Space") {
+      } else if (event.key === " ") {
         const first = lookupCandidates(event.markedText)[0];
         first ? event.commit(first) : event.resetContext();
-      } else if (event.code === "Backspace") {
+      } else if (event.key === "Backspace") {
         const newMarked = event.markedText.slice(0, -1);
         newMarked ? applyComposition(event, newMarked) : event.resetContext();
       } else if (!event.metaKey && !event.ctrlKey && !event.altKey

@@ -25,18 +25,18 @@ struct WebKeyEvent {
     int location = 0;
 };
 
-// Escape or keypad Clear, matched by key: Clear's code is that of the key it
-// sits on ("NumLock" or "Numpad5").
-inline bool isEscapeLikeKey(const WebKeyEvent &event) {
-    return event.code == "Escape" || event.key == "Clear";
-}
-
-// The name a navigation key goes by: its key, so that the keypad's keys
-// with NumLock off and remapped keys count as the keys they name, or its
-// code when the key is empty or "Unidentified".
-inline std::string_view navigationKeyName(const WebKeyEvent &event) {
+// The name a named key (Enter, Escape, an arrow) goes by: its key, so that
+// the keypad's keys with NumLock off and remapped keys count as the keys
+// they name, or its code when the key is empty or "Unidentified".
+inline std::string_view keyName(const WebKeyEvent &event) {
     return event.key.empty() || event.key == "Unidentified" ? event.code
                                                              : event.key;
+}
+
+// Escape or keypad Clear.
+inline bool isEscapeLikeKey(const WebKeyEvent &event) {
+    std::string_view name = keyName(event);
+    return name == "Escape" || name == "Clear";
 }
 
 // The navigateCandidates direction an arrow, PageUp, PageDown, Home, or End
@@ -49,9 +49,9 @@ navigationDirection(const WebKeyEvent &event) {
         {"PageUp", "pageUp"},    {"PageDown", "pageDown"},
         {"Home", "home"},        {"End", "end"},
     };
-    std::string_view keyName = navigationKeyName(event);
+    std::string_view named = keyName(event);
     for (const auto &[name, direction] : keys) {
-        if (name == keyName) {
+        if (name == named) {
             return direction;
         }
     }
@@ -71,7 +71,7 @@ navigationIntent(const WebKeyEvent &event) {
     if (event.ctrlKey || event.altKey || event.metaKey) {
         return std::nullopt;
     }
-    if (navigationKeyName(event) == "Tab") {
+    if (keyName(event) == "Tab") {
         return NavigationIntent{
             event.shiftKey ? "itemBackward" : "itemForward", true};
     }

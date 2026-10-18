@@ -785,8 +785,8 @@ Two keypad keys with handling of their own:
 - **Clear** has `key: "Clear"`: the Mac keypad's Clear key, whose `code`
   is `"NumLock"` (W3C position semantics), and keypad 5 with NumLock off,
   whose `code` stays `"Numpad5"`. Treat it like Escape while composing
-  (match `event.key === "Clear"` alongside `"Escape"`); when idle with no
-  window up, let it pass through for the client to handle.
+  (match `event.key` against both `"Escape"` and `"Clear"`); when idle
+  with no window up, let it pass through for the client to handle.
 
 #### Host fallback
 
@@ -941,7 +941,7 @@ raises it, and let `event.message` tell whether it is still up.
 event.updateMessage("No match", { duration: 1500 });
 
 // A later key asks whether it is still up.
-if (event.code === "Escape" && event.message) {
+if (event.key === "Escape" && event.message) {
   event.updateMessage("");
   return true;
 }
@@ -1077,9 +1077,12 @@ being heard.
 - `key` — layout-aware key value: the character produced (`"a"` / `"A"` /
   `"!"`) for printable keys, or a named string (`"Enter"` / `"Tab"` /
   `"ArrowLeft"` / `" "` for Space) for non-printable ones. Use this for
-  "what character did the user type". Its case is the platform's own, and
-  platforms split on Caps Lock: with Caps Lock on, `Shift`+`a` reads `"A"`
-  on macOS and `"a"` on fcitx5 — the same split a browser reports on each.
+  "what character did the user type", and to recognize named keys
+  (`event.key === "Escape"`) so that remapped keys and the keypad's keys
+  with NumLock off count as the keys they name. Its case is the
+  platform's own, and platforms split on Caps Lock: with Caps Lock on,
+  `Shift`+`a` reads `"A"` on macOS and `"a"` on fcitx5 — the same split a
+  browser reports on each.
   Recommended convention for an engine that emits a letter directly: take the
   letter from `key`, then pick the case from `shiftKey` and
   `getModifierState("CapsLock")` under whatever rule the engine wants, rather

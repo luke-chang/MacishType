@@ -204,10 +204,10 @@ function isSelectionDigit(event) {
   return event.key.length === 1 && event.key >= "0" && event.key <= "9";
 }
 
-// Escape or keypad Clear, matched by key: Clear's code is that of the key it
-// sits on ("NumLock" or "Numpad5").
+// Escape or keypad Clear, matched by key so that remapped keys count as the
+// keys they name.
 function isEscapeKey(event) {
-  return event.code === "Escape" || event.key === "Clear";
+  return event.key === "Escape" || event.key === "Clear";
 }
 
 function shortCodeView(code) {
@@ -418,7 +418,7 @@ export default class ArrayEngine {
         event.resetContext();
         return true;
       }
-      switch (event.code) {
+      switch (event.key) {
         case "Backspace":
           this.code = this.code.slice(0, -1);
           if (this.code) {
@@ -428,13 +428,14 @@ export default class ArrayEngine {
             event.resetContext();
           }
           return true;
-        case "Space":
+        case " ":
           this.enterSelecting(event, mainCandidates(this.code));
           return true;
-        case "Quote":
-          // The "'" key resolves against the phrase table instead.
-          this.enterSelecting(event, phraseTable.get(this.code) ?? []);
-          return true;
+      }
+      if (event.code === "Quote") {
+        // The "'" key resolves against the phrase table instead.
+        this.enterSelecting(event, phraseTable.get(this.code) ?? []);
+        return true;
       }
     }
     // Wildcard key extends by symbol, composition key by position.
@@ -515,7 +516,7 @@ export default class ArrayEngine {
         event.resetContext();
         return true;
       }
-      switch (event.code) {
+      switch (event.key) {
         case "Backspace":
           this.code = this.code.slice(0, -1);
           if (!this.code) {
@@ -528,7 +529,7 @@ export default class ArrayEngine {
             this.render(event);
           }
           return true;
-        case "Space":
+        case " ":
           event.navigateCandidates("pageForward", { wrapping: true });
           return true;
       }
@@ -585,7 +586,7 @@ export default class ArrayEngine {
         event.resetContext();
         return true;
       }
-      switch (event.code) {
+      switch (event.key) {
         case "Backspace":
           // Step back one stage: a symbol group returns to its menu, a
           // candidate list returns to the composing preview.
@@ -599,7 +600,7 @@ export default class ArrayEngine {
             event.resetContext();
           }
           return true;
-        case "Space":
+        case " ":
           if (this.symbolGroup) {
             event.navigateCandidates("pageForward", { wrapping: true });
           } else {

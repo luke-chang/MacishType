@@ -123,7 +123,7 @@ async function settle() {
   for (let attempt = 0; attempt < 200; attempt++) {
     const engine = new ArrayEngine();
     compose(engine, ["t"]);
-    const space = makeEvent({ isComposing: true, code: "Space" });
+    const space = makeEvent({ isComposing: true, code: "Space", key: " " });
     engine.handleKey(space);
     if (space.last("commit")) return;
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -161,7 +161,7 @@ test("composition follows physical position, not the layout's character", () => 
 test("Space on a single-candidate code commits it", () => {
   const engine = freshEngine();
   compose(engine, ["t"]);
-  const space = makeEvent({ isComposing: true, code: "Space" });
+  const space = makeEvent({ isComposing: true, code: "Space", key: " " });
   engine.handleKey(space);
   assert.equal(space.last("commit").args[0], "的");
 });
@@ -171,20 +171,37 @@ test("Backspace removes one key, then clears the composition", () => {
   compose(engine, ["a", "b"]);
   assert.equal(engine.code, "ab");
 
-  const back1 = makeEvent({ isComposing: true, code: "Backspace" });
+  const back1 = makeEvent({ isComposing: true, code: "Backspace", key: "Backspace" });
   engine.handleKey(back1);
   assert.equal(engine.code, "a");
 
-  const back2 = makeEvent({ isComposing: true, code: "Backspace" });
+  const back2 = makeEvent({ isComposing: true, code: "Backspace", key: "Backspace" });
   engine.handleKey(back2);
   assert.equal(engine.code, "");
   assert.ok(back2.last("resetContext"));
 });
 
+test("a key remapped to Backspace removes a key like Backspace", () => {
+  const engine = freshEngine();
+  compose(engine, ["a", "b"]);
+  const back = makeEvent({ isComposing: true, code: "CapsLock", key: "Backspace" });
+  engine.handleKey(back);
+  assert.equal(engine.code, "a");
+});
+
 test("Escape clears the composition", () => {
   const engine = freshEngine();
   compose(engine, ["t"]);
-  const escape = makeEvent({ isComposing: true, code: "Escape" });
+  const escape = makeEvent({ isComposing: true, code: "Escape", key: "Escape" });
+  engine.handleKey(escape);
+  assert.equal(engine.code, "");
+  assert.ok(escape.last("resetContext"));
+});
+
+test("a key remapped to Escape clears the composition", () => {
+  const engine = freshEngine();
+  compose(engine, ["t"]);
+  const escape = makeEvent({ isComposing: true, code: "CapsLock", key: "Escape" });
   engine.handleKey(escape);
   assert.equal(engine.code, "");
   assert.ok(escape.last("resetContext"));
@@ -246,7 +263,7 @@ test("a modified control key is inert while composing (bare-key gate)", () => {
   const engine = freshEngine();
   compose(engine, ["t"]);
   const shiftBack = makeEvent({
-    isComposing: true, code: "Backspace", shiftKey: true,
+    isComposing: true, code: "Backspace", key: "Backspace", shiftKey: true,
   });
   const handled = engine.handleKey(shiftBack);
   assert.equal(handled, true); // eaten, not passed to the OS
@@ -299,7 +316,7 @@ test("Backspace in a symbol group steps back to the group menu", () => {
   compose(engine, ["w"]);
   engine.candidateConfirmed(makeEvent({ payload: "w0", candidate: "注音符號組" }));
 
-  const back = makeEvent({ isComposing: true, code: "Backspace" });
+  const back = makeEvent({ isComposing: true, code: "Backspace", key: "Backspace" });
   engine.handleKey(back);
   assert.equal(engine.code, "w");
   assert.equal(engine.selecting, false);
@@ -355,7 +372,7 @@ test("displayable scope drops candidates no installed font can render", () => {
   coverageOf = () => false; // nothing renderable
   try {
     compose(engine, ["t"]); // "t" → 的 in the main table
-    const space = makeEvent({ isComposing: true, code: "Space" });
+    const space = makeEvent({ isComposing: true, code: "Space", key: " " });
     engine.handleKey(space);
     // 的 filtered out → empty list → composition resets, nothing committed.
     assert.equal(space.last("commit"), undefined);
@@ -371,7 +388,7 @@ test("full scope keeps candidates even when no font renders them", () => {
   manifest.settings.characterSetScope = "full";
   try {
     compose(engine, ["t"]);
-    const space = makeEvent({ isComposing: true, code: "Space" });
+    const space = makeEvent({ isComposing: true, code: "Space", key: " " });
     engine.handleKey(space);
     assert.equal(space.last("commit").args[0], "的");
   } finally {
@@ -471,7 +488,7 @@ test("a digit while idle still reaches the client", () => {
 test("Space with nothing to select beeps and clears", () => {
   const engine = freshEngine();
   compose(engine, NO_CHARACTERS);
-  const space = makeEvent({ isComposing: true, code: "Space" });
+  const space = makeEvent({ isComposing: true, code: "Space", key: " " });
   engine.handleKey(space);
   assert.ok(space.last("beep"));
   assert.ok(space.last("resetContext"));

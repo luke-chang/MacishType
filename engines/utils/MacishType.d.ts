@@ -341,8 +341,10 @@ export interface KeyEvent extends EventContext, EventMutators {
    * `"ArrowLeft"` / `"Backspace"` / `" "` for Space, etc.). Falls back to
    * `"Unidentified"` for unknown keys with no character output.
    *
-   * Use `key` when you want the *character the user actually typed*. Use
-   * `code` when you want the *physical key position*.
+   * Use `key` when you want the *character the user actually typed*, and to
+   * recognize named keys, so that remapped keys and the keypad's keys with
+   * NumLock off count as the keys they name. Use `code` when you want the
+   * *physical key position*.
    *
    * The case is the platform's own, and platforms disagree on Caps Lock
    * combined with Shift. An engine that emits a letter directly takes the

@@ -7,9 +7,9 @@
 #include "MacishType/WebKeyEvent.h"
 
 using MacishType::isEscapeLikeKey;
+using MacishType::keyName;
 using MacishType::navigationDirection;
 using MacishType::navigationIntent;
-using MacishType::navigationKeyName;
 using MacishType::WebKeyEvent;
 
 namespace {
@@ -31,6 +31,10 @@ void testKeyEvents(Checks &checks) {
                   "keypad Clear is Escape-like wherever it sits");
     checks.expect(!isEscapeLikeKey(keyEvent("5", "Numpad5")),
                   "keypad 5 with NumLock on is no Clear");
+    checks.expect(isEscapeLikeKey(keyEvent("Escape", "CapsLock")),
+                  "a key remapped to Escape is Escape-like");
+    checks.expect(!isEscapeLikeKey(keyEvent("a", "Escape")),
+                  "the Escape key remapped away is not");
 
     auto expect = [&checks](const char *key, const char *code,
                             std::optional<std::string_view> expected,
@@ -54,9 +58,9 @@ void testKeyEvents(Checks &checks) {
     expect("", "ArrowDown", "down", "without a key, the code decides");
     expect("Unidentified", "ArrowDown", "down",
            "an unidentified key leaves it to the code");
-    checks.expect(navigationKeyName(keyEvent("Tab", "KeyT")) == "Tab" &&
-                      navigationKeyName(keyEvent("", "Tab")) == "Tab",
-                  "a key names a navigation key, or its code without one");
+    checks.expect(keyName(keyEvent("Tab", "KeyT")) == "Tab" &&
+                      keyName(keyEvent("", "Tab")) == "Tab",
+                  "a key names a named key, or its code without one");
 
     auto intent = [](WebKeyEvent event, bool shift, bool alt = false) {
         event.shiftKey = shift;
