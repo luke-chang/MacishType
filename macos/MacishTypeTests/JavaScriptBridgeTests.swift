@@ -111,6 +111,15 @@ struct JavaScriptBridgeTests {
         #expect(run("cw.navigationIntent({code: 'ArrowDown'}).direction")?.toString() == "down")
         #expect(run("cw.navigationIntent({code: 'Tab', shiftKey: true}).direction")?.toString()
             == "itemBackward")
+        // By key when there is one: the keypad with NumLock off, remapped keys.
+        #expect(run("cw.navigationIntent({code: 'Numpad3', key: 'PageDown'}).direction")?
+            .toString() == "pageDown")
+        #expect(run("cw.navigationIntent({code: 'KeyH', key: 'ArrowLeft'}).direction")?
+            .toString() == "left")
+        #expect(run("cw.navigationIntent({code: 'ArrowUp', key: 'a'})")?.isNull == true)
+        #expect(run("cw.navigationIntent({code: 'Numpad3', key: '3'})")?.isNull == true)
+        #expect(run("cw.navigationIntent({code: 'ArrowDown', key: 'Unidentified'}).direction")?
+            .toString() == "down")
         for field in ["ctrlKey", "altKey", "metaKey"] {
             #expect(run("cw.candidateIndex({code: 'Digit2', key: '2', \(field): true})")?.isNull
                 == true)

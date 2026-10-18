@@ -124,8 +124,13 @@ extension JavaScriptEngine {
         cw.setObject(candidateIndex, forKeyedSubscript: "candidateIndex" as NSString)
         let navigationIntent: @convention(block) (JSValue) -> Any = { jsEvent in
             guard jsEvent.isObject else { return NSNull() }
-            let code = Self.optString(jsEvent, "code") ?? ""
-            guard let keyCode = KeyboardEventMapping.keyCode(forWebCode: code),
+            // Named by key, or by code when key is empty or "Unidentified",
+            // as in the other hosts' keyName; each navigation key's
+            // name is also its code.
+            let key = Self.optString(jsEvent, "key") ?? ""
+            let name = key.isEmpty || key == "Unidentified"
+                ? (Self.optString(jsEvent, "code") ?? "") : key
+            guard let keyCode = KeyboardEventMapping.keyCode(forWebCode: name),
                   let intent = candidateWindow.configuration.navigationIntent(
                     keyCode: keyCode, modifiers: Self.modifierFlags(of: jsEvent)
                   ) else {

@@ -48,8 +48,9 @@ enum KeyboardEventMapping {
 
     /// Character-producing keys in the physical keypad cluster, derived from
     /// the web-code map: every "Numpad*" code except NumpadEnter (a named
-    /// key; Clear is excluded by the data — its code is "NumLock"). The
-    /// same rule JS engines apply as `code.startsWith("Numpad")`.
+    /// key; Clear is excluded by the data — its code is "NumLock"). A Mac
+    /// keypad has no NumLock-off state, so these are exactly the keys JS
+    /// engines tell by a "Numpad*" code with a one-character key.
     static let numericPadCharacterKeys: Set<UInt16> = Set(
         macKeyCodeToWebCode
             .filter { $0.value.hasPrefix("Numpad") && $0.value != "NumpadEnter" }
