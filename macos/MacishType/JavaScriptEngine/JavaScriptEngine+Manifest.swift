@@ -865,6 +865,22 @@ extension JavaScriptEngine.Manifest.PickerField {
     var defaultValue: JavaScriptEngine.JSONValue {
         self.default?.resolve(against: options) ?? options.first?.value ?? .null
     }
+
+    /// A stored value one of the options holds; nil for anything else.
+    func sanitized(_ v: JavaScriptEngine.JSONValue) -> JavaScriptEngine.JSONValue? {
+        options.contains { $0.value == v } ? v : nil
+    }
+}
+
+extension JavaScriptEngine.Manifest.NumberField {
+    /// A stored number within `min` / `max` (inclusive); nil for anything
+    /// else.
+    func sanitized(_ v: JavaScriptEngine.JSONValue) -> Double? {
+        guard case .number(let n) = v, n >= (min ?? -.infinity), n <= (max ?? .infinity) else {
+            return nil
+        }
+        return n
+    }
 }
 
 extension JavaScriptEngine.Manifest.MultiSelectField {
@@ -872,35 +888,37 @@ extension JavaScriptEngine.Manifest.MultiSelectField {
     var defaultValues: [JavaScriptEngine.JSONValue] {
         (self.default ?? []).compactMap { $0.resolve(against: options) }
     }
+
+    /// The elements of a stored array that an option holds; nil when the
+    /// value is no array, or has elements but none of those.
+    func sanitized(_ v: JavaScriptEngine.JSONValue) -> [JavaScriptEngine.JSONValue]? {
+        guard case .array(let arr) = v else { return nil }
+        let kept = arr.filter { stored in options.contains { $0.value == stored } }
+        return arr.isEmpty || !kept.isEmpty ? kept : nil
+    }
 }
 
 // MARK: - SettingsField schema introspection
 
 extension JavaScriptEngine.Manifest.SettingsField {
-    /// Whether a stored `JSONValue` matches the schema this field declares.
-    /// Picker / multiSelect require the value (or each array element) to
-    /// match an option's declared value — out-of-set values are rejected.
-    func accepts(_ v: JavaScriptEngine.JSONValue) -> Bool {
+    /// What a stored `JSONValue` becomes under the schema this field
+    /// declares, or nil when it does not fit.
+    func sanitized(_ v: JavaScriptEngine.JSONValue) -> JavaScriptEngine.JSONValue? {
         switch self {
         case .toggle:
-            if case .bool = v { return true }
+            if case .bool = v { return v }
         case .textField:
-            if case .string = v { return true }
-        case .number:
-            if case .number = v { return true }
+            if case .string = v { return v }
+        case .number(let f):
+            if let n = f.sanitized(v) { return .number(n) }
         case .picker(let f):
-            return f.options.contains { $0.value == v }
+            return f.sanitized(v)
         case .multiSelect(let f):
-            if case .array(let arr) = v {
-                return arr.allSatisfy { stored in f.options.contains { $0.value == stored } }
-            }
+            if let kept = f.sanitized(v) { return .array(kept) }
         case .system:
-            // System fields are intercepted in sanitizedSettings; returning
-            // false here means any stale blob entry falls through to the
-            // default path (also intercepted) and gets discarded.
-            return false
+            break  // intercepted in sanitizedSettings
         }
-        return false
+        return nil
     }
 
     /// Field-declared default expressed as `JSONValue`. For picker / multiSelect

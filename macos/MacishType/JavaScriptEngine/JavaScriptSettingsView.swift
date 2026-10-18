@@ -231,11 +231,7 @@ extension JavaScriptEngine {
             private var binding: Binding<JSONValue> {
                 Binding(
                     get: {
-                        if let stored = store.values[field.key],
-                           field.options.contains(where: { $0.value == stored }) {
-                            return stored
-                        }
-                        return field.defaultValue
+                        store.values[field.key].flatMap(field.sanitized) ?? field.defaultValue
                     },
                     set: { store.write($0, for: field.key) }
                 )
@@ -363,9 +359,9 @@ extension JavaScriptEngine {
             @ObservedObject var store: ManifestSettingsStore
             let field: Manifest.NumberField
 
+            /// What the engine gets.
             private var current: Double {
-                if case .number(let v) = store.values[field.key] { return v }
-                return field.default
+                store.values[field.key].flatMap(field.sanitized) ?? field.default
             }
             private var binding: Binding<Double> {
                 Binding(
@@ -405,20 +401,11 @@ extension JavaScriptEngine {
             @ObservedObject var store: ManifestSettingsStore
             let field: Manifest.MultiSelectField
 
-            /// Stale entries (values not in current options) are silently
-            /// dropped — a checkbox the user can't uncheck would be worse
-            /// than ignoring it. All-invalid stays empty so an intentional
-            /// clear isn't overridden; missing key falls back to defaults.
+            /// What the engine gets. Stale entries (values not in current
+            /// options) are dropped rather than shown: a checkbox the user
+            /// can't uncheck would be worse than ignoring it.
             private var current: [JSONValue] {
-                guard let stored = store.values[field.key] else {
-                    return field.defaultValues
-                }
-                guard case .array(let arr) = stored else {
-                    return field.defaultValues
-                }
-                return arr.filter { stored in
-                    field.options.contains { $0.value == stored }
-                }
+                store.values[field.key].flatMap(field.sanitized) ?? field.defaultValues
             }
 
             private func isSelected(_ value: JSONValue) -> Bool {

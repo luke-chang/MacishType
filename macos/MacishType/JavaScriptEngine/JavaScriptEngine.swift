@@ -370,8 +370,9 @@ class JavaScriptEngine: InputEngine {
     }
 
     /// Reshape the raw blob to match the current manifest schema: drop
-    /// keys not declared by any field, replace type-mismatched values with
-    /// field default, fill declared-but-missing keys with field default.
+    /// keys not declared by any field, replace values that do not fit the
+    /// field (`SettingsField.sanitized`) with its default, fill
+    /// declared-but-missing keys with field default.
     /// Each drop / replace is logged.
     private func sanitizedSettings(
         from raw: [String: JSONValue],
@@ -398,12 +399,17 @@ class JavaScriptEngine: InputEngine {
                 if let current = systemValues[key] { result[key] = .bool(current) }
                 continue
             }
-            if let stored = raw[key], field.accepts(stored) {
-                result[key] = stored
+            if let stored = raw[key], let kept = field.sanitized(stored) {
+                if kept != stored {
+                    Logger.javaScriptEngine.notice(
+                        "settings: dropped values no option holds from '\(key, privacy: .public)'"
+                    )
+                }
+                result[key] = kept
             } else {
                 if raw[key] != nil {
                     Logger.javaScriptEngine.notice(
-                        "settings: type mismatch for '\(key, privacy: .public)' — using default"
+                        "settings: '\(key, privacy: .public)' does not fit its field — using default"
                     )
                 }
                 result[key] = field.defaultJSONValue

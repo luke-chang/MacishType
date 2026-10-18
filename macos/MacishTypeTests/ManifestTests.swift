@@ -275,14 +275,14 @@ struct ManifestTests {
         #expect(values[3] == .string("x"))   // unknown tag → first option
     }
 
-    // MARK: Schema acceptance
+    // MARK: Sanitizing
 
-    @Test func acceptsMatchesValuesAgainstTheDeclaredSchema() throws {
+    @Test func sanitizedKeepsWhatFitsTheDeclaredSchema() throws {
         let manifest = try decode("""
             {"entry": "e", "settings": [{"title": "S", "fields": [
                 {"type": "toggle", "key": "t", "label": "T", "default": false},
                 {"type": "textField", "key": "s", "label": "S"},
-                {"type": "number", "key": "n", "label": "N", "default": 1},
+                {"type": "number", "key": "n", "label": "N", "default": 1, "min": 0, "max": 10},
                 {"type": "picker", "key": "p", "label": "P", "options": ["x", "y"]},
                 {"type": "multiSelect", "key": "m", "label": "M", "options": ["x", "y"]},
                 {"type": "system", "key": "enableAssociatedMode"}]}]}
@@ -291,19 +291,26 @@ struct ManifestTests {
         let toggle = all[0], text = all[1], number = all[2]
         let picker = all[3], multi = all[4], system = all[5]
 
-        #expect(toggle.accepts(.bool(true)) && !toggle.accepts(.number(1)))
-        #expect(text.accepts(.string("v")) && !text.accepts(.bool(true)))
-        #expect(number.accepts(.number(0)) && !number.accepts(.string("0")))
+        #expect(toggle.sanitized(.bool(true)) == .bool(true))
+        #expect(toggle.sanitized(.number(1)) == nil)
+        #expect(text.sanitized(.string("v")) == .string("v"))
+        #expect(text.sanitized(.bool(true)) == nil)
+        #expect(number.sanitized(.number(0)) == .number(0))
+        #expect(number.sanitized(.number(10)) == .number(10))  // bounds are inclusive
+        #expect(number.sanitized(.number(10.5)) == nil)  // past max
+        #expect(number.sanitized(.string("0")) == nil)
 
-        #expect(picker.accepts(.string("x")))
-        #expect(!picker.accepts(.string("zz")))  // out-of-set value rejected
+        #expect(picker.sanitized(.string("x")) == .string("x"))
+        #expect(picker.sanitized(.string("zz")) == nil)  // out-of-set value rejected
 
-        #expect(multi.accepts(.array([.string("x"), .string("y")])))
-        #expect(multi.accepts(.array([])))
-        #expect(!multi.accepts(.array([.string("zz")])))
-        #expect(!multi.accepts(.string("x")))  // non-array rejected
+        let both: JSONValue = .array([.string("x"), .string("y")])
+        #expect(multi.sanitized(both) == both)
+        #expect(multi.sanitized(.array([])) == .array([]))
+        #expect(multi.sanitized(.array([.string("x"), .string("zz")])) == .array([.string("x")]))
+        #expect(multi.sanitized(.array([.string("zz")])) == nil)  // nothing an option holds
+        #expect(multi.sanitized(.string("x")) == nil)  // non-array rejected
 
-        #expect(!system.accepts(.bool(true)))  // always intercepted upstream
+        #expect(system.sanitized(.bool(true)) == nil)  // always intercepted upstream
     }
 
     // MARK: Conditions
