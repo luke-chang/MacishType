@@ -440,12 +440,12 @@ private:
                                                         JSValueConst thisVal,
                                                         int argc,
                                                         JSValueConst *argv);
-    // The navigation key table behind hostglue's navigationIntent
-    // (navigationDirection in WebKeyEvent.h): the key event, as the lookups
-    // above take it, to its direction, or null.
-    static JSValue nativeNavigationDirection(JSContext *ctx,
-                                             JSValueConst thisVal, int argc,
-                                             JSValueConst *argv);
+    // hostglue's navigationIntent, by the rule the hosts dispatch with
+    // (navigationIntent in WebKeyEvent.h): the key event, as the lookups
+    // above take it, to { direction, options } or null.
+    static JSValue nativeNavigationIntent(JSContext *ctx,
+                                          JSValueConst thisVal, int argc,
+                                          JSValueConst *argv);
     // Segments a string via ICU (UAX #29) at grapheme/word/sentence
     // granularity, returning boundary offsets in UTF-16 code units (the
     // ECMA-402 index unit). Backs the hostglue Intl.Segmenter, which

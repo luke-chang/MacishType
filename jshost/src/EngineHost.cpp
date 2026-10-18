@@ -2237,16 +2237,26 @@ JSValue JsEngineHost::nativeIndexLabelPositionForCharacter(
     return position ? JS_NewInt32(ctx, *position) : JS_NULL;
 }
 
-JSValue JsEngineHost::nativeNavigationDirection(JSContext *ctx,
-                                                JSValueConst thisVal,
-                                                int argc, JSValueConst *argv) {
+JSValue JsEngineHost::nativeNavigationIntent(JSContext *ctx,
+                                             JSValueConst thisVal, int argc,
+                                             JSValueConst *argv) {
     (void)thisVal;
     (void)argc;
-    std::optional<std::string_view> direction =
-        navigationDirection(webKeyEventFrom(ctx, argv[0]));
-    return direction ? JS_NewStringLen(ctx, direction->data(),
-                                       direction->size())
-                     : JS_NULL;
+    std::optional<NavigationIntent> intent =
+        navigationIntent(webKeyEventFrom(ctx, argv[0]));
+    if (!intent) {
+        return JS_NULL;
+    }
+    JSValue result = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, result, "direction",
+                      JS_NewStringLen(ctx, intent->direction.data(),
+                                      intent->direction.size()));
+    if (intent->wrapping) {
+        JSValue options = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx, options, "wrapping", JS_TRUE);
+        JS_SetPropertyStr(ctx, result, "options", options);
+    }
+    return result;
 }
 
 void JsEngineHost::registerBridgeGlobals() {
@@ -2292,8 +2302,8 @@ void JsEngineHost::registerBridgeGlobals() {
            &JsEngineHost::nativeIndexLabelPositionForKey, 4);
     define("__MacishTypeHost_indexLabelPositionForCharacter",
            &JsEngineHost::nativeIndexLabelPositionForCharacter, 4);
-    define("__MacishTypeHost_navigationDirection",
-           &JsEngineHost::nativeNavigationDirection, 1);
+    define("__MacishTypeHost_navigationIntent",
+           &JsEngineHost::nativeNavigationIntent, 1);
     define("__MacishTypeHost_intlSegment",
            &JsEngineHost::nativeIntlSegment, 3);
     define("__MacishTypeHost_intlDateTimeResolve",

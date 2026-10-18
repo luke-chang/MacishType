@@ -84,6 +84,21 @@ check "Home selects the first candidate of the page (cursor 0)" \
 check "an index label on page 2 commits the absolute candidate c4" \
     "$committed" '{"event": "commit", "text": "c4"}'
 
+# --- The host's own navigation follows navigationIntent's rule ---
+# Shift or Alt leaves a navigation key to the engine, and Tab wraps.
+# Shift+Down=65364:116:1, Alt+Down=65364:116:8, Tab=65289:23; two page keys
+# and End reach c8, the last candidate.
+hostshift="$("$root/test/Isolated.sh" navfixture 97:38 65364:116:1)"
+hostalt="$("$root/test/Isolated.sh" navfixture 97:38 65364:116:8)"
+hostwrap="$("$root/test/Isolated.sh" navfixture 97:38 65366:117 65366:117 65367:115 65289:23)"
+
+check "Shift leaves a navigation key to the engine" \
+    "$hostshift" '"keyval": 65364, "handled": false'
+check "Alt leaves a navigation key to the engine" \
+    "$hostalt" '"keyval": 65364, "handled": false'
+check "Tab wraps from the last candidate to the first" \
+    "$(last_cand "$hostwrap")" '"text": "c2"}], "cursor": 0'
+
 # --- commitSelectedCandidate without a highlight / without a window ---
 # Enter on a suspended highlight is an empty commit: the host never picks a
 # candidate; with no engine candidateConfirmed the fallback just ends the

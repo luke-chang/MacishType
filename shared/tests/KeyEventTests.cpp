@@ -8,6 +8,7 @@
 
 using MacishType::isEscapeLikeKey;
 using MacishType::navigationDirection;
+using MacishType::navigationIntent;
 using MacishType::navigationKeyName;
 using MacishType::WebKeyEvent;
 
@@ -56,4 +57,30 @@ void testKeyEvents(Checks &checks) {
     checks.expect(navigationKeyName(keyEvent("Tab", "KeyT")) == "Tab" &&
                       navigationKeyName(keyEvent("", "Tab")) == "Tab",
                   "a key names a navigation key, or its code without one");
+
+    auto intent = [](WebKeyEvent event, bool shift, bool alt = false) {
+        event.shiftKey = shift;
+        event.altKey = alt;
+        return navigationIntent(event);
+    };
+    auto tab = intent(keyEvent("Tab", "Tab"), false);
+    checks.expect(tab && tab->direction == "itemForward" && tab->wrapping,
+                  "Tab moves to the next item and wraps");
+    auto shiftTab = intent(keyEvent("Tab", "Tab"), true);
+    checks.expect(shiftTab && shiftTab->direction == "itemBackward" &&
+                      shiftTab->wrapping,
+                  "Shift reverses Tab");
+    auto down = intent(keyEvent("ArrowDown", "ArrowDown"), false);
+    checks.expect(down && down->direction == "down" && !down->wrapping,
+                  "an arrow navigates without wrapping");
+    checks.expect(!intent(keyEvent("ArrowDown", "ArrowDown"), true),
+                  "Shift disqualifies an arrow");
+    checks.expect(!intent(keyEvent("End", "Numpad1"), true),
+                  "Shift disqualifies a keypad key with NumLock off");
+    checks.expect(!intent(keyEvent("ArrowDown", "ArrowDown"), false, true),
+                  "Alt disqualifies an arrow");
+    checks.expect(!intent(keyEvent("Tab", "Tab"), false, true),
+                  "Alt disqualifies Tab");
+    checks.expect(!intent(keyEvent("a", "KeyA"), false),
+                  "a character key does not navigate");
 }

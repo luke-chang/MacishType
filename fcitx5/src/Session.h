@@ -140,8 +140,6 @@ private:
 
     // Tier 1a: policy-gated candidate window keys.
     bool dispatchCandidateWindowKey(const WebKeyEvent &web);
-    static std::optional<std::string>
-    navigationDirectionFor(const WebKeyEvent &web);
 
     void applyUpdateMarkedText(UpdateMarkedTextAction action);
     void publishPreedit(const fcitx::Text &preedit);

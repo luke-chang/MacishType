@@ -105,25 +105,11 @@
           keyEventFields(value), cw.indexLabels, cw.pageSize,
           digitsRequireShift);
       },
-      // The host's nav-key table (navigationDirection) for engines that opt
-      // out of handleNavigationKeys. Tab is the only nav key that reads a
-      // modifier (Shift, to reverse) and the only one that wraps; Ctrl, Alt,
-      // or Meta — or Shift on any other key — disqualifies the key, leaving
-      // it to the engine.
+      // Answered by the rule the host dispatches with, for engines that opt
+      // out of handleNavigationKeys.
       navigationIntent(keyEvent) {
         if (!keyEvent || typeof keyEvent !== "object") return null;
-        const key = keyEventFields(keyEvent);
-        if (key.ctrlKey || key.altKey || key.metaKey) return null;
-        // Named as navigationKeyName names it: key, or code without one.
-        if ((key.key || key.code) === "Tab") {
-          return {
-            direction: key.shiftKey ? "itemBackward" : "itemForward",
-            options: { wrapping: true },
-          };
-        }
-        if (key.shiftKey) return null;
-        const direction = __MacishTypeHost_navigationDirection(key);
-        return direction === null ? null : { direction };
+        return __MacishTypeHost_navigationIntent(keyEventFields(keyEvent));
       },
     };
 

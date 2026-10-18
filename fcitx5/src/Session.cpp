@@ -130,7 +130,7 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent) {
             keyEvent.filterAndAccept();
             return;
         }
-        if (auto direction = navigationDirectionFor(web)) {
+        if (auto direction = navigationDirection(web)) {
             bool forward = *direction == "pageDown" || *direction == "down" ||
                            *direction == "right";
             bool backward = *direction == "pageUp" || *direction == "up" ||
@@ -197,8 +197,8 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
         }
     }
     if (windowConfig_.handleNavigationKeys) {
-        if (auto direction = navigationDirectionFor(web)) {
-            navigate(*direction, false);
+        if (std::optional<NavigationIntent> intent = navigationIntent(web)) {
+            navigate(std::string(intent->direction), intent->wrapping);
             return true;
         }
         if (web.key == "Enter" && !web.shiftKey && !web.altKey) {
@@ -212,17 +212,6 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
         }
     }
     return false;
-}
-
-std::optional<std::string>
-EngineSession::navigationDirectionFor(const WebKeyEvent &web) {
-    if (std::optional<std::string_view> direction = navigationDirection(web)) {
-        return std::string(*direction);
-    }
-    if (navigationKeyName(web) == "Tab") {
-        return web.shiftKey ? "itemBackward" : "itemForward";
-    }
-    return std::nullopt;
 }
 
 // Session lifecycle ---------------------------------------------------------
