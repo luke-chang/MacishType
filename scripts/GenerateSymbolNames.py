@@ -37,7 +37,9 @@ def main():
     with open(override_path, encoding="utf-8") as override:
         for line in override:
             line = line.rstrip("\n")
-            if not line or line.startswith("#") or "\t" not in line:
+            # A "#<TAB>" line is the row naming the "#" symbol itself.
+            if "\t" not in line or (
+                    line.startswith("#") and not line.startswith("#\t")):
                 continue
             symbol, name = line.split("\t", 1)
             names[symbol] = name
