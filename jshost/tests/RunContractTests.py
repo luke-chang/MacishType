@@ -243,6 +243,11 @@ def main():
                    any(reason.startswith("Entry module rejected: Error: boom")
                        for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
+    failures.check("LoadFailure",
+                   "the reason's stack ends without a blank line",
+                   any("at inner (engine:///index.js" in reason and
+                       not reason.endswith("\n") for reason in reasons),
+                   json.dumps(events, ensure_ascii=False))
 
     # menu: the CLI half of the manifest-menu contract, hand-written because
     # its assertions need stdin verbs, counting, and a second run (the

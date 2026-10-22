@@ -261,12 +261,12 @@ inline JsonValue toJsonValue(JSContext *ctx, JSValueConst value) {
 inline std::string errorText(JSContext *ctx, JSValueConst value) {
     std::string text = toString(ctx, value);
     if (JS_IsObject(value)) {
-        Value stack(ctx, JS_GetPropertyStr(ctx, value, "stack"));
-        if (!stack.isUndefined() && !stack.isException()) {
-            std::string stackText = toString(ctx, stack.get());
-            if (!stackText.empty()) {
-                text += "\n" + stackText;
-            }
+        std::string stackText = textProperty(ctx, value, "stack");
+        // QuickJS ends every frame line with a newline, the last one
+        // included.
+        stackText.erase(stackText.find_last_not_of('\n') + 1);
+        if (!stackText.empty()) {
+            text += "\n" + stackText;
         }
     }
     return text;
