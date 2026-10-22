@@ -13,8 +13,10 @@
 namespace MacishType::Windows {
 
 EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
-                             MacishType::IntlCache *intl)
+                             MacishType::IntlCache *intl,
+                             std::function<void()> statusChanged)
     : _jsHostLoop(jsHostLoop), _intl(intl),
+      _statusChanged(std::move(statusChanged)),
       _languages(PreferredLanguages()) {}
 
 EngineCatalog::~EngineCatalog() = default;
@@ -30,7 +32,7 @@ void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
             continue;
         }
         auto engine = std::make_unique<JavaScriptEngine>(
-            std::move(info), _jsHostLoop, _intl, _languages);
+            std::move(info), _jsHostLoop, _intl, _languages, _statusChanged);
         std::wstring id = Widen(engine->Id());
         if (id.size() > RegistryKey::c_MaxKeyNameLength) {
             MACISHTYPE_NOTICE() << "engine " << engine->Id()
@@ -43,6 +45,7 @@ void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
         _jsEngines.push_back(std::move(engine));
     }
     RebuildRotation(settings);
+    _statusChanged();
 }
 
 bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {

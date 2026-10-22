@@ -186,6 +186,21 @@ public:
     virtual void Reset() {}
 };
 
+// Whether an engine can type, for the status the settings app shows.
+struct EngineLoadStatus {
+    enum class State {
+        NotTried,
+        Loaded,
+        Failed,
+    };
+    State state = State::NotTried;
+    // Why it failed (loading it, or constructing an instance); empty
+    // otherwise.
+    std::string error;
+
+    bool operator==(const EngineLoadStatus &) const = default;
+};
+
 enum class NavigationDirection {
     Up,
     Down,
@@ -263,6 +278,12 @@ public:
     // name), resolved against the host's preferred languages -- which an
     // engine that has any receives when it is constructed.
     virtual std::string Name() const { return Label(); }
+
+    // An engine that loads lazily reports how loading and its last
+    // instance went; one built into the host is loaded from the start.
+    virtual EngineLoadStatus LoadStatus() const {
+        return {EngineLoadStatus::State::Loaded};
+    }
 
     // The window configuration the engine declares (the contract's manifest
     // candidateWindow block), engine writes included. A session reads it

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,12 +19,14 @@ namespace MacishType::Windows {
 class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
-// wait for the runtime; that loads on the engine's first session.
+// wait for the runtime; that loads on the engine's first session, and
+// `loadStatusChanged` hears whenever LoadStatus changes.
 class JavaScriptEngine : public InputEngine {
 public:
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
                      MacishType::IntlCache *intl,
-                     std::vector<std::string> languages);
+                     std::vector<std::string> languages,
+                     std::function<void()> loadStatusChanged);
     ~JavaScriptEngine() override;
     JavaScriptEngine(const JavaScriptEngine &) = delete;
     JavaScriptEngine &operator=(const JavaScriptEngine &) = delete;
@@ -31,6 +34,7 @@ public:
     std::string Id() const override;
     std::string Label() const override;
     std::string Name() const override;
+    EngineLoadStatus LoadStatus() const override { return _loadStatus; }
     std::string IntendedLanguage() const override;
     bool AssociatedModeEnabled() const override;
     void ApplyUserSettings(const EngineUserSettings &settings) override;
@@ -64,6 +68,9 @@ private:
     // Derives what the engine runs with from the user's settings.
     void ResolveSettings();
     bool EnsureLoaded();
+    // Records how the last load or instance went, telling the catalog when
+    // that changed.
+    void SetLoadStatus(EngineLoadStatus status);
     JsEngineState *Instance(EngineState &state) const;
     void ReportUnavailable();
     // `argument` is consumed.
@@ -89,7 +96,8 @@ private:
     // Sessions between their Activate and Deactivate.
     int _activeSessions = 0;
     std::unique_ptr<MacishType::JsEngineHost> _host;
-    bool _loadFailed = false;
+    EngineLoadStatus _loadStatus;
+    std::function<void()> _loadStatusChanged;
     bool _reportedUnavailable = false;
 };
 

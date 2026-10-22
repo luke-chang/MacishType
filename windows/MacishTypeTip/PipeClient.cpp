@@ -233,9 +233,8 @@ bool PipeClient::EnsureConnected() {
         return false;
     }
     std::string hello = R"({"method":"hello","protocol":)" +
-                        std::to_string(c_ProtocolVersion) + R"(,"pid":)" +
-                        std::to_string(GetCurrentProcessId()) +
-                        R"(,"exe":")" + ProcessFileName() + R"("})";
+                        std::to_string(c_ProtocolVersion) + R"(,"exe":")" +
+                        ProcessFileName() + R"("})";
     auto reply = Transact(hello, c_HandshakeTimeoutMs);
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {

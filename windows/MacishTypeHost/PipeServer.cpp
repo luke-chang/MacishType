@@ -4,8 +4,10 @@
 #include <sddl.h>
 
 #include <condition_variable>
+#include <cstdlib>
 #include <limits>
 #include <mutex>
+#include <optional>
 
 #include "../Common/Log.h"
 #include "../Common/PipePeer.h"
@@ -46,6 +48,52 @@ struct PendingReply {
     std::string reply;
     bool ready = false;
 };
+
+// Whether the token is an AppContainer's, a restricted one, or below medium
+// integrity: any of the sandboxes a TIP may be typing in.
+bool IsSandboxedToken(HANDLE token) {
+    DWORD appContainer = 1;
+    DWORD size = 0;
+    if (!GetTokenInformation(token, TokenIsAppContainer, &appContainer,
+                             sizeof(appContainer), &size) ||
+        appContainer != 0 || IsTokenRestricted(token)) {
+        return true;
+    }
+    alignas(TOKEN_MANDATORY_LABEL)
+        BYTE buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    if (!GetTokenInformation(token, TokenIntegrityLevel, buffer,
+                             sizeof(buffer), &size)) {
+        return true;
+    }
+    PSID label = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(buffer)->Label.Sid;
+    DWORD integrity =
+        *GetSidSubAuthority(label, *GetSidSubAuthorityCount(label) - 1);
+    return integrity < SECURITY_MANDATORY_MEDIUM_RID;
+}
+
+// Judges the identity that wrote the message last read from `pipe`. A
+// client that withholds its token (an anonymous connection) counts as
+// sandboxed.
+bool IsSandboxedClient(HANDLE pipe) {
+    if (!ImpersonateNamedPipeClient(pipe)) {
+        return true;
+    }
+    HANDLE token = nullptr;
+    BOOL opened =
+        OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token);
+    if (!RevertToSelf()) {
+        // The thread would go on serving as the client.
+        MACISHTYPE_FAULT() << "pipe server: cannot stop impersonating, error "
+                           << GetLastError();
+        std::abort();
+    }
+    if (!opened) {
+        return true;
+    }
+    bool sandboxed = IsSandboxedToken(token);
+    CloseHandle(token);
+    return sandboxed;
+}
 
 // Sandboxed TIPs (AppContainer, restricted tokens) verify this server by
 // its image path, which takes PROCESS_QUERY_LIMITED_INFORMATION on the
@@ -312,8 +360,15 @@ void PipeServer::InstanceLoop(PipeInstance *inst) {
             continue;
         }
 
-        ULONG clientPid = 0;
-        GetNamedPipeClientProcessId(inst->pipe, &clientPid);
+        // Requests are judged by the process behind them, so a client the
+        // kernel cannot name is not served.
+        DWORD clientPid = 0;
+        if (!GetNamedPipeClientProcessId(inst->pipe, &clientPid)) {
+            MACISHTYPE_ERROR() << "pipe server: client pid unknown, error "
+                               << GetLastError();
+            DisconnectNamedPipe(inst->pipe);
+            continue;
+        }
         inst->connection = _nextConnection.fetch_add(1);
         inst->evictedByHost.store(false);
         inst->lastActivity.store(GetTickCount64());
@@ -322,7 +377,7 @@ void PipeServer::InstanceLoop(PipeInstance *inst) {
         MACISHTYPE_INFO() << "pipe server: client connected, pid " << clientPid;
         MaybeEvict(inst);
 
-        ServeConnection(inst, ioEvent);
+        ServeConnection(inst, ioEvent, clientPid);
 
         inst->inRequest.store(false);
         inst->serving.store(false);
@@ -342,10 +397,14 @@ void PipeServer::InstanceLoop(PipeInstance *inst) {
     CloseHandle(ioEvent);
 }
 
-void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent) {
+void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent,
+                                 DWORD clientPid) {
     // Held only while a client is connected, so the idle instances waiting
     // for one do not each pin a message-sized buffer.
     std::vector<char> buffer(c_MaxMessageBytes);
+    // Judged at the first request, the earliest a client's token can be
+    // read: impersonation takes the identity of a message read.
+    std::optional<bool> sandboxed;
     for (;;) {
         if (_stopping.load()) {
             break;
@@ -368,11 +427,20 @@ void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent) {
 
         inst->lastActivity.store(GetTickCount64());
         inst->inRequest.store(true);
+        if (!sandboxed) {
+            sandboxed = IsSandboxedClient(inst->pipe);
+            if (*sandboxed) {
+                MACISHTYPE_INFO() << "pipe server: pid " << clientPid
+                                  << " is sandboxed";
+            }
+        }
         auto pending = std::make_shared<PendingReply>();
         std::string request(buffer.data(), bytes);
         _loop->Post([pending, request = std::move(request),
-                     handler = _handler, connection = inst->connection]() {
-            std::string result = handler(request, connection);
+                     handler = _handler, connection = inst->connection,
+                     clientPid, sandboxed = *sandboxed]() {
+            std::string result =
+                handler(request, connection, clientPid, sandboxed);
             {
                 std::lock_guard<std::mutex> lock(pending->mutex);
                 pending->reply = std::move(result);

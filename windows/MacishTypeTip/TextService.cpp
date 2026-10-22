@@ -151,8 +151,6 @@ std::string ActivateRequest(uint32_t context, HWND callback,
                             const std::string &engineId) {
     std::string json = R"({"method":"activate","context":)";
     json += std::to_string(context);
-    json += R"(,"pid":)";
-    json += std::to_string(GetCurrentProcessId());
     json += R"(,"callback":)";
     json += std::to_string(HwndToWire(callback));
     json += R"(,"engine":")";

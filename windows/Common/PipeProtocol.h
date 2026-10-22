@@ -10,13 +10,17 @@
 // able to add server instances.
 //
 // Requests. The host keeps one session per context; only the context
-// that activated last drives the engine and the candidate window.
-//   {"method":"hello","protocol":1,"pid":123,"exe":"chrome.exe"}
+// that activated last drives the engine and the candidate window. The
+// client's process is the one the kernel reports for the pipe: a context
+// answers only to the process it was issued to (another one naming it is
+// treated as naming none), and a request naming a callback window that is
+// not the caller's own (another process's, or one gone) gets
+// {"ok":false,"error":"denied"}.
+//   {"method":"hello","protocol":1,"exe":"chrome.exe"}
 //     -> {"ok":true,"version":"0.4.0+20260911.302eff0","instance":987654}
 //     instance names the host process; a TIP that sees it change drops
 //     the context ids it holds (they belonged to the previous host).
-//   {"method":"activate","context":0,"pid":123,"callback":123456,
-//    "engine":"..."}
+//   {"method":"activate","context":0,"callback":123456,"engine":"..."}
 //     -> {"ok":true,"context":7,"engine":"...","label":"...","name":"...",
 //         "render":[...]}
 //     Sent only in chinese mode: alphanumeric is the TIP's own per-thread
@@ -128,7 +132,8 @@
 //    "anchor":{"left":..,"top":..,"right":..,"bottom":..},
 //    "composition":{"left":..,"right":..}} -> {"ok":true}
 //     The TIP forwards a candidates op back after measuring the anchor
-//     (required only when visible; physical screen pixels). composition
+//     (required only when visible; physical screen pixels); the host takes
+//     it only from the process of the active context. composition
 //     spans the composing text, for placements that sit beside it; the
 //     TIP omits it when the host answered for it unreliably.
 //   {"method":"pullRender","context":7}
@@ -139,6 +144,24 @@
 //     the TIP activate again at once.
 //   {"method":"focusOut","context":7} -> {"ok":true,"staged":"ab"}
 //   {"method":"reload"}      -> {"ok":true}
+//     Rediscovers the engines, ending every context's session.
+//   {"method":"engineStates","callback":123456}
+//     -> {"ok":true,"engines":[{"id":"example","state":"loaded"},
+//         {"id":"js:broken","state":"failed","error":"..."}]}
+//     For the settings app: whether each engine can type, in discovery
+//     order, the engines turned off included; one the host has not tried
+//     to load is left out. error, failed only, is why (loading it, or
+//     constructing an instance), cut short when long and left out once
+//     the reply grows large (the log has it whole). callback, optional,
+//     is a window the host posts EngineStatesMessage() to whenever the
+//     answer may have changed, until the window goes; one per process, a
+//     later one replacing it. The host's process, to tell when it exits,
+//     is the pipe's server process.
+//   These two, like any method the TIP does not send, are refused to a
+//   sandboxed client, one whose token is an AppContainer's, a restricted
+//   one, or below medium integrity, or that connected without allowing
+//   identification (SECURITY_IDENTIFICATION, as the TIP passes, is
+//   enough): {"ok":false,"error":"denied"}.
 //
 // Render ops, applied by the TIP in order. Every offset on the wire is in
 // UTF-16 code units — the engine contract's grapheme indices are converted
@@ -200,6 +223,17 @@ inline constexpr WPARAM c_MenuDoorbell = 1;
 inline UINT DoorbellMessage() {
     static const UINT message =
         RegisterWindowMessageW(c_RenderPendingMessage);
+    return message;
+}
+
+// Posted to an engineStates callback. An elevated receiver lets it through
+// with ChangeWindowMessageFilterEx, as the TIP does the doorbell.
+inline constexpr wchar_t c_EngineStatesChangedMessage[] =
+    L"MacishTypeEngineStatesChanged";
+
+inline UINT EngineStatesMessage() {
+    static const UINT message =
+        RegisterWindowMessageW(c_EngineStatesChangedMessage);
     return message;
 }
 

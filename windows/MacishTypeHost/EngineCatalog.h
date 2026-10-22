@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,7 +20,10 @@ struct SettingsSnapshot;
 // through. It knows nothing of the sessions running on them.
 class EngineCatalog {
 public:
-    EngineCatalog(JsHostEventLoop *jsHostLoop, MacishType::IntlCache *intl);
+    // `statusChanged` hears whenever an engine's LoadStatus may read
+    // differently: one loaded, or the engines were rediscovered.
+    EngineCatalog(JsHostEventLoop *jsHostLoop, MacishType::IntlCache *intl,
+                  std::function<void()> statusChanged);
     ~EngineCatalog();
     EngineCatalog(const EngineCatalog &) = delete;
     EngineCatalog &operator=(const EngineCatalog &) = delete;
@@ -53,6 +57,7 @@ private:
 
     JsHostEventLoop *_jsHostLoop;
     MacishType::IntlCache *_intl;
+    std::function<void()> _statusChanged;
     // Read once: a reload keeps them.
     std::vector<std::string> _languages;
     ExampleEngine _example;

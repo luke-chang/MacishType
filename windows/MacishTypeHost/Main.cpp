@@ -104,6 +104,7 @@ struct BackendState;
 void ReapProcess(BackendState &state, DWORD pid);
 void ForgetAllClients(BackendState &state);
 void RefreshSettings(BackendState &state);
+void EngineStatesChanged(BackendState &state);
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index);
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id);
@@ -202,10 +203,17 @@ struct BackendState {
     // switches.
     std::map<std::string, MacishType::AssociatedDictionary::Handle>
         associatedDictionaries;
+    // Windows that asked to hear when the engine states change, by the
+    // process that owns each: one per process, and the owner tells a window
+    // that went from another that took its handle. Declared before the
+    // engines, whose status changes ring them.
+    std::map<DWORD, HWND> statesWatchers;
+    EventLoop::Handle statesRing;
     JsHostEventLoop jsHostLoop{loop};
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
-    EngineCatalog engines{&jsHostLoop, &intl};
+    EngineCatalog engines{&jsHostLoop, &intl,
+                          [this] { EngineStatesChanged(*this); }};
     uint32_t renderIdCounter = 0;
     // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
@@ -625,10 +633,94 @@ void RefreshSettings(BackendState &state) {
     PreloadAssociatedDictionaries(state);
 }
 
+// The process that owns `window`; 0 once the window is gone.
+DWORD WindowProcess(HWND window) {
+    DWORD pid = 0;
+    return GetWindowThreadProcessId(window, &pid) != 0 ? pid : 0;
+}
+
+// Drops the watchers whose window is gone, or now belongs to another
+// process that took its handle.
+void PruneStatesWatchers(BackendState &state) {
+    std::erase_if(state.statesWatchers, [](const auto &watcher) {
+        return WindowProcess(watcher.second) != watcher.first;
+    });
+}
+
+void WatchEngineStates(BackendState &state, DWORD pid, HWND window) {
+    PruneStatesWatchers(state);
+    if (state.statesWatchers.insert_or_assign(pid, window).second) {
+        MACISHTYPE_INFO() << "engine states watched by pid " << pid;
+    }
+}
+
+// Rings once the loop turn ends, so a burst of changes (every engine
+// rediscovered) reaches each watcher once. A post that fails (a hung
+// window's full queue) keeps the watcher.
+void EngineStatesChanged(BackendState &state) {
+    if (state.statesWatchers.empty()) {
+        return;
+    }
+    state.statesRing = state.loop->PostDeferred([&state] {
+        PruneStatesWatchers(state);
+        for (const auto &[pid, window] : state.statesWatchers) {
+            PostMessageW(window, EngineStatesMessage(), 0, 0);
+        }
+    });
+}
+
+// Keep the engineStates reply within one message; the log has each reason
+// whole.
+constexpr size_t c_MaxReportedErrorBytes = 2048;
+constexpr size_t c_ReportedErrorsBudget = c_MaxMessageBytes / 2;
+
+// `text` cut to at most `limit` bytes without splitting a character.
+std::string_view Utf8Prefix(std::string_view text, size_t limit) {
+    if (text.size() <= limit) {
+        return text;
+    }
+    size_t end = limit;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+        --end;
+    }
+    return text.substr(0, end);
+}
+
+std::string EngineStatesReplyJson(const EngineCatalog &engines) {
+    std::string json = R"({"ok":true,"engines":[)";
+    for (const InputEngine *engine : engines.All()) {
+        EngineLoadStatus status = engine->LoadStatus();
+        if (status.state == EngineLoadStatus::State::NotTried) {
+            continue;
+        }
+        if (json.back() != '[') {
+            json += ',';
+        }
+        json += R"({"id":")";
+        AppendJsonEscaped(json, engine->Id());
+        if (status.state == EngineLoadStatus::State::Loaded) {
+            json += R"(","state":"loaded"})";
+            continue;
+        }
+        json += R"(","state":"failed")";
+        size_t withoutError = json.size();
+        json += R"(,"error":")";
+        AppendJsonEscaped(json,
+                          Utf8Prefix(status.error, c_MaxReportedErrorBytes));
+        json += '"';
+        if (status.error.empty() || json.size() > c_ReportedErrorsBudget) {
+            json.resize(withoutError);
+        }
+        json += '}';
+    }
+    json += "]}";
+    return json;
+}
+
 // The caller becomes the owner of `flyout`. One already up belongs to an
 // earlier show, and its owner learns it lost the panel first; the other
 // flyout goes down, while the same one takes the new content in place.
-void TakeMenu(BackendState &state, Flyout &flyout, const JsonValue &request,
+void TakeMenu(BackendState &state, Flyout &flyout, HWND callback,
               uint32_t context, uint64_t connection) {
     if (state.menuOwner) {
         Flyout *previous = state.menuOwner->flyout;
@@ -637,18 +729,16 @@ void TakeMenu(BackendState &state, Flyout &flyout, const JsonValue &request,
             previous->Dismiss();
         }
     }
-    state.menuOwner = BackendState::MenuOwner{
-        context, HwndFromWire(request.Uint32Field("callback")), connection,
-        &flyout};
+    state.menuOwner =
+        BackendState::MenuOwner{context, callback, connection, &flyout};
 }
 
 // A TIP that lost its flyout to another one goes on forwarding keys and
 // dismissals until it pulls its closed event; none of that may reach the new
 // owner's flyout.
-bool FromMenuOwner(const BackendState &state, const JsonValue &request) {
-    return state.menuOwner &&
-           state.menuOwner->callbackHwnd ==
-               HwndFromWire(request.Uint32Field("callback"));
+bool FromMenuOwner(const BackendState &state, HWND callback) {
+    return state.menuOwner && callback != nullptr &&
+           state.menuOwner->callbackHwnd == callback;
 }
 
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
@@ -732,9 +822,9 @@ std::optional<FlyoutKey> FlyoutKeyFor(std::string_view key) {
 // it leaves the session alone and starts one entry down, the chord that
 // raised it being the first step.
 std::string ShowSwitcherReply(BackendState &state, Client *client,
-                              const JsonValue &request, uint32_t context,
-                              uint64_t connection) {
-    TakeMenu(state, state.switcher, request, context, connection);
+                              const JsonValue &request, HWND callback,
+                              uint32_t context, uint64_t connection) {
+    TakeMenu(state, state.switcher, callback, context, connection);
     bool hud = request.BoolField("hud");
     std::vector<RenderOp> render;
     if (!hud && client != nullptr) {
@@ -776,9 +866,9 @@ std::string ShowSwitcherReply(BackendState &state, Client *client,
 // way in as the switcher does; the ops finalizing the composition ride the
 // reply. Its rows are not wired to anything yet.
 std::string ShowContextMenuReply(BackendState &state, Client *client,
-                                 const JsonValue &request, uint32_t context,
-                                 uint64_t connection) {
-    TakeMenu(state, state.contextMenu, request, context, connection);
+                                 const JsonValue &request, HWND callback,
+                                 uint32_t context, uint64_t connection) {
+    TakeMenu(state, state.contextMenu, callback, context, connection);
     std::vector<RenderOp> render;
     if (client != nullptr) {
         render = EndClientSession(state, *client);
@@ -817,7 +907,7 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
 }
 
 std::string Dispatch(BackendState &state, const std::string &request,
-                     uint64_t connection) {
+                     uint64_t connection, DWORD clientPid, bool sandboxed) {
     JsonValue parsed;
     if (!ParseJson(request, &parsed) || !parsed.IsObject()) {
         return R"({"ok":false,"error":"bad-json"})";
@@ -826,6 +916,21 @@ std::string Dispatch(BackendState &state, const std::string &request,
     // Every per-session method names its context; 0 = none issued yet.
     uint32_t context = parsed.Uint32Field("context");
     Client *client = state.Find(context);
+    // A context answers only to the process it was issued to, and a
+    // callback window has to be the caller's own: either is how one
+    // application would reach into another's typing.
+    if (client != nullptr && client->pid != clientPid) {
+        MACISHTYPE_NOTICE() << "pid " << clientPid << " named context "
+                            << context << " of pid " << client->pid;
+        client = nullptr;
+        context = 0;
+    }
+    HWND callback = HwndFromWire(parsed.Uint32Field("callback"));
+    if (callback != nullptr && WindowProcess(callback) != clientPid) {
+        MACISHTYPE_NOTICE() << "pid " << clientPid
+                            << " named a callback window it does not own";
+        return R"({"ok":false,"error":"denied"})";
+    }
     if (client != nullptr) {
         Touch(*client, connection);
     }
@@ -835,7 +940,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
             return R"({"ok":false,"error":"protocol-mismatch"})";
         }
         MACISHTYPE_INFO() << "hello from " << parsed.StringField("exe")
-                          << " pid " << parsed.IntField("pid");
+                          << " pid " << clientPid;
         return std::string(R"({"ok":true,"version":")") + VersionFull() +
                R"(","instance":)" + std::to_string(state.instance) + "}";
     }
@@ -864,11 +969,11 @@ std::string Dispatch(BackendState &state, const std::string &request,
             uint32_t issued = state.IssueContext();
             client = &state.clients[issued];
             client->context = issued;
-            client->pid = parsed.Uint32Field("pid");
+            client->pid = clientPid;
             state.WatchProcess(client->pid);
             Touch(*client, connection);
         }
-        client->callbackHwnd = HwndFromWire(parsed.Uint32Field("callback"));
+        client->callbackHwnd = callback;
         // Queued for the previous session; what this one renders on its way
         // in follows through the doorbell.
         std::vector<RenderOp> queued = TakePendingRender(client);
@@ -890,10 +995,11 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return json;
     }
     if (method == "showSwitcher") {
-        return ShowSwitcherReply(state, client, parsed, context, connection);
+        return ShowSwitcherReply(state, client, parsed, callback, context,
+                                 connection);
     }
     if (method == "showContextMenu") {
-        return ShowContextMenuReply(state, client, parsed, context,
+        return ShowContextMenuReply(state, client, parsed, callback, context,
                                     connection);
     }
     if (method == "menuKey") {
@@ -902,15 +1008,14 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (!key) {
             return R"({"ok":false,"error":"unknown-key"})";
         }
-        if (FromMenuOwner(state, parsed)) {
+        if (FromMenuOwner(state, callback)) {
             state.menuOwner->flyout->Key(*key);
         }
         return R"({"ok":true})";
     }
     if (method == "pullMenu") {
         std::string json = R"({"ok":true,"events":[)";
-        auto pending = state.pendingMenuEvents.find(
-            HwndFromWire(parsed.Uint32Field("callback")));
+        auto pending = state.pendingMenuEvents.find(callback);
         if (pending != state.pendingMenuEvents.end()) {
             for (size_t i = 0; i < pending->second.size(); ++i) {
                 if (i > 0) {
@@ -924,7 +1029,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return json;
     }
     if (method == "dismissMenu") {
-        if (FromMenuOwner(state, parsed)) {
+        if (FromMenuOwner(state, callback)) {
             CloseMenu(state, false);
         }
         return R"({"ok":true})";
@@ -970,6 +1075,11 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return KeyReplyJson(reply);
     }
     if (method == "candidates") {
+        // It names no context: only the active one's process may move the
+        // window.
+        if (state.active == nullptr || state.active->pid != clientPid) {
+            return R"({"ok":true})";
+        }
         uint32_t renderId = parsed.Uint32Field("renderId");
         if (parsed.BoolField("visible")) {
             state.window.ShowAt(renderId, ParseAnchorRect(parsed),
@@ -990,6 +1100,18 @@ std::string Dispatch(BackendState &state, const std::string &request,
         }
         json += R"("})";
         return json;
+    }
+    // Past the TIP's verbs, none is a sandbox's to call: the states'
+    // reasons can carry local paths, and a reload ends every application's
+    // composition.
+    if (sandboxed) {
+        return R"({"ok":false,"error":"denied"})";
+    }
+    if (method == "engineStates") {
+        if (callback != nullptr) {
+            WatchEngineStates(state, clientPid, callback);
+        }
+        return EngineStatesReplyJson(state.engines);
     }
     if (method == "reload") {
         CloseMenu(state, true);
@@ -1033,8 +1155,9 @@ int wmain() {
     }
     PipeServer server(
         &loop,
-        [&](const std::string &request, uint64_t connection) {
-            return Dispatch(state, request, connection);
+        [&](const std::string &request, uint64_t connection, DWORD clientPid,
+            bool sandboxed) {
+            return Dispatch(state, request, connection, clientPid, sandboxed);
         },
         [&state](uint64_t connection, bool evictedByHost) {
             // An eviction is this host's doing: the client is alive and

@@ -174,11 +174,13 @@ FromJsConfig(const MacishType::CandidateWindowConfig &resolved,
 JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    MacishType::HostEventLoop *loop,
                                    MacishType::IntlCache *intl,
-                                   std::vector<std::string> languages)
+                                   std::vector<std::string> languages,
+                                   std::function<void()> loadStatusChanged)
     : _info(std::move(info)), _id("js:" + _info.folder), _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
       _associatedAvailable(MacishType::associatedDictionaryAvailable(
-          _info.manifest.intendedLanguage)) {
+          _info.manifest.intendedLanguage)),
+      _loadStatusChanged(std::move(loadStatusChanged)) {
     ResolveSettings();
 }
 
@@ -250,7 +252,7 @@ bool JavaScriptEngine::EnsureLoaded() {
     if (_host != nullptr) {
         return true;
     }
-    if (_loadFailed) {
+    if (_loadStatus.state == EngineLoadStatus::State::Failed) {
         return false;
     }
     std::wstring id = Widen(_id);
@@ -265,23 +267,34 @@ bool JavaScriptEngine::EnsureLoaded() {
             WriteManifestMenu(id, values);
         };
     }
-    _host = MacishType::JsEngineHost::load({
-        .engineId = _info.folder,
-        .engineRoot = _info.root,
-        .settingsValuesJson = _settingsJson,
-        .manifest = _info.manifest,
-        .languages = _languages,
-        .menuStore = std::move(menuStore),
-        .eventLoop = _hostLoop,
-        .intl = *_intl,
-    });
+    std::string error;
+    _host = MacishType::JsEngineHost::load(
+        {
+            .engineId = _info.folder,
+            .engineRoot = _info.root,
+            .settingsValuesJson = _settingsJson,
+            .manifest = _info.manifest,
+            .languages = _languages,
+            .menuStore = std::move(menuStore),
+            .eventLoop = _hostLoop,
+            .intl = *_intl,
+        },
+        &error);
     if (_host == nullptr) {
-        _loadFailed = true;
         MACISHTYPE_ERROR() << Id() << ": engine failed to load";
+        SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
         return false;
     }
     MACISHTYPE_INFO() << Id() << ": engine loaded";
+    SetLoadStatus({EngineLoadStatus::State::Loaded});
     return true;
+}
+
+void JavaScriptEngine::SetLoadStatus(EngineLoadStatus status) {
+    if (status != _loadStatus) {
+        _loadStatus = std::move(status);
+        _loadStatusChanged();
+    }
 }
 
 std::unique_ptr<EngineState> JavaScriptEngine::CreateState() {
@@ -293,11 +306,16 @@ std::unique_ptr<EngineState> JavaScriptEngine::CreateState() {
     if (_activeSessions == 0) {
         _host->updateSettings(_settingsJson);
     }
-    uint64_t instanceId = _host->createInstance();
+    std::string error;
+    uint64_t instanceId = _host->createInstance(&error);
+    // An engine that cannot construct an instance types nothing, so it
+    // reads as failed until one constructs.
     if (instanceId == 0) {
         MACISHTYPE_ERROR() << Id() << ": engine instance construction failed";
+        SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
         return std::make_unique<EngineState>();
     }
+    SetLoadStatus({EngineLoadStatus::State::Loaded});
     return std::make_unique<JsEngineState>(*_host, instanceId);
 }
 
