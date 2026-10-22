@@ -17,14 +17,10 @@ final class WordFrequencyDictionary {
     }
 
     private nonisolated static func parse(_ content: String) -> [String: Int] {
-        // Lines are `char<TAB>count`; `#` starts a comment.
         var entries: [String: Int] = [:]
-        for raw in content.split(separator: "\n", omittingEmptySubsequences: true) {
-            if raw.hasPrefix("#") { continue }
-            guard let tab = raw.firstIndex(of: "\t") else { continue }
-            let char = String(raw[..<tab])
-            guard !char.isEmpty, let count = Int(raw[raw.index(after: tab)...]) else { continue }
-            entries[char] = count
+        for (char, value) in content.tableRows {
+            guard !char.isEmpty, let count = Int(value) else { continue }
+            entries[String(char)] = count
         }
         return entries
     }

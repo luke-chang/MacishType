@@ -129,9 +129,12 @@ final class ArrayDictionary {
     /// Iterate the data rows of a `code<TAB>value…` table, skipping comment (`#`)
     /// lines. `fields` is the tab-split row; callers validate arity and content.
     private static func forEachDataRow(in content: String, _ body: ([Substring]) -> Void) {
-        for raw in content.split(separator: "\n", omittingEmptySubsequences: true) {
-            if raw.hasPrefix("#") { continue }
-            body(raw.split(separator: "\t", omittingEmptySubsequences: false))
+        // Scalar-level checks, so these rows match the ones ArrayByteTable
+        // reads byte by byte from the same tables.
+        for raw in content.tableLines {
+            let scalars = raw.unicodeScalars
+            if scalars.first == "#" { continue }
+            body(scalars.split(separator: "\t", omittingEmptySubsequences: false).map(Substring.init))
         }
     }
 

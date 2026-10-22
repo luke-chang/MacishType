@@ -18,14 +18,8 @@ final class SymbolNameDictionary {
 
     private nonisolated static func parse(_ content: String) -> [String: String] {
         var entries: [String: String] = [:]
-        for raw in content.split(separator: "\n", omittingEmptySubsequences: true) {
-            // A leading "# " marks a header comment, but "#" itself is a valid
-            // symbol key whose data row is "#<TAB>name" — keep those.
-            if raw.hasPrefix("#"), !raw.hasPrefix("#\t") { continue }
-            guard let tab = raw.firstIndex(of: "\t") else { continue }
-            let symbol = String(raw[..<tab])
-            guard !symbol.isEmpty else { continue }
-            entries[symbol] = String(raw[raw.index(after: tab)...])
+        for (symbol, name) in content.tableRows where !symbol.isEmpty {
+            entries[String(symbol)] = String(name)
         }
         return entries
     }

@@ -20,17 +20,13 @@ final class AssociatedDictionary {
         Handle(inner: store.acquire(for: locale))
     }
 
-    private nonisolated static func parse(_ content: String) -> [Character: [String]] {
+    nonisolated static func parse(_ content: String) -> [Character: [String]] {
         var entries: [Character: [String]] = [:]
-        for raw in content.split(separator: "\n", omittingEmptySubsequences: true) {
-            if raw.hasPrefix("#") { continue }
-            // Key and phrase list are TAB-separated; phrases within the list
-            // are space-separated.
-            guard let tab = raw.firstIndex(of: "\t") else { continue }
-            let key = raw[..<tab]
+        for (key, value) in content.tableRows {
             guard key.count == 1, let keyChar = key.first else { continue }
-            let phrases = raw[raw.index(after: tab)...]
-                .split(separator: " ", omittingEmptySubsequences: true)
+            // Spaces and C0 controls separate the phrases.
+            let phrases = value.unicodeScalars
+                .split(whereSeparator: { $0.value <= 0x20 })
                 .map(String.init)
             guard !phrases.isEmpty else { continue }
             entries[keyChar] = phrases
