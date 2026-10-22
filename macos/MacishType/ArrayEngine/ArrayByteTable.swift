@@ -1,21 +1,30 @@
 import Foundation
 
-/// Byte-range storage for a `code<TAB>value` plain-text table. The whole file
-/// is kept as one immutable UTF-8 blob; each data line is an `Entry` of byte
-/// ranges into it, so codes and values are materialized as `String` only on
-/// demand at query time. This keeps load time and memory flat for large tables.
+/// Byte-range storage for a `code<TAB>value` plain-text table: each row is an
+/// `Entry` of byte ranges into one immutable UTF-8 blob, so codes and values
+/// are materialized as `String` only at query time. This keeps load time and
+/// memory flat for large tables.
 ///
 /// `entries` are code-sorted (UTF-8 byte order, stable within a code) by the
-/// build step (ExtractCodeTable), which lookup and enumeration rely on.
-/// Sorted storage answers exact lookups by binary search and unique-code
-/// enumeration by scanning adjacent equal-code runs. Codes are stored verbatim;
-/// Array codes are lowercase by construction, so no case folding happens here.
+/// build step (ExtractCodeTable), which lookup and enumeration rely on. Codes
+/// are stored verbatim; Array codes are lowercase by construction, so no case
+/// folding happens here.
 nonisolated struct ArrayByteTable: Sendable {
     private struct Entry: Sendable {
         var codeStart: Int32
         var codeEnd: Int32
         var valStart: Int32
         var valEnd: Int32
+
+        init(code: Range<Int>, value: Range<Int>) {
+            codeStart = Int32(code.lowerBound)
+            codeEnd = Int32(code.upperBound)
+            valStart = Int32(value.lowerBound)
+            valEnd = Int32(value.upperBound)
+        }
+
+        var code: Range<Int> { Int(codeStart) ..< Int(codeEnd) }
+        var value: Range<Int> { Int(valStart) ..< Int(valEnd) }
     }
 
     private let buf: [UInt8]
@@ -25,36 +34,73 @@ nonisolated struct ArrayByteTable: Sendable {
         buf = bytes
         var entries: [Entry] = []
         entries.reserveCapacity(bytes.count / 8)
-
-        buf.withUnsafeBufferPointer { p in
-            let n = p.count
-            var i = 0
-            while i < n {
-                let lineStart = i
-                while i < n && p[i] != newline { i += 1 }
-                var lineEnd = i
-                if lineEnd > lineStart && p[lineEnd - 1] == carriage { lineEnd -= 1 }
-                if i < n { i += 1 }
-
-                if lineStart >= lineEnd || p[lineStart] == hash { continue }
-
-                // code = before the first tab; value = between the first and
-                // second tab (any further tabs are ignored).
-                var firstTab = lineStart
-                while firstTab < lineEnd && p[firstTab] != tab { firstTab += 1 }
-                guard firstTab < lineEnd else { continue }
-                var secondTab = firstTab + 1
-                while secondTab < lineEnd && p[secondTab] != tab { secondTab += 1 }
-
-                let codeStart = lineStart, codeEnd = firstTab
-                let valStart = firstTab + 1, valEnd = secondTab
-                guard codeEnd > codeStart, valEnd > valStart else { continue }
-                entries.append(Entry(codeStart: Int32(codeStart), codeEnd: Int32(codeEnd),
-                                     valStart: Int32(valStart), valEnd: Int32(valEnd)))
+        bytes.withUnsafeBufferPointer { buffer in
+            Self.forEachRowRange(buffer) { code, value in
+                entries.append(Entry(code: code, value: value))
             }
         }
+        self.entries = entries.trimmed()
+    }
 
-        self.entries = entries
+    /// Keep only the rows whose value passes `keeping`, copied into a buffer of
+    /// their own so the rows left out cost no memory.
+    init(bytes: [UInt8], keeping: (String) -> Bool) {
+        var kept: [UInt8] = []
+        var entries: [Entry] = []
+        kept.reserveCapacity(bytes.count)
+        entries.reserveCapacity(bytes.count / 8)
+        bytes.withUnsafeBufferPointer { buffer in
+            Self.forEachRowRange(buffer) { code, value in
+                guard keeping(String(decoding: buffer[value], as: UTF8.self)) else { return }
+                let codeStart = kept.count
+                kept.append(contentsOf: buffer[code])
+                let valStart = kept.count
+                kept.append(contentsOf: buffer[value])
+                entries.append(Entry(code: codeStart ..< valStart, value: valStart ..< kept.count))
+            }
+        }
+        buf = kept.trimmed()
+        self.entries = entries.trimmed()
+    }
+
+    /// Rows in file order, read by the table's own row rules, for tables that
+    /// are not code-sorted (which lookup and enumeration cannot serve).
+    static func forEachRow(in bytes: [UInt8], _ body: (_ code: String, _ value: String) -> Void) {
+        bytes.withUnsafeBufferPointer { buffer in
+            forEachRowRange(buffer) { code, value in
+                body(String(decoding: buffer[code], as: UTF8.self), String(decoding: buffer[value], as: UTF8.self))
+            }
+        }
+    }
+
+    // MARK: - Row scan
+
+    /// Byte ranges of each row's code and value: blank and `#` lines are
+    /// skipped, a trailing CR is dropped, the value ends at the next TAB, and a
+    /// row with an empty code or value is dropped.
+    private static func forEachRowRange(
+        _ buffer: UnsafeBufferPointer<UInt8>, _ body: (_ code: Range<Int>, _ value: Range<Int>) -> Void
+    ) {
+        let end = buffer.count
+        var i = 0
+        while i < end {
+            let lineStart = i
+            while i < end && buffer[i] != newline { i += 1 }
+            var lineEnd = i
+            if lineEnd > lineStart && buffer[lineEnd - 1] == carriage { lineEnd -= 1 }
+            if i < end { i += 1 }
+
+            if lineStart >= lineEnd || buffer[lineStart] == hash { continue }
+
+            var firstTab = lineStart
+            while firstTab < lineEnd && buffer[firstTab] != tab { firstTab += 1 }
+            guard firstTab < lineEnd else { continue }
+            var secondTab = firstTab + 1
+            while secondTab < lineEnd && buffer[secondTab] != tab { secondTab += 1 }
+
+            guard firstTab > lineStart, secondTab > firstTab + 1 else { continue }
+            body(lineStart ..< firstTab, firstTab + 1 ..< secondTab)
+        }
     }
 
     // MARK: - Exact lookup
@@ -62,12 +108,11 @@ nonisolated struct ArrayByteTable: Sendable {
     /// Candidate values for `code`, in file order, or `[]` if absent.
     func lookup(_ code: String) -> [String] {
         let key = Array(code.utf8)
-        return buf.withUnsafeBufferPointer { p in
-            var index = lowerBound(p, key)
+        return buf.withUnsafeBufferPointer { buffer in
+            var index = lowerBound(buffer, key)
             var result = [String]()
-            while index < entries.count, isExact(p, entries[index], key) {
-                let entry = entries[index]
-                result.append(String(decoding: p[Int(entry.valStart) ..< Int(entry.valEnd)], as: UTF8.self))
+            while index < entries.count, isExact(buffer, entries[index], key) {
+                result.append(String(decoding: buffer[entries[index].value], as: UTF8.self))
                 index += 1
             }
             return result
@@ -84,21 +129,20 @@ nonisolated struct ArrayByteTable: Sendable {
         where matches: (UnsafeBufferPointer<UInt8>, Range<Int>) -> Bool,
         _ body: (_ code: String, _ values: [String]) -> Void
     ) {
-        buf.withUnsafeBufferPointer { p in
+        buf.withUnsafeBufferPointer { buffer in
             var k = 0
             while k < entries.count {
                 let first = entries[k]
                 var j = k + 1
-                while j < entries.count, sameCode(p, entries[j], first) { j += 1 }
-                let codeRange = Int(first.codeStart) ..< Int(first.codeEnd)
-                if matches(p, codeRange) {
+                while j < entries.count, sameCode(buffer, entries[j], first) { j += 1 }
+                let codeRange = first.code
+                if matches(buffer, codeRange) {
                     var values = [String]()
                     values.reserveCapacity(j - k)
                     for m in k ..< j {
-                        let entry = entries[m]
-                        values.append(String(decoding: p[Int(entry.valStart) ..< Int(entry.valEnd)], as: UTF8.self))
+                        values.append(String(decoding: buffer[entries[m].value], as: UTF8.self))
                     }
-                    body(String(decoding: p[codeRange], as: UTF8.self), values)
+                    body(String(decoding: buffer[codeRange], as: UTF8.self), values)
                 }
                 k = j
             }
@@ -107,41 +151,49 @@ nonisolated struct ArrayByteTable: Sendable {
 
     // MARK: - Byte-range helpers
 
-    private func lowerBound(_ p: UnsafeBufferPointer<UInt8>, _ key: [UInt8]) -> Int {
+    private func lowerBound(_ buffer: UnsafeBufferPointer<UInt8>, _ key: [UInt8]) -> Int {
         var lo = 0, hi = entries.count
         while lo < hi {
             let mid = (lo + hi) / 2
-            if compareCode(p, entries[mid], key) < 0 { lo = mid + 1 } else { hi = mid }
+            if compareCode(buffer, entries[mid], key) < 0 { lo = mid + 1 } else { hi = mid }
         }
         return lo
     }
 
-    private func compareCode(_ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Int {
+    private func compareCode(_ buffer: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Int {
         let codeLen = Int(entry.codeEnd - entry.codeStart), keyLen = key.count
-        let m = min(codeLen, keyLen)
+        let sharedLen = min(codeLen, keyLen)
         let start = Int(entry.codeStart)
         var k = 0
-        while k < m {
-            let x = p[start + k], y = key[k]
-            if x != y { return x < y ? -1 : 1 }
+        while k < sharedLen {
+            let codeByte = buffer[start + k], keyByte = key[k]
+            if codeByte != keyByte { return codeByte < keyByte ? -1 : 1 }
             k += 1
         }
         return codeLen == keyLen ? 0 : (codeLen < keyLen ? -1 : 1)
     }
 
-    private func isExact(_ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Bool {
+    private func isExact(_ buffer: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Bool {
         guard Int(entry.codeEnd - entry.codeStart) == key.count else { return false }
         let start = Int(entry.codeStart)
-        for k in 0 ..< key.count where p[start + k] != key[k] { return false }
+        for k in 0 ..< key.count where buffer[start + k] != key[k] { return false }
         return true
     }
 
-    private func sameCode(_ p: UnsafeBufferPointer<UInt8>, _ lhs: Entry, _ rhs: Entry) -> Bool {
+    private func sameCode(_ buffer: UnsafeBufferPointer<UInt8>, _ lhs: Entry, _ rhs: Entry) -> Bool {
         let len = Int(lhs.codeEnd - lhs.codeStart)
         guard Int(rhs.codeEnd - rhs.codeStart) == len else { return false }
-        let ls = Int(lhs.codeStart), rs = Int(rhs.codeStart)
-        for k in 0 ..< len where p[ls + k] != p[rs + k] { return false }
+        let lhsStart = Int(lhs.codeStart), rhsStart = Int(rhs.codeStart)
+        for k in 0 ..< len where buffer[lhsStart + k] != buffer[rhsStart + k] { return false }
         return true
+    }
+}
+
+extension Array {
+    /// A copy sized to its contents. Copied through a buffer pointer:
+    /// `Array(self)` would share the storage, slack included.
+    nonisolated func trimmed() -> [Element] {
+        withUnsafeBufferPointer { Array($0) }
     }
 }
 

@@ -87,7 +87,7 @@ final class ArrayDictionary {
         symbolNames = SymbolNameDictionary.isAvailable(for: locale)
             ? SymbolNameDictionary.acquire(for: locale) : nil
         self.scope = scope
-        mainTable = ArrayByteTable(bytes: Self.filteredBytes("Array30", scope: scope))
+        mainTable = Self.filteredTable("Array30", scope: scope)
         phraseTable = ArrayByteTable(bytes: Self.bundledTableBytes("ArrayPhrase"))
         symbolTable = Self.loadSymbolTable("ArraySymbol", scope: scope)
         shortTable = Self.loadShortCode()
@@ -98,7 +98,7 @@ final class ArrayDictionary {
     func reloadTables(scope newScope: InputEngine.CharacterSetScope, force: Bool = false) {
         guard force || newScope != scope else { return }
         scope = newScope
-        mainTable = ArrayByteTable(bytes: Self.filteredBytes("Array30", scope: newScope))
+        mainTable = Self.filteredTable("Array30", scope: newScope)
         symbolTable = Self.loadSymbolTable("ArraySymbol", scope: newScope)
     }
 
@@ -113,12 +113,6 @@ final class ArrayDictionary {
         return url
     }
 
-    private static func bundledTable(_ base: String) -> String? {
-        guard let url = bundledTableURL(base),
-              let content = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return content
-    }
-
     /// Read a bundled `Array/<base>.txt` as raw UTF-8 bytes for `ArrayByteTable`.
     private static func bundledTableBytes(_ base: String) -> [UInt8] {
         guard let url = bundledTableURL(base),
@@ -126,57 +120,28 @@ final class ArrayDictionary {
         return [UInt8](data)
     }
 
-    /// Iterate the data rows of a `code<TAB>value…` table, skipping comment (`#`)
-    /// lines. `fields` is the tab-split row; callers validate arity and content.
-    private static func forEachDataRow(in content: String, _ body: ([Substring]) -> Void) {
-        // Scalar-level checks, so these rows match the ones ArrayByteTable
-        // reads byte by byte from the same tables.
-        for raw in content.tableLines {
-            let scalars = raw.unicodeScalars
-            if scalars.first == "#" { continue }
-            body(scalars.split(separator: "\t", omittingEmptySubsequences: false).map(Substring.init))
-        }
+    private static func filteredTable(_ base: String, scope: InputEngine.CharacterSetScope) -> ArrayByteTable {
+        let bytes = bundledTableBytes(base)
+        guard scope != .full else { return ArrayByteTable(bytes: bytes) }
+        return ArrayByteTable(bytes: bytes, keeping: { scope.accepts(FontCoverage.shared.classify($0)) })
     }
 
-    /// Read a bundled `code<TAB>value` table as bytes, keeping only lines whose
-    /// value passes `scope` (file/sorted order preserved) so the byte-range table
-    /// is pre-filtered. `.full` keeps everything and skips classification.
-    private static func filteredBytes(_ base: String, scope: InputEngine.CharacterSetScope) -> [UInt8] {
-        guard scope != .full else { return bundledTableBytes(base) }
-        guard let content = bundledTable(base) else { return [] }
-        var out = ""
-        out.reserveCapacity(content.utf8.count)
-        forEachDataRow(in: content) { fields in
-            guard fields.count >= 2, !fields[0].isEmpty, !fields[1].isEmpty else { return }
-            guard scope.accepts(FontCoverage.shared.classify(String(fields[1]))) else { return }
-            out += fields[0]; out += "\t"; out += fields[1]; out += "\n"
-        }
-        return Array(out.utf8)
-    }
-
-    /// Load a `code<TAB>value` table (symbol groups) into `code -> [value]`,
-    /// keeping only values that pass `scope` (file order preserved).
     private static func loadSymbolTable(_ base: String, scope: InputEngine.CharacterSetScope) -> [String: [String]] {
-        guard let content = bundledTable(base) else { return [:] }
         var table: [String: [String]] = [:]
-        forEachDataRow(in: content) { fields in
-            guard fields.count >= 2, !fields[0].isEmpty, !fields[1].isEmpty else { return }
-            guard scope == .full || scope.accepts(FontCoverage.shared.classify(String(fields[1]))) else { return }
-            table[String(fields[0]), default: []].append(String(fields[1]))
+        ArrayByteTable.forEachRow(in: bundledTableBytes(base)) { code, value in
+            guard scope == .full || scope.accepts(FontCoverage.shared.classify(value)) else { return }
+            table[code, default: []].append(value)
         }
         return table
     }
 
-    /// Load `code+slotKey<TAB>value` into `code -> [(label, value)]`. The trailing
-    /// digit splits off as the label — each candidate's fixed selection key.
+    /// Rows are `code+slotKey<TAB>value`: the trailing digit splits off as the
+    /// label, each candidate's fixed selection key.
     private static func loadShortCode() -> [String: [ShortCodeEntry]] {
-        guard let content = bundledTable("ArrayShortCode") else { return [:] }
         var table: [String: [ShortCodeEntry]] = [:]
-        forEachDataRow(in: content) { fields in
-            guard fields.count >= 2, fields[0].count >= 2, !fields[1].isEmpty,
-                  let label = fields[0].last else { return }
-            let code = String(fields[0].dropLast())
-            table[code, default: []].append((label, String(fields[1])))
+        ArrayByteTable.forEachRow(in: bundledTableBytes("ArrayShortCode")) { code, value in
+            guard code.count >= 2, let label = code.last else { return }
+            table[String(code.dropLast()), default: []].append((label, value))
         }
         return table
     }

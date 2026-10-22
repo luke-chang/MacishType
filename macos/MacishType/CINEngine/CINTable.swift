@@ -232,7 +232,7 @@ nonisolated final class CINTable: Sendable {
         self.codeKeys = Set(codeKeyBytes.map { Character(Unicode.Scalar($0)) })
         self.leadingCodeKeys = Set(leadingCodeKeyBytes.map { Character(Unicode.Scalar($0)) })
         self.buf = buf
-        self.entries = entries
+        self.entries = entries.trimmed()
         self.maxCodeLength = max(maxLength, 1)
         self.indexLabels = validLabels
         self.pageSize = validLabels.count
