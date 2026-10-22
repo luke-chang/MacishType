@@ -1,5 +1,6 @@
 #include "SettingsStore.h"
 
+#include <set>
 #include <utility>
 
 #include "../Common/JsonReader.h"
@@ -29,6 +30,20 @@ std::string ValueLabel(const std::wstring &where, const wchar_t *name) {
     return Narrow(where.empty() ? name : where + L'\\' + name);
 }
 
+// The values the previous snapshot read ignored, and the read under way's:
+// each is logged by the read that first finds it, so the rereads the host's
+// own writes wake repeat nothing. Only the loop thread reads snapshots.
+std::set<std::string> g_ignoredBefore;
+std::set<std::string> g_ignored;
+
+// `what` names the value and why it is ignored.
+void ReportIgnored(std::string what) {
+    if (!g_ignoredBefore.contains(what)) {
+        MACISHTYPE_NOTICE() << "settings: ignoring " << what;
+    }
+    g_ignored.insert(std::move(what));
+}
+
 // A REG_DWORD of 0 or 1; nullopt for anything else.
 std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
                              const std::wstring &where = {}) {
@@ -37,11 +52,9 @@ std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
         return *value == 1;
     }
     if (value) {
-        MACISHTYPE_NOTICE() << "settings: ignoring " << ValueLabel(where, name)
-                            << " = " << *value;
+        ReportIgnored(ValueLabel(where, name) + " = " + std::to_string(*value));
     } else if (key.HasValue(name)) {
-        MACISHTYPE_NOTICE() << "settings: ignoring " << ValueLabel(where, name)
-                            << ", not a REG_DWORD";
+        ReportIgnored(ValueLabel(where, name) + ", not a REG_DWORD");
     }
     return std::nullopt;
 }
@@ -51,8 +64,7 @@ std::string ReadString(const RegistryKey &key, const wchar_t *name,
                        const std::wstring &where) {
     std::optional<std::wstring> value = key.ReadString(name);
     if (!value && key.HasValue(name)) {
-        MACISHTYPE_NOTICE() << "settings: ignoring " << ValueLabel(where, name)
-                            << ", not a REG_SZ";
+        ReportIgnored(ValueLabel(where, name) + ", not a REG_SZ");
     }
     return value ? Narrow(*value) : std::string();
 }
@@ -67,8 +79,7 @@ ReadAssociatedKeys(const RegistryKey &root) {
     std::optional<AssociatedSelectionKeys> setting =
         parseAssociatedSelectionKeys(stored);
     if (!setting) {
-        MACISHTYPE_NOTICE() << "settings: ignoring " << ValueLabel({}, name)
-                            << " = " << stored;
+        ReportIgnored(ValueLabel({}, name) + " = " + stored);
     }
     return setting;
 }
@@ -77,8 +88,8 @@ std::vector<std::wstring> ReadEngineOrder(const RegistryKey &root) {
     std::optional<std::vector<std::wstring>> ids =
         root.ReadMultiString(Names::c_EngineOrder);
     if (!ids && root.HasValue(Names::c_EngineOrder)) {
-        MACISHTYPE_NOTICE() << "settings: ignoring engineOrder, not a "
-                               "REG_MULTI_SZ";
+        ReportIgnored(ValueLabel({}, Names::c_EngineOrder) +
+                      ", not a REG_MULTI_SZ");
     }
     return ids.value_or(std::vector<std::wstring>());
 }
@@ -128,20 +139,7 @@ ReadEngineSettings(const RegistryKey &root) {
     return engines;
 }
 
-} // namespace
-
-const EngineUserSettings &
-SettingsSnapshot::Engine(std::wstring_view id) const {
-    static const EngineUserSettings c_Defaults;
-    for (const auto &[name, settings] : engines) {
-        if (SameIgnoringCase(name, id)) {
-            return settings;
-        }
-    }
-    return c_Defaults;
-}
-
-std::optional<SettingsSnapshot> ReadSettingsSnapshot() {
+std::optional<SettingsSnapshot> ReadSnapshot() {
     SettingsSnapshot settings;
     LSTATUS status = ERROR_SUCCESS;
     RegistryKey root = RegistryKey::Open(HKEY_CURRENT_USER, Names::c_RootPath,
@@ -165,6 +163,30 @@ std::optional<SettingsSnapshot> ReadSettingsSnapshot() {
         return std::nullopt;
     }
     settings.engines = std::move(*engines);
+    return settings;
+}
+
+} // namespace
+
+const EngineUserSettings &
+SettingsSnapshot::Engine(std::wstring_view id) const {
+    static const EngineUserSettings c_Defaults;
+    for (const auto &[name, settings] : engines) {
+        if (SameIgnoringCase(name, id)) {
+            return settings;
+        }
+    }
+    return c_Defaults;
+}
+
+std::optional<SettingsSnapshot> ReadSettingsSnapshot() {
+    std::optional<SettingsSnapshot> settings = ReadSnapshot();
+    // A read that stopped partway never reached some values, which says
+    // nothing about whether they are still wrong.
+    if (!settings) {
+        g_ignored.merge(g_ignoredBefore);
+    }
+    g_ignoredBefore = std::exchange(g_ignored, {});
     return settings;
 }
 
