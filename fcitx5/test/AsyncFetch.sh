@@ -18,7 +18,8 @@ line_of() {
 log=/tmp/fcitx5-macishtype-asyncfetch.log
 output="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" asyncfetchfixture \
     97:38 'waitlog:1:asyncfetch parsed entries=3' \
-    'waitlog:1:asyncfetch nul-text')"
+    'waitlog:1:asyncfetch nul-text' 'waitlog:1:asyncfetch bom-text' \
+    'waitlog:1:asyncfetch bom-bytes')"
 
 loaded_line="$(line_of "$log" 'Engine loaded: asyncfetchfixture')"
 parsed_line="$(line_of "$log" 'asyncfetch parsed entries=3')"
@@ -43,6 +44,22 @@ if grep -qF 'asyncfetch nul-text Error msg=Body is not valid UTF-8' "$log"; then
     echo "PASS: text() rejects invalid UTF-8 after an embedded NUL"
 else
     echo "FAIL: text() rejects invalid UTF-8 after an embedded NUL" >&2
+    grep -nF 'asyncfetch' "$log" >&2
+    exit 1
+fi
+
+if grep -qF 'asyncfetch bom-text length=2' "$log"; then
+    echo "PASS: text() drops a leading BOM"
+else
+    echo "FAIL: text() drops a leading BOM" >&2
+    grep -nF 'asyncfetch' "$log" >&2
+    exit 1
+fi
+
+if grep -qF 'asyncfetch bom-bytes length=5' "$log"; then
+    echo "PASS: arrayBuffer() keeps a leading BOM"
+else
+    echo "FAIL: arrayBuffer() keeps a leading BOM" >&2
     grep -nF 'asyncfetch' "$log" >&2
     exit 1
 fi

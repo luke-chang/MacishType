@@ -2142,6 +2142,10 @@ JSValue JsEngineHost::nativeUtf8Decode(JSContext *ctx, JSValueConst thisVal,
     if (data == nullptr) {
         return JS_EXCEPTION;
     }
+    // WHATWG "UTF-8 decode", as Response.text() uses it: a leading BOM goes.
+    size_t bom = utf8BomLength(data, size);
+    data += bom;
+    size -= bom;
     if (!isStrictUtf8(data, size)) {
         return JS_ThrowTypeError(ctx, "invalid UTF-8");
     }
@@ -2160,10 +2164,10 @@ JSValue JsEngineHost::nativeDecodeUtf8(JSContext *ctx, JSValueConst thisVal,
     if (data == nullptr) {
         return JS_EXCEPTION;
     }
-    if (!ignoreBOM && size >= 3 && data[0] == 0xEF && data[1] == 0xBB &&
-        data[2] == 0xBF) {
-        data += 3;
-        size -= 3;
+    if (!ignoreBOM) {
+        size_t bom = utf8BomLength(data, size);
+        data += bom;
+        size -= bom;
     }
     if (!isStrictUtf8(data, size)) {
         MACISHTYPE_DEBUG() << "decodeUTF8: declined, invalid UTF-8";

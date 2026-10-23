@@ -10,6 +10,16 @@ fetch("./invalid.bin")
   .then(() => console.log("asyncfetch nul-text no-throw"))
   .catch((error) => console.log(`asyncfetch nul-text ${error.constructor.name} msg=${error.message}`));
 
+// bom.txt is a UTF-8 BOM and "ok": text() drops the BOM, arrayBuffer() keeps it.
+fetch("./bom.txt")
+  .then((response) => response.text())
+  .then((text) => console.log(`asyncfetch bom-text length=${text.length}`))
+  .catch((error) => console.log(`asyncfetch bom-text failed ${error.message}`));
+fetch("./bom.txt")
+  .then((response) => response.arrayBuffer())
+  .then((buffer) => console.log(`asyncfetch bom-bytes length=${buffer.byteLength}`))
+  .catch((error) => console.log(`asyncfetch bom-bytes failed ${error.message}`));
+
 let table = null;
 fetch("./table.json")
   .then((response) => response.json())

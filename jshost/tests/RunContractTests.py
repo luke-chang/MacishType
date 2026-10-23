@@ -223,6 +223,10 @@ def main():
                    "text() rejects invalid UTF-8 after an embedded NUL",
                    "asyncfetch nul-text Error msg=Body is not valid UTF-8"
                    in log_text, log_text)
+    failures.check("AsyncFetch", "text() drops a leading BOM",
+                   "asyncfetch bom-text length=2" in log_text, log_text)
+    failures.check("AsyncFetch", "arrayBuffer() keeps a leading BOM",
+                   "asyncfetch bom-bytes length=5" in log_text, log_text)
 
     log_text = run_cli(cli, "tlafixture")
     tla = log_text.find("tla loaded entries=3")

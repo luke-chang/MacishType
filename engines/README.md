@@ -1579,7 +1579,7 @@ const blob = await fetch('./model.bin').then(r => r.arrayBuffer());
 | Constraint | |
 |---|---|
 | Path | Either `./<relative>` (resolved from the engine folder root) or an absolute `engine:///<path>` URL string. Bare names, `file://` URLs, parent-escapes (`../`), query strings, and fragments all reject. |
-| Body | `text()` / `json()` / `arrayBuffer()` — calling any one synchronously locks the body; a second body method call (including a second call to the same method) rejects immediately with `Error("Body has already been consumed")`. Recoverable failures (UTF-8 decode fail / read fail / ArrayBuffer alloc fail) un-lock so engines can fall back or retry. |
+| Body | `text()` / `json()` / `arrayBuffer()` — calling any one synchronously locks the body; a second body method call (including a second call to the same method) rejects immediately with `Error("Body has already been consumed")`. Recoverable failures (UTF-8 decode fail / read fail / ArrayBuffer alloc fail) un-lock so engines can fall back or retry. `text()` and `json()` drop a leading UTF-8 BOM; `arrayBuffer()` returns the bytes as stored. |
 | Init arg | Declared `init?: unknown` for signature parity with the Web fetch API. Completely ignored at runtime; passing a non-undefined value emits `console.warn`. No headers / method / body / streams / abort. |
 | Threading | `fetch()` returns once a background stat confirms the file is readable — disk reads run inside the body methods, off the main thread. |
 | Hot-reload | Fetched files are watched alongside imports — modifying one outside the engine triggers a full module reload, and so does a file becoming readable at a path whose fetch failed. See example below for the recommended pattern. |

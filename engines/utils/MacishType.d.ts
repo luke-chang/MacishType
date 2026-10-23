@@ -943,11 +943,11 @@ declare global {
     readonly status: number;
     /** Synthetic `engine:///<path>` URL (e.g. `"engine:///dict.json"`). */
     readonly url: string;
-    /** UTF-8 decode of file contents. Rejects with `Error("Body is not valid UTF-8")` if decode fails. */
+    /** UTF-8 decode of file contents, a leading BOM dropped. Rejects with `Error("Body is not valid UTF-8")` if decode fails. */
     text(): Promise<string>;
     /** Equivalent to `text().then(JSON.parse)`. Rejects with `SyntaxError` on malformed JSON. */
     json(): Promise<unknown>;
-    /** Raw file bytes. */
+    /** Raw file bytes, a leading BOM included. */
     arrayBuffer(): Promise<ArrayBuffer>;
   }
 
