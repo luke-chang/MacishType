@@ -747,6 +747,9 @@ bool JsEngineHost::evaluateEntryModule() {
         case JS_PROMISE_FULFILLED:
             break;
         case JS_PROMISE_REJECTED: {
+            // Reported below as the load failure, so the rejection tracker
+            // must not report it again as unhandled.
+            JS_PromiseMarkAsHandled(ctx_, evaluation.get());
             Qjs::Value reason(ctx_,
                               JS_PromiseResult(ctx_, evaluation.get()));
             return fail("Entry module rejected: " +

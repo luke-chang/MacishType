@@ -252,6 +252,12 @@ def main():
                    any("at inner (engine:///index.js" in reason and
                        not reason.endswith("\n") for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
+    # ErrorStack.sh's one negative check, which parse_checks does not read.
+    log_text = "\n".join(event.get("text", "") for event in events
+                         if event.get("event") == "log")
+    failures.check("ErrorStack",
+                   "the rejection is not logged again as unhandled",
+                   "unhandled promise rejection" not in log_text, log_text)
 
     # menu: the CLI half of the manifest-menu contract, hand-written because
     # its assertions need stdin verbs, counting, and a second run (the

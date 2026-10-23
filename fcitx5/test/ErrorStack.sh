@@ -29,4 +29,12 @@ check "the rejection carries the throwing frame" "$out" \
     'at inner (engine:///index.js'
 check "the rejection carries the module frame" "$out" \
     'at <anonymous> (engine:///index.js'
+
+if printf '%s\n' "$out" | grep -qF 'unhandled promise rejection'; then
+    echo "FAIL: the rejection is not logged again as unhandled" >&2
+    printf '%s\n' "$out" | tail -20 >&2
+    exit 1
+else
+    echo "PASS: the rejection is not logged again as unhandled"
+fi
 echo "JS error-stack checks passed."
