@@ -15,4 +15,16 @@ inline bool isStrictUtf8(std::string_view text) {
                         text.size());
 }
 
+// 3 when the input starts with a UTF-8 BOM, otherwise 0.
+inline size_t utf8BomLength(const uint8_t *data, size_t size) {
+    return size >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF
+               ? 3
+               : 0;
+}
+
+inline size_t utf8BomLength(std::string_view text) {
+    return utf8BomLength(reinterpret_cast<const uint8_t *>(text.data()),
+                         text.size());
+}
+
 } // namespace MacishType

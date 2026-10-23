@@ -18,6 +18,7 @@
 namespace {
 
 using MacishType::isStrictUtf8;
+using MacishType::utf8BomLength;
 
 // U8_NEXT reports an ill-formed sequence as a negative code point, so a
 // buffer is well-formed only when every sequence in it decodes.
@@ -178,4 +179,12 @@ void testUtf8Validation(Checks &checks) {
                   "U+10FFFF itself is valid");
     checks.expect(!isStrictUtf8("\xE4\xB8"),
                   "a truncated sequence is rejected");
+
+    checks.expect(utf8BomLength("\xEF\xBB\xBF"
+                                "a") == 3,
+                  "a leading BOM is three bytes");
+    checks.expect(utf8BomLength("a\xEF\xBB\xBF") == 0,
+                  "a BOM past the start is not a leading one");
+    checks.expect(utf8BomLength("\xEF\xBB") == 0,
+                  "a truncated BOM is not a BOM");
 }

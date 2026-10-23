@@ -1,5 +1,5 @@
-// Self-test for the reference-counted dictionary store and the
-// associated-phrase dictionary layered on it.
+// Self-test for the prepared-data-table reader, the reference-counted
+// dictionary store, and the associated-phrase dictionary layered on both.
 
 #include <filesystem>
 #include <fstream>
@@ -7,12 +7,14 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Checks.h"
 #include "MacishType/AssociatedDictionary.h"
 #include "MacishType/Intl.h"
 #include "MacishType/Logger.h"
 #include "MacishType/RefCountedDictionary.h"
+#include "MacishType/TableFile.h"
 
 namespace {
 
@@ -100,6 +102,17 @@ void writeFile(const std::filesystem::path &path, std::string_view content) {
     stream.write(content.data(), static_cast<std::streamsize>(content.size()));
 }
 
+using TableRows = std::vector<std::pair<std::string, std::string>>;
+
+TableRows readTableRows(const std::filesystem::path &path) {
+    TableRows rows;
+    MacishType::forEachTableLine(
+        path, [&rows](std::string_view key, std::string_view value) {
+            rows.emplace_back(key, value);
+        });
+    return rows;
+}
+
 // U+2699 U+FE0E: two code points, one grapheme cluster. Spelled as bytes so
 // no editor or encoding step can normalize the variation selector away.
 constexpr const char *kCluster = "\xE2\x9A\x99\xEF\xB8\x8E";
@@ -144,6 +157,27 @@ void testRefCounting(Checks &checks, const std::filesystem::path &dir) {
     auto unset = registry.acquire({});
     checks.expect(!unset, "an empty path yields an empty handle");
     checks.expect(parseCount == 4, "an empty path parses nothing");
+}
+
+void testTableLines(Checks &checks, const std::filesystem::path &dir) {
+    const std::string bom = "\xEF\xBB\xBF";
+
+    const auto sharp = dir / "Sharp.test.txt";
+    writeFile(sharp,
+              "#x\tcommented out\n#\n#\tsharp\r\n# \tcommented out\n");
+    checks.expect(readTableRows(sharp) == TableRows{{"#", "sharp"}},
+                  "only a '#' followed by a TAB opens a row instead of a "
+                  "comment");
+
+    const auto bomComment = dir / "BomComment.test.txt";
+    writeFile(bomComment, bom + "# comment\twith a tab\nA\tone\n");
+    checks.expect(readTableRows(bomComment) == TableRows{{"A", "one"}},
+                  "a comment behind a leading BOM is still a comment");
+
+    const auto bomRow = dir / "BomRow.test.txt";
+    writeFile(bomRow, bom + "#\tsharp\n");
+    checks.expect(readTableRows(bomRow) == TableRows{{"#", "sharp"}},
+                  "a leading BOM stays out of the first row's key");
 }
 
 void testAssociatedDictionary(Checks &checks, const std::filesystem::path &dir,
@@ -225,6 +259,7 @@ void testDictionaries(Checks &checks) {
     MacishType::setLogger(&logger);
 
     testRefCounting(checks, scratch.path());
+    testTableLines(checks, scratch.path());
     testAssociatedDictionary(checks, scratch.path(), logger);
 
     MacishType::setLogger(nullptr);

@@ -1,5 +1,9 @@
-# Fixture frequencies for the zz test locale. The last row's value does not
-# parse as a number, so a numeric module must drop that key.
+# Fixture frequencies for the zz test locale. A numeric module must drop the
+# row with an empty key and the rows whose whole value is not a decimal
+# integer (partial, bad); a leading '+' is part of the integer (plus).
 的	615175
 一	42
+	7
+partial	12abc
+plus	+5
 bad	not-a-number

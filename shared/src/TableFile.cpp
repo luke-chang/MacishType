@@ -3,6 +3,8 @@
 #include <fstream>
 #include <ios>
 
+#include "MacishType/Utf8.h"
+
 namespace MacishType {
 
 std::optional<std::string> readFileBytes(const std::filesystem::path &path) {
@@ -26,13 +28,12 @@ bool forEachTableLine(
     const std::filesystem::path &path,
     const std::function<void(std::string_view key, std::string_view value)>
         &visit) {
-    // Read whole and split in place; the stream extractors this replaces
-    // dominated the cost of a load.
     auto contents = readFileBytes(path);
     if (!contents) {
         return false;
     }
     std::string_view rest(*contents);
+    rest.remove_prefix(utf8BomLength(rest));
     while (!rest.empty()) {
         size_t newline = rest.find('\n');
         std::string_view line = rest.substr(0, newline);
@@ -41,7 +42,8 @@ bool forEachTableLine(
         if (!line.empty() && line.back() == '\r') {
             line.remove_suffix(1);
         }
-        if (line.empty() || line.front() == '#') {
+        if (line.empty() ||
+            (line.starts_with('#') && !line.starts_with("#\t"))) {
             continue;
         }
         auto tab = line.find('\t');

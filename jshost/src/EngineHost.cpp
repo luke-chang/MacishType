@@ -612,7 +612,7 @@ bool JsEngineHost::injectModules() {
 }
 
 // Merges the platform-installed per-language <fileBase>.<language>.txt into
-// `table` ("key<TAB>value" lines, # comments). A missing file adds nothing,
+// `table` (rows as forEachTableLine reads them). A missing file adds nothing,
 // which reads as a miss for every key it would have supplied.
 void JsEngineHost::loadModuleTable(JSValue table, const std::string &fileBase,
                                    bool numericValues) {
@@ -631,12 +631,20 @@ void JsEngineHost::loadModuleTable(JSValue table, const std::string &fileBase,
     size_t count = 0;
     bool read = forEachTableLine(
         path, [&](std::string_view key, std::string_view value) {
+            if (key.empty()) {
+                return;
+            }
             JSValue entry;
             if (numericValues) {
+                // The whole value must be a decimal integer, either sign
+                // included; from_chars takes '-' but not '+'.
+                if (value.starts_with('+') && !value.starts_with("+-")) {
+                    value.remove_prefix(1);
+                }
+                const char *end = value.data() + value.size();
                 int64_t number = 0;
-                auto parsed = std::from_chars(
-                    value.data(), value.data() + value.size(), number);
-                if (parsed.ec != std::errc()) {
+                auto parsed = std::from_chars(value.data(), end, number);
+                if (parsed.ec != std::errc() || parsed.ptr != end) {
                     return;
                 }
                 entry = JS_NewInt64(ctx_, number);
