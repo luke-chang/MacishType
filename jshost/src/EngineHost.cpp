@@ -781,14 +781,30 @@ uint64_t JsEngineHost::createInstance(std::string *error) {
     // Whatever failed since load (a settings push, a hook's watchdog) is not
     // this construction's reason.
     failure_.clear();
-    Entry entry(*this);
-    Qjs::Value instance(
-        ctx_, JS_CallConstructor(ctx_, engineClass_, 0, nullptr));
-    bool constructed = !instance.isException();
-    if (!constructed) {
-        fail("Engine constructor threw: " + Qjs::exceptionText(ctx_));
+    if (constructorTimedOut_) {
+        if (error != nullptr) {
+            *error = "Engine constructor timed out earlier, not run again";
+        }
+        return 0;
     }
-    if (!takeFailure(constructed, error)) {
+    Qjs::Value instance;
+    {
+        // Scoped so the microtasks the constructor queued drain inside its
+        // watchdog window, before the outcome is judged.
+        Entry entry(*this);
+        instance = Qjs::Value(
+            ctx_, JS_CallConstructor(ctx_, engineClass_, 0, nullptr));
+        if (instance.isException()) {
+            fail("Engine constructor threw: " + Qjs::exceptionText(ctx_));
+        }
+    }
+    if (watchdogFired_) {
+        constructorTimedOut_ = true;
+        MACISHTYPE_ERROR() << "Engine constructor timed out, not running it "
+                              "again until the engine reloads: "
+                           << engineId_;
+    }
+    if (!takeFailure(!instance.isException() && !watchdogFired_, error)) {
         return 0;
     }
     uint64_t instanceId = nextInstanceId_++;
@@ -998,6 +1014,7 @@ JsEngineHost::Entry::Entry(JsEngineHost &host, Budget budget) : host_(host) {
                                                        : kWatchdogTimeout;
         host_.deadline_ =
             std::chrono::steady_clock::now() + host_.watchdogBudget_;
+        host_.watchdogFired_ = false;
     }
 }
 
@@ -1016,6 +1033,7 @@ int JsEngineHost::interruptHandler(JSRuntime *runtime, void *opaque) {
         std::chrono::steady_clock::now() > host->deadline_) {
         host->fail("Watchdog: terminating " + host->engineId_ + " after " +
                    std::to_string(host->watchdogBudget_.count()) + "s");
+        host->watchdogFired_ = true;
         return 1;
     }
     return 0;

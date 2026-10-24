@@ -155,6 +155,11 @@ private:
     // Lazily loads the JS host for an engine; a load failure is remembered
     // so a broken engine does not re-load on every focus change.
     JsEngineHost *hostForEngine(const EngineInfo &engine);
+    // Null when the instance cannot be constructed (the constructor threw, or
+    // the host stopped running it after a watchdog kill), which is recorded
+    // so the context's keys show the failure prompt instead of trying again.
+    std::unique_ptr<EngineSession>
+    createSession(JsEngineHost *host, fcitx::InputContext *inputContext);
     void endSession(fcitx::InputContext *inputContext);
     // Merges engine folders that appeared since the last scan into
     // engines_ and applies deferred reloads; runs at the head of
@@ -167,9 +172,10 @@ private:
     // left to the pull-based path.
     void reconcileEngineFolder(const std::string &name);
     // keyEvent path for a context without a session: rebuilds one lazily
-    // when the host is healthy (the only recovery path for a context that
-    // stayed on a restored engine), otherwise renders the load-failure
-    // prompt, mirroring the macOS host's status prompt semantics.
+    // when the host is healthy and the context's constructor has not failed
+    // (the only recovery path for a context that stayed on a restored
+    // engine), otherwise renders the load-failure prompt, mirroring the
+    // macOS host's status prompt semantics.
     void handleSessionlessKey(const EngineInfo &engine,
                               fcitx::KeyEvent &keyEvent);
     void showFailurePrompt(fcitx::InputContext *inputContext);
@@ -298,6 +304,9 @@ private:
     enum class HostFailure { Load, FolderGone };
     std::map<std::string, HostFailure> failedHosts_;
     std::map<fcitx::InputContext *, std::unique_ptr<EngineSession>> sessions_;
+    // Contexts whose engine constructor failed, with that engine's id;
+    // retried at the context's next activate or when the engine reloads.
+    std::map<fcitx::InputContext *, std::string> failedConstructions_;
     std::unique_ptr<EngineWatcher> watcher_;
     // Installs engine icons into the user's hicolor theme so panels can be
     // served a theme name; see IconLinks.h for why a name beats a path.

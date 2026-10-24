@@ -289,6 +289,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
             auto *inputContext =
                 static_cast<fcitx::InputContextEvent &>(event).inputContext();
             failurePromptShown_.erase(inputContext);
+            failedConstructions_.erase(inputContext);
             auto found = sessions_.find(inputContext);
             if (found == sessions_.end()) {
                 return;
@@ -511,9 +512,10 @@ void InputMethodEngine::handleSessionlessKey(const EngineInfo &engine,
     // Self-heal first: a restored folder reloads its host without any
     // re-activate on a context the user stayed on (fcitx only activates
     // on focus, IM-switch, and group changes), so the session is rebuilt
-    // lazily here. failedHosts_ caches genuine failures, keeping this
-    // check cheap on every key of a dead engine.
-    if (auto *host = hostForEngine(engine)) {
+    // lazily here. failedHosts_ and failedConstructions_ cache genuine
+    // failures, keeping this check cheap on every key of a dead engine.
+    bool constructorFailed = failedConstructions_.count(inputContext) != 0;
+    if (auto *host = constructorFailed ? nullptr : hostForEngine(engine)) {
         if (auto settings = engineSettings_.find(engine.id);
             settings != engineSettings_.end()) {
             host->updateSettings(settings->second->valuesToJson());
@@ -523,10 +525,7 @@ void InputMethodEngine::handleSessionlessKey(const EngineInfo &engine,
                 resolveLayoutVertical(settings->second->layoutDirection()));
         }
         reconcileChttransToggles();
-        auto session = std::make_unique<EngineSession>(
-            host, inputContext, intlCache_, alertSound_,
-            instance_->eventLoop(), associatedSelectionKeys());
-        if (session->valid()) {
+        if (auto session = createSession(host, inputContext)) {
             clearFailurePrompt(inputContext);
             session->invokeActivateHook();
             auto *live =
@@ -609,6 +608,8 @@ void InputMethodEngine::clearFailurePrompt(fcitx::InputContext *inputContext) {
 
 void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
                                  fcitx::InputContextEvent &event) {
+    auto *inputContext = event.inputContext();
+    failedConstructions_.erase(inputContext);
     const auto *engine = engineForEntry(entry);
     if (engine == nullptr) {
         return;
@@ -617,7 +618,6 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
     if (host == nullptr) {
         return;
     }
-    auto *inputContext = event.inputContext();
     endSession(inputContext);
     // Settings apply at this session boundary (mirrors macOS re-reading on
     // activate): push the persisted values before the new instance is
@@ -635,10 +635,8 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
     // chttrans's EnabledIM) raise no Action::Update, so catch up here. Kept
     // out of composeStatusActions, which must never dispatch into JS.
     reconcileChttransToggles();
-    auto session = std::make_unique<EngineSession>(
-        host, inputContext, intlCache_, alertSound_,
-        instance_->eventLoop(), associatedSelectionKeys());
-    if (!session->valid()) {
+    auto session = createSession(host, inputContext);
+    if (!session) {
         return;
     }
     session->invokeActivateHook();
@@ -1266,6 +1264,19 @@ void InputMethodEngine::setChttransEnabled(const std::string &inputMethodName,
     }
 }
 
+std::unique_ptr<EngineSession>
+InputMethodEngine::createSession(JsEngineHost *host,
+                                 fcitx::InputContext *inputContext) {
+    auto session = std::make_unique<EngineSession>(
+        host, inputContext, intlCache_, alertSound_, instance_->eventLoop(),
+        associatedSelectionKeys());
+    if (session->valid()) {
+        return session;
+    }
+    failedConstructions_[inputContext] = host->engineId();
+    return nullptr;
+}
+
 void InputMethodEngine::endSession(fcitx::InputContext *inputContext) {
     sessions_.erase(inputContext);
 }
@@ -1302,6 +1313,13 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
     // A reload applies all on-disk state, so any deferred entry is served;
     // leaving it would pin CheckUpdate true and force a redundant reload.
     pendingReloads_.erase(engineId);
+    // Constructors that failed on the old host get another try on the new
+    // one, at the context's next key.
+    for (auto it = failedConstructions_.begin();
+         it != failedConstructions_.end();) {
+        it = it->second == engineId ? failedConstructions_.erase(it)
+                                    : std::next(it);
+    }
 
     std::vector<fcitx::InputContext *> affected;
     for (const auto &[inputContext, session] : sessions_) {
@@ -1368,10 +1386,8 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
         return;
     }
     for (auto *inputContext : affected) {
-        auto session = std::make_unique<EngineSession>(
-            host, inputContext, intlCache_, alertSound_,
-            instance_->eventLoop(), associatedSelectionKeys());
-        if (!session->valid()) {
+        auto session = createSession(host, inputContext);
+        if (!session) {
             continue;
         }
         session->invokeActivateHook();

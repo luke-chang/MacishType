@@ -81,7 +81,10 @@ public:
     JsEngineHost &operator=(const JsEngineHost &) = delete;
 
     // One JS engine-class instance per text-field session.
-    // Returns 0 when construction fails; `error` as for load().
+    // Returns 0 when construction fails; `error` as for load(). Once the
+    // watchdog has stopped a construction (the constructor or the microtasks
+    // it queued), every later call on this host fails without running the
+    // constructor, which would stall for the full budget again.
     uint64_t createInstance(std::string *error = nullptr);
     void destroyInstance(uint64_t instanceId);
 
@@ -583,11 +586,14 @@ private:
 
     std::map<uint64_t, JSValue> instances_;
     uint64_t nextInstanceId_ = 1;
+    bool constructorTimedOut_ = false;
 
     int callDepth_ = 0;
     int staticImportDepth_ = 0;
     std::chrono::steady_clock::time_point deadline_{};
     std::chrono::seconds watchdogBudget_{};
+    // Whether the watchdog fired during the current outermost entry.
+    bool watchdogFired_ = false;
     std::map<void *, std::string> pendingRejections_;
     ActionHandler actionHandler_;
     // The event the running hook received (borrowed). Mutators act only
