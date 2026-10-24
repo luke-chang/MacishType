@@ -1278,6 +1278,16 @@ console.warn                  → notice/warn   (with stack)
 console.error                 → error         (with stack)
 ```
 
+Arguments are joined with spaces. A string prints as is; an `Error`
+prints as `String(error)` followed by its stack's frames; any other object
+prints as JSON, with a nested `Error` as `String(error)`, or as
+`String(value)` when it has no JSON form; everything else prints through
+`String`. A value that cannot be printed at all prints as a placeholder
+instead of making the call throw.
+
+`trace` always appends the caller's stack. `warn` and `error` append it
+unless an `Error` argument already prints its own frames.
+
 Uncaught exceptions also appear in the log with a stack trace.
 
 View engine logs with `make log-js` (in `macos/` or `fcitx5/`), or directly:

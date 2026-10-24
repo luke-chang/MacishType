@@ -771,8 +771,10 @@ export interface Manifest {
  * `console` is provided by the host runtime (bridging to the
  * platform's logging facility). Levels:
  * `log`/`info`/`trace` → info, `debug` → debug, `warn` → notice,
- * `error` → error. `warn`/`error`/`trace` automatically append a caller
- * stack trace.
+ * `error` → error. `trace` appends a caller stack trace, and so do
+ * `warn`/`error` unless an `Error` argument already prints its own frames.
+ * Arguments are joined with spaces; see `engines/README.md` for how each
+ * kind of value prints.
  */
 declare global {
   interface Console {

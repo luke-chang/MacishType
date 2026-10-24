@@ -7,22 +7,57 @@
 // "fault" is reserved for the bridge itself; engines reach it only via
 // __MacishType_log("fault", ...), not part of the public API.
 
-function __MacishType_format(args) {
-  return args.map((value) => {
-    if (typeof value === "string") return value;
-    if (typeof value === "object" && value !== null) {
-      try { return JSON.stringify(value); } catch { return String(value); }
+// An error's stack lines, minus the empty ones (a stack may end with a
+// newline) and minus a first line repeating the message: the stack usually
+// holds only the frames, but Error.prepareStackTrace can put it there.
+// Qjs::errorText applies the same rule to errors the QuickJS host reports.
+function __MacishType_frames(error, message = String(error)) {
+  const stack = error.stack;
+  if (typeof stack !== "string") return [];
+  const lines = stack.split("\n").filter((line) => line);
+  if (lines[0] === message) lines.shift();
+  return lines;
+}
+
+function __MacishType_jsonReplacer(key, value) {
+  return value instanceof Error ? String(value) : value;
+}
+
+function __MacishType_formatValue(value) {
+  if (typeof value === "object" && value !== null) {
+    try {
+      const json = JSON.stringify(value, __MacishType_jsonReplacer);
+      if (typeof json === "string") return json;
+    } catch {}
+  }
+  return String(value);
+}
+
+// An error prints as its message and then its frames. Those already say
+// where the problem came from, so `callerStack` (warn, error) appends the
+// caller's stack only when no argument printed frames of its own.
+function __MacishType_format(args, callerStack = false) {
+  let printedFrames = false;
+  const text = args.map((value) => {
+    try {
+      if (!(value instanceof Error)) return __MacishType_formatValue(value);
+      const message = String(value);
+      const frames = __MacishType_frames(value, message);
+      if (frames.length > 0) printedFrames = true;
+      return [message, ...frames].join("\n");
+    } catch {
+      return "(a value that cannot be printed)";
     }
-    return String(value);
   }).join(" ");
+  return callerStack && !printedFrames ? __MacishType_withCallerStack(text) : text;
 }
 
 // Appends the caller's stack, minus the frames originating from this
 // runtime so the first line is the engine-side caller, not the console
-// wrapper plumbing. Empty lines go too: a stack may end with a newline.
+// wrapper plumbing.
 function __MacishType_withCallerStack(text) {
-  const frames = (new Error().stack ?? "").split("\n")
-    .filter((line) => line && !line.includes("globals.js"));
+  const frames = __MacishType_frames(new Error())
+    .filter((line) => !line.includes("globals.js"));
   return frames.length > 0 ? text + "\n" + frames.join("\n") : text;
 }
 
@@ -30,8 +65,8 @@ globalThis.console = {
   log:   (...args) => __MacishType_log("info",   __MacishType_format(args)),
   info:  (...args) => __MacishType_log("info",   __MacishType_format(args)),
   debug: (...args) => __MacishType_log("debug",  __MacishType_format(args)),
-  warn:  (...args) => __MacishType_log("notice", __MacishType_withCallerStack(__MacishType_format(args))),
-  error: (...args) => __MacishType_log("error",  __MacishType_withCallerStack(__MacishType_format(args))),
+  warn:  (...args) => __MacishType_log("notice", __MacishType_format(args, true)),
+  error: (...args) => __MacishType_log("error",  __MacishType_format(args, true)),
   trace: (...args) => __MacishType_log("info",   __MacishType_withCallerStack(__MacishType_format(args))),
 };
 
@@ -58,18 +93,6 @@ function __MacishType_invokeListener(cb, event) {
   if (typeof fn === "function") fn.call(cb, event);
 }
 
-// "message\nstack": the stack alone holds only the frames, and may end
-// with a newline. Never throws, whatever was thrown.
-function __MacishType_errorText(error) {
-  try {
-    const raw = error?.stack;
-    const stack = typeof raw === "string" ? raw.trimEnd() : "";
-    return stack ? `${String(error)}\n${stack}` : String(error);
-  } catch {
-    return "(a thrown value that cannot be printed)";
-  }
-}
-
 // Snapshot before iterating so add/remove during a callback matches the
 // listener-list-at-dispatch-time semantics. `label` shows up in the
 // per-listener error log to identify which event type threw.
@@ -77,7 +100,7 @@ function __MacishType_dispatchListeners(listeners, event, label) {
   for (const cb of [...listeners]) {
     try { __MacishType_invokeListener(cb, event); }
     catch (e) {
-      console.error(`${label} listener threw:`, __MacishType_errorText(e));
+      console.error(`${label} listener threw:`, e);
     }
   }
 }

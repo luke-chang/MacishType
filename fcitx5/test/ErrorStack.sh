@@ -23,18 +23,22 @@ check() {
     fi
 }
 
+check_absent() {
+    if printf '%s\n' "$2" | grep -qF "$3"; then
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    else
+        echo "PASS: $1"
+    fi
+}
+
 check "the rejection message reaches the log" "$out" \
     'Entry module rejected: Error: boom from engine'
 check "the rejection carries the throwing frame" "$out" \
     'at inner (engine:///index.js'
 check "the rejection carries the module frame" "$out" \
     'at <anonymous> (engine:///index.js'
-
-if printf '%s\n' "$out" | grep -qF 'unhandled promise rejection'; then
-    echo "FAIL: the rejection is not logged again as unhandled" >&2
-    printf '%s\n' "$out" | tail -20 >&2
-    exit 1
-else
-    echo "PASS: the rejection is not logged again as unhandled"
-fi
+check_absent "the rejection is not logged again as unhandled" "$out" \
+    'unhandled promise rejection'
 echo "JS error-stack checks passed."

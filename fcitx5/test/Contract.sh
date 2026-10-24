@@ -23,6 +23,16 @@ check() {
     fi
 }
 
+check_absent() {
+    if printf '%s\n' "$2" | grep -qF "$3"; then
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    else
+        echo "PASS: $1"
+    fi
+}
+
 check "navigator.languages carries the region->base fallback chain" "$out" \
     'nav-languages ["zh-TW","zh","en-US","en"]'
 check "a name map with no match falls back to the lowest-sorted key" "$out" \
@@ -77,6 +87,26 @@ check "Date defaults are added over a frozen options object" "$out" \
     'intl-frozen 1/1/1970'
 check "outputToSimplified stays unavailable without a Traditional-Chinese language" "$out" \
     'toggle-nonchinese value=undefined keys=[]'
+check "console.error prints an Error's message" "$out" \
+    'console-error Error: logged by console'
+check "console.error prints an Error's frames" "$out" \
+    'at makeLoggedError (engine:///index.js'
+check "console.warn with no Error appends the caller's stack" "$out" \
+    'at warnWithoutError (engine:///index.js'
+check_absent "console.error leaves the caller's stack out after an Error" "$out" \
+    'at reportLoggedError'
+check "an Error without a string stack still prints its message" "$out" \
+    'console-stackless Error: no stack'
+check "a plain object with a stack field prints as JSON" "$out" \
+    'console-stackfield {"stack":"a\nb","count":1}'
+check "an Error nested in an object prints as its message" "$out" \
+    'console-nested {"error":"Error: inner"}'
+check "an object with no JSON form prints through String" "$out" \
+    'console-nojson [object Object]'
+check "a value that cannot be printed prints as a placeholder" "$out" \
+    'console-unprintable (a value that cannot be printed)'
+check "a value that cannot be printed does not make console.* throw" "$out" \
+    'console-unprintable threw=false'
 check "dynamic import() of an already-loaded module is rejected" "$out" \
     'dynamic-import-loaded rejected dynamic import() is not supported'
 check "dynamic import() of a loadable module is rejected" "$out" \

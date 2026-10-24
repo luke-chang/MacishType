@@ -29,13 +29,14 @@ FIXTURE_ENGINES = FIXTURES / "engines"
 FIXTURE_TABLES = FIXTURES / "tables"
 SH_DIR = REPO_ROOT / "fcitx5" / "test"
 
-# Both shapes used by the .sh suite:
+# Both shapes used by the .sh suite, for check and for check_absent (which
+# asserts the string is missing):
 #   check "desc" "$out" \
 #       'expected'
 #   check "desc" \
 #       "expected"
 CHECK_RE = re.compile(
-    r'^check "(?P<desc>[^"]+)"(?: "\$out")?\s*\\\s*\n'
+    r'^(?P<kind>check|check_absent) "(?P<desc>[^"]+)"(?: "\$out")?\s*\\\s*\n'
     r'\s*(?:\'(?P<single>[^\']*)\'|"(?P<double>[^"]*)")',
     re.M,
 )
@@ -66,19 +67,16 @@ def parse_checks(sh_name):
                 f"{sh_name}.sh: check {match.group('desc')!r} parsed "
                 f"{expected!r} as its expected string; the shell variable "
                 f"holding the log belongs on the check's first line")
-        checks.append((match.group("desc"), expected))
+        checks.append((match.group("desc"), expected,
+                       match.group("kind") == "check"))
     if not checks:
         raise RuntimeError(f"no check lines parsed from {sh_name}.sh")
-    calls = len(CHECK_CALL_RE.findall(content))
+    calls = (len(CHECK_CALL_RE.findall(content)) +
+             len(CHECK_ABSENT_CALL_RE.findall(content)))
     if len(checks) != calls:
         raise RuntimeError(
             f"{sh_name}.sh has {calls} check call(s) but {len(checks)} "
             f"parsed; CHECK_RE misses a line shape used in this file")
-    absent = len(CHECK_ABSENT_CALL_RE.findall(content))
-    if absent:
-        raise RuntimeError(
-            f"{sh_name}.sh has {absent} check_absent call(s), which this "
-            f"runner does not port; assert them here by hand")
     return checks
 
 
@@ -133,13 +131,19 @@ def cli_events(cli, fixture, extra_args=(), allow_failure=False):
     return events
 
 
+def log_entries_of(events):
+    return [event.get("text", "") for event in events
+            if event.get("event") == "log"]
+
+
+def log_text_of(events):
+    """The joined text of every log event, one per line, mirroring the daemon
+    log the .sh suite greps."""
+    return "\n".join(log_entries_of(events))
+
+
 def run_cli(cli, fixture, extra_args=(), allow_failure=False):
-    """Runs the CLI and returns the joined text of every log event, one per
-    line, mirroring the daemon log the .sh suite greps."""
-    return "\n".join(event.get("text", "")
-                     for event in cli_events(cli, fixture, extra_args,
-                                             allow_failure)
-                     if event.get("event") == "log")
+    return log_text_of(cli_events(cli, fixture, extra_args, allow_failure))
 
 
 class Failures:
@@ -202,9 +206,17 @@ def main():
     ]
     for sh_name, fixture, extra, allow_failure in parsed_suites:
         checks = parse_checks(sh_name)
-        log_text = run_cli(cli, fixture, extra, allow_failure)
-        for desc, expected in checks:
-            failures.check(sh_name, desc, expected in log_text, log_text)
+        entries = log_entries_of(cli_events(cli, fixture, extra,
+                                            allow_failure))
+        log_text = "\n".join(entries)
+        for desc, expected, present in checks:
+            failures.check(sh_name, desc, (expected in log_text) == present,
+                           log_text)
+        # A blank line inside one entry is invisible to the line-wise checks.
+        blank = [entry for entry in entries
+                 if "\n\n" in entry or entry.endswith("\n")]
+        failures.check(sh_name, "no log entry carries a blank line", not blank,
+                       json.dumps(blank, ensure_ascii=False))
 
     # asyncfetch: the discriminating assertions are log ORDER, hand-ported
     # from AsyncFetch.sh (the key-during-load-window assertion needs a
@@ -252,12 +264,16 @@ def main():
                    any("at inner (engine:///index.js" in reason and
                        not reason.endswith("\n") for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
-    # ErrorStack.sh's one negative check, which parse_checks does not read.
-    log_text = "\n".join(event.get("text", "") for event in events
-                         if event.get("event") == "log")
-    failures.check("ErrorStack",
-                   "the rejection is not logged again as unhandled",
-                   "unhandled promise rejection" not in log_text, log_text)
+
+    # prepstackfixture's stack repeats the message on its first line.
+    events = cli_events(cli, "prepstackfixture", allow_failure=True)
+    reasons = [event.get("reason", "") for event in events
+               if event.get("event") == "load-failed"]
+    failures.check("LoadFailure",
+                   "a stack that repeats the message prints it once",
+                   any(reason.count("Error: prepared boom") == 1 and
+                       "at inner" in reason for reason in reasons),
+                   json.dumps(events, ensure_ascii=False))
 
     # menu: the CLI half of the manifest-menu contract, hand-written because
     # its assertions need stdin verbs, counting, and a second run (the

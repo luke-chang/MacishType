@@ -29,6 +29,16 @@
 //                       toggle available when the host has no
 //                       Traditional->Simplified transform for the engine's
 //                       language (this manifest declares none)
+//   console-error     - console.error prints an Error as its message and
+//                       then its frames, without the caller's stack
+//   console-warn-plain - console.warn with no Error appends the caller's
+//                       stack
+//   console-stackless - an Error without a string stack prints its message
+//   console-stackfield - a plain object with a "stack" field prints as JSON
+//   console-nested    - an Error nested in an object prints as its message
+//   console-nojson    - an object with no JSON form prints through String
+//   console-unprintable - a value that cannot be printed leaves console.*
+//                       working
 //   dynamic-import-*  - dynamic import() is rejected, both for a module the
 //                       static graph already loaded and for a loadable one
 //   intl-*            - Intl resolves an omitted locale to the preferred
@@ -213,6 +223,38 @@ console.log(
   `toggle-nonchinese value=${String(manifest.toggle.outputToSimplified)} ` +
     `keys=${JSON.stringify(Object.keys(manifest.toggle))}`,
 );
+
+function makeLoggedError() {
+  return new Error("logged by console");
+}
+function reportLoggedError(error) {
+  console.error("console-error", error);
+}
+reportLoggedError(makeLoggedError());
+
+function warnWithoutError() {
+  console.warn("console-warn-plain");
+}
+warnWithoutError();
+
+const stackless = new Error("no stack");
+Object.defineProperty(stackless, "stack", { value: undefined });
+console.log("console-stackless", stackless);
+console.log("console-stackfield", { stack: "a\nb", count: 1 });
+console.log("console-nested", { error: new Error("inner") });
+console.log("console-nojson", { toJSON() { return undefined; } });
+
+const unprintable = {
+  toJSON() { throw new Error("toJSON"); },
+  toString() { throw new Error("toString"); },
+};
+let consoleThrew = false;
+try {
+  console.log("console-unprintable", unprintable);
+} catch {
+  consoleThrew = true;
+}
+console.log(`console-unprintable threw=${consoleThrew}`);
 
 // Dynamic import() is outside the contract and must reject either way: the
 // already-loaded specifier never reaches the module loader, the fresh one

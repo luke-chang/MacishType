@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -256,18 +257,34 @@ inline JsonValue toJsonValue(JSContext *ctx, JSValueConst value) {
     return result;
 }
 
-// Renders an error value as "message\nstack" (stack appended when present).
+// Renders an error value as its message and then its stack's lines, by the
+// rule __MacishType_frames in shared/js/globals.js applies to console output:
+// empty lines go (QuickJS ends a stack with a newline), and so does a first
+// line repeating the message (Error.prepareStackTrace can put it there).
 // Works for any thrown/rejected value, not just the pending exception.
 inline std::string errorText(JSContext *ctx, JSValueConst value) {
-    std::string text = toString(ctx, value);
-    if (JS_IsObject(value)) {
-        std::string stackText = textProperty(ctx, value, "stack");
-        // QuickJS ends every frame line with a newline, the last one
-        // included.
-        stackText.erase(stackText.find_last_not_of('\n') + 1);
-        if (!stackText.empty()) {
-            text += "\n" + stackText;
+    const std::string message = toString(ctx, value);
+    std::string text = message;
+    if (!JS_IsObject(value)) {
+        return text;
+    }
+    std::string stack = textProperty(ctx, value, "stack");
+    bool firstLine = true;
+    for (size_t start = 0; start < stack.size();) {
+        size_t end = std::min(stack.find('\n', start), stack.size());
+        std::string_view line(stack.data() + start, end - start);
+        start = end + 1;
+        if (line.empty()) {
+            continue;
         }
+        if (firstLine) {
+            firstLine = false;
+            if (line == message) {
+                continue;
+            }
+        }
+        text += '\n';
+        text += line;
     }
     return text;
 }
