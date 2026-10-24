@@ -326,6 +326,9 @@ extension JavaScriptEngine {
     /// Read + UTF-8 decode on background, deliver Result on main.
     /// UTF-8 failure surfaces as `.failure(InvalidUTF8())`; disk read
     /// failure surfaces as `.failure(realError)`.
+    ///
+    /// The contract has `text()` and `json()` drop one leading BOM, which
+    /// `String(data:encoding: .utf8)` does; not every UTF-8 decode does.
     private static func readAndDecode(url: URL, completion: @escaping (Result<String, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let result: Result<String, Error>

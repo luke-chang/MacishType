@@ -298,7 +298,7 @@ class JSExternalEngine: JavaScriptEngine {
         case .notConfigured:
             return String(localized: "Choose engine folder")
         case .failed:
-            return String(localized: "Engine load failed")
+            return Self.loadFailedMessage
         case .loaded, .stale:
             return ""
         }

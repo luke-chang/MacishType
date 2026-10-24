@@ -1148,6 +1148,15 @@ class JavaScriptEngine: InputEngine {
         keyOptions: [.weakMemory, .objectPointerPersonality],
         valueOptions: [.strongMemory]
     )
+    /// Contexts whose engine constructor threw; retried at their next activate.
+    private let failedConstructions = NSHashTable<InputEngineContext>(
+        options: [.weakMemory, .objectPointerPersonality]
+    )
+    /// A constructor the watchdog had to stop would stall every activate,
+    /// so it stays failed for every context until the engine reloads.
+    private var constructorTimedOut = false
+
+    static var loadFailedMessage: String { String(localized: "Engine load failed") }
 
     // Source registry for the module loader: when JSC re-fetches module
     // identifiers (including the entry's own URL), look them up here.
@@ -1216,9 +1225,10 @@ class JavaScriptEngine: InputEngine {
         return available
     }()
 
-    /// Set by the watchdog when it terminates a slice during this load;
-    /// subclasses read it after `super.load()` to distinguish a runaway
-    /// init loop from an ordinary load failure. Reset at each load start.
+    /// Set by the watchdog when it terminates a slice; subclasses read it
+    /// after `super.load()` to distinguish a runaway init loop from an
+    /// ordinary load failure. Reset at each load start and before each
+    /// instance construction.
     private(set) var executionWasTerminated = false
 
     override func load() {
@@ -1635,17 +1645,13 @@ class JavaScriptEngine: InputEngine {
         // A synchronous hook reports failure by throwing, which surfaces only
         // through the context exception handler — capture it around the
         // invoke so `throw` and `reject` are equivalent.
-        var threw = false
-        let defaultHandler = context.exceptionHandler
-        context.exceptionHandler = { _, exception in
-            threw = true
-            Logger.javaScript.error(
-                "static prepareReverseLookup threw:\n\(Self.describeJSException(exception), privacy: .public)"
-            )
+        let (invoked, thrown) = Self.capturingException(in: context) {
+            Self.invokeIfDefined(engineClass, "prepareReverseLookup", withArguments: [])
         }
-        let invoked = Self.invokeIfDefined(engineClass, "prepareReverseLookup", withArguments: [])
-        context.exceptionHandler = defaultHandler
-        if threw {
+        if let thrown {
+            Logger.javaScript.error(
+                "static prepareReverseLookup threw:\n\(Self.describeJSException(thrown), privacy: .public)"
+            )
             reverseLookupFailed = true
             return false
         }
@@ -1750,6 +1756,8 @@ class JavaScriptEngine: InputEngine {
         virtualMachine = nil
         engineClass = nil
         jsInstances.removeAllObjects()
+        failedConstructions.removeAllObjects()
+        constructorTimedOut = false
         moduleSourceByIdentifier.removeAll()
         loadedFilePaths.removeAll()
         failedFetchTargets.removeAll()
@@ -1761,8 +1769,13 @@ class JavaScriptEngine: InputEngine {
 
     override func activate(context: InputEngineContext, clientIdentifier: String?) {
         super.activate(context: context, clientIdentifier: clientIdentifier)
-        guard let instance = jsInstance(for: context) else { return }
-        Self.invokeIfDefined(instance, "activate", withArguments: [])
+        failedConstructions.remove(context)
+        // deactivate keeps the instance; a new one is activated by jsInstance.
+        if let existing = jsInstances.object(forKey: context) {
+            Self.invokeIfDefined(existing, "activate", withArguments: [])
+        } else {
+            _ = jsInstance(for: context)
+        }
     }
 
     override func deactivate(context: InputEngineContext, clientIdentifier: String?) {
@@ -1791,7 +1804,10 @@ class JavaScriptEngine: InputEngine {
         candidateWindow: CandidateWindowState
     ) -> EngineHandleResult {
         guard let instance = jsInstance(for: context) else {
-            return .notHandled()
+            return constructionFailed(for: context)
+                ? statusPromptResult(keyEvent: keyEvent, context: context,
+                                     message: Self.loadFailedMessage)
+                : .notHandled()
         }
 
         let sink = ActionSink()
@@ -1897,6 +1913,19 @@ class JavaScriptEngine: InputEngine {
         return instance.invokeMethod(method, withArguments: args)
     }
 
+    /// Runs `body` with the context's exception handler swapped for one that
+    /// records the exception, so the caller reports it in its own terms.
+    private static func capturingException<T>(
+        in context: JSContext, _ body: () -> T
+    ) -> (result: T, thrown: JSValue?) {
+        var thrown: JSValue?
+        let defaultHandler = context.exceptionHandler
+        context.exceptionHandler = { _, exception in thrown = exception }
+        defer { context.exceptionHandler = defaultHandler }
+        let result = body()
+        return (result, thrown)
+    }
+
     func recordLoadedFile(_ url: URL) {
         loadedFilePaths.insert(Self.canonicalPath(for: url))
     }
@@ -1926,16 +1955,34 @@ class JavaScriptEngine: InputEngine {
 
     private func jsInstance(for context: InputEngineContext) -> JSValue? {
         if let existing = jsInstances.object(forKey: context) { return existing }
-        // Nil engineClass means load() already faulted; return silently.
-        guard let engineClass else { return nil }
-        guard let instance = engineClass.construct(withArguments: []) else {
-            Logger.javaScriptEngine.fault(
-                "engineClass.construct returned nil for '\(self.engineID, privacy: .public)'"
+        // Nil engineClass means load() already faulted.
+        guard let engineClass, let jsContext, !constructionFailed(for: context) else {
+            return nil
+        }
+        // A throwing constructor yields `undefined`, not nil, and reports
+        // only through the context exception handler.
+        executionWasTerminated = false
+        let (constructed, thrown) = Self.capturingException(in: jsContext) {
+            engineClass.construct(withArguments: [])
+        }
+        guard let instance = constructed, thrown == nil else {
+            Logger.javaScript.fault(
+                "engine constructor of '\(self.engineID, privacy: .public)' threw:\n\(Self.describeJSException(thrown), privacy: .public)"
             )
+            failedConstructions.add(context)
+            if executionWasTerminated { constructorTimedOut = true }
             return nil
         }
         jsInstances.setObject(instance, forKey: context)
+        // Hooks reach here only on an activated context, so an instance
+        // first constructed by one (the engine reloaded under a focused
+        // field) still starts its session with activate().
+        Self.invokeIfDefined(instance, "activate", withArguments: [])
         return instance
+    }
+
+    private func constructionFailed(for context: InputEngineContext) -> Bool {
+        constructorTimedOut || failedConstructions.contains(context)
     }
 
     // JSC's @convention(block) bridge stringifies JS undefined to "undefined"
