@@ -22,7 +22,7 @@ class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
 // wait for the runtime; that loads on the engine's first session or a
-// reload, and `loadStatusChanged` hears whenever LoadStatus changes.
+// reload, and `statusChanged` hears whenever LoadStatus or Stale changes.
 // `fetchRecovered`, given for an engine whose folder is watched, hears when
 // fetches that failed resolve now: the first of their paths, each the
 // canonical engine folder joined with the relative path the fetch asked
@@ -34,19 +34,22 @@ public:
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
                      MacishType::IntlCache *intl,
                      std::vector<std::string> languages,
-                     std::function<void()> loadStatusChanged,
+                     std::function<void()> statusChanged,
                      FetchRecoveryHook fetchRecovered);
     ~JavaScriptEngine() override;
     JavaScriptEngine(const JavaScriptEngine &) = delete;
     JavaScriptEngine &operator=(const JavaScriptEngine &) = delete;
 
     // Loads the runtime unless it is loaded already or failed to; returns
-    // whether it is loaded.
+    // whether it is loaded. The manifest is read again first, so it and the
+    // entry come from one disk snapshot; one that no longer parses, or now
+    // targets another language, fails the load, and the engine keeps its
+    // identity.
     bool EnsureLoaded();
     // Drops the runtime and records the engine as failed for `error`: its
-    // manifest no longer parses, or its folder cannot be read. That keeps
-    // EnsureLoaded from loading again, and settles any reload held for the
-    // engine. Every session on the engine must be gone first.
+    // manifest no longer parses or now targets another language, or its
+    // folder cannot be read. That keeps EnsureLoaded from loading again,
+    // and clears Stale. Every session on the engine must be gone first.
     void Unload(std::string error);
     const std::string &Folder() const { return _info.folder; }
 
@@ -63,10 +66,14 @@ public:
     // Files changed in the engine's _storage, for its storage listeners.
     void HandleStorageChanges(const std::set<std::string> &changedPaths);
 
-    // Set while the engine's files changed under a session using it, so a
-    // reload waits for that session to end; a replacement starts clear.
-    bool ReloadHeld() const { return _reloadHeld; }
-    void HoldReload() { _reloadHeld = true; }
+    // Set once the engine's files changed in a way that calls for a reload
+    // the engine waits for: the session using it to end, or, with
+    // automatic reloads off, a request. A replacement starts clear.
+    bool Stale() const { return _stale; }
+    void MarkStale();
+    // Whether the module loaded. An instance that failed to construct
+    // leaves it loaded, though the status then reads failed.
+    bool HasRuntime() const { return _host != nullptr; }
 
     std::string Id() const override;
     std::string Label() const override;
@@ -102,8 +109,14 @@ public:
                               const CandidateWindowState &window) override;
 
 private:
+    // Takes `info` as what the engine is, the id aside, and derives the
+    // rest from it.
+    void Adopt(JsEngineInfo info);
     // Derives what the engine runs with from the user's settings.
     void ResolveSettings();
+    // Takes the manifest on disk, for the load about to start; false, the
+    // engine unloaded as failed, when it cannot.
+    bool RereadManifest();
     // Records how the last load or instance went, telling the catalog when
     // that changed.
     void SetLoadStatus(EngineLoadStatus status);
@@ -122,7 +135,7 @@ private:
     MacishType::IntlCache *_intl;
     std::vector<std::string> _languages;
     MacishType::HostEventLoop *_hostLoop;
-    bool _associatedAvailable;
+    bool _associatedAvailable = false;
     // What the user stored, as EngineUserSettings holds it.
     std::optional<bool> _storedAssociatedMode;
     std::string _storedSettingsJson;
@@ -133,12 +146,12 @@ private:
     int _activeSessions = 0;
     std::unique_ptr<MacishType::JsEngineHost> _host;
     EngineLoadStatus _loadStatus;
-    std::function<void()> _loadStatusChanged;
+    std::function<void()> _statusChanged;
     bool _reportedUnavailable = false;
     // Whether the runtime has storage listeners, as it last reported.
     bool _storageListening = false;
     FetchRecoveryHook _fetchRecovered;
-    bool _reloadHeld = false;
+    bool _stale = false;
     // Set by Unload: only a manifest change can mend such a failure.
     bool _manifestFailed = false;
 };

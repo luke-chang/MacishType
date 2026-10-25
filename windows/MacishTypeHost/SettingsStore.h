@@ -30,6 +30,8 @@ struct EngineUserSettings {
 // a value that is absent or of another type reads as its default.
 struct SettingsSnapshot {
     bool engineAlertSounds = SettingsNames::c_EngineAlertSoundsDefault;
+    bool autoReloadOnEngineModified =
+        SettingsNames::c_AutoReloadOnEngineModifiedDefault;
     AssociatedSelectionKeys associatedModeSelectionKeys =
         AssociatedSelectionKeys::FollowEngine;
     // Engine ids, as the registry holds them.

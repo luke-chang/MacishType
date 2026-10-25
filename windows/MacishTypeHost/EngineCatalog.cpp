@@ -25,6 +25,20 @@ auto FindInFolder(Engines &engines, std::wstring_view folder) {
                         });
 }
 
+// The folders of the engines `predicate` holds for, in discovery order.
+template <typename Predicate>
+std::vector<std::wstring>
+FoldersOf(const std::vector<std::unique_ptr<JavaScriptEngine>> &engines,
+          Predicate predicate) {
+    std::vector<std::wstring> folders;
+    for (const auto &engine : engines) {
+        if (predicate(*engine)) {
+            folders.push_back(Widen(engine->Folder()));
+        }
+    }
+    return folders;
+}
+
 } // namespace
 
 EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
@@ -140,28 +154,36 @@ void EngineCatalog::HandleStorageChanges(
     }
 }
 
-void EngineCatalog::HoldReload(const InputEngine &engine) {
+void EngineCatalog::MarkStale(const InputEngine &engine) {
     if (JavaScriptEngine *jsEngine = JsEngine(engine)) {
-        jsEngine->HoldReload();
+        jsEngine->MarkStale();
     }
 }
 
-std::vector<std::wstring> EngineCatalog::HeldReloads() const {
-    std::vector<std::wstring> held;
-    for (const auto &engine : _jsEngines) {
-        if (engine->ReloadHeld()) {
-            held.push_back(Widen(engine->Folder()));
-        }
-    }
-    return held;
+bool EngineCatalog::Stale(const InputEngine &engine) const {
+    JavaScriptEngine *jsEngine = JsEngine(engine);
+    return jsEngine != nullptr && jsEngine->Stale();
+}
+
+bool EngineCatalog::HasRuntime(const InputEngine &engine) const {
+    JavaScriptEngine *jsEngine = JsEngine(engine);
+    return jsEngine != nullptr && jsEngine->HasRuntime();
+}
+
+std::vector<std::wstring> EngineCatalog::StaleEngines() const {
+    return FoldersOf(_jsEngines, [](const JavaScriptEngine &engine) {
+        return engine.Stale();
+    });
+}
+
+std::vector<std::wstring> EngineCatalog::UntriedEngines() const {
+    return FoldersOf(_jsEngines, [](const JavaScriptEngine &engine) {
+        return engine.LoadStatus().state == EngineLoadStatus::State::NotTried;
+    });
 }
 
 std::vector<std::wstring> EngineCatalog::JsEngineFolders() const {
-    std::vector<std::wstring> folders;
-    for (const auto &engine : _jsEngines) {
-        folders.push_back(Widen(engine->Folder()));
-    }
-    return folders;
+    return FoldersOf(_jsEngines, [](const JavaScriptEngine &) { return true; });
 }
 
 bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {

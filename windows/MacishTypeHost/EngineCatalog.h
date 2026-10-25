@@ -30,8 +30,9 @@ public:
     using FetchRecoveryHook = std::function<void(const std::wstring &folder,
                                                  const std::string &path)>;
 
-    // `statusChanged` hears whenever an engine's LoadStatus may read
-    // differently: one loaded, or the engines were rediscovered.
+    // `statusChanged` hears whenever an engine's LoadStatus or staleness may
+    // read differently: one loaded or went stale, or the engines were
+    // rediscovered.
     EngineCatalog(JsHostEventLoop *jsHostLoop, MacishType::IntlCache *intl,
                   std::function<void()> statusChanged,
                   FetchRecoveryHook fetchRecovered);
@@ -66,11 +67,17 @@ public:
                   const std::set<std::string> &changedPaths);
     void HandleStorageChanges(const InputEngine &engine,
                               const std::set<std::string> &changedPaths);
-    // Marks `engine` as waiting to reload until no session uses it; a
-    // reload clears it, whether it succeeds or not.
-    void HoldReload(const InputEngine &engine);
-    // The folders of the engines waiting to reload, in discovery order.
-    std::vector<std::wstring> HeldReloads() const;
+    // Marks `engine` stale (JavaScriptEngine::Stale), until a reload,
+    // whether it succeeds or not.
+    void MarkStale(const InputEngine &engine);
+    // False for the native engine.
+    bool Stale(const InputEngine &engine) const;
+    // JavaScriptEngine::HasRuntime; false for the native engine.
+    bool HasRuntime(const InputEngine &engine) const;
+    // The folders of the stale engines, in discovery order.
+    std::vector<std::wstring> StaleEngines() const;
+    // The folders of the JS engines never tried, in discovery order.
+    std::vector<std::wstring> UntriedEngines() const;
     // The folders of the JS engines, in discovery order.
     std::vector<std::wstring> JsEngineFolders() const;
 

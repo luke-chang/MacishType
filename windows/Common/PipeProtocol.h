@@ -148,12 +148,16 @@
 //   {"method":"engineStates","callback":123456}
 //     -> {"ok":true,"requests":{"js:broken":3},
 //         "engines":[{"id":"example","state":"loaded"},
+//         {"id":"js:edited","state":"stale"},
 //         {"id":"js:broken","state":"failed","error":"..."}]}
 //     For the settings app: whether each engine can type, in discovery
 //     order, the engines turned off included; one the host has not tried
-//     to load is left out. error, failed only, is why (loading it, or
-//     constructing an instance), cut short when long and left out once
-//     the reply grows large (the log has it whole). requests holds the
+//     to load is left out. stale is loaded, with changes to its files
+//     since that call for a reload still to come: once the session typing
+//     on it ends, or, with autoReloadOnEngineModified off, on a request.
+//     error, failed only, is why (loading it, or constructing an
+//     instance), cut short when long and left out once the reply grows
+//     large (the log has it whole). requests holds the
 //     reload counters (SettingsNames.h) the host has served, by value name
 //     as stored. Once one reads what the app last wrote, that reload is
 //     done: the engine's folder was read again (one no engine had is taken

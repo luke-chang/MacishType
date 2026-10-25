@@ -154,6 +154,9 @@ std::optional<SettingsSnapshot> ReadSnapshot() {
     }
     settings.engineAlertSounds = ReadBool(root, Names::c_EngineAlertSounds)
                                      .value_or(settings.engineAlertSounds);
+    settings.autoReloadOnEngineModified =
+        ReadBool(root, Names::c_AutoReloadOnEngineModified)
+            .value_or(settings.autoReloadOnEngineModified);
     settings.associatedModeSelectionKeys =
         ReadAssociatedKeys(root).value_or(settings.associatedModeSelectionKeys);
     settings.engineOrder = ReadEngineOrder(root);

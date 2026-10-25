@@ -175,16 +175,13 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    MacishType::HostEventLoop *loop,
                                    MacishType::IntlCache *intl,
                                    std::vector<std::string> languages,
-                                   std::function<void()> loadStatusChanged,
+                                   std::function<void()> statusChanged,
                                    FetchRecoveryHook fetchRecovered)
-    : _info(std::move(info)), _id(c_JsEngineIdPrefix + _info.folder),
-      _intl(intl),
+    : _id(c_JsEngineIdPrefix + info.folder), _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
-      _associatedAvailable(MacishType::associatedDictionaryAvailable(
-          _info.manifest.intendedLanguage)),
-      _loadStatusChanged(std::move(loadStatusChanged)),
+      _statusChanged(std::move(statusChanged)),
       _fetchRecovered(std::move(fetchRecovered)) {
-    ResolveSettings();
+    Adopt(std::move(info));
 }
 
 JavaScriptEngine::~JavaScriptEngine() = default;
@@ -225,6 +222,13 @@ void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
     ResolveSettings();
 }
 
+void JavaScriptEngine::Adopt(JsEngineInfo info) {
+    _info = std::move(info);
+    _associatedAvailable = MacishType::associatedDictionaryAvailable(
+        _info.manifest.intendedLanguage);
+    ResolveSettings();
+}
+
 void JavaScriptEngine::ResolveSettings() {
     _associatedEnabled = ResolvedAssociatedMode(
         _info.manifest, _associatedAvailable, _storedAssociatedMode);
@@ -255,7 +259,8 @@ bool JavaScriptEngine::EnsureLoaded() {
     if (_host != nullptr) {
         return true;
     }
-    if (_loadStatus.state == EngineLoadStatus::State::Failed) {
+    if (_loadStatus.state == EngineLoadStatus::State::Failed ||
+        !RereadManifest()) {
         return false;
     }
     std::wstring id = Widen(_id);
@@ -297,11 +302,51 @@ bool JavaScriptEngine::EnsureLoaded() {
     return true;
 }
 
+bool JavaScriptEngine::RereadManifest() {
+    using Kind = EngineFolderContent::Kind;
+    EngineFolderContent content =
+        ReadEngineFolder(Widen(_info.folder), _languages);
+    switch (content.kind) {
+    case Kind::Found:
+        // The id stays as it was taken in, whatever case the folder's name
+        // is in by now.
+        content.info->folder = std::move(_info.folder);
+        Adopt(std::move(*content.info));
+        return true;
+    case Kind::BadManifest:
+        MACISHTYPE_ERROR() << Id()
+                           << ": engine failed to load, the manifest does "
+                              "not parse";
+        Unload(std::move(content.error));
+        return false;
+    case Kind::OtherLanguage:
+        content.error = "The manifest now targets " +
+                        content.info->manifest.intendedLanguage;
+        break;
+    case Kind::Missing:
+    case Kind::BadName:
+        content.error = "Cannot find the engine folder";
+        break;
+    case Kind::Unreadable:
+        break;
+    }
+    MACISHTYPE_ERROR() << Id() << ": engine failed to load, " << content.error;
+    Unload(std::move(content.error));
+    return false;
+}
+
 void JavaScriptEngine::Unload(std::string error) {
     _host.reset();
-    _reloadHeld = false;
+    _stale = false;
     _manifestFailed = true;
     SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
+}
+
+void JavaScriptEngine::MarkStale() {
+    if (!_stale) {
+        _stale = true;
+        _statusChanged();
+    }
 }
 
 std::optional<std::string> JavaScriptEngine::ReloadTrigger(
@@ -341,7 +386,7 @@ void JavaScriptEngine::HandleStorageChanges(
 void JavaScriptEngine::SetLoadStatus(EngineLoadStatus status) {
     if (status != _loadStatus) {
         _loadStatus = std::move(status);
-        _loadStatusChanged();
+        _statusChanged();
     }
 }
 

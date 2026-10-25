@@ -13,6 +13,13 @@ inline constexpr wchar_t c_RootPath[] = L"Software\\MacishType";
 inline constexpr wchar_t c_EngineAlertSounds[] = L"engineAlertSounds";
 inline constexpr bool c_EngineAlertSoundsDefault = true;
 
+// REG_DWORD 0 or 1. Off, an engine that loaded keeps running as its files
+// change, until a reload request (Requests below) reloads it; the host goes
+// on watching, to report the engine as stale.
+inline constexpr wchar_t c_AutoReloadOnEngineModified[] =
+    L"autoReloadOnEngineModified";
+inline constexpr bool c_AutoReloadOnEngineModifiedDefault = true;
+
 // REG_SZ, the keys that select in the associated-mode window: followEngine
 // (the default, left to the engine's associatedModeIndexLabels), numbers,
 // or shiftNumbers.
