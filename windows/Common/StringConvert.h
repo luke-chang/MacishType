@@ -66,4 +66,13 @@ inline bool SameIgnoringCase(std::wstring_view first,
                                 TRUE) == CSTR_EQUAL;
 }
 
+// Orders names as SameIgnoringCase matches them, for map keys.
+struct LessIgnoringCase {
+    bool operator()(std::wstring_view first, std::wstring_view second) const {
+        return CompareStringOrdinal(
+                   first.data(), static_cast<int>(first.size()), second.data(),
+                   static_cast<int>(second.size()), TRUE) == CSTR_LESS_THAN;
+    }
+};
+
 } // namespace MacishType::Windows

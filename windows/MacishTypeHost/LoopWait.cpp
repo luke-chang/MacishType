@@ -10,13 +10,18 @@ LoopWait::LoopWait(EventLoop *loop, std::function<void()> onSignal)
     : _loop(loop), _onSignal(std::move(onSignal)) {}
 
 LoopWait::~LoopWait() {
+    Stop();
+    if (_event != nullptr) {
+        CloseHandle(_event);
+    }
+}
+
+void LoopWait::Stop() {
     *_alive = false;
     if (_wait != nullptr) {
         // Blocks until a callback in flight has returned.
         UnregisterWaitEx(_wait, INVALID_HANDLE_VALUE);
-    }
-    if (_event != nullptr) {
-        CloseHandle(_event);
+        _wait = nullptr;
     }
 }
 

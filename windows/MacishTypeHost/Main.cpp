@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -30,6 +31,7 @@
 #include "DataTablePath.h"
 #include "EngineCatalog.h"
 #include "EngineSession.h"
+#include "EngineWatcher.h"
 #include "EventLoop.h"
 #include "Flyouts/ContextMenuFlyout.h"
 #include "Flyouts/FlyoutStrings.h"
@@ -37,6 +39,7 @@
 #include "HostLocale.h"
 #include "HostStrings.h"
 #include "IcuProbe.h"
+#include "JavaScriptEngine/EngineDiscovery.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
 #include "MonitorDpi.h"
@@ -105,6 +108,13 @@ void ReapProcess(BackendState &state, DWORD pid);
 void ForgetAllClients(BackendState &state);
 void RefreshSettings(BackendState &state);
 void EngineStatesChanged(BackendState &state);
+void ServeHeldReloads(BackendState &state);
+void EngineFolderChanged(BackendState &state, const std::wstring &folder,
+                         EngineWatcher::Change change,
+                         const std::set<std::string> &paths);
+void EngineFetchRecovered(BackendState &state, const std::wstring &folder,
+                          const std::string &path);
+void RescanEngineFolders(BackendState &state);
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index);
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id);
@@ -212,13 +222,32 @@ struct BackendState {
     JsHostEventLoop jsHostLoop{loop};
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
-    EngineCatalog engines{&jsHostLoop, &intl,
-                          [this] { EngineStatesChanged(*this); }};
+    EngineCatalog engines{
+        &jsHostLoop, &intl, [this] { EngineStatesChanged(*this); },
+        [this](const std::wstring &folder, const std::string &path) {
+            EngineFetchRecovered(*this, folder, path);
+        }};
     // The reload counters served, which engineStates reports.
     ReloadRequests reloadRequests;
     uint32_t renderIdCounter = 0;
     // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
+    // The pass over the reloads held for a session, due once one ends.
+    EventLoop::Handle heldReloadsServe;
+    // After everything a folder change reaches.
+    EngineWatcher engineWatcher{
+        loop,
+        [this](const std::wstring &folder, EngineWatcher::Change change,
+               const std::set<std::string> &paths) {
+            EngineFolderChanged(*this, folder, change, paths);
+        },
+        [this](const std::wstring &folder,
+               const std::set<std::string> &paths) {
+            if (InputEngine *engine = engines.FindJsEngineInFolder(folder)) {
+                engines.HandleStorageChanges(*engine, paths);
+            }
+        },
+        [this] { RescanEngineFolders(*this); }};
     // Last, so it is gone before anything a settings change reaches.
     SettingsWatcher settingsWatcher{loop, [this] { RefreshSettings(*this); }};
 
@@ -343,12 +372,25 @@ bool SessionReady(const Client &client, const InputEngine &engine) {
            client.session->HasInstance();
 }
 
+// A reload held for the session that just ended may go, on a later turn:
+// the caller may still hold the engine.
+void ServeHeldReloadsLater(BackendState &state) {
+    if (!state.engines.HeldReloads().empty()) {
+        state.heldReloadsServe =
+            state.loop->PostDeferred([&state] { ServeHeldReloads(state); });
+    }
+}
+
 // Ends the active client's session; no client is active after.
 void DeactivateActive(BackendState &state) {
-    if (state.active != nullptr && state.active->session) {
+    if (state.active == nullptr) {
+        return;
+    }
+    if (state.active->session) {
         state.active->session->Deactivate();
     }
     state.active = nullptr;
+    ServeHeldReloadsLater(state);
 }
 
 // Starts a fresh session on `client`: whoever was active is deactivated
@@ -369,6 +411,7 @@ void TerminateIfActive(BackendState &state, Client &client) {
     if (state.active == &client) {
         client.session->Terminate();
         state.active = nullptr;
+        ServeHeldReloadsLater(state);
     }
 }
 
@@ -463,10 +506,11 @@ void ReapProcess(BackendState &state, DWORD pid) {
     }
 }
 
-void EvictIdleClient(BackendState &state) {
+// `keep` is the client the request just took the active role from.
+void EvictIdleClient(BackendState &state, const Client *keep) {
     auto victim = state.clients.end();
     for (auto it = state.clients.begin(); it != state.clients.end(); ++it) {
-        if (&it->second == state.active) {
+        if (&it->second == keep) {
             continue;
         }
         if (victim == state.clients.end() ||
@@ -625,28 +669,126 @@ void ApplySettings(BackendState &state, SettingsSnapshot settings) {
     state.settings = std::move(settings);
 }
 
-// Reads JS engine `id` again from its folder, ending the sessions on it
-// first (their TIPs activate again onto what replaced it), or takes the
-// folder in when no engine has that id. Runs from a posted task, never
-// inside a call into the engine.
-void ReloadEngine(BackendState &state, std::wstring_view id) {
-    InputEngine *engine = state.engines.FindJsEngine(id);
-    if (engine == nullptr) {
-        if (state.engines.AdmitJsEngine(id, state.settings)) {
-            RotationChanged(state);
+// Whether a session is typing on `engine`: only the active one composes.
+bool InUse(const BackendState &state, const InputEngine &engine) {
+    return state.active != nullptr && SessionReady(*state.active, engine);
+}
+
+// Reads engine folder `folder` again, ending the sessions on its engine
+// first (their TIPs activate again onto what replaced it); loads what
+// replaces it at once when `loadTried` and it had been tried. Runs from a
+// posted task, never inside a call into the engine.
+void ReloadEngine(BackendState &state, std::wstring_view folder,
+                  bool loadTried) {
+    if (InputEngine *engine = state.engines.FindJsEngineInFolder(folder)) {
+        MACISHTYPE_INFO() << engine->Id() << ": reloading";
+        DropSessionsIf(state, [engine](const InputEngine &candidate) {
+            return &candidate == engine;
+        });
+    }
+    if (state.engines.RefreshJsEngine(folder, loadTried, state.settings)) {
+        RotationChanged(state);
+    }
+    // A new manifest may turn associated mode on.
+    PreloadAssociatedDictionaries(state);
+}
+
+// Reloads each engine held for a session that no session uses any more.
+void ServeHeldReloads(BackendState &state) {
+    // This pass covers any one still due.
+    state.heldReloadsServe = {};
+    for (const std::wstring &folder : state.engines.HeldReloads()) {
+        InputEngine *engine = state.engines.FindJsEngineInFolder(folder);
+        if (engine != nullptr && !InUse(state, *engine)) {
+            ReloadEngine(state, folder, false);
         }
+    }
+}
+
+// The watcher saw engine folder `folder` change. A folder that came or went
+// is read again at once. A change in it reloads the engine when the change
+// matters to the engine, holding the reload while a session types on it.
+void EngineFolderChanged(BackendState &state, const std::wstring &folder,
+                         EngineWatcher::Change change,
+                         const std::set<std::string> &paths) {
+    InputEngine *engine = state.engines.FindJsEngineInFolder(folder);
+    // Only its manifest decides whether a folder no engine has is taken in.
+    if (engine == nullptr && change == EngineWatcher::Change::Files &&
+        !PathAmong(EngineManifestPath(folder), paths)) {
         return;
     }
-    MACISHTYPE_INFO() << engine->Id() << ": reloading";
-    // The switcher's labels and the menu's items may change with it; an
-    // engine turned off is in neither.
-    if (state.engines.InRotation(engine)) {
-        CloseMenu(state, true);
+    if (engine != nullptr && change != EngineWatcher::Change::Folder) {
+        std::string what;
+        if (change == EngineWatcher::Change::Everything) {
+            what = "anything in its folder may have changed";
+        } else if (std::optional<std::string> trigger =
+                       state.engines.ReloadTrigger(*engine, paths)) {
+            what = *trigger + " changed";
+        } else {
+            MACISHTYPE_DEBUG() << engine->Id()
+                               << ": ignoring changes to files it never read";
+            return;
+        }
+        if (InUse(state, *engine)) {
+            MACISHTYPE_INFO() << engine->Id() << ": " << what
+                              << "; reloading once no session uses it";
+            state.engines.HoldReload(*engine);
+            return;
+        }
+        MACISHTYPE_INFO() << engine->Id() << ": " << what;
     }
-    DropSessionsIf(state, [engine](const InputEngine &candidate) {
-        return &candidate == engine;
-    });
-    state.engines.ReloadJsEngine(engine, state.settings);
+    ReloadEngine(state, folder, false);
+}
+
+// Fetches that failed for the engine in folder `folder` resolve now, `path`
+// the first of them (JavaScriptEngine's `fetchRecovered`): what the engine
+// reads changed.
+void EngineFetchRecovered(BackendState &state, const std::wstring &folder,
+                          const std::string &path) {
+    // A recovery does not wait for the folder to settle, as the watcher's
+    // changes do. A folder gone for a moment would read as removed; anything
+    // else caught midway, such as a manifest being replaced, fails this
+    // reload only, and the change that completes it reloads again.
+    if (!EngineFolderPresent(folder)) {
+        return;
+    }
+    InputEngine *engine = state.engines.FindJsEngineInFolder(folder);
+    if (engine == nullptr) {
+        return;
+    }
+    std::string what = path + " now resolves";
+    if (InUse(state, *engine)) {
+        MACISHTYPE_INFO() << engine->Id() << ": " << what
+                          << "; reloading once no session uses it";
+        state.engines.HoldReload(*engine);
+        return;
+    }
+    MACISHTYPE_INFO() << engine->Id() << ": " << what;
+    ReloadEngine(state, folder, false);
+}
+
+// The watch on the engine folders lost track of what changed: every engine
+// whose folder is gone goes, and every folder there is read as if
+// everything in it changed. So is the folder of an engine a failed listing
+// leaves out, which may still be there.
+void RescanEngineFolders(BackendState &state) {
+    bool complete = false;
+    std::vector<std::wstring> folders = EngineFolderNames(&complete);
+    for (const std::wstring &folder : state.engines.JsEngineFolders()) {
+        if (std::none_of(folders.begin(), folders.end(),
+                         [&folder](const std::wstring &present) {
+                             return SameIgnoringCase(present, folder);
+                         })) {
+            EngineFolderChanged(state, folder,
+                                complete ? EngineWatcher::Change::Folder
+                                         : EngineWatcher::Change::Everything,
+                                {});
+        }
+    }
+    for (const std::wstring &folder : folders) {
+        EngineFolderChanged(state, folder, EngineWatcher::Change::Everything,
+                            {});
+    }
 }
 
 // Reloads each engine whose counter moved since the host last served it. A
@@ -664,14 +806,17 @@ void ServeReloadRequests(BackendState &state) {
             continue;
         }
         served = counter;
-        ReloadEngine(state, name);
+        if (std::optional<std::wstring_view> folder =
+                JsEngineFolderName(name)) {
+            ReloadEngine(state, *folder, true);
+        } else {
+            MACISHTYPE_INFO() << Narrow(name) << " names no JS engine";
+        }
         changed = true;
     }
     if (!changed) {
         return;
     }
-    // A new manifest may turn associated mode on.
-    PreloadAssociatedDictionaries(state);
     // The counters are part of the engineStates reply, so the watchers hear
     // even when every state reads the same.
     EngineStatesChanged(state);
@@ -1016,6 +1161,13 @@ std::string Dispatch(BackendState &state, const std::string &request,
                R"(","instance":)" + std::to_string(state.instance) + "}";
     }
     if (method == "activate") {
+        // The session this one replaces ends first, so a reload held for it
+        // lands before this one picks its engine, and an engine hands a new
+        // instance its latest settings only while none of its sessions is
+        // running.
+        const Client *previous = state.active;
+        DeactivateActive(state);
+        ServeHeldReloads(state);
         // The TIP carries its thread's engine choice as it does the mode;
         // the client's id is the resolved mirror.
         InputEngine *engine =
@@ -1035,7 +1187,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
                                   << context << "; issuing a new one";
             }
             if (state.clients.size() >= c_MaxClients) {
-                EvictIdleClient(state);
+                EvictIdleClient(state, previous);
             }
             uint32_t issued = state.IssueContext();
             client = &state.clients[issued];
@@ -1049,9 +1201,6 @@ std::string Dispatch(BackendState &state, const std::string &request,
         // in follows through the doorbell.
         std::vector<RenderOp> queued = TakePendingRender(client);
         UseEngine(state, client, *engine);
-        // Before the build: an engine hands a new instance its latest
-        // settings only while none of its sessions is running.
-        DeactivateActive(state);
         // A session whose instance failed to construct tries again.
         if (!SessionReady(*client, *engine)) {
             BuildSession(state, *client, engine);
@@ -1219,6 +1368,10 @@ int wmain() {
     // counts.
     if (!state.settingsWatcher.Start()) {
         MACISHTYPE_NOTICE() << "settings changes apply after a restart";
+    }
+    if (!state.engineWatcher.Start()) {
+        MACISHTYPE_NOTICE() << "engine folder changes apply after a reload "
+                               "request or a restart";
     }
     // The requests made so far are served by the discovery that follows. A
     // read that fails leaves none served: the next one then reloads every

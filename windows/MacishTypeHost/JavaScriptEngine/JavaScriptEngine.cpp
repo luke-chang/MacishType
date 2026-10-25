@@ -175,13 +175,15 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    MacishType::HostEventLoop *loop,
                                    MacishType::IntlCache *intl,
                                    std::vector<std::string> languages,
-                                   std::function<void()> loadStatusChanged)
+                                   std::function<void()> loadStatusChanged,
+                                   FetchRecoveryHook fetchRecovered)
     : _info(std::move(info)), _id(c_JsEngineIdPrefix + _info.folder),
       _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
       _associatedAvailable(MacishType::associatedDictionaryAvailable(
           _info.manifest.intendedLanguage)),
-      _loadStatusChanged(std::move(loadStatusChanged)) {
+      _loadStatusChanged(std::move(loadStatusChanged)),
+      _fetchRecovered(std::move(fetchRecovered)) {
     ResolveSettings();
 }
 
@@ -287,13 +289,53 @@ bool JavaScriptEngine::EnsureLoaded() {
         return false;
     }
     MACISHTYPE_INFO() << Id() << ": engine loaded";
+    // Replays the listeners the entry module registered as it evaluated.
+    _host->setStorageListeningObserver(
+        [this](bool listening) { _storageListening = listening; });
+    _host->setFetchRecoveryObserver(_fetchRecovered);
     SetLoadStatus({EngineLoadStatus::State::Loaded});
     return true;
 }
 
 void JavaScriptEngine::Unload(std::string error) {
     _host.reset();
+    _reloadHeld = false;
+    _manifestFailed = true;
     SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
+}
+
+std::optional<std::string> JavaScriptEngine::ReloadTrigger(
+    const std::set<std::string> &changedPaths) {
+    // Asked even when the manifest matches: this call is what starts the
+    // recheck of the failed fetches.
+    std::optional<std::string> runtimeTrigger =
+        _host != nullptr ? _host->reloadTrigger(changedPaths) : std::nullopt;
+    // jshost records the manifest by its literal name, which the file on
+    // disk need not match in case.
+    if (auto manifest = PathAmong(_info.canonicalRoot / c_ManifestFileName,
+                                  changedPaths)) {
+        return manifest;
+    }
+    if (_host != nullptr) {
+        return runtimeTrigger;
+    }
+    if (_loadStatus.state == EngineLoadStatus::State::Failed) {
+        if (_manifestFailed || changedPaths.empty()) {
+            return std::nullopt;
+        }
+        return *changedPaths.begin();
+    }
+    // The next load reads every other file afresh anyway.
+    return PathAmong(
+        (_info.canonicalRoot / Widen(_info.manifest.entry)).lexically_normal(),
+        changedPaths);
+}
+
+void JavaScriptEngine::HandleStorageChanges(
+    const std::set<std::string> &changedPaths) {
+    if (_host != nullptr && _storageListening) {
+        _host->handleStorageChanges(changedPaths);
+    }
 }
 
 void JavaScriptEngine::SetLoadStatus(EngineLoadStatus status) {

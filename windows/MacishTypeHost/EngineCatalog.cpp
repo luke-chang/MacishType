@@ -1,7 +1,6 @@
 #include "EngineCatalog.h"
 
 #include <algorithm>
-#include <filesystem>
 #include <optional>
 
 #include "../Common/Log.h"
@@ -14,11 +13,27 @@
 
 namespace MacishType::Windows {
 
+namespace {
+
+// The engine in folder `folder`, matched as the file system matches names.
+template <typename Engines>
+auto FindInFolder(Engines &engines, std::wstring_view folder) {
+    return std::find_if(engines.begin(), engines.end(),
+                        [folder](const auto &engine) {
+                            return SameIgnoringCase(Widen(engine->Folder()),
+                                                    folder);
+                        });
+}
+
+} // namespace
+
 EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
                              MacishType::IntlCache *intl,
-                             std::function<void()> statusChanged)
+                             std::function<void()> statusChanged,
+                             FetchRecoveryHook fetchRecovered)
     : _jsHostLoop(jsHostLoop), _intl(intl),
       _statusChanged(std::move(statusChanged)),
+      _fetchRecovered(std::move(fetchRecovered)),
       _languages(PreferredLanguages()) {}
 
 EngineCatalog::~EngineCatalog() = default;
@@ -34,90 +49,119 @@ void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
     _statusChanged();
 }
 
-InputEngine *EngineCatalog::FindJsEngine(std::wstring_view id) const {
-    for (const auto &engine : _jsEngines) {
-        if (SameIgnoringCase(Widen(engine->Id()), id)) {
-            return engine.get();
-        }
-    }
-    return nullptr;
+InputEngine *EngineCatalog::FindJsEngineInFolder(
+    std::wstring_view folder) const {
+    auto found = FindInFolder(_jsEngines, folder);
+    return found != _jsEngines.end() ? found->get() : nullptr;
 }
 
-void EngineCatalog::ReloadJsEngine(const InputEngine *engine,
-                                   const SettingsSnapshot &settings) {
-    auto slot = std::find_if(
-        _jsEngines.begin(), _jsEngines.end(),
-        [engine](const auto &candidate) { return candidate.get() == engine; });
+bool EngineCatalog::RefreshJsEngine(std::wstring_view folder, bool loadTried,
+                                    const SettingsSnapshot &settings) {
+    using Kind = EngineFolderContent::Kind;
+    auto slot = FindInFolder(_jsEngines, folder);
+    EngineFolderContent content = ReadEngineFolder(folder, _languages);
+    std::vector<std::string> before = RotationIds();
+    JavaScriptEngine *loading = nullptr;
     if (slot == _jsEngines.end()) {
-        return;
-    }
-    JavaScriptEngine &current = **slot;
-    bool tried =
-        current.LoadStatus().state != EngineLoadStatus::State::NotTried;
-    std::error_code folderError;
-    std::filesystem::file_status folder =
-        std::filesystem::status(current.Root(), folderError);
-    // A folder that cannot be read (one being deleted, or denied to the
-    // host) is not gone: its engine stays, failed.
-    if (folderError &&
-        folder.type() != std::filesystem::file_type::not_found) {
-        std::string error = "Cannot read the engine folder, error " +
-                            std::to_string(folderError.value());
-        MACISHTYPE_ERROR() << current.Id() << ": reload failed, " << error;
-        current.Unload(std::move(error));
-        return;
-    }
-    std::optional<JsEngineInfo> info;
-    if (std::filesystem::is_directory(folder)) {
-        std::string error;
-        info = ReadJsEngine(current.Root(), _languages, &error);
-        if (!info) {
-            MACISHTYPE_ERROR() << current.Id() << ": reload failed, the "
-                                  "manifest does not parse";
-            current.Unload(std::move(error));
-            return;
+        if (content.kind != Kind::Found) {
+            LogSkippedEngineFolder(folder, content);
+            return false;
         }
+        std::unique_ptr<JavaScriptEngine> engine =
+            Admit(std::move(*content.info), settings);
+        if (!engine) {
+            return false;
+        }
+        MACISHTYPE_INFO() << engine->Id() << ": engine taken in";
+        _jsEngines.push_back(std::move(engine));
     } else {
-        MACISHTYPE_NOTICE() << current.Id() << " dropped, its folder is gone";
-    }
-    std::unique_ptr<JavaScriptEngine> replacement =
-        info ? Admit(std::move(*info), settings) : nullptr;
-    JavaScriptEngine *loading = tried ? replacement.get() : nullptr;
-    if (replacement) {
-        *slot = std::move(replacement);
-    } else {
-        _jsEngines.erase(slot);
+        JavaScriptEngine &current = **slot;
+        switch (content.kind) {
+        case Kind::Unreadable:
+            MACISHTYPE_ERROR() << current.Id() << ": reload failed, "
+                               << content.error;
+            current.Unload(std::move(content.error));
+            return false;
+        case Kind::BadManifest:
+            MACISHTYPE_ERROR()
+                << current.Id()
+                << ": reload failed, the manifest does not parse";
+            current.Unload(std::move(content.error));
+            return false;
+        case Kind::Missing:
+        case Kind::BadName:
+            MACISHTYPE_NOTICE() << current.Id()
+                                << " dropped, its folder is gone";
+            break;
+        case Kind::OtherLanguage:
+            MACISHTYPE_NOTICE() << current.Id() << " dropped, it now targets "
+                                << content.info->manifest.intendedLanguage;
+            break;
+        case Kind::Found:
+            break;
+        }
+        bool tried =
+            current.LoadStatus().state != EngineLoadStatus::State::NotTried;
+        std::unique_ptr<JavaScriptEngine> replacement =
+            content.kind == Kind::Found
+                ? Admit(std::move(*content.info), settings)
+                : nullptr;
+        if (replacement && loadTried && tried) {
+            loading = replacement.get();
+        }
+        if (replacement) {
+            *slot = std::move(replacement);
+        } else {
+            _jsEngines.erase(slot);
+        }
     }
     Relist(settings);
     if (loading != nullptr) {
         loading->EnsureLoaded();
     }
     _statusChanged();
+    return RotationIds() != before;
 }
 
-bool EngineCatalog::AdmitJsEngine(std::wstring_view id,
-                                  const SettingsSnapshot &settings) {
-    const std::wstring prefix = Widen(c_JsEngineIdPrefix);
-    if (id.size() <= prefix.size() ||
-        !SameIgnoringCase(id.substr(0, prefix.size()), prefix)) {
-        MACISHTYPE_INFO() << Narrow(id) << " names no JS engine";
-        return false;
+std::optional<std::string>
+EngineCatalog::ReloadTrigger(const InputEngine &engine,
+                             const std::set<std::string> &changedPaths) {
+    JavaScriptEngine *jsEngine = JsEngine(engine);
+    if (jsEngine == nullptr) {
+        return std::nullopt;
     }
-    std::optional<JsEngineInfo> info =
-        DiscoverJsEngine(id.substr(prefix.size()), _languages);
-    if (!info) {
-        return false;
+    return jsEngine->ReloadTrigger(changedPaths);
+}
+
+void EngineCatalog::HandleStorageChanges(
+    const InputEngine &engine, const std::set<std::string> &changedPaths) {
+    if (JavaScriptEngine *jsEngine = JsEngine(engine)) {
+        jsEngine->HandleStorageChanges(changedPaths);
     }
-    std::unique_ptr<JavaScriptEngine> engine =
-        Admit(std::move(*info), settings);
-    if (!engine) {
-        return false;
+}
+
+void EngineCatalog::HoldReload(const InputEngine &engine) {
+    if (JavaScriptEngine *jsEngine = JsEngine(engine)) {
+        jsEngine->HoldReload();
     }
-    MACISHTYPE_INFO() << engine->Id() << ": engine taken in";
-    _jsEngines.push_back(std::move(engine));
-    Relist(settings);
-    _statusChanged();
-    return true;
+}
+
+std::vector<std::wstring> EngineCatalog::HeldReloads() const {
+    std::vector<std::wstring> held;
+    for (const auto &engine : _jsEngines) {
+        if (engine->ReloadHeld()) {
+            held.push_back(Widen(engine->Folder()));
+        }
+    }
+    return held;
+}
+
+std::vector<std::wstring> EngineCatalog::JsEngineFolders() const {
+    std::vector<std::wstring> folders;
+    for (const auto &engine : _jsEngines) {
+        folders.push_back(Widen(engine->Folder()));
+    }
+    return folders;
 }
 
 bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {
@@ -154,16 +198,25 @@ InputEngine *EngineCatalog::LastUsed() const {
     return _rotation.empty() ? nullptr : _rotation.front();
 }
 
+JavaScriptEngine *EngineCatalog::JsEngine(const InputEngine &engine) const {
+    for (const auto &candidate : _jsEngines) {
+        if (candidate.get() == &engine) {
+            return candidate.get();
+        }
+    }
+    return nullptr;
+}
+
 std::unique_ptr<JavaScriptEngine>
 EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
-    if (info.manifest.intendedLanguage != c_HostLanguage) {
-        MACISHTYPE_INFO() << "engine " << info.folder << " targets "
-                          << info.manifest.intendedLanguage
-                          << ", no profile for it";
-        return nullptr;
-    }
+    std::wstring folder = Widen(info.folder);
+    JavaScriptEngine::FetchRecoveryHook recovered =
+        [this, folder](const std::string &path) {
+            _fetchRecovered(folder, path);
+        };
     auto engine = std::make_unique<JavaScriptEngine>(
-        std::move(info), _jsHostLoop, _intl, _languages, _statusChanged);
+        std::move(info), _jsHostLoop, _intl, _languages, _statusChanged,
+        std::move(recovered));
     std::wstring id = Widen(engine->Id());
     if (id.size() > RegistryKey::c_MaxKeyNameLength) {
         MACISHTYPE_NOTICE() << "engine " << engine->Id()
@@ -173,6 +226,14 @@ EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
     }
     engine->ApplyUserSettings(settings.Engine(id));
     return engine;
+}
+
+std::vector<std::string> EngineCatalog::RotationIds() const {
+    std::vector<std::string> ids;
+    for (const InputEngine *engine : _rotation) {
+        ids.push_back(engine->Id());
+    }
+    return ids;
 }
 
 void EngineCatalog::Relist(const SettingsSnapshot &settings) {

@@ -186,7 +186,9 @@ public:
     virtual void Reset() {}
 };
 
-// Whether an engine can type, for the status the settings app shows.
+// Whether an engine can type, for the status the settings app shows. It
+// follows the latest instance construction, so decisions read whether the
+// module loaded and whether a session holds an instance instead.
 struct EngineLoadStatus {
     enum class State {
         NotTried,

@@ -165,6 +165,7 @@
   <ItemGroup>
     <ClCompile Include="EngineCatalog.cpp" />
     <ClCompile Include="EngineSession.cpp" />
+    <ClCompile Include="EngineWatcher.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
     <ClCompile Include="Flyouts\ContextMenuFlyout.cpp" />
     <ClCompile Include="Flyouts\ContextMenuPanel.cpp" />
@@ -192,6 +193,7 @@
     <ClInclude Include="DataTablePath.h" />
     <ClInclude Include="EngineCatalog.h" />
     <ClInclude Include="EngineSession.h" />
+    <ClInclude Include="EngineWatcher.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
     <ClInclude Include="Flyouts\ContextMenuFlyout.h" />
     <ClInclude Include="Flyouts\ContextMenuMetrics.h" />

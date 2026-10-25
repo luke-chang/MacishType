@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,12 +23,19 @@ class JsEngineState;
 // The manifest was read at discovery, so identity and configuration never
 // wait for the runtime; that loads on the engine's first session or a
 // reload, and `loadStatusChanged` hears whenever LoadStatus changes.
+// `fetchRecovered`, given for an engine whose folder is watched, hears when
+// fetches that failed resolve now: the first of their paths, each the
+// canonical engine folder joined with the relative path the fetch asked
+// for. It may destroy the engine.
 class JavaScriptEngine : public InputEngine {
 public:
+    using FetchRecoveryHook = std::function<void(const std::string &path)>;
+
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
                      MacishType::IntlCache *intl,
                      std::vector<std::string> languages,
-                     std::function<void()> loadStatusChanged);
+                     std::function<void()> loadStatusChanged,
+                     FetchRecoveryHook fetchRecovered);
     ~JavaScriptEngine() override;
     JavaScriptEngine(const JavaScriptEngine &) = delete;
     JavaScriptEngine &operator=(const JavaScriptEngine &) = delete;
@@ -35,11 +43,30 @@ public:
     // Loads the runtime unless it is loaded already or failed to; returns
     // whether it is loaded.
     bool EnsureLoaded();
-    // Drops the runtime and records the engine as failed for `error`, which
-    // keeps EnsureLoaded from loading again. Every session on the engine
-    // must be gone first.
+    // Drops the runtime and records the engine as failed for `error`: its
+    // manifest no longer parses, or its folder cannot be read. That keeps
+    // EnsureLoaded from loading again, and settles any reload held for the
+    // engine. Every session on the engine must be gone first.
     void Unload(std::string error);
-    const std::filesystem::path &Root() const { return _info.root; }
+    const std::string &Folder() const { return _info.folder; }
+
+    // The changed path that calls for a reload, if any: the manifest
+    // always; with the module loaded, what the runtime read or a fetch
+    // found; for an engine whose load failed, any one, unless its manifest
+    // is what failed; else, with nothing loaded, the entry.
+    // `changedPaths` are canonical, in UTF-8, as jshost records its own.
+    // Called once per batch of changes: each call also has the runtime
+    // recheck the fetches that failed, off the loop thread. Those that
+    // resolve count as found from then on, and later reach `fetchRecovered`.
+    std::optional<std::string>
+    ReloadTrigger(const std::set<std::string> &changedPaths);
+    // Files changed in the engine's _storage, for its storage listeners.
+    void HandleStorageChanges(const std::set<std::string> &changedPaths);
+
+    // Set while the engine's files changed under a session using it, so a
+    // reload waits for that session to end; a replacement starts clear.
+    bool ReloadHeld() const { return _reloadHeld; }
+    void HoldReload() { _reloadHeld = true; }
 
     std::string Id() const override;
     std::string Label() const override;
@@ -108,6 +135,12 @@ private:
     EngineLoadStatus _loadStatus;
     std::function<void()> _loadStatusChanged;
     bool _reportedUnavailable = false;
+    // Whether the runtime has storage listeners, as it last reported.
+    bool _storageListening = false;
+    FetchRecoveryHook _fetchRecovered;
+    bool _reloadHeld = false;
+    // Set by Unload: only a manifest change can mend such a failure.
+    bool _manifestFailed = false;
 };
 
 } // namespace MacishType::Windows

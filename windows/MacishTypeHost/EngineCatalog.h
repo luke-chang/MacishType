@@ -2,6 +2,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,10 +24,17 @@ struct SettingsSnapshot;
 // through. It knows nothing of the sessions running on them.
 class EngineCatalog {
 public:
+    // What hears that fetches of the user's engine in folder `folder` that
+    // failed resolve now, with `path` as JavaScriptEngine's `fetchRecovered`
+    // has it.
+    using FetchRecoveryHook = std::function<void(const std::wstring &folder,
+                                                 const std::string &path)>;
+
     // `statusChanged` hears whenever an engine's LoadStatus may read
     // differently: one loaded, or the engines were rediscovered.
     EngineCatalog(JsHostEventLoop *jsHostLoop, MacishType::IntlCache *intl,
-                  std::function<void()> statusChanged);
+                  std::function<void()> statusChanged,
+                  FetchRecoveryHook fetchRecovered);
     ~EngineCatalog();
     EngineCatalog(const EngineCatalog &) = delete;
     EngineCatalog &operator=(const EngineCatalog &) = delete;
@@ -35,21 +44,35 @@ public:
     // session on them must be gone first.
     void LoadJsEngines(const SettingsSnapshot &settings);
 
-    // The JS engine `id` names, matched as a registry key name is; null for
-    // the native engine or an id no engine has.
-    InputEngine *FindJsEngine(std::wstring_view id) const;
-    // Rereads `engine`'s folder and puts what it finds in its place, loaded
-    // when the engine had been tried, as a session would have it; drops it
-    // when the folder is gone or its language is no longer this host's. A
-    // manifest that no longer parses, or a folder that cannot be read, fails
-    // the reload: the engine keeps its old identity but stays unloaded until
-    // a later reload. Every session on it must be gone first.
-    void ReloadJsEngine(const InputEngine *engine,
-                        const SettingsSnapshot &settings);
-    // Takes in the folder JS engine id `id` names, which no engine here
-    // has, unloaded like a discovered one; false when there is no such
-    // folder or this host does not take it.
-    bool AdmitJsEngine(std::wstring_view id, const SettingsSnapshot &settings);
+    // The JS engine in folder `folder`, matched as the file system matches
+    // names; null when no engine has it.
+    InputEngine *FindJsEngineInFolder(std::wstring_view folder) const;
+    // Rereads folder `folder` and brings its engine in line. What it finds
+    // replaces the engine in place, unloaded unless `loadTried` and the
+    // engine had been tried, as a session would have it. A manifest that
+    // no longer parses, or a folder that cannot be read, fails the reload:
+    // the engine keeps its old identity but stays unloaded until a later
+    // one. A folder gone, or no longer this host's, drops its engine; one
+    // no engine has is taken in, unloaded like a discovered one. Every
+    // session on the engine must be gone first. Returns whether the
+    // rotation changed.
+    bool RefreshJsEngine(std::wstring_view folder, bool loadTried,
+                         const SettingsSnapshot &settings);
+
+    // What JavaScriptEngine::ReloadTrigger says of `engine`; nullopt for
+    // the native engine.
+    std::optional<std::string>
+    ReloadTrigger(const InputEngine &engine,
+                  const std::set<std::string> &changedPaths);
+    void HandleStorageChanges(const InputEngine &engine,
+                              const std::set<std::string> &changedPaths);
+    // Marks `engine` as waiting to reload until no session uses it; a
+    // reload clears it, whether it succeeds or not.
+    void HoldReload(const InputEngine &engine);
+    // The folders of the engines waiting to reload, in discovery order.
+    std::vector<std::wstring> HeldReloads() const;
+    // The folders of the JS engines, in discovery order.
+    std::vector<std::wstring> JsEngineFolders() const;
 
     // Gives every engine its settings and arranges the rotation: the
     // engines engineOrder names first, the rest in discovery order, leaving
@@ -71,6 +94,7 @@ public:
     void Use(const InputEngine &engine) { _lastUsedId = engine.Id(); }
 
 private:
+    JavaScriptEngine *JsEngine(const InputEngine &engine) const;
     // The engine `info` describes, set up with `settings`; null when this
     // host does not take it.
     std::unique_ptr<JavaScriptEngine> Admit(JsEngineInfo info,
@@ -79,10 +103,13 @@ private:
     // rotation from them, after any change to which engines there are.
     void Relist(const SettingsSnapshot &settings);
     void RebuildRotation(const SettingsSnapshot &settings);
+    // By id, which outlasts the pointer of an engine replaced in place.
+    std::vector<std::string> RotationIds() const;
 
     JsHostEventLoop *_jsHostLoop;
     MacishType::IntlCache *_intl;
     std::function<void()> _statusChanged;
+    FetchRecoveryHook _fetchRecovered;
     // Read once: a reload keeps them.
     std::vector<std::string> _languages;
     ExampleEngine _example;

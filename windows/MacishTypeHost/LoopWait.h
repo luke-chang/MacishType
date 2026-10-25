@@ -21,6 +21,9 @@ public:
 
     // Creates the event and starts waiting on it.
     bool Start();
+    // Stops waiting, as destruction does, but leaves the event open for an
+    // overlapped request that still has to complete into it.
+    void Stop();
     HANDLE Event() const { return _event; }
 
 private:

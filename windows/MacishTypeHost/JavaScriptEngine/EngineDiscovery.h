@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,18 +15,56 @@ struct JsEngineInfo {
     // The directory name, which doubles as the engine id.
     std::string folder;
     std::filesystem::path root;
+    // The form jshost uses for its own paths; `root` when it cannot be
+    // resolved.
+    std::filesystem::path canonicalRoot;
     MacishType::ManifestData manifest;
 };
 
-// The one language this host has a profile for.
-inline constexpr char c_HostLanguage[] = "zh-Hant";
+// What a subfolder of EnginesDirectory() holds when it is read.
+struct EngineFolderContent {
+    enum class Kind {
+        // No such folder, or a link whose target is gone.
+        Missing,
+        // There, but its status cannot be read (denied to the host).
+        Unreadable,
+        // Its name is not an engine id.
+        BadName,
+        // Its manifest does not parse.
+        BadManifest,
+        // Its engine targets a language this host has no profile for.
+        OtherLanguage,
+        Found,
+    };
+    Kind kind = Kind::Missing;
+    // Why, for Unreadable and BadManifest.
+    std::string error;
+    // Set for Found and OtherLanguage.
+    std::optional<JsEngineInfo> info;
+};
 
 // What a JS engine's id puts before its folder name.
 inline constexpr char c_JsEngineIdPrefix[] = "js:";
 
+inline constexpr wchar_t c_ManifestFileName[] = L"manifest.json";
+// The engine's own data, in its folder.
+inline constexpr wchar_t c_StorageFolderName[] = L"_storage";
+
+// Whether `name` can be an engine folder's, and so an engine id's.
+bool IsEngineFolderName(std::wstring_view name);
+
+// The folder name JS engine id `id` names; nullopt for any other id.
+std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id);
+
 // %LOCALAPPDATA%\MacishType\engines, one engine per subfolder. Empty when
 // the known folder cannot be resolved.
 std::filesystem::path EnginesDirectory();
+
+// The names of the subfolders of EnginesDirectory() that are engine ids,
+// links to folders included. A listing that fails partway ends there
+// rather than throwing. `complete` says whether every folder is named:
+// false when the listing failed, or an entry's status cannot be read.
+std::vector<std::wstring> EngineFolderNames(bool *complete);
 
 // Every engine folder with a valid name and manifest, in no set order. A
 // manifest without intendedLanguage reads as zh-Hant here: jshost keys the
@@ -33,17 +72,29 @@ std::filesystem::path EnginesDirectory();
 std::vector<JsEngineInfo>
 DiscoverJsEngines(const std::vector<std::string> &languages);
 
-// The engine in the subfolder of EnginesDirectory() named `name`, matched as
-// the file system matches names, when discovery would take it.
-std::optional<JsEngineInfo>
-DiscoverJsEngine(std::wstring_view name,
-                 const std::vector<std::string> &languages);
+// Reads the subfolder of EnginesDirectory() named `name`, matched as the
+// file system matches names, as discovery reads each one. Logs nothing:
+// what an outcome means depends on whether an engine had the folder.
+EngineFolderContent ReadEngineFolder(std::wstring_view name,
+                                     const std::vector<std::string> &languages);
 
-// The engine in `folder`, whose name the caller has checked; nullopt, with
-// `error` saying why, when its manifest does not parse.
-std::optional<JsEngineInfo>
-ReadJsEngine(const std::filesystem::path &folder,
-             const std::vector<std::string> &languages,
-             std::string *error = nullptr);
+// Whether the subfolder of EnginesDirectory() named `name` is there, a
+// link's target included; true when that cannot be told: its status cannot
+// be read, or EnginesDirectory() cannot be resolved.
+bool EngineFolderPresent(std::wstring_view name);
+
+// The manifest of the subfolder of EnginesDirectory() named `name`, under
+// the folder's canonical path; empty when that cannot be resolved.
+std::filesystem::path EngineManifestPath(std::wstring_view name);
+
+// The one of `paths` (UTF-8, as jshost spells them) that names `file`,
+// matched as Windows matches file names: jshost and a reported change can
+// spell one file differently.
+std::optional<std::string> PathAmong(const std::filesystem::path &file,
+                                     const std::set<std::string> &paths);
+
+// Logs why folder `name` is not taken in, as `content` read it.
+void LogSkippedEngineFolder(std::wstring_view name,
+                            const EngineFolderContent &content);
 
 } // namespace MacishType::Windows
