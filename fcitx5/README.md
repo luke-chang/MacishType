@@ -175,8 +175,9 @@ After a code change:
 - `make log-history` — show recent log history (default 1h;
   `LOG_SHOW_LAST=24h …`).
 
-Engine edits need none of this: engine folders hot-reload on the next
-keystroke.
+Engine edits need none of this: engine folders hot-reload once no field is
+typing with the engine, which usually means as soon as you switch away from
+the one you were typing in.
 
 ### Other targets
 

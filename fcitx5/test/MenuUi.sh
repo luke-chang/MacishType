@@ -169,14 +169,16 @@ wait_for_log() {
 }
 
 # The flip is saved before the engine hears of it, so once its menuchange
-# is logged, the reload re-seeds the flipped value.
+# is logged, the reload re-seeds the flipped value. The focused session
+# holds the reload back until the refocus ends it.
 : > "$log"
 out3="$(
     ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$reload_config" \
         ISOLATED_DATA_HOME="$reload_data" \
         "$root/test/Isolated.sh" menufixture --kimpanel \
         sleep:300 trigger:macishtype-menu-menufixture-0 \
-        'waitlog:2:Engine loaded: menufixture' sleep:300 props &
+        'waitlog:1:reload deferred until no session uses it: menufixture' \
+        refocus 'waitlog:2:Engine loaded: menufixture' sleep:300 props &
     client=$!
     wait_for_log 'menufx menuchange'
     printf '\n' >> "$reload_fixture/manifest.json"

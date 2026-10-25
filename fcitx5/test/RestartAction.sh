@@ -1,11 +1,16 @@
 #!/bin/sh
 # The single reload notice, end to end. Every engine change since the user
 # last dismissed it folds into one notification (replaced in place), each
-# engine listed once in the group of its latest change, and the restart
-# action appears whenever a restart would apply something — a drifted entry
-# or a vanished folder — regardless of what this round changed. A manifest
-# that stops parsing counts as a load failure. Pressing the action restarts
-# fcitx5, after which the entry finally carries the new name.
+# engine listed once with its latest change: an edit is announced when it is
+# detected, naming the file, while a load failure or a removal is reported
+# when it happens. The restart action appears whenever a restart would
+# apply something — a drifted entry or a vanished folder — regardless of
+# what this round changed. Alpha is the engine in use, so its edits apply
+# only when the client's refocus ends the session; a manifest that stops
+# parsing then counts as a load failure, and a rename gains the restart
+# action at that point, even with the notice dismissed in between. Pressing
+# the action restarts fcitx5, after which the entry finally carries the new
+# name.
 #
 # The client impersonates the desktop notification daemon, so nothing here
 # touches the user's session or their running fcitx5. Each step waits for
@@ -63,11 +68,17 @@ ISOLATED_LOG="$log" ISOLATED_DATA_HOME="$data_home" \
     waitnotify:1 \
     waitnotify:2 \
     waitnotify:3 \
-    closenotify \
+    refocus \
     waitnotify:4 \
+    closenotify \
     waitnotify:5 \
     waitnotify:6 \
     waitnotify:7 \
+    a \
+    waitnotify:8 \
+    closenotify \
+    refocus \
+    waitnotify:9 \
     iminfo \
     invokeaction:restart \
     'waitlog:2:Service name change: org.fcitx.Fcitx5' \
@@ -100,9 +111,9 @@ write_index "$beta" b2
 # 2. Alpha again: it moves to the tail, and the notice is replaced in place.
 wait_for '"event": "notify-count", "count": 1}'
 write_index "$alpha" a3
-# 3. Alpha's manifest stops parsing: that is a load failure (the entry is
-#    never loaded against a stale manifest), so it leaves the reloaded group
-#    for the failed one.
+# 3. Alpha's manifest stops parsing: announced as an edit, then a load
+#    failure (the entry is never loaded against a stale manifest) once the
+#    refocus ends the session holding the reload back.
 wait_for '"event": "notify-count", "count": 2}'
 printf '{ "entry": "index.js", "name": {\n' > "$alpha/manifest.json"
 # 4. The user dismissed the notice; fixing the manifest starts a fresh one
@@ -112,17 +123,18 @@ write_manifest "$alpha" "Alpha"
 write_index "$alpha" a4
 # 5. Beta's folder vanishes: its entry is parked, which alone warrants the
 #    restart action (no entry field has drifted yet).
-wait_for '"event": "notify-count", "count": 4}'
+wait_for '"event": "notify-count", "count": 5}'
 rm -rf "$beta"
 # 6. Beta returns: no longer parked, so the action goes away again.
-wait_for '"event": "notify-count", "count": 5}'
+wait_for '"event": "notify-count", "count": 6}'
 mkdir -p "$beta"
 write_manifest "$beta" "Beta & Co"
 write_index "$beta" b3
-# 7. Alpha is renamed: a drifted entry warrants the action on its own.
-#    manifest.json before index.js, so the new manifest is in by the time
-#    the reload it proves has happened.
-wait_for '"event": "notify-count", "count": 6}'
+# 7. Alpha, back in use, is renamed: the drifted entry is known once the
+#    refocus applies the reload, and warrants the action on its own — in a
+#    fresh notice holding just the restart, since the user dismissed the
+#    one that announced the edit.
+wait_for '"text": "a4"}'
 write_manifest "$alpha" "Alpha Renamed"
 write_index "$alpha" a5
 if ! wait "$runner_pid"; then
@@ -167,53 +179,79 @@ expect_body() {
     expect_equal "$2" "$(body_of "$1")" "$3"
 }
 
-expect_equal "seven changes across two engines produced seven notices" \
-    "$(printf '%s\n' "$out" | grep -acF '"event": "notify"' || true)" 7
+# The file a change names depends on how the watcher batched the writes,
+# so the later steps compare bodies with it masked.
+shape_of() {
+    body_of "$1" | sed 's/a change to [^;]*;/a change to *;/g'
+}
+
+expect_shape() {
+    expect_equal "$2" "$(shape_of "$1")" "$3"
+}
+
+updated() {
+    printf '“%s” engine updated · Detected a change to %s; reloading automatically.' \
+        "$1" "$2"
+}
+
+expect_equal "nine changes across two engines produced nine notices" \
+    "$(printf '%s\n' "$out" | grep -acF '"event": "notify"' || true)" 9
 
 # Either order: the two debounce timers fire within a few milliseconds.
 body1="$(body_of 1)"
 case "$body1" in
-"Alpha, Beta &amp; Co reloaded" | "Beta &amp; Co, Alpha reloaded")
-    echo "PASS: a burst of two reloads coalesces into one notice, names escaped" ;;
+"$(updated Alpha index.js)\n$(updated 'Beta &amp; Co' index.js)" | \
+"$(updated 'Beta &amp; Co' index.js)\n$(updated Alpha index.js)")
+    echo "PASS: a burst of two edits coalesces into one notice, names escaped" ;;
 *)
     echo "FAIL: burst body was '$body1'" >&2
     exit 1 ;;
 esac
-check "a plain reload carries no restart action" "$(notify_line 1)" \
+check "an edit carries no restart action" "$(notify_line 1)" \
     '"actions": []'
 check "the notice never times out" "$(notify_line 1)" '"timeout": 0'
-check "a single group keeps its own summary" "$(notify_line 1)" \
-    '"summary": "Engine reloaded"'
+check "several lines take the neutral summary" "$(notify_line 1)" \
+    '"summary": "Engine status changed"'
 
-expect_body 2 "an engine changed again moves to the tail of its group" \
-    "Beta &amp; Co, Alpha reloaded"
+expect_body 2 "an engine changed again moves to the tail" \
+    "$(updated 'Beta &amp; Co' index.js)\n$(updated Alpha index.js)"
 id1="$(notify_line 1 | sed 's/.*"id": //; s/}.*//')"
 check "the second notice replaces the first in place" "$(notify_line 2)" \
     "\"replaces\": $id1,"
 
-expect_body 3 "an unparsable manifest is a load failure, not a silent skip" \
-    "Beta &amp; Co reloaded; Alpha failed to load · See the fcitx5 log for details"
-check "mixed groups switch to the neutral summary" "$(notify_line 3)" \
-    '"summary": "Engine status changed"'
+expect_body 3 "the edit under the session in use is announced with its file" \
+    "$(updated 'Beta &amp; Co' index.js)\n$(updated Alpha manifest.json)"
 
-expect_body 4 "a repaired manifest reloads and starts the next round from scratch" \
-    "Alpha reloaded"
-check "the fresh round is a new notification" "$(notify_line 4)" \
+expect_body 4 "an unparsable manifest is a load failure once the session ends" \
+    "$(updated 'Beta &amp; Co' index.js)\nAlpha failed to load · See the fcitx5 log for details"
+
+check "a lone edit names the engine in the summary" "$(notify_line 5)" \
+    '"summary": "“Alpha” engine updated"'
+expect_shape 5 "a repaired manifest reloads and starts the next round from scratch" \
+    "Detected a change to *; reloading automatically."
+check "the fresh round is a new notification" "$(notify_line 5)" \
     '"replaces": 0,'
 
-expect_body 5 "a vanished folder joins the notice and calls for a restart" \
-    "Alpha reloaded; Beta &amp; Co removed from disk · Restore the folder to recover; Restart fcitx5 to update the input method list"
-check "a parked entry alone offers the restart action" "$(notify_line 5)" \
+expect_shape 6 "a vanished folder joins the notice and calls for a restart" \
+    "$(updated Alpha '*')\nBeta &amp; Co removed from disk · Restore the folder to recover\nRestart fcitx5 to update the input method list"
+check "a parked entry alone offers the restart action" "$(notify_line 6)" \
     '"restart", "Restart Now"'
 
-expect_body 6 "the restored folder rejoins the reloaded group" \
-    "Alpha, Beta &amp; Co reloaded"
-check "with nothing parked the action is withdrawn" "$(notify_line 6)" \
+expect_shape 7 "the restored folder is announced as an edit" \
+    "$(updated Alpha '*')\n$(updated 'Beta &amp; Co' '*')"
+check "with nothing parked the action is withdrawn" "$(notify_line 7)" \
     '"actions": []'
 
-expect_body 7 "a renamed engine calls for a restart on its own" \
-    "Beta &amp; Co, Alpha Renamed reloaded; Restart fcitx5 to update the input method list"
-check "a drifted entry offers the restart action" "$(notify_line 7)" \
+expect_shape 8 "a rename under the session in use waits for its reload" \
+    "$(updated 'Beta &amp; Co' '*')\n$(updated Alpha '*')"
+check "the pending rename offers no restart yet" "$(notify_line 8)" \
+    '"actions": []'
+
+expect_body 9 "the applied rename calls for a restart on its own" \
+    "Restart fcitx5 to update the input method list"
+check "a dismissed round gets a fresh notice for it" "$(notify_line 9)" \
+    '"replaces": 0,'
+check "a drifted entry offers the restart action" "$(notify_line 9)" \
     '"restart", "Restart Now"'
 
 expect_equal "the entry stays frozen until the action restarts fcitx5" \

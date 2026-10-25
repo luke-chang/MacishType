@@ -1296,11 +1296,11 @@ bool JsEngineHost::isInsideEngineRoot(const std::filesystem::path &path) const {
     return rootMismatch == canonicalRoot_.end() && pathMismatch != path.end();
 }
 
-bool JsEngineHost::isAffectedBy(
+std::optional<std::string> JsEngineHost::reloadTrigger(
     const std::set<std::string> &changedPaths) const {
     for (const auto &path : changedPaths) {
         if (loadedFilePaths_.count(path) != 0) {
-            return true;
+            return path;
         }
     }
     for (const auto &path : failedFetchTargets_) {
@@ -1308,10 +1308,10 @@ bool JsEngineHost::isAffectedBy(
         auto resolved = std::filesystem::canonical(path, errorCode);
         if (!errorCode && isInsideEngineRoot(resolved) &&
             std::filesystem::is_regular_file(resolved, errorCode)) {
-            return true;
+            return path.string();
         }
     }
-    return false;
+    return std::nullopt;
 }
 
 char *JsEngineHost::moduleNormalize(JSContext *ctx, const char *baseName,

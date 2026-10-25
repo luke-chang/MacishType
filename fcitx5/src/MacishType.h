@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -160,7 +161,10 @@ private:
     // so the context's keys show the failure prompt instead of trying again.
     std::unique_ptr<EngineSession>
     createSession(JsEngineHost *host, fcitx::InputContext *inputContext);
-    void endSession(fcitx::InputContext *inputContext);
+    // Ends every session on the engine, committing its staged prefix (no
+    // focus-out has auto-committed anything), and returns their contexts.
+    std::vector<fcitx::InputContext *>
+    endSessionsOf(const std::string &engineId);
     // Merges engine folders that appeared since the last scan into
     // engines_ and applies deferred reloads; runs at the head of
     // listInputMethods so fcitx's refresh (the configtool Update button)
@@ -169,8 +173,12 @@ private:
     // Root-watch receiver: reconciles one engines/<name> folder against
     // disk state — vanished => defunct with feedback, present-and-known =>
     // re-resolve the winning layer and reload, present-and-unknown =>
-    // left to the pull-based path.
-    void reconcileEngineFolder(const std::string &name);
+    // left to the pull-based path. `changedFile` is what the reload notice
+    // names; a folder-level event names the manifest, which decides whether
+    // the folder serves an engine again.
+    void reconcileEngineFolder(const std::string &name,
+                               const std::string &changedFile =
+                                   "manifest.json");
     // keyEvent path for a context without a session: rebuilds one lazily
     // when the host is healthy and the context's constructor has not failed
     // (the only recovery path for a context that stayed on a restored
@@ -229,11 +237,25 @@ private:
 
     // Scopes hot reloads to relevant changes, mirroring the macOS host's
     // tracked-file set: while an engine is live, only files it expressed
-    // interest in (plus the icon candidates) count. Engines without a live
-    // host accept any change, so a broken or not-yet-activated engine
-    // still retries on a fix.
-    bool shouldReload(const std::string &engineId,
-                      const std::set<std::string> &changedPaths);
+    // interest in (plus the icon candidates) count. Without a host there is
+    // no such record, and the next load reads every file afresh anyway, so
+    // only the manifest, the entry and the icon candidates count. (A failed
+    // engine takes any change, through reconcileEngineFolder.) Returns the
+    // path that triggers the reload.
+    std::optional<std::string>
+    reloadTrigger(const EngineInfo &engine,
+                  const std::set<std::string> &changedPaths);
+    bool engineInUse(const std::string &engineId) const;
+    // Reloads now, or once the last session using the engine ends. `gated`
+    // marks an edit, whose deferred reload still follows AutoReloadEngines
+    // when it comes due; `file` is what a notice for it names.
+    void reloadWhenIdle(const std::string &engineId, const std::string &file,
+                        bool gated);
+    // Leaves the reload to the user's Update, announcing it as such.
+    void deferToUpdate(const std::string &engineId, const std::string &file);
+    // Ends the context's session and applies a reload that was waiting for
+    // it, so the context's next session starts on the new engine.
+    void retireSession(fcitx::InputContext *inputContext);
     // Re-resolves the engine's icon from disk and refreshes what panels are
     // served for it. The single mutation point for EngineInfo::icon/iconName
     // after discovery.
@@ -242,11 +264,21 @@ private:
     // settings schema and layers the persisted user values over the
     // manifest defaults.
     void rebuildEngineSettings(const EngineInfo &engine);
-    // Hot reload: tears down the engine's JS host and rebuilds the active
-    // sessions so on-disk edits apply immediately.
+    // Hot reload: applies the on-disk manifest and drops the engine's JS
+    // host, which the next session loads afresh. Sessions still using the
+    // engine (the Update button's reload) are rebuilt on a new host at once.
     void reloadEngine(const std::string &engineId);
-    enum class EngineChange { Reloaded, LoadFailed, Removed };
-    void noteEngineChange(const std::string &engineId, EngineChange change);
+    // Updated and UpdatedManually are noted when the change is detected,
+    // naming the file; the other two when they happen.
+    enum class EngineChange { Updated, UpdatedManually, LoadFailed, Removed };
+    void noteEngineChange(const std::string &engineId, EngineChange change,
+                          const std::string &file = {});
+    // Drops the engine's request to press Update, which was just answered.
+    void settleUpdateRequest(const std::string &engineId);
+    // Republishes the notice without a new line of its own, for a restart
+    // that became necessary or an update line that was settled.
+    void refreshReloadNotice();
+    bool reloadNoticeEnabled();
     void publishReloadNotice();
     bool restartWouldHelp() const;
 
@@ -331,12 +363,24 @@ private:
     // Engines whose on-disk edits await the user's pull (AutoReloadEngines
     // off); applied and cleared by rescanEngineFolders.
     std::set<std::string> pendingReloads_;
+    // Engines whose on-disk change arrived while a session used them;
+    // reloaded when the last such session ends (see reloadWhenIdle).
+    struct StaleReload {
+        std::string file;
+        bool gated = true;
+    };
+    std::map<std::string, StaleReload> staleEngines_;
     // The single reload notice: every engine change since the user last
     // dismissed it, in update order, each engine once with its latest
     // change. Replaced in place on every publish.
+    struct NoticeEntry {
+        std::string engineId;
+        EngineChange change;
+        std::string file;
+    };
     struct ReloadNotice {
         uint32_t id = 0;
-        std::vector<std::pair<std::string, EngineChange>> changes;
+        std::vector<NoticeEntry> changes;
     };
     ReloadNotice reloadNotice_;
     // Publishing is coalesced through this one-shot timer. fcitx's

@@ -319,6 +319,9 @@ def main():
                       "id": latest_notification["id"]})
                 invocation.return_value(
                     GLib.Variant("(u)", (latest_notification["id"],)))
+            elif method == "CloseNotification":
+                emit({"event": "notify-withdrawn", "id": params.unpack()[0]})
+                invocation.return_value(None)
             else:
                 invocation.return_value(None)
 

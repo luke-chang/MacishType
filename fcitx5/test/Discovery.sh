@@ -1,10 +1,11 @@
 #!/bin/sh
 # Engine-folder lifecycle: a folder dropped in at runtime surfaces through
 # fcitx's native pull path (CheckUpdate accept -> Refresh re-enters
-# listInputMethods), edits hot-reload by default or defer to the next
-# Refresh when AutoReloadEngines is off, deletion parks the engine with a
-# typing prompt instead of a dead passthrough, and restoring the folder
-# recovers typing on the context the user stayed on (lazy session rebuild).
+# listInputMethods), edits hot-reload by default once the session in use
+# ends or defer to the next Refresh when AutoReloadEngines is off, deletion
+# parks the engine with a typing prompt instead of a dead passthrough, and
+# restoring the folder recovers typing on the context the user stayed on
+# (lazy session rebuild).
 #
 # The client run is event-driven: folder mutations fire on observed client
 # output, and the client resumes on what each one produces (a log line, or
@@ -49,11 +50,13 @@ EOF
 }
 
 : > "$client_out"
-# Pin the locale so the load-failure prompt renders in English (matching the
-# assertion) regardless of the developer's environment language.
+# Pin the locale so the load-failure prompt and the reload notices render in
+# English (matching the assertions) regardless of the developer's
+# environment language.
 LANGUAGE= LANG=C LC_ALL=C LC_MESSAGES=C \
 ISOLATED_LOG="$log" ISOLATED_DATA_HOME="$data_home" \
     "$root/test/Isolated.sh" fixture \
+    --notifications \
     checkupdate \
     "waitfile:$marks/dyn" \
     checkupdate \
@@ -61,10 +64,13 @@ ISOLATED_LOG="$log" ISOLATED_DATA_HOME="$data_home" \
     "setgroupims:keyboard-us,macishtype-fixture,macishtype-dynFixture" \
     switchim:macishtype-dynFixture \
     a \
+    'waitlog:1:reload deferred until no session uses it: dynFixture' \
+    refocus \
     'waitlog:1:[dynFixture] loaded dyn2' \
     a \
     "setaddonopt:macishtype:AutoReloadEngines=False" \
     'waitlog:1:reload deferred to the next update: dynFixture' \
+    waitnotify:2 \
     a \
     checkupdate \
     refresh \
@@ -72,7 +78,8 @@ ISOLATED_LOG="$log" ISOLATED_DATA_HOME="$data_home" \
     'waitlog:1:Engine folder removed: dynFixture' \
     a \
     65307:9:0 \
-    'waitlog:1:[dynFixture] loaded dyn4' \
+    "waitfile:$marks/dyn4" \
+    sleep:700 \
     a \
     > "$client_out" 2>&1 &
 runner_pid=$!
@@ -104,13 +111,16 @@ sleep 1
 write_engine dyn                     # -> step 2 discovers it via Refresh
 touch "$marks/dyn"
 wait_for '"text": "dyn"}'
-edit_engine dyn2                     # -> step 3: default hot reload
+edit_engine dyn2                     # -> step 3: hot reload at the refocus
 wait_for '"event": "addon-opt-set"'
 edit_engine dyn3                     # -> step 4: deferred until Refresh
 wait_for '"text": "dyn3"}'
 rm -rf "$engine_dir"                 # -> step 5: defunct + typing prompt
 wait_for 'Engine load failed'
 write_engine dyn4                    # -> step 6: automatic recovery
+# Recovery reloads without loading; the next key loads the engine, so the
+# client types once the folder is complete and the watcher has settled.
+touch "$marks/dyn4"
 if ! wait "$runner_pid"; then
     echo "FAIL: the client run exited with an error" >&2
     grep -a . "$client_out" | tail -60 >&2
@@ -168,6 +178,12 @@ ordered "Escape clears the prompt" \
 check "runtime discovery is logged" "$flog" 'Engine discovered: dynFixture'
 check "the deferred reload is logged" "$flog" \
     'reload deferred to the next update: dynFixture'
+check "an automatic reload is announced as one" "$out" \
+    '"body": "Detected a change to index.js; reloading automatically."'
+check "a deferred reload points at the Update button" "$out" \
+    '"body": "Detected a change to index.js. Press Update in the input method settings to reload manually."'
+ordered "pressing Update settles the request and closes the notice" \
+    'Press Update in the input method settings' '"event": "notify-withdrawn"'
 check "the folder removal is logged" "$flog" \
     'Engine folder removed: dynFixture'
 

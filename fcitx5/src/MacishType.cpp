@@ -1,6 +1,7 @@
 #include "MacishType.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -105,6 +106,29 @@ std::string safeDisplayName(const EngineInfo &engine) {
 // Successive engine changes (one rsync touching several folders) fold into
 // one notification; see reloadNoticeTimer_.
 constexpr uint64_t kNoticeCoalesceMicroseconds = 300 * 1000;
+
+// The engine files its manifest names outright, as the watcher spells them.
+std::array<std::string, 2> manifestAndEntryPaths(const EngineInfo &engine) {
+    return {(engine.root / "manifest.json").lexically_normal().string(),
+            (engine.root / engine.manifest.entry).lexically_normal().string()};
+}
+
+// The changed path a notice names when nothing narrower applies: the
+// manifest or the entry if touched, since editors also write swap and
+// backup files next to what they save.
+std::string notableChange(const EngineInfo &engine,
+                          const std::set<std::string> &changedPaths) {
+    for (const auto &path : manifestAndEntryPaths(engine)) {
+        if (changedPaths.count(path) != 0) {
+            return path;
+        }
+    }
+    return *changedPaths.begin();
+}
+
+std::string fileName(const std::string &path) {
+    return std::filesystem::path(path).filename().string();
+}
 
 // Notification bodies may be rendered as markup (GNOME advertises
 // body-markup), so text embedding engine names has to be escaped.
@@ -215,20 +239,22 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
             // stale storage root) and reloads unconditionally, never gated
             // on the edit option — the removal tip promised recovery.
             if (failedHosts_.count(engineId) != 0) {
-                reconcileEngineFolder(engineId);
+                reconcileEngineFolder(
+                    engineId,
+                    fileName(notableChange(*engine, changedPaths)));
                 return;
             }
-            if (!shouldReload(engineId, changedPaths)) {
+            auto trigger = reloadTrigger(*engine, changedPaths);
+            if (!trigger) {
                 return;
             }
-            if (*config_.autoReloadEngines) {
-                reloadEngine(engineId);
-            } else {
-                pendingReloads_.insert(engineId);
-                MACISHTYPE_INFO() << "Engine changed on disk, reload "
-                                     "deferred to the next update: "
-                                  << engineId;
+            auto file = fileName(*trigger);
+            if (!*config_.autoReloadEngines) {
+                deferToUpdate(engineId, file);
+                return;
             }
+            noteEngineChange(engineId, EngineChange::Updated, file);
+            reloadWhenIdle(engineId, file, true);
         },
         [this](const std::string &engineId,
                const std::set<std::string> &changedPaths) {
@@ -297,7 +323,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
             MACISHTYPE_INFO() << found->second->engineId()
                               << ": input context destroyed with a live "
                                  "session, which goes with it";
-            sessions_.erase(found);
+            retireSession(inputContext);
         });
     // Runtime additions are pull-based, matching how any fcitx IM package
     // surfaces: this accept makes configtool show its native "Found
@@ -614,11 +640,13 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
     if (engine == nullptr) {
         return;
     }
+    // Ahead of hostForEngine: ending the session can apply a reload that
+    // was waiting for it, and the new session must not land on the old host.
+    retireSession(inputContext);
     auto *host = hostForEngine(*engine);
     if (host == nullptr) {
         return;
     }
-    endSession(inputContext);
     // Settings apply at this session boundary (mirrors macOS re-reading on
     // activate): push the persisted values before the new instance is
     // constructed so it observes them, deduplicated so an unchanged
@@ -880,8 +908,8 @@ void InputMethodEngine::deactivate(const fcitx::InputMethodEntry &entry,
             event.type() == fcitx::EventType::InputContextFocusOut;
         found->second->endFromDeactivate(preeditAlreadyCommitted);
     }
-    endSession(event.inputContext());
     clearFailurePrompt(event.inputContext());
+    retireSession(event.inputContext());
 }
 
 void InputMethodEngine::reset(const fcitx::InputMethodEntry &entry,
@@ -943,11 +971,13 @@ void InputMethodEngine::rescanEngineFolders() {
             continue;
         }
         reloadEngine(engineId);
+        settleUpdateRequest(engineId);
     }
     enginesTimestamp_ = snapshot;
 }
 
-void InputMethodEngine::reconcileEngineFolder(const std::string &name) {
+void InputMethodEngine::reconcileEngineFolder(const std::string &name,
+                                              const std::string &changedFile) {
     EngineInfo *engine = engineById(name);
     if (engine == nullptr) {
         // Not discovered yet: onboarding stays pull-based (the configtool
@@ -986,18 +1016,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name) {
         // Folder gone from every layer: tear down like a reload would,
         // then park the engine until the folder returns or fcitx5
         // restarts — its entry cannot leave fcitx's list at runtime.
-        std::vector<fcitx::InputContext *> affected;
-        for (const auto &[inputContext, session] : sessions_) {
-            if (session->engineId() == name) {
-                affected.push_back(inputContext);
-            }
-        }
-        for (auto *inputContext : affected) {
-            // Not a focus-out, so the staged prefix is committed rather
-            // than lost.
-            sessions_[inputContext]->endFromDeactivate(false);
-            endSession(inputContext);
-        }
+        endSessionsOf(name);
         hosts_.erase(name);
         // The engine's icon theme entry deliberately stays. The entry cannot
         // leave fcitx's list, so removing the icon would only turn a stale
@@ -1012,6 +1031,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name) {
         chttransToggleStates_.erase(name);
         failedHosts_[name] = HostFailure::FolderGone;
         pendingReloads_.erase(name);
+        staleEngines_.erase(name);
         MACISHTYPE_INFO() << "Engine folder removed: " << name;
         noteEngineChange(name, EngineChange::Removed);
         return;
@@ -1028,7 +1048,8 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name) {
     // it against the new root, which is also where the icon-theme entry is
     // refreshed.
     watcher_->watchEngine(engine->id, engine->root);
-    reloadEngine(engine->id);
+    noteEngineChange(engine->id, EngineChange::Updated, changedFile);
+    reloadWhenIdle(engine->id, changedFile, false);
 }
 
 AssociatedSelectionKeys InputMethodEngine::associatedSelectionKeys() const {
@@ -1108,6 +1129,7 @@ JsEngineHost *InputMethodEngine::hostForEngine(const EngineInfo &engine) {
                            << engine.id;
         failedHosts_[engine.id] = HostFailure::Load;
         chttransToggleStates_.erase(engine.id);
+        noteEngineChange(engine.id, EngineChange::LoadFailed);
         return nullptr;
     }
     auto [inserted, unused] = hosts_.emplace(engine.id, std::move(host));
@@ -1277,42 +1299,105 @@ InputMethodEngine::createSession(JsEngineHost *host,
     return nullptr;
 }
 
-void InputMethodEngine::endSession(fcitx::InputContext *inputContext) {
-    sessions_.erase(inputContext);
+std::vector<fcitx::InputContext *>
+InputMethodEngine::endSessionsOf(const std::string &engineId) {
+    std::vector<fcitx::InputContext *> ended;
+    for (const auto &[inputContext, session] : sessions_) {
+        if (session->engineId() == engineId) {
+            ended.push_back(inputContext);
+        }
+    }
+    for (auto *inputContext : ended) {
+        sessions_[inputContext]->endFromDeactivate(false);
+        sessions_.erase(inputContext);
+    }
+    return ended;
 }
 
-bool InputMethodEngine::shouldReload(
-    const std::string &engineId, const std::set<std::string> &changedPaths) {
-    auto found = hosts_.find(engineId);
-    if (found == hosts_.end()) {
-        return true;
-    }
-    if (found->second->isAffectedBy(changedPaths)) {
-        return true;
-    }
-    for (const auto &engine : engines_) {
-        if (engine.id != engineId) {
-            continue;
+std::optional<std::string>
+InputMethodEngine::reloadTrigger(const EngineInfo &engine,
+                                 const std::set<std::string> &changedPaths) {
+    if (auto found = hosts_.find(engine.id); found != hosts_.end()) {
+        if (auto trigger = found->second->reloadTrigger(changedPaths)) {
+            return trigger;
         }
-        for (const auto &candidate :
-             iconCandidatePaths(engine.root, engine.manifest.icon)) {
-            if (changedPaths.count(candidate) != 0) {
-                return true;
+    } else {
+        for (const auto &path : manifestAndEntryPaths(engine)) {
+            if (changedPaths.count(path) != 0) {
+                return path;
             }
         }
-        break;
+    }
+    for (const auto &candidate :
+         iconCandidatePaths(engine.root, engine.manifest.icon)) {
+        if (changedPaths.count(candidate) != 0) {
+            return candidate;
+        }
     }
     MACISHTYPE_DEBUG() << "Ignoring untracked file change(s) in "
-                       << engineId;
-    return false;
+                       << engine.id;
+    return std::nullopt;
+}
+
+bool InputMethodEngine::engineInUse(const std::string &engineId) const {
+    return std::any_of(sessions_.begin(), sessions_.end(),
+                       [&engineId](const auto &entry) {
+                           return entry.second->engineId() == engineId;
+                       });
+}
+
+void InputMethodEngine::reloadWhenIdle(const std::string &engineId,
+                                       const std::string &file, bool gated) {
+    // Swapping the host would end a session mid-typing; the old engine keeps
+    // serving until no session uses it.
+    if (engineInUse(engineId)) {
+        staleEngines_[engineId] = {file, gated};
+        MACISHTYPE_INFO() << "Engine changed on disk, reload deferred until "
+                             "no session uses it: "
+                          << engineId;
+        return;
+    }
+    reloadEngine(engineId);
+}
+
+void InputMethodEngine::deferToUpdate(const std::string &engineId,
+                                      const std::string &file) {
+    staleEngines_.erase(engineId);
+    pendingReloads_.insert(engineId);
+    noteEngineChange(engineId, EngineChange::UpdatedManually, file);
+    MACISHTYPE_INFO() << "Engine changed on disk, reload deferred to the "
+                         "next update: "
+                      << engineId;
+}
+
+void InputMethodEngine::retireSession(fcitx::InputContext *inputContext) {
+    auto found = sessions_.find(inputContext);
+    if (found == sessions_.end()) {
+        return;
+    }
+    std::string engineId = found->second->engineId();
+    sessions_.erase(found);
+    auto stale = staleEngines_.find(engineId);
+    if (stale == staleEngines_.end() || engineInUse(engineId)) {
+        return;
+    }
+    // The option may have gone off since the edit was seen.
+    if (stale->second.gated && !*config_.autoReloadEngines) {
+        std::string file = stale->second.file;
+        deferToUpdate(engineId, file);
+        return;
+    }
+    reloadEngine(engineId);
 }
 
 void InputMethodEngine::reloadEngine(const std::string &engineId) {
     MACISHTYPE_INFO() << "Engine changed on disk, reloading: " << engineId;
+    const bool restartWasNeeded = restartWouldHelp();
     failedHosts_.erase(engineId);
     // A reload applies all on-disk state, so any deferred entry is served;
     // leaving it would pin CheckUpdate true and force a redundant reload.
     pendingReloads_.erase(engineId);
+    staleEngines_.erase(engineId);
     // Constructors that failed on the old host get another try on the new
     // one, at the context's next key.
     for (auto it = failedConstructions_.begin();
@@ -1321,30 +1406,13 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
                                     : std::next(it);
     }
 
-    std::vector<fcitx::InputContext *> affected;
-    for (const auto &[inputContext, session] : sessions_) {
-        if (session->engineId() == engineId) {
-            affected.push_back(inputContext);
-        }
-    }
-    for (auto *inputContext : affected) {
-        // No fcitx auto-commit here (not a focus-out), so the staged prefix
-        // is committed rather than lost across the reload.
-        sessions_[inputContext]->endFromDeactivate(false);
-        endSession(inputContext);
-    }
+    auto affected = endSessionsOf(engineId);
     hosts_.erase(engineId);
     // hostForEngine re-seeds this when the reloaded manifest still
     // resolves the toggle available.
     chttransToggleStates_.erase(engineId);
 
-    EngineInfo *engine = nullptr;
-    for (auto &candidate : engines_) {
-        if (candidate.id == engineId) {
-            engine = &candidate;
-            break;
-        }
-    }
+    EngineInfo *engine = engineById(engineId);
     if (engine == nullptr) {
         return;
     }
@@ -1377,11 +1445,18 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
         MACISHTYPE_INFO() << "Entry fields changed, restart fcitx5 to update "
                              "the input method list: "
                           << engineId;
+        // The manifest is applied only now, which can be well after the
+        // notice went out; a restart that just became necessary joins it.
+        if (!restartWasNeeded) {
+            refreshReloadNotice();
+        }
     }
 
+    // Loading waits for the next session, unless one is waiting already.
+    if (affected.empty()) {
+        return;
+    }
     auto *host = hostForEngine(*engine);
-    noteEngineChange(engineId, host != nullptr ? EngineChange::Reloaded
-                                               : EngineChange::LoadFailed);
     if (host == nullptr) {
         return;
     }
@@ -1408,18 +1483,44 @@ bool InputMethodEngine::restartWouldHelp() const {
 }
 
 void InputMethodEngine::noteEngineChange(const std::string &engineId,
-                                         EngineChange change) {
-    if (!*config_.notifyOnReload ||
-        instance_->addonManager().addon("notifications", true) == nullptr) {
+                                         EngineChange change,
+                                         const std::string &file) {
+    if (!reloadNoticeEnabled()) {
         return;
     }
     auto &changes = reloadNotice_.changes;
     changes.erase(std::remove_if(changes.begin(), changes.end(),
-                                 [&engineId](const auto &entry) {
-                                     return entry.first == engineId;
+                                 [&engineId](const NoticeEntry &entry) {
+                                     return entry.engineId == engineId;
                                  }),
                   changes.end());
-    changes.emplace_back(engineId, change);
+    changes.push_back({engineId, change, file});
+    refreshReloadNotice();
+}
+
+void InputMethodEngine::settleUpdateRequest(const std::string &engineId) {
+    auto &changes = reloadNotice_.changes;
+    auto request = std::find_if(
+        changes.begin(), changes.end(), [&engineId](const NoticeEntry &entry) {
+            return entry.engineId == engineId &&
+                   entry.change == EngineChange::UpdatedManually;
+        });
+    if (request == changes.end()) {
+        return;
+    }
+    changes.erase(request);
+    refreshReloadNotice();
+}
+
+bool InputMethodEngine::reloadNoticeEnabled() {
+    return *config_.notifyOnReload &&
+           instance_->addonManager().addon("notifications", true) != nullptr;
+}
+
+void InputMethodEngine::refreshReloadNotice() {
+    if (!reloadNoticeEnabled()) {
+        return;
+    }
     reloadNoticeTimer_ = scheduleOneShot(
         instance_->eventLoop(), kNoticeCoalesceMicroseconds, [this] {
             reloadNoticeTimer_.reset();
@@ -1433,16 +1534,42 @@ void InputMethodEngine::publishReloadNotice() {
     if (notifications == nullptr) {
         return;
     }
-    std::vector<std::string> lines;
-    std::string summary;
+    auto nameOf = [this](const std::string &engineId) {
+        const auto *engine = engineById(engineId);
+        return engine != nullptr ? safeDisplayName(*engine) : engineId;
+    };
+    // `alone` is the body when the line is the notice's only one, with
+    // `summary` as its title; `combined` stands in a multi-line body.
+    struct Line {
+        std::string summary;
+        std::string alone;
+        std::string combined;
+    };
+    std::vector<Line> lines;
+    // An update gets a line per engine, since each names its own file.
+    for (const auto &entry : reloadNotice_.changes) {
+        if (entry.change != EngineChange::Updated &&
+            entry.change != EngineChange::UpdatedManually) {
+            continue;
+        }
+        std::string title = fcitx::stringutils::replaceAll(
+            translated("“%1” engine updated"), "%1", nameOf(entry.engineId));
+        std::string body = fcitx::stringutils::replaceAll(
+            entry.change == EngineChange::Updated
+                ? translated("Detected a change to %1; reloading "
+                             "automatically.")
+                : translated("Detected a change to %1. Press Update in the "
+                             "input method settings to reload manually."),
+            "%1", entry.file);
+        lines.push_back({title, body, title + " · " + body});
+    }
+    // Failures and removals group their engines into one line each.
     auto addGroup = [&](EngineChange kind, const char *lineFormat,
-                        const std::string &hint, const char *groupSummary) {
+                        const char *hint, const char *groupSummary) {
         std::vector<std::string> names;
-        for (const auto &[engineId, change] : reloadNotice_.changes) {
-            if (change == kind) {
-                const auto *engine = engineById(engineId);
-                names.push_back(engine != nullptr ? safeDisplayName(*engine)
-                                                  : engineId);
+        for (const auto &entry : reloadNotice_.changes) {
+            if (entry.change == kind) {
+                names.push_back(nameOf(entry.engineId));
             }
         }
         if (names.empty()) {
@@ -1451,31 +1578,39 @@ void InputMethodEngine::publishReloadNotice() {
         std::string line = fcitx::stringutils::replaceAll(
             translated(lineFormat), "%1",
             fcitx::stringutils::join(names, translated(", ")));
-        if (!hint.empty()) {
-            line += " · " + hint;
-        }
-        lines.push_back(std::move(line));
-        summary = translated(groupSummary);
+        line += " · " + translated(hint);
+        lines.push_back({translated(groupSummary), line, line});
     };
-    addGroup(EngineChange::Reloaded, "%1 reloaded", {}, "Engine reloaded");
     addGroup(EngineChange::LoadFailed, "%1 failed to load",
-             translated("See the fcitx5 log for details"),
-             "Engine load failed");
+             "See the fcitx5 log for details", "Engine load failed");
     addGroup(EngineChange::Removed, "%1 removed from disk",
-             translated("Restore the folder to recover"),
-             "Engine removed from disk");
-    if (lines.empty()) {
-        return;
-    }
-    if (lines.size() > 1) {
-        summary = translated("Engine status changed");
-    }
+             "Restore the folder to recover", "Engine removed from disk");
     // The restart line and action speak for every engine, not just this
     // round's: a rename or a vanished folder from an earlier, dismissed
-    // notice still needs the restart.
+    // notice still needs the restart, and it can stand alone.
     const bool restartHelps = restartWouldHelp();
+    if (lines.empty() && !restartHelps) {
+        // Every line was settled: nothing is left to show.
+        if (reloadNotice_.id != 0) {
+            notifications->call<fcitx::INotifications::closeNotification>(
+                reloadNotice_.id);
+            reloadNotice_.id = 0;
+        }
+        return;
+    }
+    std::string summary;
+    std::vector<std::string> body;
+    if (lines.size() == 1) {
+        summary = lines.front().summary;
+        body.push_back(lines.front().alone);
+    } else {
+        summary = translated("Engine status changed");
+        for (const auto &line : lines) {
+            body.push_back(line.combined);
+        }
+    }
     if (restartHelps) {
-        lines.push_back(
+        body.push_back(
             translated("Restart fcitx5 to update the input method list"));
     }
     // canRestart() false means restart() would be a no-op, which a button
@@ -1489,7 +1624,7 @@ void InputMethodEngine::publishReloadNotice() {
     reloadNotice_.id =
         notifications->call<fcitx::INotifications::sendNotification>(
             "MacishType", reloadNotice_.id, "input-keyboard", summary,
-            escapeMarkup(fcitx::stringutils::join(lines, translated("; "))),
+            escapeMarkup(fcitx::stringutils::join(body, "\n")),
             actions, 0,
             [this](const std::string &action) {
                 if (action == "restart") {

@@ -7,10 +7,11 @@
 #
 # One isolated fcitx5 per case. The engine folder exists before fcitx starts
 # (a later creation would light CheckUpdate through the mtime baseline), the
-# manifest changes while the client sleeps, and a changed commit string
-# proves the reload landed. AutoReloadEngines stays at its default: with no
-# deferred reload pending, and an in-folder edit leaving the engines layer's
-# own mtime alone, a true reading can only come from the drifted fields.
+# manifest changes while the client sleeps, a refocus ends the session that
+# held the reload back, and a changed commit string proves the reload
+# landed. AutoReloadEngines stays at its default: with no deferred reload
+# pending, and an in-folder edit leaving the engines layer's own mtime
+# alone, a true reading can only come from the drifted fields.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -106,6 +107,9 @@ run_case() {
         "$root/test/Isolated.sh" "$2" \
         checkupdate \
         a \
+        "waitfile:$data_home/written" \
+        sleep:700 \
+        refocus \
         "waitlog:1:[$2] loaded after" \
         a \
         checkupdate \
@@ -114,13 +118,13 @@ run_case() {
         > "$client_out" 2>&1 &
     runner_pid=$!
 
-    # manifest.json before index.js: should the two writes straddle the
-    # 300ms debounce they become two reloads, and only this order guarantees
-    # the new manifest is already in when the new commit string proves one
-    # happened.
+    # The marker goes down once both files are written, and the client
+    # outwaits the watcher's debounce before the refocus, so the reload it
+    # triggers sees the new manifest and the new index together.
     wait_for '"text": "before"}'
     "$3" "$engine_dir"
     write_index "$engine_dir" after
+    touch "$data_home/written"
     if ! wait "$runner_pid"; then
         echo "FAIL: the client run exited with an error" >&2
         grep -a . "$client_out" | tail -60 >&2

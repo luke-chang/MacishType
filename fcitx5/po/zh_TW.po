@@ -7,8 +7,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Language: zh_TW\n"
 
-msgid "Engine reloaded"
-msgstr "引擎已重新載入"
+msgid "“%1” engine updated"
+msgstr "「%1」引擎更新"
+
+msgid "Detected a change to %1; reloading automatically."
+msgstr "偵測到 %1 檔案變動，將自動重新載入。"
+
+msgid ""
+"Detected a change to %1. Press Update in the input method settings to "
+"reload manually."
+msgstr "偵測到 %1 檔案變動，請在輸入法設定按「更新」手動重新載入。"
 
 msgid "Engine load failed"
 msgstr "引擎載入失敗"
@@ -28,9 +36,6 @@ msgstr "引擎已從磁碟移除"
 msgid "Engine status changed"
 msgstr "引擎狀態已變更"
 
-msgid "%1 reloaded"
-msgstr "%1 已重新載入"
-
 msgid "%1 failed to load"
 msgstr "%1 載入失敗"
 
@@ -39,11 +44,6 @@ msgstr "%1 已從磁碟移除"
 
 msgid "Restore the folder to recover"
 msgstr "放回資料夾即可復原"
-
-# Separator between the groups of one reload notice (engine names within a
-# group reuse the ", " entry below).
-msgid "; "
-msgstr "；"
 
 msgid "Auto-reload an engine when its files change"
 msgstr "編輯引擎後自動重新載入"

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Hot reload: editing an engine data file while fcitx5 runs (and the input
-# method stays active) takes effect on the next keystrokes. Builds a scratch
-# engine from the repo's example engine, in an isolated user data layer so
-# the developer's real engine folders are never touched.
+# Hot reload: editing an engine data file while fcitx5 runs takes effect
+# once no session uses the engine — at once when none does, otherwise when
+# the last one ends, so the session being typed in keeps the old engine.
+# Builds a scratch engine from the repo's example engine, in an isolated
+# user data layer so the developer's real engine folders are never touched.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,13 +20,15 @@ cp "$root/../engines/example/index.js" "$fixture/"
 printf '{ "entry": "index.js", "name": "Reload Test" }\n' > "$fixture/manifest.json"
 printf 'hi 甲,乙\n' > "$fixture/demo.txt"
 
-# The client types hi+space three times with idle gaps. During the first
-# gap the shell writes a file the engine never read — reloads are scoped to
-# the engine's tracked files, so nothing may happen while the client outwaits
-# the watcher's debounce. During the second gap it rewrites demo.txt (tracked
-# via fetch), which reloads the engine under the still-focused context; the
-# client resumes once the reloaded table is in. h=104:43 i=105:31
-# space=32:65.
+# The client types hi+space with idle gaps. During the first gap the shell
+# writes a file the engine never read — reloads are scoped to the engine's
+# tracked files, so nothing may happen while the client outwaits the
+# watcher's debounce. During the second it rewrites demo.txt (tracked via
+# fetch) under the still-focused context, whose session keeps the old table
+# until the refocus ends it; the client resumes once the reloaded table is
+# in. The third comes after switching to the keyboard, which leaves no
+# session on the engine, so that edit reloads on the spot; the engine loads
+# afresh when the client switches back. h=104:43 i=105:31 space=32:65.
 log_file=/tmp/fcitx5-macishtype-reload.log
 client_out=/tmp/fcitx5-macishtype-reload-client.log
 : > "$client_out"
@@ -33,7 +36,12 @@ ISOLATED_LOG="$log_file" ISOLATED_DATA_HOME="$data_home" \
     "$root/test/Isolated.sh" \
     reloadtest \
     104:43 105:31 32:65 "waitfile:$fixture/notes.txt" sleep:700 \
-    104:43 105:31 32:65 'waitlog:2:demo.txt loaded' \
+    104:43 105:31 32:65 \
+    'waitlog:1:reload deferred until no session uses it: reloadtest' \
+    104:43 105:31 32:65 refocus 'waitlog:2:demo.txt loaded' \
+    104:43 105:31 32:65 switchim:keyboard-us \
+    'waitlog:2:reloading: reloadtest' \
+    switchim:macishtype-reloadtest 'waitlog:3:demo.txt loaded' \
     104:43 105:31 32:65 > "$client_out" &
 client=$!
 
@@ -56,16 +64,20 @@ wait_for() {
     exit 1
 }
 
-# $1 engine id, $2 expected reload count, $3 description.
-expect_reloads() {
-    reloads=$(grep -c "reloading: $1" "$log_file")
-    if [ "$reloads" -eq "$2" ]; then
-        echo "PASS: $3"
+# $1 description, $2 the count seen, $3 the count expected.
+expect_count() {
+    if [ "$2" -eq "$3" ]; then
+        echo "PASS: $1"
     else
-        echo "FAIL: $3 (saw $reloads reloads)" >&2
+        echo "FAIL: $1 (saw $2)" >&2
         grep 'macishtype' "$log_file" | tail -20 >&2
         exit 1
     fi
+}
+
+# $1 a fixed string; how many lines of the fcitx5 log hold it.
+log_count() {
+    grep -cF "$1" "$log_file" || true
 }
 
 # Each gap opens with the commit before it.
@@ -73,6 +85,8 @@ wait_for "$client_out" '{"event": "commit", "text": "甲"}' 1
 printf 'not read by the engine\n' > "$fixture/notes.txt"
 wait_for "$client_out" '{"event": "commit", "text": "甲"}' 2
 printf 'hi 丙,丁\n' > "$fixture/demo.txt"
+wait_for "$client_out" '"event": "im-switched-away"' 1
+printf 'hi 戊,己\n' > "$fixture/demo.txt"
 wait $client
 output="$(cat "$client_out")"
 
@@ -88,19 +102,18 @@ check() {
 
 check "typing before the edit uses the old table" \
     '{"event": "commit", "text": "甲"}'
-check "typing after the edit uses the reloaded table" \
+check "typing after the session ends uses the reloaded table" \
     '{"event": "commit", "text": "丙"}'
 
-old_commits=$(printf '%s\n' "$output" | grep -cF '"text": "甲"')
-if [ "$old_commits" -eq 2 ]; then
-    echo "PASS: untracked file change does not reload"
-else
-    echo "FAIL: untracked file change does not reload (甲 x$old_commits)" >&2
-    printf '%s\n' "$output" >&2
-    exit 1
-fi
+expect_count "the session in use keeps the old table past the edit" \
+    "$(printf '%s\n' "$output" | grep -cF '"text": "甲"' || true)" 3
+check "an edit with no session on the engine applies at once" \
+    '{"event": "commit", "text": "戊"}'
+expect_count "only the edit under a session in use was deferred" \
+    "$(log_count 'reload deferred until no session uses it: reloadtest')" 1
 
-expect_reloads reloadtest 1 "exactly one reload was triggered"
+expect_count "each tracked edit reloaded once, the untracked one never" \
+    "$(log_count 'reloading: reloadtest')" 2
 
 # Second engine: fetches a dotfile that exists and files it cannot read,
 # and logs what it got on every load. The shell edits the dotfile, makes
@@ -155,9 +168,19 @@ log_file=/tmp/fcitx5-macishtype-reload-missing.log
 # The shell polls this log before fcitx5 starts and truncates it.
 : > "$log_file"
 : > "$client_out"
+# Switching to the keyboard leaves no session on the engine, so each change
+# reloads on the spot; the client switches back to load it and logs its
+# state, then away again for the next step.
+set -- switchim:keyboard-us
+i=1
+while [ "$i" -lt "$loads" ]; do
+    set -- "$@" "waitlog:$i:reloading: reloadmissing" \
+        switchim:macishtype-reloadmissing \
+        "waitlog:$((i + 1)):fetch state:" switchim:keyboard-us
+    i=$((i + 1))
+done
 ISOLATED_LOG="$log_file" ISOLATED_DATA_HOME="$data_home" \
-    "$root/test/Isolated.sh" \
-    reloadmissing "waitlog:$loads:fetch state:" > "$client_out" &
+    "$root/test/Isolated.sh" reloadmissing "$@" > "$client_out" &
 client=$!
 
 hidden=one late=missing sub=missing linked=missing moved=missing
@@ -245,5 +268,6 @@ else
 fi
 wait $client
 
-expect_reloads reloadmissing $((loads - 1)) "each step reloaded exactly once"
+expect_count "each step reloaded exactly once" \
+    "$(log_count 'reloading: reloadmissing')" $((loads - 1))
 echo "Hot reload checks passed."

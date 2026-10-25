@@ -126,11 +126,13 @@ public:
     void incrementActive();
     void decrementActive();
 
-    // Whether a change touched a loaded file, or let a failed fetch target
-    // resolve to a regular file inside the engine folder now. The latter is
-    // checked on disk whatever the changed paths are, so the file appearing
-    // as a symlink or inside a moved-in folder counts too.
-    bool isAffectedBy(const std::set<std::string> &changedPaths) const;
+    // The path that makes a change matter, if any: a loaded file among the
+    // changed paths, or a failed fetch target that resolves to a regular
+    // file inside the engine folder now. The latter is checked on disk
+    // whatever the changed paths are, so the file appearing as a symlink or
+    // inside a moved-in folder counts too.
+    std::optional<std::string>
+    reloadTrigger(const std::set<std::string> &changedPaths) const;
 
     // Engine-private persistence directory (one file per localStorage
     // key); resolved by discovery, see EngineInfo::storageRoot.
