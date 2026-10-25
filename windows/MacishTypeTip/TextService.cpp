@@ -1780,6 +1780,11 @@ void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
     if (FAILED(hr)) {
         MACISHTYPE_ERROR() << "composition SetText failed hr=" << LogHex(hr)
                            << " length=" << text.size();
+        if (CompositionEmptied(cookie)) {
+            range->Release();
+            EndComposition(cookie);
+            return;
+        }
     }
     PaintCompositionAttributes(context, cookie, range,
                                static_cast<LONG>(text.size()), op);
@@ -2374,9 +2379,14 @@ bool TextService::RunEditSession(ITfContext *context, DWORD flags,
             context->Release();
             Release();
         });
+    const bool ownEdit = (flags & TF_ES_READWRITE) == TF_ES_READWRITE &&
+                         context == _currentContext;
+    const bool wasInOwnEdit = _inOwnEdit;
+    _inOwnEdit = wasInOwnEdit || ownEdit;
     HRESULT sessionResult = S_OK;
     HRESULT hr =
         context->RequestEditSession(_clientId, session, flags, &sessionResult);
+    _inOwnEdit = wasInOwnEdit;
     session->Release();
     if (FAILED(hr) || FAILED(sessionResult)) {
         MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
@@ -2417,7 +2427,9 @@ STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
 STDMETHODIMP TextService::OnEndEdit(ITfContext *context, TfEditCookie cookie,
                                     ITfEditRecord *record) {
     (void)record;
-    if (context != _currentContext || !_candidatesVisible) {
+    // This service's own writes never leave the composition empty, so the
+    // question is only worth asking after the application's.
+    if (context != _currentContext || _inOwnEdit || !_candidatesVisible) {
         return S_OK;
     }
     if (CompositionEmptied(cookie)) {

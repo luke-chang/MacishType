@@ -462,6 +462,12 @@ private:
 
     DWORD _layoutSinkCookie = TF_INVALID_COOKIE;
     DWORD _textEditSinkCookie = TF_INVALID_COOKIE;
+    // Set while this service requests a read/write edit session on
+    // _currentContext: a store that grants it at once reports it through
+    // OnEndEdit inside that call, and a write of this service's own leaves
+    // the sink nothing to examine. A session the store defers runs outside
+    // the scope and is examined like the application's.
+    bool _inOwnEdit = false;
     // The latest candidates op, kept so a later re-measure can re-forward
     // it; the backend treats a repeat of the current renderId as a
     // reposition.
