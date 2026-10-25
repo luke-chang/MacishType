@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +19,7 @@ namespace MacishType::Windows {
 class RegistryKey {
 public:
     static constexpr size_t c_MaxKeyNameLength = 255;
+    static constexpr size_t c_MaxValueNameLength = 16383;
 
     RegistryKey() = default;
     explicit RegistryKey(HKEY key) : _key(key) {}
@@ -107,6 +110,39 @@ public:
             names.emplace_back(name, length);
         }
         return names;
+    }
+
+    // Every REG_QWORD value, by name, each read with its listing; nullopt
+    // when the listing fails partway, with `status` saying why.
+    std::optional<std::map<std::wstring, uint64_t>>
+    QwordValues(LSTATUS *status = nullptr) const {
+        std::map<std::wstring, uint64_t> values;
+        std::wstring name(c_MaxValueNameLength + 1, L'\0');
+        for (DWORD index = 0;; ++index) {
+            DWORD length = static_cast<DWORD>(name.size());
+            DWORD type = REG_NONE;
+            uint64_t data = 0;
+            DWORD size = sizeof(data);
+            LSTATUS result =
+                RegEnumValueW(_key, index, name.data(), &length, nullptr,
+                              &type, reinterpret_cast<BYTE *>(&data), &size);
+            if (result == ERROR_NO_MORE_ITEMS) {
+                return values;
+            }
+            // Data longer than a QWORD's: some other value.
+            if (result == ERROR_MORE_DATA) {
+                continue;
+            }
+            if (result != ERROR_SUCCESS) {
+                if (status != nullptr) {
+                    *status = result;
+                }
+                return std::nullopt;
+            }
+            if (type == REG_QWORD && size == sizeof(data)) {
+                values.emplace(std::wstring(name.data(), length), data);
+            }
+        }
     }
 
     LSTATUS WriteString(const wchar_t *name, const std::wstring &value) const {

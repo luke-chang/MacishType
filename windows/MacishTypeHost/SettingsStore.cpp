@@ -261,4 +261,25 @@ void WriteManifestMenu(
     }
 }
 
+std::optional<ReloadRequests> ReadReloadRequests() {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key = RegistryKey::Open(
+        HKEY_CURRENT_USER, FullPath(Names::c_RequestsPath).c_str(),
+        KEY_QUERY_VALUE, &status);
+    if (!key) {
+        if (status == ERROR_FILE_NOT_FOUND) {
+            return ReloadRequests();
+        }
+        MACISHTYPE_ERROR() << "cannot read the reload requests, error "
+                           << status;
+        return std::nullopt;
+    }
+    std::optional<ReloadRequests> counters = key.QwordValues(&status);
+    if (!counters) {
+        MACISHTYPE_ERROR() << "cannot list the reload requests, error "
+                           << status;
+    }
+    return counters;
+}
+
 } // namespace MacishType::Windows

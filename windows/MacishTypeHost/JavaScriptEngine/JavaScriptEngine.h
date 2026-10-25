@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -19,8 +20,8 @@ namespace MacishType::Windows {
 class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
-// wait for the runtime; that loads on the engine's first session, and
-// `loadStatusChanged` hears whenever LoadStatus changes.
+// wait for the runtime; that loads on the engine's first session or a
+// reload, and `loadStatusChanged` hears whenever LoadStatus changes.
 class JavaScriptEngine : public InputEngine {
 public:
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
@@ -30,6 +31,15 @@ public:
     ~JavaScriptEngine() override;
     JavaScriptEngine(const JavaScriptEngine &) = delete;
     JavaScriptEngine &operator=(const JavaScriptEngine &) = delete;
+
+    // Loads the runtime unless it is loaded already or failed to; returns
+    // whether it is loaded.
+    bool EnsureLoaded();
+    // Drops the runtime and records the engine as failed for `error`, which
+    // keeps EnsureLoaded from loading again. Every session on the engine
+    // must be gone first.
+    void Unload(std::string error);
+    const std::filesystem::path &Root() const { return _info.root; }
 
     std::string Id() const override;
     std::string Label() const override;
@@ -67,7 +77,6 @@ public:
 private:
     // Derives what the engine runs with from the user's settings.
     void ResolveSettings();
-    bool EnsureLoaded();
     // Records how the last load or instance went, telling the catalog when
     // that changed.
     void SetLoadStatus(EngineLoadStatus status);

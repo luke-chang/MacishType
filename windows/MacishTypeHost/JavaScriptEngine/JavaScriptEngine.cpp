@@ -176,7 +176,8 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    MacishType::IntlCache *intl,
                                    std::vector<std::string> languages,
                                    std::function<void()> loadStatusChanged)
-    : _info(std::move(info)), _id("js:" + _info.folder), _intl(intl),
+    : _info(std::move(info)), _id(c_JsEngineIdPrefix + _info.folder),
+      _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
       _associatedAvailable(MacishType::associatedDictionaryAvailable(
           _info.manifest.intendedLanguage)),
@@ -288,6 +289,11 @@ bool JavaScriptEngine::EnsureLoaded() {
     MACISHTYPE_INFO() << Id() << ": engine loaded";
     SetLoadStatus({EngineLoadStatus::State::Loaded});
     return true;
+}
+
+void JavaScriptEngine::Unload(std::string error) {
+    _host.reset();
+    SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
 }
 
 void JavaScriptEngine::SetLoadStatus(EngineLoadStatus status) {

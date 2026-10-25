@@ -214,6 +214,8 @@ struct BackendState {
     // so they are destroyed first.
     EngineCatalog engines{&jsHostLoop, &intl,
                           [this] { EngineStatesChanged(*this); }};
+    // The reload counters served, which engineStates reports.
+    ReloadRequests reloadRequests;
     uint32_t renderIdCounter = 0;
     // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
@@ -623,14 +625,66 @@ void ApplySettings(BackendState &state, SettingsSnapshot settings) {
     state.settings = std::move(settings);
 }
 
-void RefreshSettings(BackendState &state) {
-    std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
-    if (!settings || *settings == state.settings) {
+// Reads JS engine `id` again from its folder, ending the sessions on it
+// first (their TIPs activate again onto what replaced it), or takes the
+// folder in when no engine has that id. Runs from a posted task, never
+// inside a call into the engine.
+void ReloadEngine(BackendState &state, std::wstring_view id) {
+    InputEngine *engine = state.engines.FindJsEngine(id);
+    if (engine == nullptr) {
+        if (state.engines.AdmitJsEngine(id, state.settings)) {
+            RotationChanged(state);
+        }
         return;
     }
-    MACISHTYPE_INFO() << "settings changed";
-    ApplySettings(state, std::move(*settings));
+    MACISHTYPE_INFO() << engine->Id() << ": reloading";
+    // The switcher's labels and the menu's items may change with it; an
+    // engine turned off is in neither.
+    if (state.engines.InRotation(engine)) {
+        CloseMenu(state, true);
+    }
+    DropSessionsIf(state, [engine](const InputEngine &candidate) {
+        return &candidate == engine;
+    });
+    state.engines.ReloadJsEngine(engine, state.settings);
+}
+
+// Reloads each engine whose counter moved since the host last served it. A
+// counter the read missed (the app writing while it listed, or deleting it)
+// keeps the value served, so it cannot come back as a change.
+void ServeReloadRequests(BackendState &state) {
+    std::optional<ReloadRequests> requests = ReadReloadRequests();
+    if (!requests) {
+        return;
+    }
+    bool changed = false;
+    for (const auto &[name, counter] : *requests) {
+        uint64_t &served = state.reloadRequests[name];
+        if (served == counter) {
+            continue;
+        }
+        served = counter;
+        ReloadEngine(state, name);
+        changed = true;
+    }
+    if (!changed) {
+        return;
+    }
+    // A new manifest may turn associated mode on.
     PreloadAssociatedDictionaries(state);
+    // The counters are part of the engineStates reply, so the watchers hear
+    // even when every state reads the same.
+    EngineStatesChanged(state);
+}
+
+void RefreshSettings(BackendState &state) {
+    std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
+    if (settings && *settings != state.settings) {
+        MACISHTYPE_INFO() << "settings changed";
+        ApplySettings(state, std::move(*settings));
+        PreloadAssociatedDictionaries(state);
+    }
+    ServeReloadRequests(state);
 }
 
 // The process that owns `window`; 0 once the window is gone.
@@ -670,7 +724,8 @@ void EngineStatesChanged(BackendState &state) {
 }
 
 // Keep the engineStates reply within one message; the log has each reason
-// whole.
+// whole. Only a stray writer adds requests past their share.
+constexpr size_t c_ReportedRequestsBudget = c_MaxMessageBytes / 4;
 constexpr size_t c_MaxReportedErrorBytes = 2048;
 constexpr size_t c_ReportedErrorsBudget = c_MaxMessageBytes / 2;
 
@@ -686,8 +741,24 @@ std::string_view Utf8Prefix(std::string_view text, size_t limit) {
     return text.substr(0, end);
 }
 
-std::string EngineStatesReplyJson(const EngineCatalog &engines) {
-    std::string json = R"({"ok":true,"engines":[)";
+std::string EngineStatesReplyJson(const EngineCatalog &engines,
+                                  const ReloadRequests &requests) {
+    std::string json = R"({"ok":true,"requests":{)";
+    for (const auto &[name, counter] : requests) {
+        size_t before = json.size();
+        if (json.back() != '{') {
+            json += ',';
+        }
+        json += '"';
+        AppendJsonEscaped(json, Narrow(name));
+        json += "\":";
+        json += std::to_string(counter);
+        if (json.size() > c_ReportedRequestsBudget) {
+            json.resize(before);
+            break;
+        }
+    }
+    json += R"(},"engines":[)";
     for (const InputEngine *engine : engines.All()) {
         EngineLoadStatus status = engine->LoadStatus();
         if (status.state == EngineLoadStatus::State::NotTried) {
@@ -1111,11 +1182,11 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (callback != nullptr) {
             WatchEngineStates(state, clientPid, callback);
         }
-        return EngineStatesReplyJson(state.engines);
+        return EngineStatesReplyJson(state.engines, state.reloadRequests);
     }
     if (method == "reload") {
         CloseMenu(state, true);
-        ForgetAllClients(state);
+        DropSessionsIf(state, [](const InputEngine &) { return true; });
         state.engines.LoadJsEngines(state.settings);
         PreloadAssociatedDictionaries(state);
         return R"({"ok":true})";
@@ -1144,12 +1215,17 @@ int wmain() {
         MACISHTYPE_NOTICE() << "system ICU unavailable; character indices "
                                "degrade to code points";
     }
-    state.engines.LoadJsEngines(state.settings);
-    // Watched before it is read, so a change landing in between still
+    // Watched before anything is read, so a change landing in between still
     // counts.
     if (!state.settingsWatcher.Start()) {
         MACISHTYPE_NOTICE() << "settings changes apply after a restart";
     }
+    // The requests made so far are served by the discovery that follows. A
+    // read that fails leaves none served: the next one then reloads every
+    // engine with a counter, a reload too many rather than one reported
+    // done that never ran.
+    state.reloadRequests = ReadReloadRequests().value_or(ReloadRequests());
+    state.engines.LoadJsEngines(state.settings);
     if (std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot()) {
         ApplySettings(state, std::move(*settings));
     }

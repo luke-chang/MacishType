@@ -47,4 +47,16 @@ inline constexpr wchar_t c_ManifestSettings[] = L"manifestSettings";
 // set, defaults included.
 inline constexpr wchar_t c_ManifestMenu[] = L"manifestMenu";
 
+// Volatile, so it is gone at logoff rather than kept on disk. The settings
+// app creates it with REG_OPTION_VOLATILE under the root key, opened or
+// created first without the flag: RegCreateKeyEx makes every key it
+// creates volatile, Runtime on the way included.
+//
+// One REG_QWORD per engine, named by its id: a counter the settings app
+// bumps to have that engine's folder read again. The host acts when it
+// differs from the value it last served, which it keeps after the value is
+// deleted, so a counter only counts up. It counts from 1 and stays below
+// 2^53, as the engineStates reply carries it as a JSON number.
+inline constexpr wchar_t c_RequestsPath[] = L"Runtime\\Requests";
+
 } // namespace MacishType::Windows::SettingsNames

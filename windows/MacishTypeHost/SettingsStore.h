@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -58,5 +59,13 @@ ReadManifestMenu(std::wstring_view engineId);
 // Replaces the stored values with `values`; a failure is only logged.
 void WriteManifestMenu(std::wstring_view engineId,
                        const std::vector<std::pair<std::string, bool>> &values);
+
+// The reload counters (Runtime\Requests), by value name as stored.
+using ReloadRequests = std::map<std::wstring, uint64_t>;
+
+// Empty when the key is absent; nullopt when it exists but cannot be read
+// whole. A value of another type is skipped: the settings app writes these,
+// not the user.
+std::optional<ReloadRequests> ReadReloadRequests();
 
 } // namespace MacishType::Windows

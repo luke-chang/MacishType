@@ -146,17 +146,25 @@
 //   {"method":"reload"}      -> {"ok":true}
 //     Rediscovers the engines, ending every context's session.
 //   {"method":"engineStates","callback":123456}
-//     -> {"ok":true,"engines":[{"id":"example","state":"loaded"},
+//     -> {"ok":true,"requests":{"js:broken":3},
+//         "engines":[{"id":"example","state":"loaded"},
 //         {"id":"js:broken","state":"failed","error":"..."}]}
 //     For the settings app: whether each engine can type, in discovery
 //     order, the engines turned off included; one the host has not tried
 //     to load is left out. error, failed only, is why (loading it, or
 //     constructing an instance), cut short when long and left out once
-//     the reply grows large (the log has it whole). callback, optional,
-//     is a window the host posts EngineStatesMessage() to whenever the
-//     answer may have changed, until the window goes; one per process, a
-//     later one replacing it. The host's process, to tell when it exits,
-//     is the pipe's server process.
+//     the reply grows large (the log has it whole). requests holds the
+//     reload counters (SettingsNames.h) the host has served, by value name
+//     as stored. Once one reads what the app last wrote, that reload is
+//     done: the engine's folder was read again (one no engine had is taken
+//     in), and an engine tried before was loaded again, engines showing
+//     how; one never tried stays out of engines until a session loads it,
+//     and a constructor that throws shows once a session constructs. The
+//     counters already there when the host started count as served by that
+//     start. callback, optional, is a window the host posts
+//     EngineStatesMessage() to whenever the answer may have changed, until
+//     the window goes; one per process, a later one replacing it. The
+//     host's process, to tell when it exits, is the pipe's server process.
 //   These two, like any method the TIP does not send, are refused to a
 //   sandboxed client, one whose token is an AppContainer's, a restricted
 //   one, or below medium integrity, or that connected without allowing
