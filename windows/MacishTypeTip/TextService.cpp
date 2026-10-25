@@ -1733,6 +1733,10 @@ void TextService::ClearDisplayAttribute(ITfContext *context,
 
 void TextService::SetCompositionText(ITfContext *context, TfEditCookie cookie,
                                      const RenderOp &op) {
+    if (op.text.empty()) {
+        EndCompositionEmpty(cookie);
+        return;
+    }
     std::wstring text = Widen(op.text);
     if (_composition == nullptr) {
         ITfInsertAtSelection *insert = nullptr;

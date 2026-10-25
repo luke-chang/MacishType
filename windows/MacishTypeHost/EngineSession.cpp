@@ -173,6 +173,14 @@ void EngineSession::DigestActions(std::vector<EngineAction> actions) {
         switch (action.kind) {
         case EngineAction::Kind::UpdateMarkedText: {
             SetMarkedText(std::move(action.text));
+            if (_markedText.empty()) {
+                // Ends the composition without committing, as on the other
+                // hosts. Candidates and messages stay; both may show with
+                // no marked text.
+                _stagedText.clear();
+                _ops->push_back(RenderOp{RenderOp::Kind::End});
+                break;
+            }
             RenderOp op{RenderOp::Kind::Composition};
             op.text = _markedText;
             if (!action.staged && !action.cursor && !action.emphasis) {

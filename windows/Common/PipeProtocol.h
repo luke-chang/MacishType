@@ -183,9 +183,11 @@
 // two disagree:
 //   {"do":"composition","text":"HI","cursor":2,
 //    "emphasis":{"start":0,"end":1}}
-//     Empty text = clear, stay open. cursor is the caret offset (omitted =
-//     end of text), emphasis a sub-range rendered with its own attribute
-//     (omitted = none).
+//     text is never empty. The host sends an empty marked text as end, and
+//     the TIP applies an empty text as end too: an open composition with
+//     nothing in it is what an application emptying the field leaves
+//     behind. cursor is the caret offset (omitted = end of text), emphasis
+//     a sub-range rendered with its own attribute (omitted = none).
 //   {"do":"candidates","renderId":7,"anchorAt":0,"visible":true}
 //     The candidate list itself never crosses the pipe — it stays in the
 //     host; the TIP measures the anchorAt position (a UTF-16 offset into
@@ -316,7 +318,7 @@ inline WebKeyEvent ParseWebKeyEvent(const JsonValue &object) {
 // one (the list itself stays host-side, keyed by renderId).
 struct RenderOp {
     enum class Kind {
-        Composition, // set composition text (empty = clear, stay open)
+        Composition, // set composition text (never empty; an empty one is End)
         Candidates,  // candidate window changed; measure anchorAt, forward
         Commit,      // commit text, end composition
         End,         // end composition without committing
