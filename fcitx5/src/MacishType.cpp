@@ -306,9 +306,10 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
                 }
             }
         });
-    // A context outside any focus group is destroyed without a focus-out, so
-    // deactivate never ends its session. It goes without running the engine's
-    // hooks: whatever they queued would touch the dying context.
+    // A context's session goes with it, without running the engine's hooks:
+    // whatever they queued would touch the dying context. A context outside
+    // any focus group is destroyed without a focus-out, so its session can
+    // still be active.
     contextDestroyedWatcher_ = instance_->watchEvent(
         fcitx::EventType::InputContextDestroyed,
         fcitx::EventWatcherPhase::Default, [this](fcitx::Event &event) {
@@ -316,12 +317,13 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
                 static_cast<fcitx::InputContextEvent &>(event).inputContext();
             failurePromptShown_.erase(inputContext);
             failedConstructions_.erase(inputContext);
+            keptSessions_.erase(inputContext);
             auto found = sessions_.find(inputContext);
             if (found == sessions_.end()) {
                 return;
             }
             MACISHTYPE_INFO() << found->second->engineId()
-                              << ": input context destroyed with a live "
+                              << ": input context destroyed with an active "
                                  "session, which goes with it";
             retireSession(inputContext);
         });
@@ -506,20 +508,17 @@ void applyPromptPreedit(fcitx::InputContext *inputContext,
 void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
                                  fcitx::KeyEvent &keyEvent) {
     // Find Input Code hotkey (before session dispatch): only for a capability
-    // engine with a live session; consumes the key and shows the reverse
-    // lookup. Without a session (load failed / not yet built) the key falls
+    // engine with an active session; consumes the key and shows the reverse
+    // lookup. Without one (load failed / not yet built) the key falls
     // through so a modifier combo still reaches the client.
     if (!keyEvent.isRelease() &&
         !config_.findInputCodeKey.value().empty() &&
         keyEvent.key().checkKeyList(config_.findInputCodeKey.value())) {
         if (const auto *engine = engineForEntry(entry);
-            engine != nullptr && engine->manifest.reverseLookup) {
-            auto found = sessions_.find(keyEvent.inputContext());
-            if (found != sessions_.end() && found->second->valid()) {
-                triggerFindInputCode(keyEvent.inputContext());
-                keyEvent.filterAndAccept();
-                return;
-            }
+            engine != nullptr && engine->manifest.reverseLookup &&
+            triggerFindInputCode(keyEvent.inputContext())) {
+            keyEvent.filterAndAccept();
+            return;
         }
     }
     auto found = sessions_.find(keyEvent.inputContext());
@@ -542,24 +541,9 @@ void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
     // failures, keeping this check cheap on every key of a dead engine.
     bool constructorFailed = failedConstructions_.count(inputContext) != 0;
     if (auto *host = constructorFailed ? nullptr : hostForEngine(engine)) {
-        if (auto settings = engineSettings_.find(engine.id);
-            settings != engineSettings_.end()) {
-            host->updateSettings(settings->second->valuesToJson());
-            host->setAssociatedModeEnabled(
-                settings->second->associatedModeEnabled());
-            host->setLayoutVertical(
-                resolveLayoutVertical(settings->second->layoutDirection()));
-        }
-        reconcileChttransToggles();
-        if (auto session = createSession(host, inputContext)) {
+        if (auto *session = startSession(engine, host, inputContext)) {
             clearFailurePrompt(inputContext);
-            session->invokeActivateHook();
-            auto *live =
-                (sessions_[inputContext] = std::move(session)).get();
-            // fcitx cleared the InputMethod status group when the engine
-            // last deactivated; a recovery outside activate must re-attach.
-            composeStatusActions(engine, inputContext);
-            live->handleKey(keyEvent);
+            session->handleKey(keyEvent);
             return;
         }
     }
@@ -640,18 +624,28 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
     if (engine == nullptr) {
         return;
     }
-    // Ahead of hostForEngine: ending the session can apply a reload that
-    // was waiting for it, and the new session must not land on the old host.
-    retireSession(inputContext);
-    auto *host = hostForEngine(*engine);
-    if (host == nullptr) {
-        return;
+    // A session still active here never got its deactivate; the context is
+    // alive, so it ends as a by-hand switch would.
+    parkSession(inputContext, false);
+    // Ahead of hostForEngine, so this context does not resume or start on
+    // the old host. Usually the reload already happened at the last
+    // deactivate; one still waiting means another context's deactivate is
+    // late, and that context's session is ended and rebuilt on the new host.
+    applyStaleReload(engine->id);
+    if (auto *host = hostForEngine(*engine)) {
+        startSession(*engine, host, inputContext);
     }
+}
+
+EngineSession *
+InputMethodEngine::startSession(const EngineInfo &engine, JsEngineHost *host,
+                                fcitx::InputContext *inputContext) {
     // Settings apply at this session boundary (mirrors macOS re-reading on
-    // activate): push the persisted values before the new instance is
-    // constructed so it observes them, deduplicated so an unchanged
-    // config is a no-op.
-    if (auto settings = engineSettings_.find(engine->id);
+    // activate): push the persisted values before the instance is
+    // constructed so it observes them, or, for a kept one, as
+    // settingschange before its activate hook. Deduplicated, so an
+    // unchanged config is a no-op.
+    if (auto settings = engineSettings_.find(engine.id);
         settings != engineSettings_.end()) {
         host->updateSettings(settings->second->valuesToJson());
         host->setAssociatedModeEnabled(
@@ -663,13 +657,25 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
     // chttrans's EnabledIM) raise no Action::Update, so catch up here. Kept
     // out of composeStatusActions, which must never dispatch into JS.
     reconcileChttransToggles();
-    auto session = createSession(host, inputContext);
-    if (!session) {
-        return;
+    std::unique_ptr<EngineSession> session;
+    if (auto kept = keptSessions_.find(inputContext);
+        kept != keptSessions_.end()) {
+        // One kept for another engine has nothing to resume here.
+        if (kept->second->engineId() == engine.id) {
+            session = std::move(kept->second);
+        }
+        keptSessions_.erase(kept);
     }
-    session->invokeActivateHook();
-    sessions_[inputContext] = std::move(session);
-    composeStatusActions(*engine, inputContext);
+    if (!session) {
+        session = createSession(host, inputContext);
+        if (!session) {
+            return nullptr;
+        }
+    }
+    session->activate(associatedSelectionKeys());
+    auto *active = (sessions_[inputContext] = std::move(session)).get();
+    composeStatusActions(engine, inputContext);
+    return active;
 }
 
 void InputMethodEngine::composeStatusActions(
@@ -856,13 +862,14 @@ bool InputMethodEngine::currentUIIsKimpanel() const {
     return instance_->userInterfaceManager().currentUI() == "kimpanel";
 }
 
-void InputMethodEngine::triggerFindInputCode(
+bool InputMethodEngine::triggerFindInputCode(
     fcitx::InputContext *inputContext) {
     auto found = sessions_.find(inputContext);
-    if (found == sessions_.end() || !found->second->valid()) {
-        return;
+    if (found == sessions_.end()) {
+        return false;
     }
     found->second->showReverseLookup(resolveLookupQuery(inputContext));
+    return true;
 }
 
 std::string
@@ -899,17 +906,25 @@ InputMethodEngine::resolveLookupQuery(fcitx::InputContext *inputContext) {
 void InputMethodEngine::deactivate(const fcitx::InputMethodEntry &entry,
                                    fcitx::InputContextEvent &event) {
     FCITX_UNUSED(entry);
-    auto found = sessions_.find(event.inputContext());
-    if (found != sessions_.end()) {
-        // Focus-out is the one deactivation where fcitx5 auto-commits the
-        // committable client preedit before we run; every other (a by-hand
-        // input-method switch) leaves the staged prefix for us to commit.
-        bool preeditAlreadyCommitted =
-            event.type() == fcitx::EventType::InputContextFocusOut;
-        found->second->endFromDeactivate(preeditAlreadyCommitted);
-    }
     clearFailurePrompt(event.inputContext());
-    retireSession(event.inputContext());
+    // Focus-out is the one deactivation where fcitx5 auto-commits the
+    // committable client preedit before we run; every other (a by-hand
+    // input-method switch) leaves the staged prefix for us to commit.
+    parkSession(event.inputContext(),
+                event.type() == fcitx::EventType::InputContextFocusOut);
+}
+
+void InputMethodEngine::parkSession(fcitx::InputContext *inputContext,
+                                    bool preeditAlreadyCommitted) {
+    auto found = sessions_.find(inputContext);
+    if (found == sessions_.end()) {
+        return;
+    }
+    found->second->deactivate(preeditAlreadyCommitted);
+    std::string engineId = found->second->engineId();
+    keptSessions_[inputContext] = std::move(found->second);
+    sessions_.erase(found);
+    applyStaleReloadIfIdle(engineId);
 }
 
 void InputMethodEngine::reset(const fcitx::InputMethodEntry &entry,
@@ -1296,8 +1311,7 @@ std::unique_ptr<EngineSession>
 InputMethodEngine::createSession(JsEngineHost *host,
                                  fcitx::InputContext *inputContext) {
     auto session = std::make_unique<EngineSession>(
-        host, inputContext, intlCache_, alertSound_, instance_->eventLoop(),
-        associatedSelectionKeys());
+        host, inputContext, intlCache_, alertSound_, instance_->eventLoop());
     if (session->valid()) {
         return session;
     }
@@ -1307,6 +1321,11 @@ InputMethodEngine::createSession(JsEngineHost *host,
 
 std::vector<fcitx::InputContext *>
 InputMethodEngine::endSessionsOf(const std::string &engineId) {
+    for (auto it = keptSessions_.begin(); it != keptSessions_.end();) {
+        it = it->second->engineId() == engineId ? keptSessions_.erase(it)
+                                                : std::next(it);
+    }
+    // Collected first: deactivate runs the engine's hooks and commits.
     std::vector<fcitx::InputContext *> ended;
     for (const auto &[inputContext, session] : sessions_) {
         if (session->engineId() == engineId) {
@@ -1314,7 +1333,7 @@ InputMethodEngine::endSessionsOf(const std::string &engineId) {
         }
     }
     for (auto *inputContext : ended) {
-        sessions_[inputContext]->endFromDeactivate(false);
+        sessions_[inputContext]->deactivate(false);
         sessions_.erase(inputContext);
     }
     return ended;
@@ -1355,11 +1374,12 @@ bool InputMethodEngine::engineInUse(const std::string &engineId) const {
 void InputMethodEngine::reloadWhenIdle(const std::string &engineId,
                                        const std::string &file, bool gated) {
     // Swapping the host would end a session mid-typing; the old engine keeps
-    // serving until no session uses it.
+    // serving until no context has it activated, or another context
+    // activates it.
     if (engineInUse(engineId)) {
         staleEngines_[engineId] = {file, gated};
-        MACISHTYPE_INFO() << "Engine changed on disk, reload deferred until "
-                             "no session uses it: "
+        MACISHTYPE_INFO() << "Engine changed on disk, reload deferred while "
+                             "a session has it active: "
                           << engineId;
         return;
     }
@@ -1383,8 +1403,18 @@ void InputMethodEngine::retireSession(fcitx::InputContext *inputContext) {
     }
     std::string engineId = found->second->engineId();
     sessions_.erase(found);
+    applyStaleReloadIfIdle(engineId);
+}
+
+void InputMethodEngine::applyStaleReloadIfIdle(const std::string &engineId) {
+    if (staleEngines_.count(engineId) != 0 && !engineInUse(engineId)) {
+        applyStaleReload(engineId);
+    }
+}
+
+void InputMethodEngine::applyStaleReload(const std::string &engineId) {
     auto stale = staleEngines_.find(engineId);
-    if (stale == staleEngines_.end() || engineInUse(engineId)) {
+    if (stale == staleEngines_.end()) {
         return;
     }
     // The option may have gone off since the edit was seen.
@@ -1431,7 +1461,7 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
         if (!session) {
             continue;
         }
-        session->invokeActivateHook();
+        session->activate(associatedSelectionKeys());
         sessions_[inputContext] = std::move(session);
         // A reload rebuilds this session outside any activate, so nothing
         // else re-attaches the status actions (the old per-engine ones died

@@ -64,19 +64,10 @@ joinReverseCodes(const std::vector<JsEngineHost::ReverseCode> &codes) {
 EngineSession::EngineSession(JsEngineHost *host,
                              fcitx::InputContext *inputContext,
                              IntlCache &intl, AlertSound &alertSound,
-                             fcitx::EventLoop &eventLoop,
-                             AssociatedSelectionKeys selectionKeys)
+                             fcitx::EventLoop &eventLoop)
     : host_(host), inputContext_(inputContext), intl_(intl),
       alertSound_(alertSound), eventLoop_(eventLoop) {
-    // Unconditional, paired with the dtor's decrement: an invalid session
-    // (createInstance fails below) is still destroyed by the caller, and an
-    // unbalanced count would keep the host's reverse index from ever being
-    // released.
-    host_->incrementActive();
     instanceId_ = host_->createInstance();
-    windowConfig_ = resolvedCandidateWindowConfig(*host_);
-    associatedWindowConfig_ = withAssociatedSelectionKeys(
-        windowConfig_, selectionKeys, declaredAssociatedIndexLabels(*host_));
 }
 
 EngineSession::~EngineSession() {
@@ -84,7 +75,10 @@ EngineSession::~EngineSession() {
     // (no-op unless this session owns the current lookup). The input panel's
     // candidate list is left to the input-context teardown, as elsewhere.
     host_->cancelReverseLookupWait(reverseLookupToken_);
-    host_->decrementActive();
+    // A context destroyed while active goes without its deactivate.
+    if (activated_) {
+        host_->decrementActive();
+    }
     freeCandidates(candidates_);
     if (instanceId_ != 0) {
         host_->destroyInstance(instanceId_);
@@ -113,7 +107,7 @@ bool EngineSession::confirmCandidateOnPage(int pageIndex) {
 // Key pipeline ------------------------------------------------------------
 
 void EngineSession::handleKey(fcitx::KeyEvent &keyEvent) {
-    if (!valid() || keyEvent.isRelease()) {
+    if (keyEvent.isRelease()) {
         return;
     }
     if (keyEvent.rawKey().isModifier()) {
@@ -218,17 +212,20 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
 // Session lifecycle ---------------------------------------------------------
 
 // Lifecycle hooks receive no event, so they run without an action queue.
-void EngineSession::invokeActivateHook() {
-    if (!valid()) {
+void EngineSession::activate(AssociatedSelectionKeys selectionKeys) {
+    if (activated_) {
         return;
     }
+    activated_ = true;
+    // The host releases its reverse index once no session is active.
+    host_->incrementActive();
+    windowConfig_ = resolvedCandidateWindowConfig(*host_);
+    associatedWindowConfig_ = withAssociatedSelectionKeys(
+        windowConfig_, selectionKeys, declaredAssociatedIndexLabels(*host_));
     host_->invokeHook(instanceId_, "activate", JS_UNDEFINED);
 }
 
 void EngineSession::resetFromClient() {
-    if (!valid()) {
-        return;
-    }
     if (reverseLookupVisible_) {
         hideReverseLookup();
     }
@@ -240,10 +237,11 @@ void EngineSession::resetFromClient() {
     host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
 }
 
-void EngineSession::endFromDeactivate(bool preeditAlreadyCommitted) {
-    if (!valid()) {
+void EngineSession::deactivate(bool preeditAlreadyCommitted) {
+    if (!activated_) {
         return;
     }
+    activated_ = false;
     if (reverseLookupVisible_) {
         hideReverseLookup();
     }
@@ -256,6 +254,7 @@ void EngineSession::endFromDeactivate(bool preeditAlreadyCommitted) {
     endComposition(preeditAlreadyCommitted ? std::string() : stagedText_);
     host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
     host_->invokeHook(instanceId_, "deactivate", JS_UNDEFINED);
+    host_->decrementActive();
 }
 
 // Invocation plumbing -------------------------------------------------------
@@ -823,9 +822,6 @@ void EngineSession::setPanelContent(PanelContent content) {
 // Reverse lookup (read-only Find Input Code display) --------------------
 
 void EngineSession::showReverseLookup(const std::string &query) {
-    if (!valid()) {
-        return;
-    }
     // Refresh: drop any existing reverse display so a re-trigger re-queries
     // with the new selection (index kept host-side, so re-prepare is cheap).
     if (reverseLookupVisible_) {

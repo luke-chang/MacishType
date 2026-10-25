@@ -7,11 +7,11 @@
 #
 # One isolated fcitx5 per case. The engine folder exists before fcitx starts
 # (a later creation would light CheckUpdate through the mtime baseline), the
-# manifest changes while the client sleeps, a refocus ends the session that
-# held the reload back, and a changed commit string proves the reload
-# landed. AutoReloadEngines stays at its default: with no deferred reload
-# pending, and an in-folder edit leaving the engines layer's own mtime
-# alone, a true reading can only come from the drifted fields.
+# manifest changes while the client sleeps, a refocus deactivates the
+# session that held the reload back, and a changed commit string proves the
+# reload landed. AutoReloadEngines stays at its default: with no deferred
+# reload pending, and an in-folder edit leaving the engines layer's own
+# mtime alone, a true reading can only come from the drifted fields.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

@@ -27,8 +27,9 @@ inherit_pick="$("$root/test/Isolated.sh" associnheritfixture 97:38 97:38)"
 capped="$("$root/test/Isolated.sh" assoccapfixture 97:38)"
 optout="$("$root/test/Isolated.sh" shiftoptoutfixture 97:38 33:10:1)"
 mixed_pick="$("$root/test/Isolated.sh" shiftindexfixture 97:38 97:38)"
-# An explicit setting overrides the engine either way; refocus rebuilds the
-# session so the new value applies (settings land at session boundaries).
+# An explicit setting overrides the engine either way; refocus re-activates
+# the session, where the new value applies (settings land at session
+# boundaries).
 forced_shift="$("$root/test/Isolated.sh" assocfixture \
     setaddonopt:macishtype:AssociatedSelectionKeys=shiftNumbers refocus \
     97:38 33:10:1)"

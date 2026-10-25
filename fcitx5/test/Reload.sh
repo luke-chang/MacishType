@@ -1,7 +1,8 @@
 #!/bin/sh
 # Hot reload: editing an engine data file while fcitx5 runs takes effect
-# once no session uses the engine — at once when none does, otherwise when
-# the last one ends, so the session being typed in keeps the old engine.
+# once no context has the engine active — at once when none does, otherwise
+# when the last one deactivates, so the session being typed in keeps the old
+# engine.
 # Builds a scratch engine from the repo's example engine, in an isolated
 # user data layer so the developer's real engine folders are never touched.
 set -e
@@ -25,10 +26,11 @@ printf 'hi 甲,乙\n' > "$fixture/demo.txt"
 # tracked files, so nothing may happen while the client outwaits the
 # watcher's debounce. During the second it rewrites demo.txt (tracked via
 # fetch) under the still-focused context, whose session keeps the old table
-# until the refocus ends it; the client resumes once the reloaded table is
-# in. The third comes after switching to the keyboard, which leaves no
-# session on the engine, so that edit reloads on the spot; the engine loads
-# afresh when the client switches back. h=104:43 i=105:31 space=32:65.
+# until the refocus deactivates it; the client resumes once the reloaded
+# table is in. The third comes after switching to the keyboard, which leaves
+# no context with the engine activated, so that edit reloads on the spot;
+# the engine loads afresh when the client switches back. h=104:43 i=105:31
+# space=32:65.
 log_file=/tmp/fcitx5-macishtype-reload.log
 client_out=/tmp/fcitx5-macishtype-reload-client.log
 : > "$client_out"
@@ -37,7 +39,7 @@ ISOLATED_LOG="$log_file" ISOLATED_DATA_HOME="$data_home" \
     reloadtest \
     104:43 105:31 32:65 "waitfile:$fixture/notes.txt" sleep:700 \
     104:43 105:31 32:65 \
-    'waitlog:1:reload deferred until no session uses it: reloadtest' \
+    'waitlog:1:reload deferred while a session has it active: reloadtest' \
     104:43 105:31 32:65 refocus 'waitlog:2:demo.txt loaded' \
     104:43 105:31 32:65 switchim:keyboard-us \
     'waitlog:2:reloading: reloadtest' \
@@ -102,7 +104,7 @@ check() {
 
 check "typing before the edit uses the old table" \
     '{"event": "commit", "text": "甲"}'
-check "typing after the session ends uses the reloaded table" \
+check "typing after the refocus uses the reloaded table" \
     '{"event": "commit", "text": "丙"}'
 
 expect_count "the session in use keeps the old table past the edit" \
@@ -110,7 +112,7 @@ expect_count "the session in use keeps the old table past the edit" \
 check "an edit with no session on the engine applies at once" \
     '{"event": "commit", "text": "戊"}'
 expect_count "only the edit under a session in use was deferred" \
-    "$(log_count 'reload deferred until no session uses it: reloadtest')" 1
+    "$(log_count 'reload deferred while a session has it active: reloadtest')" 1
 
 expect_count "each tracked edit reloaded once, the untracked one never" \
     "$(log_count 'reloading: reloadtest')" 2
@@ -168,9 +170,9 @@ log_file=/tmp/fcitx5-macishtype-reload-missing.log
 # The shell polls this log before fcitx5 starts and truncates it.
 : > "$log_file"
 : > "$client_out"
-# Switching to the keyboard leaves no session on the engine, so each change
-# reloads on the spot; the client switches back to load it and logs its
-# state, then away again for the next step.
+# Switching to the keyboard leaves no context with the engine activated, so
+# each change reloads on the spot; the client switches back to load it and
+# logs its state, then away again for the next step.
 set -- switchim:keyboard-us
 i=1
 while [ "$i" -lt "$loads" ]; do

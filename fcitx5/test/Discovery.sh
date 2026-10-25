@@ -65,7 +65,7 @@ ISOLATED_LOG="$log" ISOLATED_DATA_HOME="$data_home" \
     "setgroupims:keyboard-us,macishtype-fixture,macishtype-dynFixture" \
     switchim:macishtype-dynFixture \
     a \
-    'waitlog:1:reload deferred until no session uses it: dynFixture' \
+    'waitlog:1:reload deferred while a session has it active: dynFixture' \
     refocus \
     'waitlog:1:[dynFixture] loaded dyn2' \
     a \

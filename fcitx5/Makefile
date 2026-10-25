@@ -131,6 +131,7 @@ test: build
 	test/Collator.sh
 	test/ErrorStack.sh
 	test/ConstructorFailure.sh
+	test/KeptInstance.sh
 	test/FullWidth.sh
 	test/CompositionEnd.sh
 	test/Associated.sh

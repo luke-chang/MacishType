@@ -6,11 +6,11 @@
 # when it happens. The restart action appears whenever a restart would
 # apply something — a drifted entry or a vanished folder — regardless of
 # what this round changed. Alpha is the engine in use, so its edits apply
-# only when the client's refocus ends the session; a manifest that stops
-# parsing then counts as a load failure, and a rename gains the restart
-# action at that point, even with the notice dismissed in between. Pressing
-# the action restarts fcitx5, after which the entry finally carries the new
-# name.
+# only when the client's refocus deactivates the session; a manifest that
+# stops parsing then counts as a load failure, and a rename gains the
+# restart action at that point, even with the notice dismissed in between.
+# Pressing the action restarts fcitx5, after which the entry finally carries
+# the new name.
 #
 # The client impersonates the desktop notification daemon, so nothing here
 # touches the user's session or their running fcitx5. Each step waits for
@@ -113,7 +113,7 @@ wait_for '"event": "notify-count", "count": 1}'
 write_index "$alpha" a3
 # 3. Alpha's manifest stops parsing: announced as an edit, then a load
 #    failure (the entry is never loaded against a stale manifest) once the
-#    refocus ends the session holding the reload back.
+#    refocus deactivates the session holding the reload back.
 wait_for '"event": "notify-count", "count": 2}'
 printf '{ "entry": "index.js", "name": {\n' > "$alpha/manifest.json"
 # 4. The user dismissed the notice; fixing the manifest starts a fresh one
@@ -222,7 +222,7 @@ check "the second notice replaces the first in place" "$(notify_line 2)" \
 expect_body 3 "the edit under the session in use is announced with its file" \
     "$(updated 'Beta &amp; Co' index.js)\n$(updated Alpha manifest.json)"
 
-expect_body 4 "an unparsable manifest is a load failure once the session ends" \
+expect_body 4 "an unparsable manifest is a load failure at the refocus" \
     "$(updated 'Beta &amp; Co' index.js)\nAlpha failed to load · See the fcitx5 log for details"
 
 check "a lone edit names the engine in the summary" "$(notify_line 5)" \

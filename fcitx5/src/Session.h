@@ -33,7 +33,8 @@ struct CandidateData {
     bool hasPayload = false;
 };
 
-// One engine session per focused input context: owns the JS instance, the
+// One engine session per input context using the engine: owns the JS
+// instance, which outlives deactivate until the context resumes it, the
 // composition state (marked/staged text, candidates, associated mode), and
 // the mapping onto the fcitx input panel. Mirrors the macOS
 // InputController's action executor.
@@ -41,8 +42,7 @@ class EngineSession {
 public:
     EngineSession(JsEngineHost *host, fcitx::InputContext *inputContext,
                   IntlCache &intl, AlertSound &alertSound,
-                  fcitx::EventLoop &eventLoop,
-                  AssociatedSelectionKeys selectionKeys);
+                  fcitx::EventLoop &eventLoop);
     ~EngineSession();
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
@@ -55,16 +55,20 @@ public:
     // key is consumed.
     void handleKey(fcitx::KeyEvent &keyEvent);
 
-    void invokeActivateHook();
+    // Resolves the candidate window configuration for this activation (the
+    // selection keys are an addon setting, so they can change between two)
+    // and runs the activate hook. No-op while already activated.
+    void activate(AssociatedSelectionKeys selectionKeys);
     // Client reset (in-app commit, cursor move): abandon the composition,
     // matching fcitx5's reset semantics.
     void resetFromClient();
     // The input method is deactivated (focus-out or a by-hand input-method
-    // switch): commit the staged prefix and drop the composing rest.
-    // preeditAlreadyCommitted is true on focus-out, where fcitx5 has already
-    // committed the staged prefix from the client preedit, so we must not
-    // commit it again.
-    void endFromDeactivate(bool preeditAlreadyCommitted);
+    // switch): commit the staged prefix and drop the composing rest, then
+    // run the compositionEnded and deactivate hooks. The instance stays for
+    // the next activate. preeditAlreadyCommitted is true on focus-out, where
+    // fcitx5 has already committed the staged prefix from the client
+    // preedit, so we must not commit it again. No-op unless activated.
+    void deactivate(bool preeditAlreadyCommitted);
     // Show a read-only reverse-lookup (Find Input Code) result for `query`
     // in the candidate window. One-shot; dismissed on the next key. No-op
     // while composing or while an engine message is up.
@@ -203,6 +207,7 @@ private:
     AlertSound &alertSound_;
     fcitx::EventLoop &eventLoop_;
     uint64_t instanceId_ = 0;
+    bool activated_ = false;
 
     std::string markedText_;
     std::string stagedText_;
@@ -220,8 +225,8 @@ private:
     std::vector<CandidateData> candidates_;
     PanelContent panel_ = PanelContent::None;
     CandidateWindowConfig windowConfig_;
-    // Associated-mode window behavior, resolved once at construction —
-    // the policy is fixed for the session.
+    // Associated-mode window behavior, resolved at activate — the policy
+    // holds still while the session is active.
     CandidateWindowConfig associatedWindowConfig_;
 
     // Reverse-lookup mode ownership: its handleKey branch owns keys while the

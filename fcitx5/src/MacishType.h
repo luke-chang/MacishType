@@ -171,8 +171,14 @@ private:
     // so the context's keys show the failure prompt instead of trying again.
     std::unique_ptr<EngineSession>
     createSession(JsEngineHost *host, fcitx::InputContext *inputContext);
-    // Ends every session on the engine, committing its staged prefix (no
-    // focus-out has auto-committed anything), and returns their contexts.
+    // Pushes the engine's settings to the host, then resumes the context's
+    // kept session or constructs one, activates it and attaches its status
+    // actions. Null when the constructor failed.
+    EngineSession *startSession(const EngineInfo &engine, JsEngineHost *host,
+                                fcitx::InputContext *inputContext);
+    // Ends every session on the engine. Active ones are deactivated,
+    // committing their staged prefix (no focus-out has auto-committed
+    // anything), and their contexts returned; kept ones just go.
     std::vector<fcitx::InputContext *>
     endSessionsOf(const std::string &engineId);
     // Merges engine folders that appeared since the last scan into
@@ -189,9 +195,9 @@ private:
     void reconcileEngineFolder(const std::string &name,
                                const std::string &changedFile =
                                    "manifest.json");
-    // keyEvent path for a context without a session: rebuilds one lazily
-    // when the host is healthy and the context's constructor has not failed
-    // (the only recovery path for a context that stayed on a restored
+    // keyEvent path for a context without an active session: rebuilds one
+    // lazily when the host is healthy and the context's constructor has not
+    // failed (the only recovery path for a context that stayed on a restored
     // engine), otherwise renders the load-failure prompt, mirroring the
     // macOS host's status prompt semantics.
     void handleSessionlessKey(EngineInfo &engine, fcitx::KeyEvent &keyEvent);
@@ -216,7 +222,8 @@ private:
     bool currentUIIsKimpanel() const;
     // Find Input Code (reverse lookup): trigger reads the client's selection
     // and hands it to the focused session's read-only display.
-    void triggerFindInputCode(fcitx::InputContext *inputContext);
+    // False when the context has no active session.
+    bool triggerFindInputCode(fcitx::InputContext *inputContext);
     std::string resolveLookupQuery(fcitx::InputContext *inputContext);
 
     // chttrans enablement for one input method, via its addon config (the
@@ -254,16 +261,27 @@ private:
     std::optional<std::string>
     reloadTrigger(const EngineInfo &engine,
                   const std::set<std::string> &changedPaths);
+    // Whether a context has an active session on the engine.
     bool engineInUse(const std::string &engineId) const;
-    // Reloads now, or once the last session using the engine ends. `gated`
-    // marks an edit, whose deferred reload still follows AutoReloadEngines
-    // when it comes due; `file` is what a notice for it names.
+    // Reloads now, or once no context has the engine activated, or at its
+    // next activate. `gated` marks an edit, whose deferred reload still
+    // follows AutoReloadEngines when it comes due; `file` is what a notice
+    // for it names.
     void reloadWhenIdle(const std::string &engineId, const std::string &file,
                         bool gated);
+    // Applies the reload reloadWhenIdle left waiting for the engine, if any.
+    void applyStaleReload(const std::string &engineId);
+    // The same, once no context has an active session on the engine; for
+    // the paths that end one.
+    void applyStaleReloadIfIdle(const std::string &engineId);
     // Leaves the reload to the user's Update, announcing it as such.
     void deferToUpdate(const std::string &engineId, const std::string &file);
-    // Ends the context's session and applies a reload that was waiting for
-    // it, so the context's next session starts on the new engine.
+    // Deactivates the context's active session, if any, keeps it for the
+    // context's next activate, and applies a reload that was waiting for it.
+    void parkSession(fcitx::InputContext *inputContext,
+                     bool preeditAlreadyCommitted);
+    // Drops the context's active session without running its hooks, and
+    // applies a reload that was waiting for it.
     void retireSession(fcitx::InputContext *inputContext);
     // Re-resolves the engine's icon from disk and refreshes what panels are
     // served for it. The single mutation point for EngineInfo::icon/iconName
@@ -274,8 +292,10 @@ private:
     // manifest defaults.
     void rebuildEngineSettings(const EngineInfo &engine);
     // Hot reload: applies the on-disk manifest and drops the engine's JS
-    // host, which the next session loads afresh. Sessions still using the
-    // engine (the Update button's reload) are rebuilt on a new host at once.
+    // host, which the next session loads afresh. Contexts that still have
+    // the engine activated (the Update button's reload, or an activate that
+    // came before another context's deactivate) get a new session on a new
+    // host at once; kept sessions just go.
     void reloadEngine(const std::string &engineId);
     // Updated and UpdatedManually are noted when the change is detected,
     // naming the file; the other two when they happen.
@@ -344,7 +364,13 @@ private:
     // action on offer.
     enum class HostFailure { Load, FolderGone };
     std::map<std::string, HostFailure> failedHosts_;
+    // A context is in at most one of these. Active sessions are between the
+    // instance's activate and deactivate hooks; a kept one waits with its
+    // instance for the context's next activate, and goes when the context
+    // goes, starts a session on another engine, or the engine reloads.
     std::map<fcitx::InputContext *, std::unique_ptr<EngineSession>> sessions_;
+    std::map<fcitx::InputContext *, std::unique_ptr<EngineSession>>
+        keptSessions_;
     // Contexts whose engine constructor failed, with that engine's id;
     // retried at the context's next activate or when the engine reloads.
     std::map<fcitx::InputContext *, std::string> failedConstructions_;
@@ -370,10 +396,12 @@ private:
     fcitx::SimpleAction findInputCodeAction_;
     fcitx::ScopedConnection findInputCodeConn_;
     // Engines whose on-disk edits await the user's pull (AutoReloadEngines
-    // off); applied and cleared by rescanEngineFolders.
+    // off); served by the Update button (rescanEngineFolders) or by the
+    // engine's next load, whichever comes first.
     std::set<std::string> pendingReloads_;
-    // Engines whose on-disk change arrived while a session used them;
-    // reloaded when the last such session ends (see reloadWhenIdle).
+    // Engines whose on-disk change arrived while a context had them
+    // activated; reloaded once none has, or at the next activate (see
+    // reloadWhenIdle).
     struct StaleReload {
         std::string file;
         bool gated = true;

@@ -82,11 +82,12 @@ public:
     JsEngineHost(const JsEngineHost &) = delete;
     JsEngineHost &operator=(const JsEngineHost &) = delete;
 
-    // One JS engine-class instance per text-field session.
-    // Returns 0 when construction fails; `error` as for load(). Once the
-    // watchdog has stopped a construction (the constructor or the microtasks
-    // it queued), every later call on this host fails without running the
-    // constructor, which would stall for the full budget again.
+    // One JS engine-class instance per input context, which the platform
+    // host keeps across deactivate. Returns 0 when construction fails;
+    // `error` as for load(). Once the watchdog has stopped a construction
+    // (the constructor or the microtasks it queued), every later call on
+    // this host fails without running the constructor, which would stall
+    // for the full budget again.
     uint64_t createInstance(std::string *error = nullptr);
     void destroyInstance(uint64_t instanceId);
 
@@ -120,9 +121,9 @@ public:
     JSContext *context() const { return ctx_; }
     const std::string &engineId() const { return engineId_; }
 
-    // Active-session refcount, driven by EngineSession's ctor/dtor. Once it
-    // drops to zero the reverse index is released after an idle grace
-    // period.
+    // Active-session refcount, driven by the platform host's session
+    // activate and deactivate. Once it drops to zero the reverse index is
+    // released after an idle grace period.
     void incrementActive();
     void decrementActive();
 

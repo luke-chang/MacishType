@@ -170,7 +170,7 @@ def main():
         if spec == "getconfig":
             keys.append(("getconfig",))
             continue
-        # "refocus" ends and restarts the session (deactivate + activate),
+        # "refocus" deactivates and re-activates the session (focus out + in),
         # the boundary at which settings refresh.
         if spec == "refocus":
             keys.append(("refocus",))

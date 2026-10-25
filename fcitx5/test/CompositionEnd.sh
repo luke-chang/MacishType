@@ -64,6 +64,6 @@ check "switching input method discards the composing rest" \
     '[ "$(commit_count "$composing_switch")" = 0 ]' "$composing_switch"
 check "a destroyed context takes its session along" \
     'printf "%s\n" "$destroyed" |
-         grep -qF "input context destroyed with a live session"' \
+         grep -qF "input context destroyed with an active session"' \
     "$(printf '%s\n' "$destroyed" | tail -20)"
 echo "Composition-end checks passed."
