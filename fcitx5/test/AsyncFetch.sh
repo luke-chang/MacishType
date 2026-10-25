@@ -1,8 +1,8 @@
 #!/bin/sh
 # Deferred fetch: the engine module finishes loading before its fetched
-# table is read+parsed (the read runs on a worker thread once a session is
-# active), and an entry module that top-level-awaits a fetch still loads via
-# the synchronous fallback. The discriminating assertion is log ORDER —
+# table is read+parsed (the read runs on a worker thread, the parse on a
+# later loop turn), and an entry module that top-level-awaits a fetch fails
+# to load, as the contract says. The discriminating assertion is log ORDER —
 # "Engine loaded" precedes the parsed marker only when the fetch is
 # deferred — so the test is timing-free.
 set -e
@@ -72,26 +72,16 @@ else
     exit 1
 fi
 
-# --- Top-level await: the synchronous fallback keeps such engines loading.
+# --- Top-level await: unsupported, so the module load fails and says why.
 tla_log=/tmp/fcitx5-macishtype-asyncfetch-tla.log
 ISOLATED_LOG="$tla_log" "$root/test/Isolated.sh" tlafixture > /dev/null
 
-tla_line="$(line_of "$tla_log" 'tla loaded entries=3')"
-tla_loaded_line="$(line_of "$tla_log" 'Engine loaded: tlafixture')"
-
-if [ -n "$tla_loaded_line" ]; then
-    echo "PASS: a top-level-await engine still loads"
+if [ -z "$(line_of "$tla_log" 'Engine loaded: tlafixture')" ] &&
+    grep -qF 'top-level await is not supported' "$tla_log"; then
+    echo "PASS: a top-level-await engine fails to load, naming the cause"
 else
-    echo "FAIL: a top-level-await engine still loads" >&2
-    tail -20 "$tla_log" >&2
-    exit 1
-fi
-
-if [ -n "$tla_line" ] && [ "$tla_line" -lt "$tla_loaded_line" ]; then
-    echo "PASS: its awaited fetch settles during load (synchronous fallback)"
-else
-    echo "FAIL: its awaited fetch settles during load" >&2
-    grep -nE 'Engine loaded|tla ' "$tla_log" >&2
+    echo "FAIL: a top-level-await engine fails to load, naming the cause" >&2
+    grep -nE 'tlafixture|tla |top-level' "$tla_log" >&2
     exit 1
 fi
 echo "Async-fetch checks passed."

@@ -142,6 +142,12 @@ def log_text_of(events):
     return "\n".join(log_entries_of(events))
 
 
+def load_failure_reasons(events):
+    """The reasons load() reported for a failed load."""
+    return [event.get("reason", "") for event in events
+            if event.get("event") == "load-failed"]
+
+
 def run_cli(cli, fixture, extra_args=(), allow_failure=False):
     return log_text_of(cli_events(cli, fixture, extra_args, allow_failure))
 
@@ -240,20 +246,17 @@ def main():
     failures.check("AsyncFetch", "arrayBuffer() keeps a leading BOM",
                    "asyncfetch bom-bytes length=5" in log_text, log_text)
 
-    log_text = run_cli(cli, "tlafixture")
-    tla = log_text.find("tla loaded entries=3")
-    tla_loaded = log_text.find("Engine loaded: tlafixture")
-    failures.check("AsyncFetch", "a top-level-await engine still loads",
-                   tla_loaded >= 0, log_text)
+    events = cli_events(cli, "tlafixture", allow_failure=True)
+    reasons = load_failure_reasons(events)
     failures.check("AsyncFetch",
-                   "its awaited fetch settles during load "
-                   "(synchronous fallback)",
-                   0 <= tla < tla_loaded, log_text)
+                   "a top-level-await engine fails to load, naming the cause",
+                   any("top-level await is not supported" in reason
+                       for reason in reasons),
+                   json.dumps(events, ensure_ascii=False))
 
     # The load failure's reason reaches the caller, not only the log.
     events = cli_events(cli, "throwfixture", allow_failure=True)
-    reasons = [event.get("reason", "") for event in events
-               if event.get("event") == "load-failed"]
+    reasons = load_failure_reasons(events)
     failures.check("LoadFailure",
                    "load() reports why the entry module failed",
                    any(reason.startswith("Entry module rejected: Error: boom")
@@ -267,8 +270,7 @@ def main():
 
     # prepstackfixture's stack repeats the message on its first line.
     events = cli_events(cli, "prepstackfixture", allow_failure=True)
-    reasons = [event.get("reason", "") for event in events
-               if event.get("event") == "load-failed"]
+    reasons = load_failure_reasons(events)
     failures.check("LoadFailure",
                    "a stack that repeats the message prints it once",
                    any(reason.count("Error: prepared boom") == 1 and

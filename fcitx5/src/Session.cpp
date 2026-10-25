@@ -70,7 +70,8 @@ EngineSession::EngineSession(JsEngineHost *host,
       alertSound_(alertSound), eventLoop_(eventLoop) {
     // Unconditional, paired with the dtor's decrement: an invalid session
     // (createInstance fails below) is still destroyed by the caller, and an
-    // unbalanced count would keep the host's fetch pipeline armed forever.
+    // unbalanced count would keep the host's reverse index from ever being
+    // released.
     host_->incrementActive();
     instanceId_ = host_->createInstance();
     windowConfig_ = resolvedCandidateWindowConfig(*host_);

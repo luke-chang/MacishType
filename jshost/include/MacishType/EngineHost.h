@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -21,6 +22,7 @@
 #include "MacishType/Intl.h"
 #include "MacishType/JsonValue.h"
 #include "MacishType/Manifest.h"
+#include "MacishType/QjsUtil.h"
 
 namespace MacishType {
 
@@ -118,12 +120,9 @@ public:
     JSContext *context() const { return ctx_; }
     const std::string &engineId() const { return engineId_; }
 
-    // Active-session refcount, driven by EngineSession's ctor/dtor. While
-    // active (> 0) queued fetches are read on a worker thread right away and
-    // settled on the main loop as soon as the bytes arrive, matching the
-    // macOS host's timing. While inactive (module load, or the engine was
-    // switched away from) items stay queued and completed reads are staged,
-    // settling on the next activation without re-reading.
+    // Active-session refcount, driven by EngineSession's ctor/dtor. Once it
+    // drops to zero the reverse index is released after an idle grace
+    // period.
     void incrementActive();
     void decrementActive();
 
@@ -258,37 +257,26 @@ public:
 private:
     explicit JsEngineHost(LoadParams params);
 
-    // One queued fetch(): path resolved (and reload tracking recorded) at
-    // fetch() time, disk read deferred to the worker, promise settled on the
-    // main loop. `bytes` is the worker's result inside a completed batch
-    // (nullopt there = read failed); in pendingFetches_ a nullopt means
-    // not-read-yet while a present value is a staged result awaiting an
-    // active session. resolve/reject hold dup'd refs freed exactly once when
-    // the fetch settles (or wholesale by JS_FreeRuntime at teardown).
+    // One fetch(): path resolved (and reload tracking recorded) at fetch()
+    // time, read on the worker, settled on the main loop. It moves from
+    // pendingFetches_ (unread) to inFlightFetches_ (being read) to
+    // stagedFetches_ (read, awaiting its settle turn); `bytes` is the read,
+    // nullopt when it failed.
     struct PendingFetch {
         std::filesystem::path fileSystemPath;
         std::string url;
-        JSValue resolve = JS_UNDEFINED;
-        JSValue reject = JS_UNDEFINED;
+        Qjs::Value resolve;
+        Qjs::Value reject;
         std::optional<std::string> bytes;
-
-        // Read finished, parse pending.
-        bool staged() const { return bytes.has_value(); }
     };
 
     // Async-fetch pipeline (all on the main loop except the worker body).
-    // Queued items only move while a session is active.
-    bool pumpEnabled() const { return activeCount_ > 0 && eventLoop_ != nullptr; }
+    // Without an event loop, fetches stay queued.
+    void scheduleDispatch();
     void dispatchToWorker();
-    using PendingFetches = std::vector<PendingFetch>;
-    PendingFetches::iterator firstStagedFetch();
-    void completeWorkerBatch(std::vector<PendingFetch> batch);
+    void completeWorkerBatch(std::vector<std::optional<std::string>> results);
     void settleFetches(std::vector<PendingFetch> batch);
     void scheduleDeferredSettle();
-    // Synchronous fallback for entry modules that top-level-await a fetch:
-    // reads and settles every queued fetch inline so the module promise can
-    // fulfill during load, matching the old synchronous behavior.
-    void flushPendingFetchesSync();
 
     // Snapshot of a storage file's on-disk identity, recorded after the
     // host's own writes so their inotify echoes can be told apart from
@@ -606,12 +594,15 @@ private:
     IntlCache &intlCache_;
 
     // Async-fetch pipeline state (owned by the main loop; the worker only
-    // touches the batch moved into it).
+    // gets the in-flight batch's paths).
     HostEventLoop *eventLoop_ = nullptr;
     std::vector<PendingFetch> pendingFetches_;
+    // The batch the worker is reading, in order; non-empty while it runs.
+    std::vector<PendingFetch> inFlightFetches_;
+    std::deque<PendingFetch> stagedFetches_;
+    HostEventLoop::Handle deferredDispatch_;
     HostEventLoop::Handle deferredSettle_;
     std::thread fetchWorker_;
-    bool workerBusy_ = false;
     int activeCount_ = 0;
     // Liveness token for worker completion closures scheduled onto the main
     // loop: the closure holds a weak_ptr and becomes a pure drop (zero JS_*

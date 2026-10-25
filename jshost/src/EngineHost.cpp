@@ -211,9 +211,9 @@ JsEngineHost::~JsEngineHost() {
     // cancel pending event sources, then join the worker (after which no
     // thread can touch this host), then invalidate the liveness token so a
     // completion closure already queued on the main loop becomes a pure
-    // drop — it must not call JS_FreeValue on its batch's handles (the
-    // context is about to be freed); those dup'd refs are reclaimed
-    // wholesale by JS_FreeRuntime below.
+    // drop. Every queued fetch is released here, the in-flight batch's
+    // included: JS_FreeRuntime asserts that no object outlives it.
+    deferredDispatch_.reset();
     deferredSettle_.reset();
     reverseLookupReleaseTimer_.reset();
     if (fetchWorker_.joinable()) {
@@ -221,11 +221,9 @@ JsEngineHost::~JsEngineHost() {
     }
     aliveToken_.reset();
     if (ctx_ != nullptr) {
-        for (auto &fetch : pendingFetches_) {
-            JS_FreeValue(ctx_, fetch.resolve);
-            JS_FreeValue(ctx_, fetch.reject);
-        }
         pendingFetches_.clear();
+        inFlightFetches_.clear();
+        stagedFetches_.clear();
         JS_FreeValue(ctx_, makeResponse_);
         for (auto &[id, instance] : instances_) {
             JS_FreeValue(ctx_, instance);
@@ -731,18 +729,6 @@ bool JsEngineHost::evaluateEntryModule() {
     drainJobs();
 
     if (JS_IsPromise(evaluation.get())) {
-        // The module top-level awaits a fetch. Deferred reads would leave
-        // the module promise pending forever (load fails before any session
-        // could arm the pipeline), so settle the queued fetches inline — the
-        // engine opted into paying its read+parse during load by awaiting.
-        // Loop: each settled generation can resume the module far enough to
-        // queue the next dependent fetch; a module that is still pending
-        // without queueing anything falls through to the error below.
-        while (JS_PromiseState(ctx_, evaluation.get()) == JS_PROMISE_PENDING &&
-               !pendingFetches_.empty()) {
-            flushPendingFetchesSync();
-            drainJobs();
-        }
         switch (JS_PromiseState(ctx_, evaluation.get())) {
         case JS_PROMISE_FULFILLED:
             break;
@@ -756,8 +742,11 @@ bool JsEngineHost::evaluateEntryModule() {
                         Qjs::errorText(ctx_, reason.get()));
         }
         default:
+            // A top-level await on a fetch: its read settles on a later
+            // loop turn, long after the load has to hand over the class.
             return fail("Entry module did not settle synchronously; "
-                        "top-level await on pending work is unsupported");
+                        "top-level await is not supported, use .then(...) "
+                        "chains instead");
         }
     }
 
@@ -1072,34 +1061,21 @@ void JsEngineHost::rejectionTracker(JSContext *ctx, JSValueConst promise,
 // settles — where the engine's .then/JSON.parse runs — on a later main-loop
 // turn, as soon as the bytes arrive. No artificial delay: this mirrors the
 // macOS host (GCD background read, main-thread settle) and the web, where
-// only the I/O is off-thread. The active gate exists for correctness, not
-// pacing: while a module load runs (no session yet) fetches stay queued so
-// the top-level-await fallback can read them inline.
+// only the I/O is off-thread.
 //
-// Hard invariants (each PendingFetch is settled and freed exactly once):
-// - dispatchToWorker moves out only not-yet-read items (bytes == nullopt);
-//   staged results never reach the worker again.
-// - The deferred-settle path moves out only staged items (bytes present).
-// - settleFetches owns its batch; items never return to the queue.
-// The two paths operate on disjoint subsets.
+// Each fetch moves forward only — pendingFetches_, inFlightFetches_, then
+// stagedFetches_ or, when its read failed, straight to settleFetches — so it
+// is settled exactly once; its resolve/reject free themselves.
 
 void JsEngineHost::incrementActive() {
     // Reuse within the idle window keeps the reverse index (cheap re-lookup).
     reverseLookupReleaseTimer_.reset();
     ++activeCount_;
-    if (activeCount_ == 1) {
-        dispatchToWorker();
-        scheduleDeferredSettle();
-    }
 }
 
 void JsEngineHost::decrementActive() {
     --activeCount_;
     if (activeCount_ <= 0) {
-        // Queued items and staged bytes survive for the next activation; an
-        // in-flight worker read finishes harmlessly off-loop and its results
-        // are staged by the (inactive) completion.
-        deferredSettle_.reset();
         // Release the host-scoped reverse index after an idle grace period, so
         // brief focus/window switches don't churn a rebuild.
         if (reverseLookupPrepared_ && eventLoop_ != nullptr) {
@@ -1116,69 +1092,79 @@ void JsEngineHost::decrementActive() {
 }
 
 bool JsEngineHost::hasPendingWork() const {
-    return workerBusy_ || deferredSettle_ ||
-           (pumpEnabled() && !pendingFetches_.empty());
+    return eventLoop_ != nullptr &&
+           (!pendingFetches_.empty() || !inFlightFetches_.empty() ||
+            !stagedFetches_.empty());
+}
+
+void JsEngineHost::scheduleDispatch() {
+    if (deferredDispatch_ || eventLoop_ == nullptr) {
+        return;
+    }
+    // Once the running JS returns, so the fetches it makes go out together.
+    deferredDispatch_ = eventLoop_->postDeferred([this]() {
+        deferredDispatch_.reset();
+        dispatchToWorker();
+    });
 }
 
 void JsEngineHost::dispatchToWorker() {
-    if (workerBusy_ || !pumpEnabled()) {
+    if (!inFlightFetches_.empty() || pendingFetches_.empty() ||
+        eventLoop_ == nullptr) {
         return;
     }
-    std::vector<PendingFetch> batch;
-    auto it = pendingFetches_.begin();
-    while (it != pendingFetches_.end()) {
-        if (it->staged()) {
-            ++it;
-        } else {
-            batch.push_back(std::move(*it));
-            it = pendingFetches_.erase(it);
-        }
-    }
-    if (batch.empty()) {
-        return;
-    }
-    workerBusy_ = true;
     if (fetchWorker_.joinable()) {
         // The previous worker already scheduled its completion; reclaim it.
         fetchWorker_.join();
     }
-    // The worker touches only the moved batch's paths/bytes — never the
-    // JSContext or other host state. It must always schedule the completion
-    // (even on failure), or workerBusy_ would stay stuck.
+    // The worker gets the paths alone, never the JSContext or other host
+    // state: the JS handles stay in inFlightFetches_, released by the
+    // destructor should the host die before the reads land. It must always
+    // schedule the completion (even on failure), or the batch would stay in
+    // flight for good.
+    inFlightFetches_.swap(pendingFetches_);
+    std::vector<std::filesystem::path> paths;
+    paths.reserve(inFlightFetches_.size());
+    for (auto &fetch : inFlightFetches_) {
+        paths.push_back(std::move(fetch.fileSystemPath));
+    }
     fetchWorker_ = std::thread([this, alive = std::weak_ptr<char>(aliveToken_),
                                 loop = eventLoop_,
-                                batch = std::move(batch)]() mutable {
-        for (auto &fetch : batch) {
+                                paths = std::move(paths)]() mutable {
+        std::vector<std::optional<std::string>> results;
+        results.reserve(paths.size());
+        for (const auto &path : paths) {
             try {
-                fetch.bytes = readFileBytes(fetch.fileSystemPath);
+                results.push_back(readFileBytes(path));
             } catch (...) {
-                fetch.bytes = std::nullopt;
+                results.push_back(std::nullopt);
             }
         }
         loop->post([this, alive = std::move(alive),
-                    batch = std::move(batch)]() mutable {
+                    results = std::move(results)]() mutable {
             if (alive.expired()) {
-                // Host died first: pure drop. No JS_* calls — the context is
-                // gone and JS_FreeRuntime reclaimed the batch's dup'd refs.
+                // Host died first: pure drop, no JS_* calls.
                 return;
             }
-            completeWorkerBatch(std::move(batch));
+            completeWorkerBatch(std::move(results));
         });
     });
 }
 
-void JsEngineHost::completeWorkerBatch(std::vector<PendingFetch> batch) {
-    workerBusy_ = false;
-    // Successful reads go back to the queue as staged items for the deferred
-    // settle to take one at a time. Failures settle right here: a rejection
-    // runs no parse, and a nullopt is only distinguishable as "failed"
-    // inside a completed batch.
+void JsEngineHost::completeWorkerBatch(
+    std::vector<std::optional<std::string>> results) {
+    auto batch = std::move(inFlightFetches_);
+    inFlightFetches_.clear();
+    // Successful reads wait in stagedFetches_ for the deferred settle to
+    // take one at a time. Failures settle right here: a rejection runs no
+    // parse.
     std::vector<PendingFetch> failures;
-    for (auto &fetch : batch) {
-        if (fetch.staged()) {
-            pendingFetches_.push_back(std::move(fetch));
+    for (size_t i = 0; i < batch.size(); i++) {
+        batch[i].bytes = std::move(results[i]);
+        if (batch[i].bytes) {
+            stagedFetches_.push_back(std::move(batch[i]));
         } else {
-            failures.push_back(std::move(fetch));
+            failures.push_back(std::move(batch[i]));
         }
     }
     if (!failures.empty()) {
@@ -1189,31 +1175,21 @@ void JsEngineHost::completeWorkerBatch(std::vector<PendingFetch> batch) {
     dispatchToWorker();
 }
 
-JsEngineHost::PendingFetches::iterator JsEngineHost::firstStagedFetch() {
-    return std::find_if(pendingFetches_.begin(), pendingFetches_.end(),
-                        [](const PendingFetch &fetch) { return fetch.staged(); });
-}
-
 void JsEngineHost::scheduleDeferredSettle() {
-    if (deferredSettle_ || !pumpEnabled() ||
-        firstStagedFetch() == pendingFetches_.end()) {
+    if (deferredSettle_ || eventLoop_ == nullptr || stagedFetches_.empty()) {
         return;
     }
-    // Never settle synchronously here: incrementActive runs inside
-    // activate(), and settling would put the parse back on the activate
-    // turn — the stall this pipeline exists to remove.
-    //
-    // One fetch per turn: a .then chain runs to completion once it starts,
-    // so a batch would hold the loop for the sum of its parses.
+    // One fetch per turn, each on a turn of its own: a .then chain runs to
+    // completion once it starts, so a batch would hold the loop for the sum
+    // of its parses.
     deferredSettle_ = eventLoop_->postDeferred([this]() {
         deferredSettle_.reset();
-        auto it = firstStagedFetch();
-        if (it == pendingFetches_.end()) {
+        if (stagedFetches_.empty()) {
             return;
         }
         std::vector<PendingFetch> one;
-        one.push_back(std::move(*it));
-        pendingFetches_.erase(it);
+        one.push_back(std::move(stagedFetches_.front()));
+        stagedFetches_.pop_front();
         settleFetches(std::move(one));
         scheduleDeferredSettle();
     });
@@ -1240,8 +1216,8 @@ void JsEngineHost::settleFetches(std::vector<PendingFetch> batch) {
                 MACISHTYPE_ERROR() << engineId_ << ": fetch response failed: "
                                    << Qjs::exceptionText(ctx_);
             } else {
-                JSValue result =
-                    JS_Call(ctx_, fetch.resolve, JS_UNDEFINED, 1, &response);
+                JSValue result = JS_Call(ctx_, fetch.resolve.get(),
+                                         JS_UNDEFINED, 1, &response);
                 JS_FreeValue(ctx_, result);
                 resolved = true;
             }
@@ -1254,26 +1230,11 @@ void JsEngineHost::settleFetches(std::vector<PendingFetch> batch) {
                               JS_NewStringLen(ctx_, message.c_str(),
                                               message.size()));
             JSValue result =
-                JS_Call(ctx_, fetch.reject, JS_UNDEFINED, 1, &error);
+                JS_Call(ctx_, fetch.reject.get(), JS_UNDEFINED, 1, &error);
             JS_FreeValue(ctx_, error);
             JS_FreeValue(ctx_, result);
         }
-        JS_FreeValue(ctx_, fetch.resolve);
-        JS_FreeValue(ctx_, fetch.reject);
-        fetch.resolve = JS_UNDEFINED;
-        fetch.reject = JS_UNDEFINED;
     }
-}
-
-void JsEngineHost::flushPendingFetchesSync() {
-    std::vector<PendingFetch> batch;
-    batch.swap(pendingFetches_);
-    for (auto &fetch : batch) {
-        if (!fetch.bytes) {
-            fetch.bytes = readFileBytes(fetch.fileSystemPath);
-        }
-    }
-    settleFetches(std::move(batch));
 }
 
 void JsEngineHost::reportRejections() {
@@ -2098,14 +2059,12 @@ JSValue JsEngineHost::nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
     PendingFetch fetch;
     fetch.fileSystemPath = filePath.fileSystemPath;
     fetch.url = filePath.url;
-    fetch.resolve = JS_DupValue(ctx, argv[1]);
-    fetch.reject = JS_DupValue(ctx, argv[2]);
+    fetch.resolve = Qjs::Value(ctx, JS_DupValue(ctx, argv[1]));
+    fetch.reject = Qjs::Value(ctx, JS_DupValue(ctx, argv[2]));
     host->pendingFetches_.push_back(std::move(fetch));
-    // Reads start right away for runtime fetches. During a module load there
-    // is no session yet (inactive), so the item stays queued — either for
-    // the top-level-await fallback to read inline, or for the first
-    // session's incrementActive to dispatch.
-    host->dispatchToWorker();
+    // The read waits for the running JS to return, the settle for a later
+    // loop turn: after load returns, for a fetch made during the module load.
+    host->scheduleDispatch();
     return JS_UNDEFINED;
 }
 
