@@ -660,8 +660,15 @@ writable via [`manifest.menu`](#manifestmenu) either way.
 ## The JS module
 
 `manifest.entry` resolves to a JavaScript module whose `export default` is
-a class. The class is **instantiated once per text-field session**, so
-per-field state lives on `this`.
+a class. The host constructs **one instance per input context** at the
+context's first focus, and keeps it across focus changes: each focus is a
+session, opened by `activate()` and closed by `deactivate()`, and one
+instance sees many sessions. The platform and the app's toolkit decide what
+an input context covers — a single text field, a window, or a wider scope —
+and state on `this` is scoped to it. An engine reload, or switching the
+context to another engine, can replace the instance with a new one; keep
+state that must outlive the instance at module scope or in
+[`localStorage`](#localstorage).
 
 ```js
 /** @typedef {import("../utils/MacishType").InputEngine} InputEngine */
@@ -1407,7 +1414,8 @@ no spurious events). The callback receives `{ type: 'settingschange' }`
 Attach at module scope, not on an instance — settings are engine-wide
 and the listener registry only resets on engine reload (folder change,
 an imported or fetched file changing), so per-instance attach both
-confuses ownership and leaks `this` across text-field sessions.
+confuses ownership and keeps every instance the host has since replaced
+alive through its listener.
 
 Most code should just read `manifest.settings` at the point of use:
 
@@ -1611,7 +1619,7 @@ fetch('./dict.json')
 
 export default class MyEngine {
   handleKey(event) {
-    // `dict` is shared across every text-field session via closure.
+    // `dict` is shared by every instance via closure.
     // Until the fetch resolves it stays empty; handle as best-effort.
   }
 }

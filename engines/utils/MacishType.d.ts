@@ -464,9 +464,11 @@ export interface ConfirmEvent extends EventContext, EventMutators {
 
 /**
  * Contract for an engine module's default export. Every method is optional;
- * the host calls only those that exist on the instance. The class is
- * instantiated once per text-field session, so per-field state can live
- * on `this`.
+ * the host calls only those that exist on the instance. The host keeps one
+ * instance per input context across that context's sessions (each one from
+ * `activate()` to `deactivate()`), and the platform decides what an input
+ * context covers; an engine reload or an engine switch can replace the
+ * instance.
  */
 export interface InputEngine {
   /** Per-session setup. Fires when the user focuses a text field. */
@@ -975,8 +977,8 @@ declare global {
    * triggers a module reload. Kick off fetches at module top level so they
    * begin on engine load and store the result into a module-scoped
    * variable via `.then(...)`; class methods read via closure. Fetching
-   * inside `activate()` or the class constructor would re-read on every
-   * text-field focus.
+   * inside `activate()` re-reads on every focus, and inside the class
+   * constructor once per input context.
    *
    * @param init Web-fetch init bag — accepted for signature parity with
    *   the Web fetch API but **completely ignored**. Headers, method,
