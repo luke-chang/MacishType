@@ -151,11 +151,21 @@ private:
 
     // The addon-wide associated-mode policy, as sessions consume it.
     AssociatedSelectionKeys associatedSelectionKeys() const;
-    const EngineInfo *engineForEntry(const fcitx::InputMethodEntry &entry);
+    EngineInfo *engineForEntry(const fcitx::InputMethodEntry &entry);
     EngineInfo *engineById(const std::string &engineId);
     // Lazily loads the JS host for an engine; a load failure is remembered
     // so a broken engine does not re-load on every focus change.
-    JsEngineHost *hostForEngine(const EngineInfo &engine);
+    JsEngineHost *hostForEngine(EngineInfo &engine);
+    // Loads the host of an engine that has none, re-reading its manifest
+    // first: the module is read from disk now, so the manifest is too. A
+    // loaded host keeps the manifest its module was loaded with.
+    JsEngineHost *buildHost(EngineInfo &engine);
+    // Re-reads the engine's manifest and applies it, except the fields fcitx
+    // froze at registration (see EntryFields). Applying what is on disk
+    // answers an edit left for the Update button and clears a recorded load
+    // failure; false when the manifest no longer parses, which fails the
+    // engine's load.
+    bool applyManifestFromDisk(EngineInfo &engine);
     // Null when the instance cannot be constructed (the constructor threw, or
     // the host stopped running it after a watchdog kill), which is recorded
     // so the context's keys show the failure prompt instead of trying again.
@@ -184,8 +194,7 @@ private:
     // (the only recovery path for a context that stayed on a restored
     // engine), otherwise renders the load-failure prompt, mirroring the
     // macOS host's status prompt semantics.
-    void handleSessionlessKey(const EngineInfo &engine,
-                              fcitx::KeyEvent &keyEvent);
+    void handleSessionlessKey(EngineInfo &engine, fcitx::KeyEvent &keyEvent);
     void showFailurePrompt(fcitx::InputContext *inputContext);
     void clearFailurePrompt(fcitx::InputContext *inputContext);
     // Composes the engine's InputMethod status group: capability actions

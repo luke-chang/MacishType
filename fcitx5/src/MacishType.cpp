@@ -524,7 +524,7 @@ void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
     }
     auto found = sessions_.find(keyEvent.inputContext());
     if (found == sessions_.end()) {
-        if (const auto *engine = engineForEntry(entry)) {
+        if (auto *engine = engineForEntry(entry)) {
             handleSessionlessKey(*engine, keyEvent);
         }
         return;
@@ -532,7 +532,7 @@ void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
     found->second->handleKey(keyEvent);
 }
 
-void InputMethodEngine::handleSessionlessKey(const EngineInfo &engine,
+void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
                                              fcitx::KeyEvent &keyEvent) {
     auto *inputContext = keyEvent.inputContext();
     // Self-heal first: a restored folder reloads its host without any
@@ -636,7 +636,7 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
                                  fcitx::InputContextEvent &event) {
     auto *inputContext = event.inputContext();
     failedConstructions_.erase(inputContext);
-    const auto *engine = engineForEntry(entry);
+    auto *engine = engineForEntry(entry);
     if (engine == nullptr) {
         return;
     }
@@ -971,7 +971,6 @@ void InputMethodEngine::rescanEngineFolders() {
             continue;
         }
         reloadEngine(engineId);
-        settleUpdateRequest(engineId);
     }
     enginesTimestamp_ = snapshot;
 }
@@ -1057,7 +1056,7 @@ AssociatedSelectionKeys InputMethodEngine::associatedSelectionKeys() const {
         .value_or(AssociatedSelectionKeys::FollowEngine);
 }
 
-const EngineInfo *
+EngineInfo *
 InputMethodEngine::engineForEntry(const fcitx::InputMethodEntry &entry) {
     std::string_view uniqueName = entry.uniqueName();
     if (uniqueName.size() <= kUniqueNamePrefix.size() ||
@@ -1065,7 +1064,7 @@ InputMethodEngine::engineForEntry(const fcitx::InputMethodEntry &entry) {
         return nullptr;
     }
     std::string_view engineId = uniqueName.substr(kUniqueNamePrefix.size());
-    for (const auto &engine : engines_) {
+    for (auto &engine : engines_) {
         if (engine.id == engineId) {
             return &engine;
         }
@@ -1073,11 +1072,18 @@ InputMethodEngine::engineForEntry(const fcitx::InputMethodEntry &entry) {
     return nullptr;
 }
 
-JsEngineHost *InputMethodEngine::hostForEngine(const EngineInfo &engine) {
+JsEngineHost *InputMethodEngine::hostForEngine(EngineInfo &engine) {
     if (auto found = hosts_.find(engine.id); found != hosts_.end()) {
         return found->second.get();
     }
     if (failedHosts_.count(engine.id) != 0) {
+        return nullptr;
+    }
+    return buildHost(engine);
+}
+
+JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
+    if (!applyManifestFromDisk(engine)) {
         return nullptr;
     }
     auto settings = engineSettings_.find(engine.id);
@@ -1392,11 +1398,6 @@ void InputMethodEngine::retireSession(fcitx::InputContext *inputContext) {
 
 void InputMethodEngine::reloadEngine(const std::string &engineId) {
     MACISHTYPE_INFO() << "Engine changed on disk, reloading: " << engineId;
-    const bool restartWasNeeded = restartWouldHelp();
-    failedHosts_.erase(engineId);
-    // A reload applies all on-disk state, so any deferred entry is served;
-    // leaving it would pin CheckUpdate true and force a redundant reload.
-    pendingReloads_.erase(engineId);
     staleEngines_.erase(engineId);
     // Constructors that failed on the old host get another try on the new
     // one, at the context's next key.
@@ -1408,55 +1409,20 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
 
     auto affected = endSessionsOf(engineId);
     hosts_.erase(engineId);
-    // hostForEngine re-seeds this when the reloaded manifest still
-    // resolves the toggle available.
+    // buildHost re-seeds this when the reloaded manifest still resolves the
+    // toggle available.
     chttransToggleStates_.erase(engineId);
 
     EngineInfo *engine = engineById(engineId);
     if (engine == nullptr) {
         return;
     }
-    // The manifest and the entry are one disk snapshot, so a manifest that
-    // no longer parses fails the reload; the failed-host retry path picks
-    // it up once it parses again.
-    auto manifest = parseManifest(engine->root / "manifest.json", languages_);
-    if (!manifest) {
-        MACISHTYPE_ERROR() << "Engine failed to load, its manifest does not "
-                              "parse: "
-                           << engineId;
-        failedHosts_[engineId] = HostFailure::Load;
-        noteEngineChange(engineId, EngineChange::LoadFailed);
-        return;
-    }
-    // Manifest edits apply too (settings defaults, modules, candidate
-    // window), except the fields fcitx froze at registration — see
-    // EntryFields.
-    engine->manifest = std::move(*manifest);
-    // Icon file changes count too, even when the manifest kept its old
-    // parse result; the subMode overrides serve the new value live.
-    refreshEngineIcon(*engine);
-    // The settings schema may have changed shape; recompose it (persisted
-    // values re-layer over the fresh defaults). The menu action set follows
-    // the same lifecycle.
-    rebuildEngineSettings(*engine);
-    rebuildEngineMenuActions(*engine);
-
-    if (entryDrifted(*engine)) {
-        MACISHTYPE_INFO() << "Entry fields changed, restart fcitx5 to update "
-                             "the input method list: "
-                          << engineId;
-        // The manifest is applied only now, which can be well after the
-        // notice went out; a restart that just became necessary joins it.
-        if (!restartWasNeeded) {
-            refreshReloadNotice();
-        }
-    }
-
     // Loading waits for the next session, unless one is waiting already.
     if (affected.empty()) {
+        applyManifestFromDisk(*engine);
         return;
     }
-    auto *host = hostForEngine(*engine);
+    auto *host = buildHost(*engine);
     if (host == nullptr) {
         return;
     }
@@ -1469,9 +1435,56 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
         sessions_[inputContext] = std::move(session);
         // A reload rebuilds this session outside any activate, so nothing
         // else re-attaches the status actions (the old per-engine ones died
-        // with rebuildEngineMenuActions above).
+        // with rebuildEngineMenuActions in applyManifestFromDisk).
         composeStatusActions(*engine, inputContext);
     }
+}
+
+bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
+    // Ahead of the erase below, which can take a vanished folder's restart
+    // need with it.
+    const bool restartWasNeeded = restartWouldHelp();
+    failedHosts_.erase(engine.id);
+    // All on-disk state applies, so a deferred edit is served; leaving it
+    // would pin CheckUpdate true and force a redundant reload.
+    pendingReloads_.erase(engine.id);
+    settleUpdateRequest(engine.id);
+    // The manifest and the entry are one disk snapshot, so a manifest that
+    // no longer parses fails the load; the failed-host retry path picks it
+    // up once it parses again.
+    auto manifest = parseManifest(engine.root / "manifest.json", languages_);
+    if (!manifest) {
+        MACISHTYPE_ERROR() << "Engine failed to load, its manifest does not "
+                              "parse: "
+                           << engine.id;
+        failedHosts_[engine.id] = HostFailure::Load;
+        noteEngineChange(engine.id, EngineChange::LoadFailed);
+        return false;
+    }
+    // Manifest edits apply too (settings defaults, modules, candidate
+    // window), except the fields fcitx froze at registration — see
+    // EntryFields.
+    engine.manifest = std::move(*manifest);
+    // Icon file changes count too, even when the manifest kept its old
+    // parse result; the subMode overrides serve the new value live.
+    refreshEngineIcon(engine);
+    // The settings schema may have changed shape; recompose it (persisted
+    // values re-layer over the fresh defaults). The menu action set follows
+    // the same lifecycle.
+    rebuildEngineSettings(engine);
+    rebuildEngineMenuActions(engine);
+
+    if (entryDrifted(engine)) {
+        MACISHTYPE_INFO() << "Entry fields changed, restart fcitx5 to update "
+                             "the input method list: "
+                          << engine.id;
+        // The manifest is applied only now, which can be well after the
+        // notice went out; a restart that just became necessary joins it.
+        if (!restartWasNeeded) {
+            refreshReloadNotice();
+        }
+    }
+    return true;
 }
 
 bool InputMethodEngine::restartWouldHelp() const {

@@ -19,10 +19,11 @@ log=/tmp/fcitx5-macishtype-discovery.log
 client_out=/tmp/fcitx5-macishtype-discovery-client.log
 data_home="$(mktemp -d)"
 data_home2="$(mktemp -d)"
+data_home3="$(mktemp -d)"
 # Markers the shell drops once a step is written, for the client's waitfile:.
 marks="$(mktemp -d)"
 engine_dir="$data_home/fcitx5/macishtype/engines/dynFixture"
-trap 'rm -rf "$data_home" "$data_home2" "$marks"' EXIT
+trap 'rm -rf "$data_home" "$data_home2" "$data_home3" "$marks"' EXIT
 
 write_engine() {
     mkdir -p "$engine_dir"
@@ -102,6 +103,28 @@ wait_for() {
     exit 1
 }
 
+wait_runner() {
+    if ! wait "$runner_pid"; then
+        echo "FAIL: the client run exited with an error" >&2
+        grep -a . "$client_out" | tail -60 >&2
+        exit 1
+    fi
+}
+
+# $1 description, $2 client output, $3 the CheckUpdate answers in order,
+# comma-separated.
+expect_checkupdates() {
+    answers="$(printf '%s\n' "$2" | grep -aF '"event": "checkupdate"' |
+        sed 's/.*"value": //; s/}.*//' | paste -sd, -)"
+    if [ "$answers" = "$3" ]; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1: checkupdate was '$answers' (want $3)" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    fi
+}
+
 # Each trigger reacts to an observed client event, and the client resumes on
 # the log line the trigger produces, keeping the schedule deterministic.
 wait_for '"value": false'            # step 1 passed the clean baseline
@@ -121,11 +144,7 @@ write_engine dyn4                    # -> step 6: automatic recovery
 # Recovery reloads without loading; the next key loads the engine, so the
 # client types once the folder is complete and the watcher has settled.
 touch "$marks/dyn4"
-if ! wait "$runner_pid"; then
-    echo "FAIL: the client run exited with an error" >&2
-    grep -a . "$client_out" | tail -60 >&2
-    exit 1
-fi
+wait_runner
 
 out="$(cat "$client_out")"
 flog="$(cat "$log")"
@@ -151,14 +170,9 @@ ordered() {
     fi
 }
 
-checkupdates="$(printf '%s\n' "$out" | grep -aF '"event": "checkupdate"' |
-    sed 's/.*"value": //; s/}.*//' | paste -sd, -)"
-if [ "$checkupdates" = "false,true,true" ]; then
-    echo "PASS: CheckUpdate reads clean, then folder-add, then deferred edits"
-else
-    echo "FAIL: checkupdate sequence was '$checkupdates' (want false,true,true)" >&2
-    exit 1
-fi
+expect_checkupdates \
+    "CheckUpdate reads clean, then folder-add, then deferred edits" \
+    "$out" false,true,true
 
 check "a runtime folder joins the IM list through Refresh and commits" \
     "$out" '"text": "dyn"}'
@@ -226,23 +240,80 @@ wait_for '"event": "checkupdate"'
 printf '{ "entry": "index.js", "name": { "en": "Broken Fix" } }\n' \
     > "$broken_dir/manifest.json"
 touch "$marks/fixed"
-if ! wait "$runner_pid"; then
-    echo "FAIL: the client run exited with an error" >&2
-    grep -a . "$client_out" | tail -60 >&2
-    exit 1
-fi
+wait_runner
 
 out2="$(cat "$client_out")"
-checkupdates2="$(printf '%s\n' "$out2" | grep -aF '"event": "checkupdate"' |
-    sed 's/.*"value": //; s/}.*//' | paste -sd, -)"
-if [ "$checkupdates2" = "true,false" ]; then
-    echo "PASS: an unparsable new manifest keeps CheckUpdate hot until fixed"
-else
-    echo "FAIL: broken-manifest checkupdate was '$checkupdates2' (want true,false)" >&2
-    printf '%s\n' "$out2" | tail -20 >&2
-    exit 1
-fi
+expect_checkupdates \
+    "an unparsable new manifest keeps CheckUpdate hot until fixed" \
+    "$out2" true,false
 check "fixing the manifest in place surfaces the engine on the next Refresh" \
     "$out2" '"text": "fixed"}'
+
+# An engine nobody has loaded, edited while AutoReloadEngines is off: the
+# edit waits for the Update button, but the engine's first load reads the
+# manifest along with the entry, which also answers the Update request. The
+# entry reads a field only the edited manifest declares, so a load against
+# the manifest read at startup commits "undefined". The settings section
+# exists in both versions so the configurable entry field does not drift and
+# add a restart line to the notice.
+lazy_dir="$data_home3/fcitx5/macishtype/engines/lazyFixture"
+# $1 the settings fields, as JSON objects joined by commas.
+write_lazy_manifest() {
+    cat > "$lazy_dir/manifest.json" <<EOF
+{
+  "entry": "index.js",
+  "name": { "en": "Lazy Fixture" },
+  "settings": [ { "title": { "en": "Test" }, "fields": [ $1 ] } ]
+}
+EOF
+}
+first_field='{ "key": "first", "type": "textField",
+  "label": { "en": "First" }, "default": "one" }'
+second_field='{ "key": "second", "type": "textField",
+  "label": { "en": "Second" }, "default": "two" }'
+mkdir -p "$lazy_dir"
+write_lazy_manifest "$first_field"
+cat > "$lazy_dir/index.js" <<'EOF'
+export default class {
+  handleKey(event) {
+    if (event.key === "a") {
+      event.commit(`${manifest.settings.second}`);
+      return true;
+    }
+    return false;
+  }
+}
+EOF
+
+client_out=/tmp/fcitx5-macishtype-discovery-client3.log
+: > "$client_out"
+LANGUAGE= LANG=C LC_ALL=C LC_MESSAGES=C \
+ISOLATED_LOG=/tmp/fcitx5-macishtype-discovery3.log \
+ISOLATED_DATA_HOME="$data_home3" \
+    "$root/test/Isolated.sh" fixture \
+    --notifications \
+    "setaddonopt:macishtype:AutoReloadEngines=False" \
+    'waitlog:1:reload deferred to the next update: lazyFixture' \
+    waitnotify:1 \
+    checkupdate \
+    "setgroupims:keyboard-us,macishtype-fixture,macishtype-lazyFixture" \
+    switchim:macishtype-lazyFixture \
+    a \
+    'waitevent:1:"event": "notify-withdrawn"' \
+    checkupdate \
+    > "$client_out" 2>&1 &
+runner_pid=$!
+
+wait_for '"event": "addon-opt-set"'
+write_lazy_manifest "$first_field, $second_field"
+wait_runner
+
+out3="$(cat "$client_out")"
+expect_checkupdates "a first load answers a deferred edit's CheckUpdate" \
+    "$out3" true,false
+check "a first load reads the edited manifest along with the entry" \
+    "$out3" '"text": "two"}'
+check "a first load settles the Update request in the notice" \
+    "$out3" '"event": "notify-withdrawn"'
 
 echo "Engine-folder lifecycle checks passed."
