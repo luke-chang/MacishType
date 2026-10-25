@@ -209,9 +209,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     // has to exist for the whole lifetime in which any callback can run.
     iconLinks_ = std::make_unique<IconLinks>(&instance_->eventLoop());
     for (auto &engine : engines_) {
-        rebuildEngineSettings(engine);
-        rebuildEngineMenuActions(engine);
-        refreshEngineIcon(engine);
+        applyManifest(engine);
     }
     // Only meaningful once every engine has claimed its entry, and only at
     // startup: engines that vanish later are parked with their entry intact
@@ -445,6 +443,12 @@ void InputMethodEngine::rebuildEngineSettings(const EngineInfo &engine) {
                      settingsConfigPath(engine.id));
     settings->load(raw, true);
     engineSettings_[engine.id] = std::move(settings);
+}
+
+void InputMethodEngine::applyManifest(EngineInfo &engine) {
+    rebuildEngineSettings(engine);
+    rebuildEngineMenuActions(engine);
+    refreshEngineIcon(engine);
 }
 
 const fcitx::Configuration *InputMethodEngine::getConfigForInputMethod(
@@ -968,9 +972,7 @@ void InputMethodEngine::rescanEngineFolders() {
         }
         MACISHTYPE_INFO() << "Engine discovered: " << engine.id;
         auto inserted = engines_.insert(position, std::move(engine));
-        rebuildEngineSettings(*inserted);
-        rebuildEngineMenuActions(*inserted);
-        refreshEngineIcon(*inserted);
+        applyManifest(*inserted);
         watcher_->watchEngine(inserted->id, inserted->root);
     }
     // The Update button applies everything at once: deferred reloads too.
@@ -1465,7 +1467,7 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
         sessions_[inputContext] = std::move(session);
         // A reload rebuilds this session outside any activate, so nothing
         // else re-attaches the status actions (the old per-engine ones died
-        // with rebuildEngineMenuActions in applyManifestFromDisk).
+        // when applyManifestFromDisk rebuilt them).
         composeStatusActions(*engine, inputContext);
     }
 }
@@ -1495,14 +1497,10 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
     // window), except the fields fcitx froze at registration — see
     // EntryFields.
     engine.manifest = std::move(*manifest);
-    // Icon file changes count too, even when the manifest kept its old
-    // parse result; the subMode overrides serve the new value live.
-    refreshEngineIcon(engine);
-    // The settings schema may have changed shape; recompose it (persisted
-    // values re-layer over the fresh defaults). The menu action set follows
-    // the same lifecycle.
-    rebuildEngineSettings(engine);
-    rebuildEngineMenuActions(engine);
+    // Even a manifest that kept its old parse result rebuilds all of it:
+    // icon file changes count too, served live through the subMode
+    // overrides, and persisted settings re-layer over the fresh defaults.
+    applyManifest(engine);
 
     if (entryDrifted(engine)) {
         MACISHTYPE_INFO() << "Entry fields changed, restart fcitx5 to update "

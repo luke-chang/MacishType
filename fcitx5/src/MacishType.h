@@ -291,6 +291,9 @@ private:
     // settings schema and layers the persisted user values over the
     // manifest defaults.
     void rebuildEngineSettings(const EngineInfo &engine);
+    // Derives what the addon keeps from the engine's current manifest: its
+    // settings, its menu actions and its icon.
+    void applyManifest(EngineInfo &engine);
     // Hot reload: applies the on-disk manifest and drops the engine's JS
     // host, which the next session loads afresh. Contexts that still have
     // the engine activated (the Update button's reload, or an activate that
