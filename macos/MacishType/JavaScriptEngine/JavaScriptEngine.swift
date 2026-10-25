@@ -1121,19 +1121,19 @@ class JavaScriptEngine: InputEngine {
     }
 
     /// True when the settlement is still the caller's to perform; false
-    /// when teardown already rejected it and the result must be dropped.
+    /// when teardown took it over and the result must be dropped.
     func claimFetchReject(_ token: UUID) -> Bool {
         pendingFetchRejects.removeValue(forKey: token) != nil
     }
 
     private func abortPendingFetches() {
-        // Clear before rejecting: a `.catch` handler may run in the
-        // microtask drain of reject() and register a new fetch.
-        let pending = pendingFetchRejects
-        pendingFetchRejects.removeAll()
-        for reject in pending.values {
+        for reject in pendingFetchRejects.values {
             Self.rejectWith(reject, message: "fetch aborted by engine teardown")
         }
+        // Clear after rejecting: a fetch a `.catch` starts in reject()'s
+        // microtask drain is then dropped, not settled into the torn-down
+        // context, whose bridges would reach the next load's state.
+        pendingFetchRejects.removeAll()
     }
 
     // MARK: JSContext state (set up in load())

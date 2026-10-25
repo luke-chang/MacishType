@@ -98,7 +98,7 @@ extension JavaScriptEngine {
         // engine teardown happens before the read completes.
         Self.statFile(url: target) { [weak self] result in
             // Engine gone (theoretical): settle as before. Claim lost:
-            // teardown already rejected; drop the result.
+            // teardown took it over; drop the result.
             if let self, !self.claimFetchReject(token) { return }
             guard case .success(.regular) = result else {
                 self?.recordFailedFetch(target)
