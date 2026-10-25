@@ -1155,6 +1155,14 @@ class JavaScriptEngine: InputEngine {
     /// A constructor the watchdog had to stop would stall every activate,
     /// so it stays failed for every context until the engine reloads.
     private var constructorTimedOut = false
+    /// Contexts whose instance has had activate() but not deactivate(); the
+    /// hooks pair against this, not `isActivated`, which is already set on a
+    /// context whose old instance had its deactivate(). IMKit may activate the
+    /// next client before deactivating the previous one, so an unload in
+    /// between has to end these sessions itself.
+    private let activeSessions = NSHashTable<InputEngineContext>(
+        options: [.weakMemory, .objectPointerPersonality]
+    )
 
     static var loadFailedMessage: String { String(localized: "Engine load failed") }
 
@@ -1744,6 +1752,10 @@ class JavaScriptEngine: InputEngine {
     }
 
     private func teardownContext() {
+        // First, so whatever these hooks start is torn down with the rest.
+        for context in activeSessions.allObjects {
+            endSession(of: context)
+        }
         abortPendingFetches()
         // Drop watcher and clear self-write tracking before nil'ing
         // context so any in-flight FSEvent callbacks find a clean
@@ -1770,16 +1782,29 @@ class JavaScriptEngine: InputEngine {
     override func activate(context: InputEngineContext, clientIdentifier: String?) {
         super.activate(context: context, clientIdentifier: clientIdentifier)
         failedConstructions.remove(context)
+        // A key can reach a context before its activate and construct the
+        // instance, which then already had activate().
+        guard !activeSessions.contains(context) else { return }
         // deactivate keeps the instance; a new one is activated by jsInstance.
         if let existing = jsInstances.object(forKey: context) {
-            Self.invokeIfDefined(existing, "activate", withArguments: [])
+            beginSession(of: context, instance: existing)
         } else {
             _ = jsInstance(for: context)
         }
     }
 
     override func deactivate(context: InputEngineContext, clientIdentifier: String?) {
-        // Don't construct on deactivate — only call if instance already exists.
+        endSession(of: context)
+    }
+
+    private func beginSession(of context: InputEngineContext, instance: JSValue) {
+        Self.invokeIfDefined(instance, "activate", withArguments: [])
+        activeSessions.add(context)
+    }
+
+    private func endSession(of context: InputEngineContext) {
+        guard activeSessions.contains(context) else { return }
+        activeSessions.remove(context)
         guard let instance = jsInstances.object(forKey: context) else { return }
         // Composition ends with the session: clear buffer before session cleanup.
         Self.invokeIfDefined(instance, "compositionEnded", withArguments: [])
@@ -1974,10 +1999,10 @@ class JavaScriptEngine: InputEngine {
             return nil
         }
         jsInstances.setObject(instance, forKey: context)
-        // Hooks reach here only on an activated context, so an instance
-        // first constructed by one (the engine reloaded under a focused
-        // field) still starts its session with activate().
-        Self.invokeIfDefined(instance, "activate", withArguments: [])
+        // An instance first constructed by a hook (the engine reloaded under
+        // a focused field, or a key ahead of its context's activate) still
+        // starts its session with activate().
+        beginSession(of: context, instance: instance)
         return instance
     }
 
