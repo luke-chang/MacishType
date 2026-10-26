@@ -820,6 +820,21 @@ top of them.
    dismissing or picking a follow-up commits the full accumulated text.
 3. Otherwise → flush staged.
 
+Recommended convention: an engine that stages a preview of the highlighted
+candidate (`staged: -1`), so that typing on or leaving the field commits it,
+un-stages the preview before falling back. Write the confirmed candidate with
+`staged: 0`: the composition stays open for associated mode, while an empty
+string would end it.
+
+```js
+candidateConfirmed(event) {
+  if (event.candidate && !event.isAssociating) {
+    event.updateMarkedText(event.candidate, { staged: 0 });
+  }
+  return false;   // the host commits the candidate or enters associated mode
+}
+```
+
 **Fallback for `candidateSelectionChanged`**: nothing happens (host emits
 no actions). The hook exists so future host defaults can apply
 automatically.

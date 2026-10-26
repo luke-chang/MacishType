@@ -689,8 +689,8 @@ class InputEngine: ObservableObject {
 
     /// Staged-clear for engines that stage the highlighted candidate as a
     /// preview: without it the host would commit the preview and the candidate.
-    /// Marked text stays non-empty — an empty value tears down the composition,
-    /// resetting IMKBaseline and drifting a following associated-mode window.
+    /// The candidate stays as marked text because an empty value ends the
+    /// composition, which a following associated mode continues.
     /// In associated mode the staged held text belongs to the follow-up.
     final func stagedPreviewClear(
         _ candidate: String, context: InputEngineContext
