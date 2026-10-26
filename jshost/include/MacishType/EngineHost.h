@@ -11,6 +11,7 @@
 #include <set>
 #include <source_location>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <variant>
 #include <vector>
@@ -18,6 +19,7 @@
 #include <quickjs.h>
 
 #include "MacishType/AssociatedDictionary.h"
+#include "MacishType/EventData.h"
 #include "MacishType/HostEventLoop.h"
 #include "MacishType/Intl.h"
 #include "MacishType/JsonValue.h"
@@ -61,6 +63,10 @@ public:
     struct LoadParams {
         std::string engineId;
         std::filesystem::path engineRoot;
+        // Engine-private persistence directory. Empty selects `_storage`
+        // inside the canonical engine root, the user-layer convention every
+        // host shares; a platform names one only for an engine whose storage
+        // must live elsewhere.
         std::filesystem::path storageRoot;
         std::string settingsValuesJson;
         ManifestData manifest;
@@ -97,6 +103,14 @@ public:
     std::optional<bool> invokeHook(uint64_t instanceId, const char *method,
                                    JSValue argument);
     bool instanceHasHook(uint64_t instanceId, const char *method);
+
+    // The contract event for a hook: the hostglue event object over the
+    // session's staging snapshot. Returns an owned value for invokeHook, or
+    // JS_EXCEPTION (logged) when hostglue's maker threw, which invokeHook
+    // turns into no call.
+    JSValue makeEvent(const EventStaging &staging, const WebKeyEvent *web,
+                      const ActionCandidate *candidate, int absoluteIndex,
+                      const CandidateWindowConfig &window);
 
     // Reverse lookup (capabilities.reverseLookup): calls the engine class's
     // static reverseLookup / prepareReverseLookup / endReverseLookup.
@@ -136,7 +150,7 @@ public:
     reloadTrigger(const std::set<std::string> &changedPaths) const;
 
     // Engine-private persistence directory (one file per localStorage
-    // key); resolved by discovery, see EngineInfo::storageRoot.
+    // key), as LoadParams::storageRoot resolved it.
     const std::filesystem::path &storageRoot() const { return storageRoot_; }
 
     // Storage watcher lifecycle: the runtime reports whether any `storage`
@@ -180,7 +194,7 @@ public:
     // Bridge-visible candidate window field: engine write overlay first,
     // then the manifest declaration.
     std::optional<FieldValue>
-    candidateWindowField(const std::string &field) const;
+    candidateWindowField(std::string_view field) const;
 
     // Fires the `togglechange` global event for a host-side flip of `key`.
     // JS self-writes must not come through here (no self-echo).
@@ -563,8 +577,10 @@ private:
     JSContext *ctx_ = nullptr;
     JSValue engineClass_ = JS_UNDEFINED;
 
-    std::map<std::string, FieldValue> manifestCandidateWindow_;
-    std::map<std::string, FieldValue> engineCandidateWindow_;
+    // Transparent comparators: the window config is resolved on every
+    // candidate publish, and the field names are literals.
+    std::map<std::string, FieldValue, std::less<>> manifestCandidateWindow_;
+    std::map<std::string, FieldValue, std::less<>> engineCandidateWindow_;
     // Ordered because Object.keys(manifest.menu) promises declaration
     // order; n is tiny, so lookups are linear.
     std::vector<std::pair<std::string, bool>> menuValues_;
@@ -612,6 +628,8 @@ private:
     // calls) when the host died first.
     std::shared_ptr<char> aliveToken_ = std::make_shared<char>('\0');
     JSValue makeResponse_ = JS_UNDEFINED;
+    // hostglue's event maker, taken once at load.
+    JSValue makeEvent_ = JS_UNDEFINED;
 
     // Reverse-lookup state (host-scoped; the reverse index lives on the engine
     // class, shared across sessions). token monotonic; onReady is the pending

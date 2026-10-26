@@ -12,9 +12,7 @@
 namespace MacishType {
 
 class JsEngineHost;
-
-// The hostglue hook that wraps the event data for engines.
-inline constexpr char c_MakeEventHook[] = "__MacishTypeHost_makeEvent";
+struct ActionCandidate;
 
 // Effective candidate window behavior: the engine/manifest overlay
 // resolved against the contract defaults.
@@ -30,8 +28,9 @@ struct CandidateWindowConfig {
 CandidateWindowConfig resolvedCandidateWindowConfig(const JsEngineHost &host);
 
 // The contract's valid values for candidate window fields; the manifest,
-// manifest.candidateWindow writes and per-update options all test against
-// them. Numbers are the JS doubles they arrive as, so NaN and fractions fail.
+// manifest.candidateWindow writes and the per-update options decodeAction
+// reads all test against them inside the host. Numbers are the JS doubles
+// they arrive as, so NaN and fractions fail.
 bool isValidPageSize(double pageSize);
 bool isValidFontSize(double fontSize);
 bool isValidIndexLabels(const std::string &labels);
@@ -41,14 +40,6 @@ bool isValidLayoutDirection(const std::string &direction);
 // withAssociatedSelectionKeys; nullopt when it makes none.
 std::optional<AssociatedIndexLabels>
 declaredAssociatedIndexLabels(const JsEngineHost &host);
-
-// A candidate being confirmed; payload is borrowed from the caller.
-struct EventCandidate {
-    std::string text;
-    std::string annotation;
-    JSValueConst payload = JS_UNDEFINED;
-    bool hasPayload = false;
-};
 
 // The embedder's staging snapshot the event exposes to the engine
 // (call-scoped views: the strings are borrowed, not owned).
@@ -66,7 +57,7 @@ struct EventStaging {
 // only), and candidateWindow. web/candidate may be null.
 JSValue buildEventData(JSContext *ctx, const EventStaging &staging,
                        const WebKeyEvent *web,
-                       const EventCandidate *candidate, int absoluteIndex,
+                       const ActionCandidate *candidate, int absoluteIndex,
                        const CandidateWindowConfig &window);
 
 } // namespace MacishType

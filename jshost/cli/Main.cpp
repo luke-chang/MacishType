@@ -26,6 +26,9 @@
 //   {"event":"loaded"} / {"event":"load-failed","error":"load","reason":"..."}
 //   {"event":"instance-failed","reason":"..."}
 //   {"event":"action","name":"commit","args":["哈囉"]}
+//   {"event":"decoded","name":"commit","candidate":{"text":"哈囉"}}
+//     (the same call as the host decodes it; absent after a call the
+//     reading rules make a no-op)
 //   {"event":"key-result","handled":true}
 //   {"event":"menu","items":[...]} / {"event":"menu-flip","changed":true}
 //   {"event":"quiescent"}
@@ -46,10 +49,13 @@
 #include <source_location>
 #include <sstream>
 #include <string>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 #include <quickjs.h>
 
+#include "MacishType/EngineActions.h"
 #include "MacishType/EngineHost.h"
 #include "MacishType/EventData.h"
 #include "MacishType/HostEventLoop.h"
@@ -293,6 +299,9 @@ private:
 // The CLI has no candidate-list state machine (that is the platform
 // session's job); it keeps just enough staging for engines to observe a
 // coherent event shape, mirroring the reference engines' Node test stubs.
+// The window verbs (commitSelectedCandidate, commitCandidateAtIndex,
+// navigateCandidates) are not modeled: their outcome depends on cursor and
+// page state only a session has.
 struct CliStaging {
     std::string markedText;
     std::string message;
@@ -305,12 +314,112 @@ std::string serializeJsValue(JSContext *ctx, JSValueConst value) {
     return json.empty() ? "null" : json;
 }
 
-// Dumps every mutator call as an event, and tracks the minimal staging the
-// next event's shape depends on.
-JsEngineHost::ActionHandler dumpingActionHandler(JSContext *ctx,
+// The decoded form of a mutator call, so the contract runner can pin the
+// argument-reading rules without a session layer.
+std::string serializeDecodedAction(const DecodedAction &action) {
+    auto text = [](const std::string &value) {
+        return "\"" + jsonEscape(value) + "\"";
+    };
+    auto orNull = [](const auto &optional, auto render) -> std::string {
+        return optional ? std::string(render(*optional)) : "null";
+    };
+    auto number = [](int value) { return std::to_string(value); };
+    auto boolean = [](bool value) { return value ? "true" : "false"; };
+    auto joinArray = [](const auto &items, auto render) {
+        std::string json = "[";
+        for (size_t i = 0; i < items.size(); i++) {
+            if (i != 0) {
+                json += ",";
+            }
+            json += render(items[i]);
+        }
+        return json + "]";
+    };
+    auto candidate = [&](const ActionCandidate &item) {
+        std::string json = "{\"text\":" + text(item.text);
+        if (!item.annotation.empty()) {
+            json += ",\"annotation\":" + text(item.annotation);
+        }
+        if (item.hasPayload()) {
+            json += ",\"payload\":true";
+        }
+        return json + "}";
+    };
+    return std::visit(
+        [&](const auto &value) -> std::string {
+            using T = std::decay_t<decltype(value)>;
+            std::string json = "{\"event\":\"decoded\",\"name\":\"";
+            if constexpr (std::is_same_v<T, UpdateMarkedTextAction>) {
+                json += "updateMarkedText\",\"text\":" + text(value.text) +
+                        ",\"cursor\":" + orNull(value.cursor, number) +
+                        ",\"staged\":" + orNull(value.staged, number) +
+                        ",\"emphasis\":" +
+                        orNull(value.emphasis, [&](const auto &range) {
+                            return "[" + number(range.first) + "," +
+                                   number(range.second) + "]";
+                        });
+            } else if constexpr (std::is_same_v<T, UpdateCandidatesAction>) {
+                const CandidateWindowOverrides &window = value.window;
+                json += "updateCandidates\",\"items\":" +
+                        joinArray(value.items, candidate) +
+                        ",\"initialHighlight\":" +
+                        number(value.initialHighlight) +
+                        ",\"anchorAt\":" + number(value.anchorAt) +
+                        ",\"pageSize\":" + orNull(window.pageSize, number) +
+                        ",\"indexLabels\":" + orNull(window.indexLabels, text) +
+                        ",\"layoutDirection\":" +
+                        orNull(window.vertical,
+                               [](bool vertical) {
+                                   return vertical ? "\"vertical\""
+                                                   : "\"horizontal\"";
+                               }) +
+                        ",\"handleNavigationKeys\":" +
+                        orNull(window.handleNavigationKeys, boolean) +
+                        ",\"handleIndexLabelKeys\":" +
+                        orNull(window.handleIndexLabelKeys, boolean) +
+                        ",\"indexLabelDigitsRequireShift\":" +
+                        orNull(window.indexLabelDigitsRequireShift, boolean);
+            } else if constexpr (std::is_same_v<T, UpdateMessageAction>) {
+                json += "updateMessage\",\"text\":" + text(value.text) +
+                        ",\"anchorAt\":" + number(value.anchorAt) +
+                        ",\"duration\":" + number(value.duration);
+            } else if constexpr (std::is_same_v<T, CommitAction>) {
+                json += "commit\",\"candidate\":" + candidate(value.candidate);
+            } else if constexpr (std::is_same_v<T, CommitSelectedAction>) {
+                json += "commitSelectedCandidate\"";
+            } else if constexpr (std::is_same_v<T, CommitAtIndexAction>) {
+                json += "commitCandidateAtIndex\",\"index\":" +
+                        number(value.index);
+            } else if constexpr (std::is_same_v<T, NavigateAction>) {
+                json += "navigateCandidates\",\"direction\":" +
+                        text(value.direction) + ",\"wrapping\":" +
+                        boolean(value.wrapping);
+            } else if constexpr (std::is_same_v<T, ResetAction>) {
+                json += "resetContext\"";
+            } else if constexpr (std::is_same_v<T, FlushStagedAction>) {
+                json += "flushStaged\",\"append\":" + text(value.append);
+            } else if constexpr (std::is_same_v<T, EnterAssociatedAction>) {
+                json += "enterAssociatedMode\",\"heldText\":" +
+                        text(value.heldText) + ",\"candidates\":" +
+                        orNull(value.candidates, [&](const auto &items) {
+                            return joinArray(items, text);
+                        });
+            } else {
+                static_assert(std::is_same_v<T, BeepAction>);
+                json += "beep\"";
+            }
+            return json + "}";
+        },
+        action);
+}
+
+// Dumps every mutator call as an event, raw and decoded, and tracks the
+// minimal staging the next event's shape depends on.
+JsEngineHost::ActionHandler dumpingActionHandler(JsEngineHost &host,
                                                  CliStaging &staging) {
-    return [ctx, &staging](const std::string &name, int argc,
-                           JSValueConst *argv) {
+    return [&host, &staging](const std::string &name, int argc,
+                             JSValueConst *argv) {
+        JSContext *ctx = host.context();
         std::string args;
         for (int i = 0; i < argc; i++) {
             if (i != 0) {
@@ -320,22 +429,54 @@ JsEngineHost::ActionHandler dumpingActionHandler(JSContext *ctx,
         }
         emitLine("{\"event\":\"action\",\"name\":\"" + jsonEscape(name) +
                  "\",\"args\":[" + args + "]}");
-        if (name == "updateMarkedText" && argc >= 1) {
-            staging.markedText = Qjs::textArgument(ctx, argc, argv, 0);
-        } else if (name == "updateCandidates" && argc >= 1) {
-            staging.candidateCount =
-                static_cast<int>(Qjs::arrayLength(ctx, argv[0]));
-            staging.message.clear();
-        } else if (name == "updateMessage" && argc >= 1) {
-            staging.message = Qjs::textArgument(ctx, argc, argv, 0);
-            if (!staging.message.empty()) {
-                staging.candidateCount = 0;
-            }
-        } else if (name == "commit" || name == "resetContext") {
+        auto decoded = decodeAction(ctx, host.engineId(), name, argc, argv);
+        if (!decoded) {
+            return;
+        }
+        emitLine(serializeDecodedAction(*decoded));
+        auto endComposition = [&staging] {
             staging.markedText.clear();
             staging.message.clear();
             staging.candidateCount = 0;
-        }
+        };
+        std::visit(
+            [&](auto &&value) {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, UpdateMarkedTextAction>) {
+                    staging.markedText = std::move(value.text);
+                } else if constexpr (std::is_same_v<T,
+                                                    UpdateCandidatesAction>) {
+                    staging.candidateCount =
+                        static_cast<int>(value.items.size());
+                    staging.message.clear();
+                } else if constexpr (std::is_same_v<T, UpdateMessageAction>) {
+                    staging.message = std::move(value.text);
+                    if (!staging.message.empty()) {
+                        staging.candidateCount = 0;
+                    }
+                } else if constexpr (std::is_same_v<T, EnterAssociatedAction>) {
+                    // The session's rule: the engine's follow-ups, else the
+                    // host dictionary's (none while associated mode is off);
+                    // no held text or no follow-ups ends the composition.
+                    std::vector<std::string> followups =
+                        value.candidates
+                            ? std::move(*value.candidates)
+                            : host.associatedFollowups(value.heldText);
+                    if (value.heldText.empty() || followups.empty()) {
+                        endComposition();
+                    } else {
+                        staging.markedText = std::move(value.heldText);
+                        staging.message.clear();
+                        staging.candidateCount =
+                            static_cast<int>(followups.size());
+                    }
+                } else if constexpr (std::is_same_v<T, CommitAction> ||
+                                     std::is_same_v<T, ResetAction> ||
+                                     std::is_same_v<T, FlushStagedAction>) {
+                    endComposition();
+                }
+            },
+            std::move(*decoded));
     };
 }
 
@@ -349,7 +490,7 @@ void dispatchLifecycleHook(JsEngineHost &host, uint64_t instanceId,
         return;
     }
     JsEngineHost::ScopedActionHandler scoped(
-        host, dumpingActionHandler(host.context(), staging));
+        host, dumpingActionHandler(host, staging));
     host.invokeHook(instanceId, name.c_str(), JS_UNDEFINED);
 }
 
@@ -385,26 +526,10 @@ bool dispatchKey(JsEngineHost &host, uint64_t instanceId, CliStaging &staging,
                               staging.message, false,
                               staging.candidateCount > 0, page};
 
-    Qjs::Value data(ctx, buildEventData(ctx, eventStaging, &keys, nullptr,
-                                        -1, window));
-    Qjs::Value global(ctx, JS_GetGlobalObject(ctx));
-    Qjs::Value maker(ctx,
-                     JS_GetPropertyStr(ctx, global.get(), c_MakeEventHook));
-    JSValue event;
-    if (maker.isFunction()) {
-        JSValue argument = data.get();
-        event = JS_Call(ctx, maker.get(), JS_UNDEFINED, 1, &argument);
-        if (JS_IsException(event)) {
-            emitLine("{\"event\":\"error\",\"text\":\"makeEvent failed: " +
-                     jsonEscape(Qjs::exceptionText(ctx)) + "\"}");
-            return false;
-        }
-    } else {
-        event = data.release();
-    }
+    JSValue event = host.makeEvent(eventStaging, &keys, nullptr, -1, window);
 
     JsEngineHost::ScopedActionHandler scoped(
-        host, dumpingActionHandler(ctx, staging));
+        host, dumpingActionHandler(host, staging));
 
     auto handled = host.invokeHook(instanceId, "handleKey", event);
     emitLine(std::string("{\"event\":\"key-result\",\"handled\":") +
@@ -568,7 +693,6 @@ int main(int argc, char **argv) {
     auto host = JsEngineHost::load({
         .engineId = engineId,
         .engineRoot = options->engineDir,
-        .storageRoot = options->engineDir / "_storage",
         .settingsValuesJson = options->settingsJson,
         .manifest = *manifest,
         .languages = options->languages,

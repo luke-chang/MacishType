@@ -2,8 +2,9 @@
 # Integer options that are not plain in-range integers. NaN reads as omitted,
 # like a value of another type; fractions truncate, and a number beyond an
 # int, either infinity included, saturates rather than wrapping, before each
-# field applies its own clamp. jshost/tests/RunContractTests.py does NOT
-# parse this file (the decoding lives in the fcitx5 session).
+# field applies its own clamp. The decoding rules are pinned in
+# jshost/tests/RunContractTests.py against the CLI's decoded events; this
+# file keeps the session-level checks (the clamps).
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

@@ -37,8 +37,8 @@ struct EngineInfo {
     // What panels are served for this engine: an icon-theme name once the
     // addon has installed one, else `icon.path`. Empty when there is no icon.
     std::string iconName;
-    // Engine-private persistence (localStorage). User-layer engines keep
-    // the macOS convention of `_storage/` inside the engine folder, so the
+    // Engine-private persistence (localStorage). Empty for user-layer
+    // engines: the host keeps `_storage/` inside the engine folder, so the
     // folder stays self-contained; system-layer engines live in read-only,
     // machine-shared /usr, so their storage goes to the per-user XDG state
     // directory instead.

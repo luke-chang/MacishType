@@ -6,6 +6,7 @@
 #include <optional>
 #include <variant>
 
+#include "MacishType/EngineActions.h"
 #include "MacishType/EngineHost.h"
 
 namespace MacishType {
@@ -119,7 +120,7 @@ declaredAssociatedIndexLabels(const JsEngineHost &host) {
 
 JSValue buildEventData(JSContext *ctx, const EventStaging &staging,
                        const WebKeyEvent *web,
-                       const EventCandidate *candidate, int absoluteIndex,
+                       const ActionCandidate *candidate, int absoluteIndex,
                        const CandidateWindowConfig &window) {
     JSValue data = JS_NewObject(ctx);
 
@@ -151,9 +152,9 @@ JSValue buildEventData(JSContext *ctx, const EventStaging &staging,
         if (!candidate->annotation.empty()) {
             setStringField(ctx, fields, "annotation", candidate->annotation);
         }
-        if (candidate->hasPayload) {
+        if (candidate->hasPayload()) {
             JS_SetPropertyStr(ctx, fields, "payload",
-                              JS_DupValue(ctx, candidate->payload));
+                              JS_DupValue(ctx, candidate->payload.get()));
         }
     }
     JS_SetPropertyStr(ctx, data, "fields", fields);

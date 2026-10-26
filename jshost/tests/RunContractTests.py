@@ -457,7 +457,7 @@ def main():
     failures.check("Beep", "beep arrives as an action with no arguments",
                    '{"event":"action","name":"beep","args":[]}' in out, out)
     failures.check("Beep", "repeat calls in one event collapse into one action",
-                   out.count('"name":"beep"') == 2, out)
+                   out.count('{"event":"action","name":"beep"') == 2, out)
 
     # An event's mutators act only during the call that received it. KeyA's
     # kept event commits from KeyZ and from each lifecycle hook, all with a
@@ -512,6 +512,142 @@ def main():
                    in out, out)
     failures.check("example", "space commits the top candidate",
                    '"name":"commit","args":[{"candidate":"哈囉"' in out, out)
+
+    # The argument-reading rules (docs: jshost/argument-reading-rules.md),
+    # pinned on the host's decoded form of each mutator call. One run per
+    # fixture; each key's events are the output up to its key-result. The
+    # fcitx5 suites of the same names keep the session-level checks (paging,
+    # the clamps, what reaches the client).
+    def present(expected):
+        return lambda events: expected in events
+
+    def absent(expected):
+        return lambda events: expected not in events
+
+    def occurrences(expected, times):
+        return lambda events: events.count(expected) == times
+
+    decoded_rules = [
+        ("CandidateArguments", "candargfixture", [
+            ("KeyA", [
+                ("a number item, a null item and number fields decode to text",
+                 present('"name":"updateCandidates","items":[{"text":"42"},'
+                         '{"text":""},{"text":"7","annotation":"8"}]')),
+            ]),
+            ("KeyB", [
+                ("commit(42) decodes to the number's text",
+                 present('{"event":"decoded","name":"commit",'
+                         '"candidate":{"text":"42"}}')),
+            ]),
+            ("KeyK", [
+                ("a null payload counts as a payload",
+                 present('"name":"commit","candidate":{"text":"k",'
+                         '"payload":true}}')),
+            ]),
+            ("KeyL", [
+                ("an undefined payload is none",
+                 present('"name":"commit","candidate":{"text":"l"}}')),
+            ]),
+            ("KeyD", [
+                ("commitCandidateAtIndex without a number reaches the host",
+                 occurrences('"name":"commitCandidateAtIndex","args"', 4)),
+                ("and decodes to nothing",
+                 absent('{"event":"decoded","name":"commitCandidateAtIndex"')),
+            ]),
+            ("KeyE", [
+                ("commitCandidateAtIndex(1) decodes as 1",
+                 present('{"event":"decoded","name":"commitCandidateAtIndex",'
+                         '"index":1}')),
+            ]),
+            ("KeyF", [("a pageSize above 11 is not given",
+                       present('"pageSize":null'))]),
+            ("KeyG", [("a fractional pageSize is not given",
+                       present('"pageSize":null'))]),
+            ("KeyH", [("an unknown layoutDirection is not given",
+                       present('"layoutDirection":null'))]),
+            ("KeyI", [("non-ASCII indexLabels are not given",
+                       present('"indexLabels":null'))]),
+            ("KeyJ", [
+                ("valid overrides decode as given",
+                 present('"pageSize":2,"indexLabels":"xyz",'
+                         '"layoutDirection":"horizontal"')),
+            ]),
+            ("KeyM", [
+                ("the boolean window options and the anchor decode as given",
+                 present('"initialHighlight":0,"anchorAt":3,"pageSize":null,'
+                         '"indexLabels":null,"layoutDirection":null,'
+                         '"handleNavigationKeys":false,'
+                         '"handleIndexLabelKeys":false,'
+                         '"indexLabelDigitsRequireShift":true')),
+            ]),
+            ("KeyN", [
+                ("a message's anchor and duration decode as given",
+                 present('"name":"updateMessage","text":"m","anchorAt":2,'
+                         '"duration":500')),
+            ]),
+            ("KeyO", [
+                ("wrapping decodes from a real boolean",
+                 present('"name":"navigateCandidates",'
+                         '"direction":"itemForward","wrapping":true')),
+                ("and not from a number",
+                 present('"name":"navigateCandidates","direction":"down",'
+                         '"wrapping":false')),
+            ]),
+        ]),
+        ("IntegerOptions", "intoptfixture", [
+            ("KeyA", [("a NaN cursor is not given",
+                       present('"name":"updateMarkedText","text":"xyz",'
+                               '"cursor":null'))]),
+            ("KeyB", [("a cursor of 2 ** 32 saturates instead of wrapping",
+                       present('"cursor":2147483647'))]),
+            ("KeyC", [
+                ("staging Infinity saturates", present('"staged":2147483647')),
+                ("and the flush follows it",
+                 present('{"event":"decoded","name":"flushStaged",'
+                         '"append":""}')),
+            ]),
+            ("KeyD", [("an emphasis ending at Infinity saturates",
+                       present('"emphasis":[0,2147483647]'))]),
+            ("KeyE", [("initialHighlight 2 ** 31 saturates",
+                       present('"initialHighlight":2147483647'))]),
+            ("KeyF", [("initialHighlight -Infinity saturates negative",
+                       present('"initialHighlight":-2147483648'))]),
+        ]),
+        ("TextArguments", "textargfixture", [
+            ("KeyB", [("an undefined marked text reads as empty",
+                       present('"name":"updateMarkedText","text":""'))]),
+            ("KeyD", [("a null message reads as empty",
+                       present('"name":"updateMessage","text":""'))]),
+            ("KeyE", [
+                ("an undefined held text reads as empty, follow-ups kept",
+                 present('"name":"enterAssociatedMode","heldText":"",'
+                         '"candidates":["甲"]')),
+            ]),
+            ("KeyF", [("a number message stringifies",
+                       present('"name":"updateMessage","text":"42"'))]),
+            ("KeyG", [("an undefined follow-up reads as empty",
+                       present('"candidates":["","甲"]'))]),
+            ("KeyH", [
+                ("a staged of -1 is given as is",
+                 present('"text":"x","cursor":null,"staged":-1')),
+                ("a number flush text stringifies",
+                 present('"name":"flushStaged","append":"42"')),
+            ]),
+        ]),
+    ]
+    for suite, fixture, keys in decoded_rules:
+        out = run_verbs(cli, FIXTURE_ENGINES / fixture, [
+            '{"do":"activate"}',
+            *(f'{{"do":"key","key":"{code[-1].lower()}","code":"{code}"}}'
+              for code, _ in keys),
+            '{"do":"quit"}',
+        ])
+        segments = out.split('{"event":"key-result"')
+        failures.check(suite, "every key reports a result",
+                       len(segments) == len(keys) + 1, out)
+        for (code, checks), events in zip(keys, segments):
+            for desc, check in checks:
+                failures.check(suite, f"{code}: {desc}", check(events), events)
 
     if failures.count:
         sys.exit(f"{failures.count} check(s) failed")

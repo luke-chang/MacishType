@@ -24,19 +24,6 @@ std::filesystem::path xdgStateHome() {
            ".local/state";
 }
 
-std::filesystem::path storageRootForEngine(const std::string &id,
-                                           const std::filesystem::path &root,
-                                           bool userLayer) {
-    if (!userLayer) {
-        return xdgStateHome() / "fcitx5/macishtype" / id;
-    }
-    // Match the canonical form the JS host uses for its own paths, so
-    // watcher events and self-write records compare equal.
-    std::error_code errorCode;
-    auto canonicalRoot = std::filesystem::canonical(root, errorCode);
-    return (errorCode ? root : canonicalRoot) / "_storage";
-}
-
 // The manifest declares an extensionless base name; each host appends its
 // platform's suffixes. First match wins, so a recolorable symbolic variant
 // beats plain ones when an engine ships several. Kind travels with the suffix
@@ -133,7 +120,8 @@ buildEngineInfo(const std::string &id, const std::filesystem::path &fullPath,
         kEnginesSubdir;
     const bool userLayer =
         fullPath.string().rfind(userEngines.string() + "/", 0) == 0;
-    engine.storageRoot = storageRootForEngine(id, fullPath, userLayer);
+    engine.storageRoot = userLayer ? std::filesystem::path()
+                                   : xdgStateHome() / "fcitx5/macishtype" / id;
     return engine;
 }
 

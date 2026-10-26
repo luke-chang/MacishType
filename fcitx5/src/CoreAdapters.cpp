@@ -24,27 +24,12 @@ namespace MacishType::Fcitx5 {
 
 // HostEventLoop -----------------------------------------------------------
 
-namespace {
-
-// Wraps a fcitx event source so destroying the seam handle cancels it.
-template <typename Source>
-class SourceHandle : public ::MacishType::HostEventLoop::Cancelable {
-public:
-    explicit SourceHandle(std::unique_ptr<Source> source)
-        : source_(std::move(source)) {}
-
-private:
-    std::unique_ptr<Source> source_;
-};
-
-} // namespace
-
 ::MacishType::HostEventLoop::Handle
 HostEventLoop::postDelayed(std::chrono::microseconds delay,
                            std::function<void()> callback) {
-    return std::make_unique<SourceHandle<fcitx::EventSourceTime>>(
-        scheduleOneShot(*eventLoop_, static_cast<uint64_t>(delay.count()),
-                        std::move(callback)));
+    return owningHandle(scheduleOneShot(*eventLoop_,
+                                        static_cast<uint64_t>(delay.count()),
+                                        std::move(callback)));
 }
 
 ::MacishType::HostEventLoop::Handle
@@ -55,8 +40,7 @@ HostEventLoop::postDeferred(std::function<void()> callback) {
             localCallback();
             return true;
         });
-    return std::make_unique<SourceHandle<fcitx::EventSource>>(
-        std::move(source));
+    return owningHandle(std::move(source));
 }
 
 void HostEventLoop::post(std::function<void()> callback) {

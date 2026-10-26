@@ -3,8 +3,9 @@
 # "not given" — an empty string, which clears marked text and retires a
 # message — and every other type stringifies, the same reading JavaScript
 # gives a string parameter anywhere else. The follow-up list's elements take
-# the same rule. jshost/tests/RunContractTests.py does NOT parse this file
-# (the decoding lives in the fcitx5 session).
+# the same rule. The decoding rules are pinned in
+# jshost/tests/RunContractTests.py against the CLI's decoded events; this
+# file keeps the session-level checks (what reaches the client and the panel).
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

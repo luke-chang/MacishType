@@ -13,19 +13,12 @@
 #include "I18n.h"
 #include <MacishType/GraphemeIndex.h>
 #include <MacishType/IndexLabels.h>
-#include <MacishType/QjsUtil.h>
 #include "Log.h"
 #include "OneShotTimer.h"
 
 namespace MacishType::Fcitx5 {
 
 namespace {
-
-// An engine can hand us a sparse JS array whose `length` is up to UINT32_MAX
-// while holding no elements; the loops that materialize such arrays run in a
-// native callback the JS watchdog cannot interrupt, so cap the count. No real
-// candidate or associated-word list approaches this bound.
-constexpr uint32_t kMaxListItems = 100000;
 
 // Reverse-lookup display caps: distinct query characters (one row each) and
 // codes shown per character before eliding with "…" (both signal truncation
@@ -79,7 +72,6 @@ EngineSession::~EngineSession() {
     if (activated_) {
         host_->decrementActive();
     }
-    freeCandidates(candidates_);
     if (instanceId_ != 0) {
         host_->destroyInstance(instanceId_);
     }
@@ -159,13 +151,13 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent) {
                 keyEvent.filterAndAccept();
                 return;
             }
-            applyActions({FlushStagedAction{}});
+            applyAction(FlushStagedAction{});
         } else if (isEscapeLikeKey(web)) {
-            applyActions({FlushStagedAction{}});
+            applyAction(FlushStagedAction{});
             keyEvent.filterAndAccept();
             return;
         } else {
-            applyActions({FlushStagedAction{}});
+            applyAction(FlushStagedAction{});
         }
     }
 
@@ -202,7 +194,7 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
             if (associating_ && selectedIndex() < 0) {
                 return false;
             }
-            applyActions({CommitSelectedAction{}});
+            applyAction(CommitSelectedAction{});
             return true;
         }
     }
@@ -273,230 +265,70 @@ std::optional<bool> EngineSession::invokeEngineMethod(const char *method,
     }
     auto actions = std::move(queueStack_.back());
     queueStack_.pop_back();
-    applyActions(std::move(actions));
+    for (auto &action : actions) {
+        applyAction(std::move(action));
+    }
     return result;
 }
 
 void EngineSession::queueAction(const std::string &name, int argc,
                                 JSValueConst *argv) {
-    JSContext *ctx = host_->context();
     if (queueStack_.empty()) {
         return;
     }
-    auto &queue = queueStack_.back();
-
-    auto candidateFromValue = [&](JSValueConst value) -> CandidateData {
-        CandidateData candidate;
-        if (!JS_IsObject(value)) {
-            candidate.text = Qjs::optionalText(ctx, value);
-            return candidate;
-        }
-        candidate.text = Qjs::textProperty(ctx, value, "candidate");
-        candidate.annotation = Qjs::textProperty(ctx, value, "annotation");
-        Qjs::Value payload(ctx, JS_GetPropertyStr(ctx, value, "payload"));
-        if (!payload.isUndefined() && !payload.isException()) {
-            candidate.payload = payload.release();
-            candidate.hasPayload = true;
-        }
-        return candidate;
-    };
-
-    if (name == "updateMarkedText") {
-        UpdateMarkedTextAction action;
-        action.text = Qjs::textArgument(ctx, argc, argv, 0);
-        if (argc >= 2 && JS_IsObject(argv[1])) {
-            action.cursor = Qjs::intProperty(ctx, argv[1], "cursor");
-            action.staged = Qjs::intProperty(ctx, argv[1], "staged");
-            Qjs::Value emphasis(ctx,
-                                JS_GetPropertyStr(ctx, argv[1], "emphasis"));
-            if (JS_IsObject(emphasis.get())) {
-                auto start = Qjs::intProperty(ctx, emphasis.get(), "start");
-                auto end = Qjs::intProperty(ctx, emphasis.get(), "end");
-                if (start && end && *end > *start) {
-                    action.emphasis = std::make_pair(*start, *end);
-                }
-            }
-        }
-        queue.push_back(std::move(action));
-        return;
+    if (auto action = decodeAction(host_->context(), host_->engineId(), name,
+                                   argc, argv)) {
+        queueStack_.back().push_back(std::move(*action));
     }
-    if (name == "updateCandidates") {
-        UpdateCandidatesAction action;
-        if (argc >= 1 && JS_IsArray(argv[0])) {
-            uint32_t count = Qjs::arrayLength(ctx, argv[0]);
-            if (count > kMaxListItems) {
-                MACISHTYPE_NOTICE() << host_->engineId()
-                                    << ": candidate list truncated from "
-                                    << count << " to " << kMaxListItems;
-                count = kMaxListItems;
-            }
-            for (uint32_t i = 0; i < count; i++) {
-                Qjs::Value item(ctx, JS_GetPropertyUint32(ctx, argv[0], i));
-                action.items.push_back(candidateFromValue(item.get()));
-            }
-        }
-        if (argc >= 2 && JS_IsObject(argv[1])) {
-            action.options.initialHighlight =
-                Qjs::intProperty(ctx, argv[1], "initialHighlight");
-            if (auto pageSize = Qjs::numberProperty(ctx, argv[1], "pageSize");
-                pageSize && isValidPageSize(*pageSize)) {
-                action.options.pageSize = static_cast<int>(*pageSize);
-            }
-            if (auto labels = Qjs::stringProperty(ctx, argv[1], "indexLabels");
-                labels && isValidIndexLabels(*labels)) {
-                action.options.indexLabels = std::move(labels);
-            }
-            if (auto direction =
-                    Qjs::stringProperty(ctx, argv[1], "layoutDirection");
-                direction && isValidLayoutDirection(*direction)) {
-                action.options.vertical = *direction == "vertical";
-            }
-            action.options.handleNavigationKeys =
-                Qjs::boolProperty(ctx, argv[1], "handleNavigationKeys");
-            action.options.handleIndexLabelKeys =
-                Qjs::boolProperty(ctx, argv[1], "handleIndexLabelKeys");
-            action.options.indexLabelDigitsRequireShift =
-                Qjs::boolProperty(ctx, argv[1], "indexLabelDigitsRequireShift");
-        }
-        queue.push_back(std::move(action));
-        return;
-    }
-    if (name == "updateMessage") {
-        UpdateMessageAction action;
-        action.text = Qjs::textArgument(ctx, argc, argv, 0);
-        if (argc >= 2 && JS_IsObject(argv[1])) {
-            action.duration =
-                Qjs::intProperty(ctx, argv[1], "duration").value_or(0);
-        }
-        queue.push_back(std::move(action));
-        return;
-    }
-    if (name == "commit") {
-        CommitAction action;
-        if (argc >= 1) {
-            action.candidate = candidateFromValue(argv[0]);
-        }
-        queue.push_back(std::move(action));
-        return;
-    }
-    if (name == "commitSelectedCandidate") {
-        queue.push_back(CommitSelectedAction{});
-        return;
-    }
-    if (name == "commitCandidateAtIndex") {
-        // A non-number is a no-op; confirmCandidateOnPage drops an index off
-        // the page.
-        if (argc >= 1) {
-            if (auto index = Qjs::intValue(ctx, argv[0])) {
-                queue.push_back(CommitAtIndexAction{*index});
-            }
-        }
-        return;
-    }
-    if (name == "navigateCandidates") {
-        NavigateAction action;
-        if (argc >= 1) {
-            action.direction = Qjs::toString(ctx, argv[0]);
-        }
-        if (argc >= 2 && JS_IsObject(argv[1])) {
-            action.wrapping =
-                Qjs::boolProperty(ctx, argv[1], "wrapping").value_or(false);
-        }
-        queue.push_back(std::move(action));
-        return;
-    }
-    if (name == "resetContext") {
-        queue.push_back(ResetAction{});
-        return;
-    }
-    if (name == "flushStaged") {
-        FlushStagedAction action;
-        action.append = Qjs::textArgument(ctx, argc, argv, 0);
-        queue.push_back(std::move(action));
-        return;
-    }
-    if (name == "enterAssociatedMode") {
-        EnterAssociatedAction action;
-        action.heldChar = Qjs::textArgument(ctx, argc, argv, 0);
-        if (argc >= 2 && JS_IsArray(argv[1])) {
-            std::vector<std::string> candidates;
-            uint32_t count = Qjs::arrayLength(ctx, argv[1]);
-            if (count > kMaxListItems) {
-                MACISHTYPE_NOTICE() << host_->engineId()
-                                    << ": associated list truncated from "
-                                    << count << " to " << kMaxListItems;
-                count = kMaxListItems;
-            }
-            for (uint32_t i = 0; i < count; i++) {
-                Qjs::Value item(ctx, JS_GetPropertyUint32(ctx, argv[1], i));
-                candidates.push_back(Qjs::optionalText(ctx, item.get()));
-            }
-            action.candidates = std::move(candidates);
-        }
-        queue.push_back(std::move(action));
-        return;
-    }
-    if (name == "beep") {
-        queue.push_back(BeepAction{});
-        return;
-    }
-    MACISHTYPE_NOTICE() << host_->engineId() << ": unknown mutator ignored: "
-                        << name;
 }
 
 // Action executor -----------------------------------------------------------
 
-void EngineSession::applyActions(std::vector<Action> actions) {
-    for (auto &action : actions) {
-        std::visit(
-            [this](auto &&value) {
-                using T = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<T, UpdateMarkedTextAction>) {
-                    applyUpdateMarkedText(std::move(value));
-                } else if constexpr (std::is_same_v<T,
-                                                    UpdateCandidatesAction>) {
-                    applyUpdateCandidates(std::move(value));
-                } else if constexpr (std::is_same_v<T, UpdateMessageAction>) {
-                    applyUpdateMessage(std::move(value));
-                } else if constexpr (std::is_same_v<T, CommitAction>) {
-                    confirmCandidate(value.candidate, -1);
-                    if (value.candidate.hasPayload) {
-                        JS_FreeValue(host_->context(), value.candidate.payload);
-                        value.candidate.hasPayload = false;
+void EngineSession::applyAction(DecodedAction action) {
+    std::visit(
+        [this](auto &&value) {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, UpdateMarkedTextAction>) {
+                applyUpdateMarkedText(std::move(value));
+            } else if constexpr (std::is_same_v<T,
+                                                UpdateCandidatesAction>) {
+                applyUpdateCandidates(std::move(value));
+            } else if constexpr (std::is_same_v<T, UpdateMessageAction>) {
+                applyUpdateMessage(std::move(value));
+            } else if constexpr (std::is_same_v<T, CommitAction>) {
+                confirmCandidate(value.candidate, -1);
+            } else if constexpr (std::is_same_v<T,
+                                                CommitSelectedAction>) {
+                // Window verbs are no-ops without a visible window; with
+                // one, a suspended highlight reports an empty commit so
+                // the engine decides — the host never picks a candidate.
+                auto *list = candidateList();
+                if (list && !candidates_.empty()) {
+                    int cursor = list->globalCursorIndex();
+                    if (cursor < 0) {
+                        confirmCandidate(ActionCandidate{}, -1);
+                    } else {
+                        confirmCandidateAt(static_cast<size_t>(cursor));
                     }
-                } else if constexpr (std::is_same_v<T,
-                                                    CommitSelectedAction>) {
-                    // Window verbs are no-ops without a visible window; with
-                    // one, a suspended highlight reports an empty commit so
-                    // the engine decides — the host never picks a candidate.
-                    auto *list = candidateList();
-                    if (list && !candidates_.empty()) {
-                        int cursor = list->globalCursorIndex();
-                        if (cursor < 0) {
-                            confirmCandidate(CandidateData{}, -1);
-                        } else {
-                            confirmCandidateAt(static_cast<size_t>(cursor));
-                        }
-                    }
-                } else if constexpr (std::is_same_v<T, CommitAtIndexAction>) {
-                    confirmCandidateOnPage(value.index);
-                } else if constexpr (std::is_same_v<T, NavigateAction>) {
-                    navigate(value.direction, value.wrapping);
-                } else if constexpr (std::is_same_v<T, ResetAction>) {
-                    endComposition("");
-                } else if constexpr (std::is_same_v<T, FlushStagedAction>) {
-                    endComposition(stagedText_ + value.append);
-                } else if constexpr (std::is_same_v<T,
-                                                    EnterAssociatedAction>) {
-                    enterAssociatedMode(value.heldChar,
-                                        std::move(value.candidates));
-                } else if constexpr (std::is_same_v<T, BeepAction>) {
-                    MACISHTYPE_DEBUG() << host_->engineId() << ": beep";
-                    alertSound_.play();
                 }
-            },
-            std::move(action));
-    }
+            } else if constexpr (std::is_same_v<T, CommitAtIndexAction>) {
+                confirmCandidateOnPage(value.index);
+            } else if constexpr (std::is_same_v<T, NavigateAction>) {
+                navigate(value.direction, value.wrapping);
+            } else if constexpr (std::is_same_v<T, ResetAction>) {
+                endComposition("");
+            } else if constexpr (std::is_same_v<T, FlushStagedAction>) {
+                endComposition(stagedText_ + value.append);
+            } else if constexpr (std::is_same_v<T,
+                                                EnterAssociatedAction>) {
+                enterAssociatedMode(value.heldText,
+                                    std::move(value.candidates));
+            } else if constexpr (std::is_same_v<T, BeepAction>) {
+                MACISHTYPE_DEBUG() << host_->engineId() << ": beep";
+                alertSound_.play();
+            }
+        },
+        std::move(action));
 }
 
 void EngineSession::applyUpdateMarkedText(UpdateMarkedTextAction action) {
@@ -587,7 +419,6 @@ void EngineSession::publishPreedit(const fcitx::Text &preedit) {
 }
 
 void EngineSession::applyUpdateCandidates(UpdateCandidatesAction action) {
-    freeCandidates(candidates_);
     candidates_ = std::move(action.items);
 
     if (candidates_.empty()) {
@@ -601,30 +432,10 @@ void EngineSession::applyUpdateCandidates(UpdateCandidatesAction action) {
     windowConfig_ = associating_
                         ? associatedWindowConfig_
                         : resolvedCandidateWindowConfig(*host_);
-    if (action.options.pageSize) {
-        windowConfig_.pageSize = *action.options.pageSize;
-    }
-    if (action.options.indexLabels) {
-        windowConfig_.indexLabels = *action.options.indexLabels;
-    }
-    if (action.options.vertical) {
-        windowConfig_.vertical = *action.options.vertical;
-    }
-    if (action.options.handleNavigationKeys) {
-        windowConfig_.handleNavigationKeys =
-            *action.options.handleNavigationKeys;
-    }
-    if (action.options.handleIndexLabelKeys) {
-        windowConfig_.handleIndexLabelKeys =
-            *action.options.handleIndexLabelKeys;
-    }
-    if (action.options.indexLabelDigitsRequireShift) {
-        windowConfig_.indexLabelDigitsRequireShift =
-            *action.options.indexLabelDigitsRequireShift;
-    }
+    applyCandidateWindowOverrides(windowConfig_, action.window);
 
     int total = static_cast<int>(candidates_.size());
-    int initialHighlight = action.options.initialHighlight.value_or(0);
+    int initialHighlight = action.initialHighlight;
     int initialCursor =
         initialHighlight < 0 ? -1 : std::min(initialHighlight, total - 1);
     renderCandidates(initialCursor);
@@ -668,7 +479,7 @@ void EngineSession::expireMessage() {
 // commits by absolute index.
 class CandidateWord : public fcitx::CandidateWord {
 public:
-    CandidateWord(int index, const CandidateData &candidate,
+    CandidateWord(int index, const ActionCandidate &candidate,
                   std::function<void(int)> onSelect)
         : fcitx::CandidateWord(fcitx::Text(candidate.text)), index_(index),
           onSelect_(std::move(onSelect)) {
@@ -793,7 +604,7 @@ void EngineSession::renderMessage(std::string text) {
 }
 
 void EngineSession::renderAuxOnly(PanelContent content, std::string text) {
-    freeCandidates(candidates_);
+    candidates_.clear();
     setPanelContent(content);
     auto &inputPanel = inputContext_->inputPanel();
     inputPanel.setCandidateList(nullptr);
@@ -863,7 +674,7 @@ void EngineSession::showReverseLookup(const std::string &query) {
             }
             // One row per unique character (capped); its codes are joined
             // into the comment.
-            std::vector<CandidateData> rows;
+            std::vector<ActionCandidate> rows;
             std::set<std::string> seen;
             for (const auto &ch : characters) {
                 if (!seen.insert(ch).second) {
@@ -876,7 +687,7 @@ void EngineSession::showReverseLookup(const std::string &query) {
                         << kReverseLookupMaxChars << " characters";
                     break;
                 }
-                CandidateData row;
+                ActionCandidate row;
                 row.text = ch;
                 row.annotation = joinReverseCodes(host_->reverseLookup(ch));
                 rows.push_back(std::move(row));
@@ -892,9 +703,8 @@ void EngineSession::showReverseLookup(const std::string &query) {
     }
 }
 
-void EngineSession::renderReverseLookup(std::vector<CandidateData> rows) {
+void EngineSession::renderReverseLookup(std::vector<ActionCandidate> rows) {
     setPanelContent(PanelContent::ReverseLookupList);
-    freeCandidates(candidates_);
     candidates_ = std::move(rows);
     // Read-only: paging routes to the read-only pager (keeps suspended), and
     // clicking a row only dismisses. Fixed vertical, no index labels.
@@ -1055,17 +865,15 @@ void EngineSession::confirmCandidateAt(size_t absoluteIndex) {
     if (absoluteIndex >= candidates_.size()) {
         return;
     }
-    // Copy: the confirm flow may replace the candidate list while running.
-    CandidateData copy = copyCandidate(host_->context(),
-                                       candidates_[absoluteIndex]);
-    confirmCandidate(copy, static_cast<int>(absoluteIndex));
-    if (copy.hasPayload) {
-        JS_FreeValue(host_->context(), copy.payload);
-    }
+    confirmCandidate(candidates_[absoluteIndex],
+                     static_cast<int>(absoluteIndex));
 }
 
-void EngineSession::confirmCandidate(const CandidateData &candidate,
+void EngineSession::confirmCandidate(const ActionCandidate &candidate,
                                      int absoluteIndex) {
+    // The hook may replace the list `candidate` lives in: the event is
+    // built before it runs, and the fallback needs only the text.
+    std::string text = candidate.text;
     auto handled = invokeEngineMethod(
         "candidateConfirmed", makeEvent(nullptr, &candidate, absoluteIndex));
     if (handled.value_or(false)) {
@@ -1075,9 +883,8 @@ void EngineSession::confirmCandidate(const CandidateData &candidate,
     // single-character candidate can enter associated mode; the length gate
     // reads the candidate alone (not staged + candidate) and the staged
     // prefix folds into the held text so it is never dropped.
-    std::string committed = stagedText_ + candidate.text;
-    if (!associating_ &&
-        isSingleGrapheme(intl_, candidate.text)) {
+    std::string committed = stagedText_ + text;
+    if (!associating_ && isSingleGrapheme(intl_, text)) {
         enterAssociatedMode(committed, std::nullopt);
         return;
     }
@@ -1089,13 +896,10 @@ void EngineSession::fireSelectionChanged() {
     if (index < 0 || static_cast<size_t>(index) >= candidates_.size()) {
         return;
     }
-    CandidateData copy =
-        copyCandidate(host_->context(), candidates_[index]);
+    // The event is built before the hook runs, so the list may change under
+    // it freely.
     invokeEngineMethod("candidateSelectionChanged",
-                       makeEvent(nullptr, &copy, index));
-    if (copy.hasPayload) {
-        JS_FreeValue(host_->context(), copy.payload);
-    }
+                       makeEvent(nullptr, &candidates_[index], index));
 }
 
 void EngineSession::enterAssociatedMode(
@@ -1134,11 +938,11 @@ void EngineSession::enterAssociatedMode(
 
     UpdateCandidatesAction update;
     for (auto &text : resolved) {
-        CandidateData candidate;
+        ActionCandidate candidate;
         candidate.text = std::move(text);
         update.items.push_back(std::move(candidate));
     }
-    update.options.initialHighlight = -1;
+    update.initialHighlight = -1;
     applyUpdateCandidates(std::move(update));
 }
 
@@ -1162,61 +966,13 @@ void EngineSession::clearCompositionState() {
 // Event objects -----------------------------------------------------------
 
 JSValue EngineSession::makeEvent(const WebKeyEvent *web,
-                                 const CandidateData *candidate,
+                                 const ActionCandidate *candidate,
                                  int absoluteIndex) {
-    JSContext *ctx = host_->context();
     EventStaging staging{markedText_, stagedText_,
                          message_, associating_,
                          candidatesVisible(), currentPageRange()};
-    EventCandidate confirming;
-    const EventCandidate *confirmingPtr = nullptr;
-    if (candidate != nullptr) {
-        confirming = {candidate->text, candidate->annotation,
-                      candidate->payload, candidate->hasPayload};
-        confirmingPtr = &confirming;
-    }
-    Qjs::Value data(ctx, buildEventData(ctx, staging, web,
-                                        confirmingPtr, absoluteIndex,
-                                        windowConfig_));
-    Qjs::Value global(ctx, JS_GetGlobalObject(ctx));
-    Qjs::Value maker(
-        ctx, JS_GetPropertyStr(ctx, global.get(), c_MakeEventHook));
-    if (!maker.isFunction()) {
-        MACISHTYPE_ERROR() << "hostglue.js did not define "
-                           << c_MakeEventHook;
-        return data.release();
-    }
-    JSValue argument = data.get();
-    JSValue event = JS_Call(ctx, maker.get(), JS_UNDEFINED, 1, &argument);
-    if (JS_IsException(event)) {
-        MACISHTYPE_ERROR() << "makeEvent failed: " << Qjs::exceptionText(ctx);
-        return data.release();
-    }
-    return event;
-}
-
-// Candidate memory ---------------------------------------------------------
-
-CandidateData EngineSession::copyCandidate(JSContext *ctx,
-                                           const CandidateData &candidate) {
-    CandidateData copy;
-    copy.text = candidate.text;
-    copy.annotation = candidate.annotation;
-    if (candidate.hasPayload) {
-        copy.payload = JS_DupValue(ctx, candidate.payload);
-        copy.hasPayload = true;
-    }
-    return copy;
-}
-
-void EngineSession::freeCandidates(std::vector<CandidateData> &candidates) {
-    for (auto &candidate : candidates) {
-        if (candidate.hasPayload) {
-            JS_FreeValue(host_->context(), candidate.payload);
-            candidate.hasPayload = false;
-        }
-    }
-    candidates.clear();
+    return host_->makeEvent(staging, web, candidate, absoluteIndex,
+                            windowConfig_);
 }
 
 } // namespace MacishType::Fcitx5

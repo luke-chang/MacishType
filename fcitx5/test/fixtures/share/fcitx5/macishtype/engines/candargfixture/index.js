@@ -3,7 +3,11 @@
 // KeyD to aim commitCandidateAtIndex at with non-numbers and KeyE with 1.
 // KeyF through KeyI each send one per-update window option outside the
 // manifest's ranges, which must leave the manifest's vertical, three-per-page
-// "abc" window in place; KeyJ sends valid ones.
+// "abc" window in place; KeyJ sends valid ones. KeyK commits with a null
+// payload, which counts as one, and KeyL with an undefined payload, which
+// does not. KeyM sends the boolean window options and an anchor, KeyN a
+// message with its options, and KeyO navigates with a real and a fake
+// wrapping flag.
 const SIX = ["一", "二", "三", "四", "五", "六"];
 
 export default class {
@@ -53,6 +57,27 @@ export default class {
           layoutDirection: "horizontal",
           indexLabels: "xyz",
         });
+        return true;
+      case "KeyK":
+        event.commit({ candidate: "k", payload: null });
+        return true;
+      case "KeyL":
+        event.commit({ candidate: "l", payload: undefined });
+        return true;
+      case "KeyM":
+        event.updateCandidates(SIX, {
+          anchorAt: 3,
+          handleNavigationKeys: false,
+          handleIndexLabelKeys: false,
+          indexLabelDigitsRequireShift: true,
+        });
+        return true;
+      case "KeyN":
+        event.updateMessage("m", { anchorAt: 2, duration: 500 });
+        return true;
+      case "KeyO":
+        event.navigateCandidates("itemForward", { wrapping: true });
+        event.navigateCandidates("down", { wrapping: 1 });
         return true;
     }
     return false;

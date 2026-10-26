@@ -4,8 +4,9 @@
 # candidate and annotation read like any text argument: undefined and null as
 # empty, everything else stringified. commitCandidateAtIndex without a finite
 # number is a no-op. Per-update window options take the manifest's ranges,
-# and a value outside them is ignored. jshost/tests/RunContractTests.py does
-# NOT parse this file (the decoding lives in the fcitx5 session).
+# and a value outside them is ignored. The decoding rules are pinned in
+# jshost/tests/RunContractTests.py against the CLI's decoded events; this
+# file keeps the session-level checks (paging, rendering).
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

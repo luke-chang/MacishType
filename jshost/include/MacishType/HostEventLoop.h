@@ -3,6 +3,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace MacishType {
 
@@ -22,6 +23,13 @@ public:
     };
     using Handle = std::unique_ptr<Cancelable>;
 
+    // A handle whose only job is to own something that cancels on
+    // destruction (a timer source, a task token).
+    template <typename Owned>
+    static Handle owningHandle(Owned owned) {
+        return std::make_unique<OwningCancelable<Owned>>(std::move(owned));
+    }
+
     virtual ~HostEventLoop() = default;
 
     // One-shot timer against a monotonic clock.
@@ -35,6 +43,16 @@ public:
     // Thread-safe fire-and-forget marshal onto the loop thread. Not
     // cancelable; callers guard liveness with their own tokens.
     virtual void post(std::function<void()> callback) = 0;
+
+private:
+    template <typename Owned>
+    class OwningCancelable final : public Cancelable {
+    public:
+        explicit OwningCancelable(Owned owned) : owned_(std::move(owned)) {}
+
+    private:
+        Owned owned_;
+    };
 };
 
 } // namespace MacishType

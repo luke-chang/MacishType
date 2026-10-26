@@ -78,6 +78,9 @@ const std::map<std::string, FieldType> &candidateWindowFieldTypes() {
 // dotfile; both restrictions are inherited here.
 constexpr char kStorageFilenamePrefix[] = "localStorage_";
 
+// The hostglue hook that wraps the event data for engines.
+constexpr char kMakeEventHook[] = "__MacishTypeHost_makeEvent";
+
 bool isStorageSafeByte(char ch) {
     return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
            ch == '_' || ch == '-';
@@ -225,6 +228,7 @@ JsEngineHost::~JsEngineHost() {
         inFlightFetches_.clear();
         stagedFetches_.clear();
         JS_FreeValue(ctx_, makeResponse_);
+        JS_FreeValue(ctx_, makeEvent_);
         for (auto &[id, instance] : instances_) {
             JS_FreeValue(ctx_, instance);
         }
@@ -263,6 +267,9 @@ bool JsEngineHost::initialize() {
                     ": " + errorCode.message());
     }
     loadedFilePaths_.insert((canonicalRoot_ / "manifest.json").string());
+    if (storageRoot_.empty()) {
+        storageRoot_ = canonicalRoot_ / "_storage";
+    }
 
     runtime_ = JS_NewRuntime();
     JS_SetMemoryLimit(runtime_, kRuntimeMemoryLimit);
@@ -314,6 +321,16 @@ bool JsEngineHost::initialize() {
     if (!evaluateScript(glue, "hostglue.js") ||
         !evaluateScript(runtimeJs, "globals.js")) {
         return false;
+    }
+    {
+        Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
+        Qjs::Value maker(
+            ctx_, JS_GetPropertyStr(ctx_, global.get(), kMakeEventHook));
+        if (!maker.isFunction()) {
+            return fail(std::string("hostglue.js did not define ") +
+                        kMakeEventHook);
+        }
+        makeEvent_ = maker.release();
     }
     if (!pushSettings(settingsValuesJson_) || !injectModules()) {
         return false;
@@ -814,11 +831,14 @@ std::optional<bool> JsEngineHost::invokeHook(uint64_t instanceId,
                                              const char *method,
                                              JSValue argument) {
     Qjs::Value argumentGuard(ctx_, argument);
+    if (JS_IsException(argument)) {
+        return std::nullopt;
+    }
     auto found = instances_.find(instanceId);
     if (found == instances_.end()) {
         return std::nullopt;
     }
-    Qjs::Value hook(ctx_, JS_GetPropertyStr(ctx_, found->second, method));
+    Qjs::Value hook = Qjs::property(ctx_, found->second, method);
     if (!hook.isFunction()) {
         return std::nullopt;
     }
@@ -843,6 +863,23 @@ std::optional<bool> JsEngineHost::invokeHook(uint64_t instanceId,
     return JS_ToBool(ctx_, result.get()) == 1;
 }
 
+JSValue JsEngineHost::makeEvent(const EventStaging &staging,
+                                const WebKeyEvent *web,
+                                const ActionCandidate *candidate,
+                                int absoluteIndex,
+                                const CandidateWindowConfig &window) {
+    Qjs::Value data(ctx_, buildEventData(ctx_, staging, web, candidate,
+                                         absoluteIndex, window));
+    JSValue argument = data.get();
+    JSValue event = JS_Call(ctx_, makeEvent_, JS_UNDEFINED, 1, &argument);
+    if (JS_IsException(event)) {
+        MACISHTYPE_ERROR() << engineId_ << ": event construction failed: "
+                           << Qjs::exceptionText(ctx_);
+        return JS_EXCEPTION;
+    }
+    return event;
+}
+
 // Reverse lookup ---------------------------------------------------------
 
 uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
@@ -851,8 +888,8 @@ uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
     // A fresh lookup cancels any pending idle release of the index.
     reverseLookupReleaseTimer_.reset();
     Entry entry(*this);
-    Qjs::Value method(
-        ctx_, JS_GetPropertyStr(ctx_, engineClass_, "prepareReverseLookup"));
+    Qjs::Value method =
+        Qjs::property(ctx_, engineClass_, "prepareReverseLookup");
     if (!method.isFunction()) {
         settleReverseLookup(token, true); // absent => ready
         return token;
@@ -917,8 +954,7 @@ std::vector<JsEngineHost::ReverseCode>
 JsEngineHost::reverseLookup(const std::string &character) {
     std::vector<ReverseCode> codes;
     Entry entry(*this);
-    Qjs::Value method(
-        ctx_, JS_GetPropertyStr(ctx_, engineClass_, "reverseLookup"));
+    Qjs::Value method = Qjs::property(ctx_, engineClass_, "reverseLookup");
     if (!method.isFunction()) {
         return codes;
     }
@@ -935,7 +971,7 @@ JsEngineHost::reverseLookup(const std::string &character) {
     uint32_t limit = std::min(Qjs::arrayLength(ctx_, result.get()),
                               kReverseLookupMaxMarshaledCodes);
     for (uint32_t i = 0; i < limit; i++) {
-        Qjs::Value item(ctx_, JS_GetPropertyUint32(ctx_, result.get(), i));
+        Qjs::Value item = Qjs::element(ctx_, result.get(), i);
         ReverseCode code;
         if (JS_IsObject(item.get())) {
             code.code = Qjs::textProperty(ctx_, item.get(), "code");
@@ -961,8 +997,7 @@ void JsEngineHost::releaseReverseLookup() {
     ++reverseLookupToken_; // invalidate any straggler reaction
     reverseLookupOnReady_ = nullptr;
     Entry entry(*this);
-    Qjs::Value method(
-        ctx_, JS_GetPropertyStr(ctx_, engineClass_, "endReverseLookup"));
+    Qjs::Value method = Qjs::property(ctx_, engineClass_, "endReverseLookup");
     if (method.isFunction()) {
         Qjs::Value result(
             ctx_, JS_Call(ctx_, method.get(), engineClass_, 0, nullptr));
@@ -991,7 +1026,7 @@ bool JsEngineHost::instanceHasHook(uint64_t instanceId, const char *method) {
     if (found == instances_.end()) {
         return false;
     }
-    Qjs::Value hook(ctx_, JS_GetPropertyStr(ctx_, found->second, method));
+    Qjs::Value hook = Qjs::property(ctx_, found->second, method);
     return hook.isFunction();
 }
 
@@ -1397,7 +1432,7 @@ JSModuleDef *JsEngineHost::moduleLoad(JSContext *ctx, const char *moduleName,
 // Candidate window / menu stores ----------------------------------------
 
 std::optional<JsEngineHost::FieldValue>
-JsEngineHost::candidateWindowField(const std::string &field) const {
+JsEngineHost::candidateWindowField(std::string_view field) const {
     if (auto found = engineCandidateWindow_.find(field);
         found != engineCandidateWindow_.end()) {
         return found->second;

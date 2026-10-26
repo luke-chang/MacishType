@@ -4,12 +4,12 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include <fcitx-utils/event.h>
 #include <fcitx/inputcontext.h>
 
+#include <MacishType/EngineActions.h>
 #include <MacishType/EngineHost.h>
 #include <MacishType/EventData.h>
 #include <MacishType/Intl.h>
@@ -23,15 +23,6 @@ class Text;
 namespace MacishType::Fcitx5 {
 
 class AlertSound;
-
-// Candidate emitted by the engine; `payload` is an opaque JS value that
-// round-trips back through confirm/selection events.
-struct CandidateData {
-    std::string text;
-    std::string annotation;
-    JSValue payload = JS_UNDEFINED;
-    bool hasPayload = false;
-};
 
 // One engine session per input context using the engine: owns the JS
 // instance, which outlives deactivate until the context resumes it, the
@@ -86,61 +77,12 @@ private:
         Message,           // an engine message
     };
 
-    struct UpdateMarkedTextAction {
-        std::string text;
-        std::optional<int> cursor;
-        std::optional<int> staged;
-        std::optional<std::pair<int, int>> emphasis;
-    };
-    struct CandidateUpdateOptions {
-        std::optional<int> initialHighlight;
-        std::optional<int> pageSize;
-        std::optional<std::string> indexLabels;
-        std::optional<bool> vertical;
-        std::optional<bool> handleNavigationKeys;
-        std::optional<bool> handleIndexLabelKeys;
-        std::optional<bool> indexLabelDigitsRequireShift;
-    };
-    struct UpdateCandidatesAction {
-        std::vector<CandidateData> items;
-        CandidateUpdateOptions options;
-    };
-    struct UpdateMessageAction {
-        std::string text;
-        int duration = 0; // milliseconds; zero or negative keeps it up
-    };
-    struct CommitAction {
-        CandidateData candidate;
-    };
-    struct CommitSelectedAction {};
-    struct CommitAtIndexAction {
-        int index = 0;
-    };
-    struct NavigateAction {
-        std::string direction;
-        bool wrapping = false;
-    };
-    struct ResetAction {};
-    struct FlushStagedAction {
-        std::string append;
-    };
-    struct EnterAssociatedAction {
-        std::string heldChar;
-        std::optional<std::vector<std::string>> candidates;
-    };
-    struct BeepAction {};
-    using Action =
-        std::variant<UpdateMarkedTextAction, UpdateCandidatesAction,
-                     UpdateMessageAction, CommitAction, CommitSelectedAction,
-                     CommitAtIndexAction, NavigateAction, ResetAction,
-                     FlushStagedAction, EnterAssociatedAction, BeepAction>;
-
     // Host→JS invocation with an action queue on the stack; queued actions
     // apply after the hook (and its microtasks) return.
     std::optional<bool> invokeEngineMethod(const char *method,
                                            JSValue eventObject);
     void queueAction(const std::string &name, int argc, JSValueConst *argv);
-    void applyActions(std::vector<Action> actions);
+    void applyAction(DecodedAction action);
 
     // Tier 1a: policy-gated candidate window keys.
     bool dispatchCandidateWindowKey(const WebKeyEvent &web);
@@ -152,7 +94,8 @@ private:
     void expireMessage();
     void navigate(const std::string &direction, bool wrapping);
     void confirmCandidateAt(size_t absoluteIndex);
-    void confirmCandidate(const CandidateData &candidate, int absoluteIndex);
+    void confirmCandidate(const ActionCandidate &candidate,
+                          int absoluteIndex);
     void fireSelectionChanged();
     void enterAssociatedMode(const std::string &heldChar,
                              std::optional<std::vector<std::string>> candidates);
@@ -172,7 +115,7 @@ private:
     // Reverse-lookup (read-only) display. renderReverseLookup shows the given
     // rows suspended/non-selectable; reverseLookupPage flips pages keeping the
     // suspended cursor; hideReverseLookup tears down and cancels the wait.
-    void renderReverseLookup(std::vector<CandidateData> rows);
+    void renderReverseLookup(std::vector<ActionCandidate> rows);
     void reverseLookupPage(bool forward);
     void hideReverseLookup();
 
@@ -194,12 +137,8 @@ private:
     // slot holds no candidate.
     bool confirmCandidateOnPage(int pageIndex);
 
-    JSValue makeEvent(const WebKeyEvent *web, const CandidateData *candidate,
-                      int absoluteIndex);
-
-    static CandidateData copyCandidate(JSContext *ctx,
-                                       const CandidateData &candidate);
-    void freeCandidates(std::vector<CandidateData> &candidates);
+    JSValue makeEvent(const WebKeyEvent *web,
+                      const ActionCandidate *candidate, int absoluteIndex);
 
     JsEngineHost *host_;
     fcitx::InputContext *inputContext_;
@@ -222,7 +161,7 @@ private:
     // Candidate payloads (source for confirm/selection events), indexed
     // absolutely. Cursor/page selection state lives in the CommonCandidateList
     // (see panelList()), not here.
-    std::vector<CandidateData> candidates_;
+    std::vector<ActionCandidate> candidates_;
     PanelContent panel_ = PanelContent::None;
     CandidateWindowConfig windowConfig_;
     // Associated-mode window behavior, resolved at activate — the policy
@@ -235,7 +174,7 @@ private:
     bool reverseLookupVisible_ = false;
     uint64_t reverseLookupToken_ = 0;
 
-    std::vector<std::vector<Action>> queueStack_;
+    std::vector<std::vector<DecodedAction>> queueStack_;
 };
 
 } // namespace MacishType::Fcitx5

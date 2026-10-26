@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,8 +15,11 @@
 #include <quickjs.h>
 
 #include "MacishType/JsonValue.h"
+#include "MacishType/Logger.h"
 
 namespace MacishType::Qjs {
+
+inline std::string exceptionText(JSContext *ctx);
 
 // Move-only RAII owner for a JSValue reference.
 class Value {
@@ -143,24 +147,55 @@ inline std::optional<int> intValue(JSContext *ctx, JSValueConst value) {
                    static_cast<double>(std::numeric_limits<int>::max())));
 }
 
+// A read that may have thrown (an accessor, a Proxy trap): the exception is
+// taken rather than left pending, and the read counts as undefined.
+inline Value takeOrUndefined(JSContext *ctx, Value value) {
+    if (!value.isException()) {
+        return value;
+    }
+    // Written to the sink directly: this header reaches hosts that keep
+    // their own MACISHTYPE_* facade, so it must not pull in Log.h.
+    if (::MacishType::logEnabled(::MacishType::Logger::Level::Notice)) {
+        ::MacishType::logger()->write(
+            ::MacishType::Logger::Level::Notice,
+            "engine value read threw, read as undefined: " +
+                exceptionText(ctx),
+            std::source_location::current());
+    } else {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+    return Value(ctx, JS_UNDEFINED);
+}
+
+// Property and element reads of engine-controlled objects.
+inline Value property(JSContext *ctx, JSValueConst object, const char *name) {
+    return takeOrUndefined(ctx,
+                           Value(ctx, JS_GetPropertyStr(ctx, object, name)));
+}
+
+inline Value element(JSContext *ctx, JSValueConst array, uint32_t index) {
+    return takeOrUndefined(
+        ctx, Value(ctx, JS_GetPropertyUint32(ctx, array, index)));
+}
+
 // Typed property reads: nullopt when the property is absent or of another
 // type; numbers follow the value reads above.
 inline std::optional<double> numberProperty(JSContext *ctx,
                                             JSValueConst object,
                                             const char *name) {
-    Value value(ctx, JS_GetPropertyStr(ctx, object, name));
+    Value value = property(ctx, object, name);
     return numberValue(ctx, value.get());
 }
 
 inline std::optional<int> intProperty(JSContext *ctx, JSValueConst object,
                                       const char *name) {
-    Value value(ctx, JS_GetPropertyStr(ctx, object, name));
+    Value value = property(ctx, object, name);
     return intValue(ctx, value.get());
 }
 
 inline std::optional<bool> boolProperty(JSContext *ctx, JSValueConst object,
                                         const char *name) {
-    Value value(ctx, JS_GetPropertyStr(ctx, object, name));
+    Value value = property(ctx, object, name);
     if (!JS_IsBool(value.get())) {
         return std::nullopt;
     }
@@ -170,7 +205,7 @@ inline std::optional<bool> boolProperty(JSContext *ctx, JSValueConst object,
 inline std::optional<std::string> stringProperty(JSContext *ctx,
                                                  JSValueConst object,
                                                  const char *name) {
-    Value value(ctx, JS_GetPropertyStr(ctx, object, name));
+    Value value = property(ctx, object, name);
     if (!JS_IsString(value.get())) {
         return std::nullopt;
     }
@@ -179,7 +214,7 @@ inline std::optional<std::string> stringProperty(JSContext *ctx,
 
 inline std::string textProperty(JSContext *ctx, JSValueConst object,
                                 const char *name) {
-    Value value(ctx, JS_GetPropertyStr(ctx, object, name));
+    Value value = property(ctx, object, name);
     return optionalText(ctx, value.get());
 }
 
