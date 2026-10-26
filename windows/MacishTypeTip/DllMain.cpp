@@ -6,6 +6,7 @@
 
 #include <new>
 #include <string>
+#include <vector>
 
 #include "../Common/CrtReports.h"
 #include "../Common/EtwLogSink.h"
@@ -185,6 +186,28 @@ const GUID *c_Categories[] = {
     &GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
 };
 
+// What the registry holds for the text service rather than c_Categories:
+// a category an earlier build declared and this one does not stays
+// registered otherwise, and TSF goes on treating it as declared.
+std::vector<GUID> registeredCategories(ITfCategoryMgr *categoryMgr) {
+    std::vector<GUID> categories;
+    IEnumGUID *registered = nullptr;
+    if (FAILED(categoryMgr->EnumCategoriesInItem(c_TipClsid, &registered)) ||
+        registered == nullptr) {
+        for (const GUID *category : c_Categories) {
+            categories.push_back(*category);
+        }
+        return categories;
+    }
+    GUID category;
+    ULONG fetched = 0;
+    while (registered->Next(1, &category, &fetched) == S_OK && fetched == 1) {
+        categories.push_back(category);
+    }
+    registered->Release();
+    return categories;
+}
+
 HRESULT registerCategories(bool doRegister) {
     ITfCategoryMgr *categoryMgr = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_TF_CategoryMgr, nullptr,
@@ -193,15 +216,17 @@ HRESULT registerCategories(bool doRegister) {
     if (FAILED(hr)) {
         return hr;
     }
-    for (const GUID *category : c_Categories) {
-        if (doRegister) {
+    if (doRegister) {
+        for (const GUID *category : c_Categories) {
             hr = categoryMgr->RegisterCategory(c_TipClsid, *category,
                                                c_TipClsid);
             if (FAILED(hr)) {
                 break;
             }
-        } else {
-            categoryMgr->UnregisterCategory(c_TipClsid, *category, c_TipClsid);
+        }
+    } else {
+        for (const GUID &category : registeredCategories(categoryMgr)) {
+            categoryMgr->UnregisterCategory(c_TipClsid, category, c_TipClsid);
         }
     }
     categoryMgr->Release();
