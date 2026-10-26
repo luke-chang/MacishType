@@ -78,9 +78,6 @@ const std::map<std::string, FieldType> &candidateWindowFieldTypes() {
 // dotfile; both restrictions are inherited here.
 constexpr char kStorageFilenamePrefix[] = "localStorage_";
 
-// The hostglue hook that wraps the event data for engines.
-constexpr char kMakeEventHook[] = "__MacishTypeHost_makeEvent";
-
 bool isStorageSafeByte(char ch) {
     return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
            ch == '_' || ch == '-';
@@ -229,6 +226,9 @@ JsEngineHost::~JsEngineHost() {
         stagedFetches_.clear();
         JS_FreeValue(ctx_, makeResponse_);
         JS_FreeValue(ctx_, makeEvent_);
+        JS_FreeValue(ctx_, setSettings_);
+        JS_FreeValue(ctx_, dispatchGlobal_);
+        JS_FreeValue(ctx_, dispatchStorageEvent_);
         for (auto &[id, instance] : instances_) {
             JS_FreeValue(ctx_, instance);
         }
@@ -322,15 +322,17 @@ bool JsEngineHost::initialize() {
         !evaluateScript(runtimeJs, "globals.js")) {
         return false;
     }
-    {
-        Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
-        Qjs::Value maker(
-            ctx_, JS_GetPropertyStr(ctx_, global.get(), kMakeEventHook));
-        if (!maker.isFunction()) {
-            return fail(std::string("hostglue.js did not define ") +
-                        kMakeEventHook);
-        }
-        makeEvent_ = maker.release();
+    if (!takeRuntimeHook("hostglue.js", "__MacishTypeHost_makeEvent",
+                         makeEvent_) ||
+        !takeRuntimeHook("hostglue.js", "__MacishTypeHost_makeResponse",
+                         makeResponse_) ||
+        !takeRuntimeHook("globals.js", "__MacishType_setSettings",
+                         setSettings_) ||
+        !takeRuntimeHook("globals.js", "__MacishType_dispatchGlobal",
+                         dispatchGlobal_) ||
+        !takeRuntimeHook("globals.js", "__MacishType_dispatchStorageEvent",
+                         dispatchStorageEvent_)) {
+        return false;
     }
     if (!pushSettings(settingsValuesJson_) || !injectModules()) {
         return false;
@@ -367,14 +369,20 @@ bool JsEngineHost::evaluateScript(const std::filesystem::path &path,
     return true;
 }
 
+bool JsEngineHost::takeRuntimeHook(const char *script, const char *name,
+                                   JSValue &hook) {
+    Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
+    Qjs::Value function(ctx_, JS_GetPropertyStr(ctx_, global.get(), name));
+    if (!function.isFunction()) {
+        return fail(std::string(script) + " did not define " + name);
+    }
+    JS_FreeValue(ctx_, hook);
+    hook = function.release();
+    return true;
+}
+
 bool JsEngineHost::pushSettings(const std::string &valuesJson) {
     Entry entry(*this);
-    Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
-    Qjs::Value setter(
-        ctx_, JS_GetPropertyStr(ctx_, global.get(), "__MacishType_setSettings"));
-    if (!setter.isFunction()) {
-        return fail("globals.js did not define __MacishType_setSettings");
-    }
     Qjs::Value values(ctx_, JS_ParseJSON(ctx_, valuesJson.c_str(),
                                          valuesJson.size(), "settings"));
     if (values.isException()) {
@@ -382,7 +390,7 @@ bool JsEngineHost::pushSettings(const std::string &valuesJson) {
     }
     JSValue argument = values.get();
     Qjs::Value result(
-        ctx_, JS_Call(ctx_, setter.get(), JS_UNDEFINED, 1, &argument));
+        ctx_, JS_Call(ctx_, setSettings_, JS_UNDEFINED, 1, &argument));
     if (result.isException()) {
         return fail("Settings push failed: " + Qjs::exceptionText(ctx_));
     }
@@ -502,21 +510,14 @@ void JsEngineHost::notifyMenuStore() {
 }
 
 void JsEngineHost::dispatchMenuChange() {
-    Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
-    Qjs::Value dispatch(ctx_,
-                        JS_GetPropertyStr(ctx_, global.get(),
-                                          "__MacishType_dispatchGlobal"));
-    if (!JS_IsFunction(ctx_, dispatch.get())) {
-        return;
-    }
     // Arm the watchdog and drain microtasks on unwind, like every other
     // host->JS entry point; a menuchange listener is arbitrary engine code.
     // The payload carries no key: engines read manifest.menu instead.
     Entry entry(*this);
     JSValue event = JS_NewObject(ctx_);
     JS_SetPropertyStr(ctx_, event, "type", JS_NewString(ctx_, "menuchange"));
-    Qjs::Value result(ctx_, JS_Call(ctx_, dispatch.get(), JS_UNDEFINED, 1,
-                                    &event));
+    Qjs::Value result(
+        ctx_, JS_Call(ctx_, dispatchGlobal_, JS_UNDEFINED, 1, &event));
     JS_FreeValue(ctx_, event);
     if (result.isException()) {
         MACISHTYPE_ERROR() << "[" << engineId_
@@ -566,7 +567,6 @@ bool JsEngineHost::injectModules() {
         return true;
     }
     Entry entry(*this);
-    Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
     for (const auto &moduleName : manifest_.enabledModules) {
         // A module the host does not back (unknown name, or no table installed)
         // injects an empty view, so it answers with its miss value.
@@ -574,12 +574,11 @@ bool JsEngineHost::injectModules() {
         const char *setterName = moduleName == "fontCoverage"
                                      ? "__MacishType_setCoverageModule"
                                      : "__MacishType_setModuleData";
-        Qjs::Value setter(
-            ctx_, JS_GetPropertyStr(ctx_, global.get(), setterName));
-        if (!setter.isFunction()) {
-            return fail(std::string("globals.js did not define ") +
-                        setterName);
+        JSValue setterHook = JS_UNDEFINED;
+        if (!takeRuntimeHook("globals.js", setterName, setterHook)) {
+            return false;
         }
+        Qjs::Value setter(ctx_, setterHook);
         Qjs::Value result;
         if (moduleName == "fontCoverage") {
             // Platform-provided coverage when installed; otherwise the
@@ -1237,7 +1236,7 @@ void JsEngineHost::settleFetches(std::vector<PendingFetch> batch) {
         // per-invokeHook granularity runtime fetches had when synchronous.
         Entry entry(*this, Entry::Budget::Load);
         bool resolved = false;
-        if (fetch.bytes && !JS_IsUndefined(makeResponse_)) {
+        if (fetch.bytes) {
             JSValue url = JS_NewString(ctx_, fetch.url.c_str());
             JSValue buffer = JS_NewArrayBufferCopy(
                 ctx_, reinterpret_cast<const uint8_t *>(fetch.bytes->data()),
@@ -1606,20 +1605,12 @@ void JsEngineHost::handleStorageChanges(
 }
 
 void JsEngineHost::dispatchStorageEvent(const std::string &key) {
-    Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
-    Qjs::Value dispatch(
-        ctx_,
-        JS_GetPropertyStr(ctx_, global.get(),
-                          "__MacishType_dispatchStorageEvent"));
-    if (!JS_IsFunction(ctx_, dispatch.get())) {
-        return;
-    }
     // Arm the watchdog and drain microtasks on unwind, like every other
     // host->JS entry point; a storage listener is arbitrary engine code.
     Entry entry(*this);
     JSValue keyValue = JS_NewStringLen(ctx_, key.c_str(), key.size());
-    Qjs::Value result(ctx_, JS_Call(ctx_, dispatch.get(), JS_UNDEFINED, 1,
-                                    &keyValue));
+    Qjs::Value result(ctx_, JS_Call(ctx_, dispatchStorageEvent_, JS_UNDEFINED,
+                                    1, &keyValue));
     JS_FreeValue(ctx_, keyValue);
     if (result.isException()) {
         MACISHTYPE_ERROR() << "[" << engineId_
@@ -1730,13 +1721,6 @@ void JsEngineHost::dispatchToggleChange(const std::string &key) {
     if (toggleDelegates_.count(key) == 0) {
         return;
     }
-    Qjs::Value global(ctx_, JS_GetGlobalObject(ctx_));
-    Qjs::Value dispatch(ctx_,
-                        JS_GetPropertyStr(ctx_, global.get(),
-                                          "__MacishType_dispatchGlobal"));
-    if (!JS_IsFunction(ctx_, dispatch.get())) {
-        return;
-    }
     // Arm the watchdog and drain microtasks on unwind, like every other
     // host->JS entry point; a togglechange listener is arbitrary engine code.
     Entry entry(*this);
@@ -1744,8 +1728,8 @@ void JsEngineHost::dispatchToggleChange(const std::string &key) {
     JS_SetPropertyStr(ctx_, event, "type", JS_NewString(ctx_, "togglechange"));
     JS_SetPropertyStr(ctx_, event, "key",
                       JS_NewStringLen(ctx_, key.c_str(), key.size()));
-    Qjs::Value result(ctx_, JS_Call(ctx_, dispatch.get(), JS_UNDEFINED, 1,
-                                    &event));
+    Qjs::Value result(
+        ctx_, JS_Call(ctx_, dispatchGlobal_, JS_UNDEFINED, 1, &event));
     JS_FreeValue(ctx_, event);
     if (result.isException()) {
         MACISHTYPE_ERROR() << "[" << engineId_
@@ -2103,21 +2087,6 @@ JSValue JsEngineHost::nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
     return JS_UNDEFINED;
 }
 
-JSValue JsEngineHost::nativeRegisterMakeResponse(JSContext *ctx,
-                                                 JSValueConst thisVal,
-                                                 int argc,
-                                                 JSValueConst *argv) {
-    (void)thisVal;
-    auto *host = hostOf(ctx);
-    if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
-        return JS_ThrowTypeError(ctx,
-                                 "registerMakeResponse: expected a function");
-    }
-    JS_FreeValue(ctx, host->makeResponse_);
-    host->makeResponse_ = JS_DupValue(ctx, argv[0]);
-    return JS_UNDEFINED;
-}
-
 JSValue JsEngineHost::nativeAction(JSContext *ctx, JSValueConst thisVal,
                                    int argc, JSValueConst *argv) {
     (void)thisVal;
@@ -2322,8 +2291,6 @@ void JsEngineHost::registerBridgeGlobals() {
     define("__MacishType_decodeUTF8", &JsEngineHost::nativeDecodeUtf8, 2);
     define("__MacishType_encodeUTF8", &JsEngineHost::nativeEncodeUtf8, 1);
     define("__MacishTypeHost_beginFetch", &JsEngineHost::nativeBeginFetch, 3);
-    define("__MacishTypeHost_registerMakeResponse",
-           &JsEngineHost::nativeRegisterMakeResponse, 1);
     define("__MacishTypeHost_utf8Decode", &JsEngineHost::nativeUtf8Decode, 1);
     define("__MacishTypeHost_indexLabelPositionForKey",
            &JsEngineHost::nativeIndexLabelPositionForKey, 4);

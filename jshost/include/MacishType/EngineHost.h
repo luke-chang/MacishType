@@ -322,6 +322,10 @@ private:
     bool takeFailure(bool succeeded, std::string *error);
     bool evaluateScript(const std::filesystem::path &path,
                         const char *scriptName);
+    // Takes a function `script` must have defined on the global object
+    // into `hook` (owned); fails the load when it is missing, since the
+    // runtime scripts and this host ship together.
+    bool takeRuntimeHook(const char *script, const char *name, JSValue &hook);
     bool evaluateEntryModule();
     bool pushSettings(const std::string &valuesJson);
     bool injectModules();
@@ -425,9 +429,6 @@ private:
                                       int argc, JSValueConst *argv);
     static JSValue nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
                                     int argc, JSValueConst *argv);
-    static JSValue nativeRegisterMakeResponse(JSContext *ctx,
-                                              JSValueConst thisVal, int argc,
-                                              JSValueConst *argv);
     static JSValue nativeUtf8Decode(JSContext *ctx, JSValueConst thisVal,
                                     int argc, JSValueConst *argv);
     // Optional TextDecoder/TextEncoder fast paths consumed by globals.js.
@@ -627,9 +628,13 @@ private:
     // loop: the closure holds a weak_ptr and becomes a pure drop (zero JS_*
     // calls) when the host died first.
     std::shared_ptr<char> aliveToken_ = std::make_shared<char>('\0');
+
+    // The runtime scripts' hooks, taken once at load.
     JSValue makeResponse_ = JS_UNDEFINED;
-    // hostglue's event maker, taken once at load.
     JSValue makeEvent_ = JS_UNDEFINED;
+    JSValue setSettings_ = JS_UNDEFINED;
+    JSValue dispatchGlobal_ = JS_UNDEFINED;
+    JSValue dispatchStorageEvent_ = JS_UNDEFINED;
 
     // Reverse-lookup state (host-scoped; the reverse index lives on the engine
     // class, shared across sessions). token monotonic; onReady is the pending

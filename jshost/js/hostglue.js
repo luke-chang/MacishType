@@ -44,8 +44,9 @@
 
   // The host owns fetch scheduling: the native resolves the path now
   // (invalid paths reject immediately) but reads the file on a worker
-  // thread later, then calls makeResponse + resolve back on the JS thread.
-  __MacishTypeHost_registerMakeResponse(makeResponse);
+  // thread later, then builds the Response through this hook and resolves
+  // back on the JS thread.
+  globalThis.__MacishTypeHost_makeResponse = makeResponse;
 
   globalThis.__MacishType_fetch = function (input, resolve, reject) {
     __MacishTypeHost_beginFetch(String(input), resolve, reject);
