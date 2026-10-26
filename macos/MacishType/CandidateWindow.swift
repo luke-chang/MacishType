@@ -48,6 +48,14 @@ struct CandidateWindowConfiguration: Equatable {
         validFontSizeRange.contains(fontSize)
     }
 
+    nonisolated static func isValidHorizontalMaxVisibleRows(_ rows: Int) -> Bool {
+        rows >= 2
+    }
+
+    nonisolated static func isValidVerticalMinVisibleRows(_ rows: Int) -> Bool {
+        rows >= 1
+    }
+
     /// `""` collapses the index column; `" "` reserves the slot but renders
     /// blank; otherwise labels render as-is. Duplicate chars are allowed —
     /// `candidateIndex(for:)` matches first occurrence (`firstIndex` semantics).

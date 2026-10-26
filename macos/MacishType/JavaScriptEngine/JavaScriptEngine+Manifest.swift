@@ -217,8 +217,12 @@ extension JavaScriptEngine {
                     c, .fontSize, as: Int.self, where: CandidateWindowConfiguration.isValidFontSize)
                 widerExpandedColumns = Manifest.tolerant(c, .widerExpandedColumns, as: Bool.self)
                 moveOnExpand = Manifest.tolerant(c, .moveOnExpand, as: Bool.self)
-                horizontalMaxVisibleRows = Manifest.tolerant(c, .horizontalMaxVisibleRows, as: Int.self)
-                verticalMinVisibleRows = Manifest.tolerant(c, .verticalMinVisibleRows, as: Int.self)
+                horizontalMaxVisibleRows = Manifest.tolerant(
+                    c, .horizontalMaxVisibleRows, as: Int.self,
+                    where: CandidateWindowConfiguration.isValidHorizontalMaxVisibleRows)
+                verticalMinVisibleRows = Manifest.tolerant(
+                    c, .verticalMinVisibleRows, as: Int.self,
+                    where: CandidateWindowConfiguration.isValidVerticalMinVisibleRows)
                 expandable = Manifest.tolerant(c, .expandable, as: Bool.self)
                 handleNavigationKeys = Manifest.tolerant(c, .handleNavigationKeys, as: Bool.self)
                 handleIndexLabelKeys = Manifest.tolerant(c, .handleIndexLabelKeys, as: Bool.self)
@@ -273,10 +277,14 @@ extension JavaScriptEngine {
                 init(from decoder: Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
                     expandable = Manifest.tolerant(c, .expandable, as: Bool.self)
-                    horizontalMaxVisibleRows = Manifest.tolerant(c, .horizontalMaxVisibleRows, as: Int.self)
+                    horizontalMaxVisibleRows = Manifest.tolerant(
+                        c, .horizontalMaxVisibleRows, as: Int.self,
+                        where: CandidateWindowConfiguration.isValidHorizontalMaxVisibleRows)
                     widerExpandedColumns = Manifest.tolerant(c, .widerExpandedColumns, as: Bool.self)
                     moveOnExpand = Manifest.tolerant(c, .moveOnExpand, as: Bool.self)
-                    verticalMinVisibleRows = Manifest.tolerant(c, .verticalMinVisibleRows, as: Int.self)
+                    verticalMinVisibleRows = Manifest.tolerant(
+                        c, .verticalMinVisibleRows, as: Int.self,
+                        where: CandidateWindowConfiguration.isValidVerticalMinVisibleRows)
                 }
             }
         }

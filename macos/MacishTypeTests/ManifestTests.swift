@@ -63,6 +63,19 @@ struct ManifestTests {
         }
     }
 
+    @Test func visibleRowCountsBelowTheirMinimumAreDropped() throws {
+        let manifest = try decode("""
+            {"entry": "e", "candidateWindow": {
+                "horizontalMaxVisibleRows": 1, "verticalMinVisibleRows": 0,
+                "macish": {"horizontalMaxVisibleRows": 2, "verticalMinVisibleRows": -3}}}
+            """)
+        let overrides = try #require(manifest.candidateWindow)
+        #expect(overrides.horizontalMaxVisibleRows == nil)          // below 2
+        #expect(overrides.verticalMinVisibleRows == nil)            // below 1
+        #expect(overrides.macish?.horizontalMaxVisibleRows == 2)    // the minimum itself survives
+        #expect(overrides.macish?.verticalMinVisibleRows == nil)    // below 1
+    }
+
     // MARK: candidateWindow.macish
 
     @Test func macishSectionDecodesItsFiveFields() throws {
