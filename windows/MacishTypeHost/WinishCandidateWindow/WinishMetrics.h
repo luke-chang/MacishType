@@ -25,11 +25,11 @@ constexpr float c_RowInset = 2.0f; // highlight box inset within the column
 constexpr float c_HighlightCornerRadius = 4.0f;
 constexpr float c_ColumnMinWidthCollapsed = 136.0f;
 constexpr float c_ColumnMinWidthExpanded = 100.0f;
-constexpr float c_TextStartX = 29.0f;   // candidate text origin, column-local
-constexpr float c_IndexCenterX = 17.0f; // index digit center, column-local
+// Candidate text origin at the lookup sizes, column-local.
+constexpr float c_TextStartX = 29.0f;
 // Text origin when no index slot is reserved: the indicator's right edge
-// (c_IndicatorX + c_IndicatorWidth) plus the padding the tail leaves
-// inside the highlight box (c_TailPadding - c_RowInset).
+// (c_IndexSlotLeft) plus the padding the tail leaves inside the highlight
+// box (c_TailPadding - c_RowInset).
 constexpr float c_TextStartXUnlabeled = 12.0f;
 constexpr float c_TailPadding = 9.0f;   // gap after the content
 constexpr float c_DotsGutter = 28.0f;   // page-dot lane, collapsed mode only
@@ -40,6 +40,8 @@ constexpr float c_IndicatorX = 2.0f; // column-local
 constexpr float c_IndicatorWidth = 3.0f;
 constexpr float c_IndicatorHeight = 16.0f;
 constexpr float c_IndicatorPressedHeight = 10.0f;
+// The index slot starts at the indicator's right edge.
+constexpr float c_IndexSlotLeft = c_IndicatorX + c_IndicatorWidth;
 
 // Page dots: a fixed 12-pitch grid centered in the list area; the active
 // dot grows concentrically, the grid itself never moves.
@@ -76,25 +78,83 @@ constexpr wchar_t c_IconCollapse = 0xEA49;       // close the expanded view
 constexpr float c_IconArrowSize = 8.0f;
 constexpr float c_IconExpandSize = 16.0f;
 
-// Row height is a lookup, not a ratio. Index digits run one size class
-// above the candidates.
-constexpr float c_AnnotationFontSize = 12.0f;
-struct FontTier {
-    float fontSize;
-    float rowHeight;
-    float indexFontSize;
-};
-constexpr FontTier c_FontTiers[] = {{14.0f, 32.0f, 15.0f},
-                                    {18.0f, 35.0f, 19.0f},
-                                    {20.0f, 37.5f, 21.0f}};
+// Prompt band and radical tooltip text; neither follows the font size.
+constexpr float c_CaptionFontSize = 12.0f;
 
-inline FontTier TierFor(int fontSize) {
-    return *std::min_element(
-        std::begin(c_FontTiers), std::end(c_FontTiers),
-        [fontSize](const FontTier &left, const FontTier &right) {
-            return std::abs(left.fontSize - fontSize) <
-                   std::abs(right.fontSize - fontSize);
-        });
+// The contract's smallest font size, where fitting a page to the work area
+// stops shrinking it.
+constexpr int c_MinimumFontSize = 8;
+
+// Sizes derived past the measurements land on the half-pixel grid the
+// measurements use.
+inline float OnHalfPixelGrid(float value) {
+    return std::round(value * 2.0f) / 2.0f;
+}
+
+// Row height is a lookup at the sizes the original offers, not a multiple of
+// the font size. Any other size keeps the lookup's padding around the CJK
+// ink (about 6/7 of the font size).
+struct FontTier {
+    int fontSize;
+    float rowHeight;
+};
+constexpr FontTier c_FontTiers[] = {{14, 32.0f}, {18, 35.0f}, {20, 37.5f}};
+constexpr int c_SmallestTierFontSize =
+    std::ranges::min(c_FontTiers, {}, &FontTier::fontSize).fontSize;
+constexpr int c_LargestTierFontSize =
+    std::ranges::max(c_FontTiers, {}, &FontTier::fontSize).fontSize;
+
+inline float RowHeightFor(int fontSize) {
+    for (const FontTier &tier : c_FontTiers) {
+        if (tier.fontSize == fontSize) {
+            return tier.rowHeight;
+        }
+    }
+    return OnHalfPixelGrid(20.0f + fontSize * 6.0f / 7.0f);
+}
+
+// Index digits run one size class above the candidates.
+constexpr float IndexFontSizeFor(int fontSize) {
+    return static_cast<float>(fontSize + 1);
+}
+
+// The radical column measures 12 beside 14-pixel candidates and keeps that
+// ratio at every size.
+constexpr float AnnotationFontSizeFor(int fontSize) {
+    return static_cast<float>(fontSize) * 12.0f / 14.0f;
+}
+
+// The candidate text origin past the index slot, column-local. The slot
+// centers its label; outside the lookup sizes it scales with the index font
+// from the nearest end, keeping the room that end leaves around the widest
+// ASCII label.
+inline float TextStartXFor(int fontSize) {
+    constexpr float c_LookupSlotWidth = c_TextStartX - c_IndexSlotLeft;
+    int nearest = std::clamp(fontSize, c_SmallestTierFontSize,
+                             c_LargestTierFontSize);
+    return c_IndexSlotLeft +
+           OnHalfPixelGrid(c_LookupSlotWidth * IndexFontSizeFor(fontSize) /
+                           IndexFontSizeFor(nearest));
+}
+
+// What a column keeps after its content.
+constexpr float TailWidthFor(bool expanded) {
+    return expanded ? c_TailPadding : c_TailPadding + c_DotsGutter;
+}
+
+// A column's minimum width from its text origin. The measured minimum
+// leaves some room for text between the origin and the tail; below the
+// lookup sizes that room shrinks with the font.
+inline float ColumnMinWidthFor(int fontSize, bool expanded,
+                               float textStartX) {
+    float tailWidth = TailWidthFor(expanded);
+    float textRoom =
+        (expanded ? c_ColumnMinWidthExpanded : c_ColumnMinWidthCollapsed) -
+        c_TextStartX - tailWidth;
+    float shrink =
+        std::min(1.0f, static_cast<float>(fontSize) /
+                           static_cast<float>(c_SmallestTierFontSize));
+    return OnHalfPixelGrid(textStartX + textRoom * shrink + tailWidth);
 }
 
 // Self-drawn shadow: a WS_EX_NOREDIRECTIONBITMAP popup gets none from DWM.

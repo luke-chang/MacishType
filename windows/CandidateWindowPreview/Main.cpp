@@ -606,6 +606,25 @@ void BuildFonts() {
                  reinterpret_cast<WPARAM>(g_statusFont), FALSE);
 }
 
+// Selects the size by exact text, adding it when the list lacks it. A size
+// that is not positive is ignored, since ReadConfiguration would draw 14.
+void SelectFontSize(int size) {
+    if (size <= 0) {
+        return;
+    }
+    std::wstring text = std::to_wstring(size);
+    LRESULT index =
+        SendMessageW(g_fontSizeCombo, CB_FINDSTRINGEXACT,
+                     static_cast<WPARAM>(-1),
+                     reinterpret_cast<LPARAM>(text.c_str()));
+    if (index == CB_ERR) {
+        index = SendMessageW(g_fontSizeCombo, CB_ADDSTRING, 0,
+                             reinterpret_cast<LPARAM>(text.c_str()));
+    }
+    SendMessageW(g_fontSizeCombo, CB_SETCURSEL, static_cast<WPARAM>(index),
+                 0);
+}
+
 void CreateControls(const wchar_t *initialCandidates) {
     MakeControl(L"STATIC", L"Candidates:", 0, 12, 10, 292, 16);
     g_candidatesEdit = MakeControl(
@@ -635,12 +654,13 @@ void CreateControls(const wchar_t *initialCandidates) {
     MakeControl(L"STATIC", L"Font size:", 0, 314, 62, 82, 16);
     g_fontSizeCombo = MakeControl(L"COMBOBOX", L"",
                                   CBS_DROPDOWNLIST | WS_VSCROLL, 400, 58, 74,
-                                  140);
-    for (const wchar_t *size : {L"14", L"16", L"18", L"20"}) {
+                                  220);
+    for (const wchar_t *size :
+         {L"8", L"12", L"14", L"16", L"18", L"20", L"24", L"28", L"36"}) {
         SendMessageW(g_fontSizeCombo, CB_ADDSTRING, 0,
                      reinterpret_cast<LPARAM>(size));
     }
-    SendMessageW(g_fontSizeCombo, CB_SETCURSEL, 0, 0);
+    SelectFontSize(14);
 
     MakeControl(L"STATIC", L"Page size:", 0, 314, 94, 82, 16);
     g_pageSizeCombo = MakeControl(L"COMBOBOX", L"",
@@ -1019,10 +1039,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
     CreateControls(initialCandidates);
     if (g_autoMode) {
         if (const wchar_t *font = argValue(L"--font ")) {
-            SendMessageW(g_fontSizeCombo, CB_SELECTSTRING,
-                         static_cast<WPARAM>(-1),
-                         reinterpret_cast<LPARAM>(
-                             std::to_wstring(_wtoi(font)).c_str()));
+            SelectFontSize(_wtoi(font));
         }
         if (argValue(L"--no-expandable")) {
             SendMessageW(g_expandableCheck, BM_SETCHECK, BST_UNCHECKED, 0);
@@ -1035,6 +1052,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine,
         }
         if (const wchar_t *message = argValue(L"--message ")) {
             SetWindowTextW(g_messageEdit, argToken(message).c_str());
+        }
+        if (const wchar_t *labels = argValue(L"--labels ")) {
+            SetWindowTextW(g_labelsEdit, argToken(labels).c_str());
         }
     }
     ShowWindow(g_window, showCommand);

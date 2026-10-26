@@ -117,6 +117,7 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.generation = owner->Generation();
     snapshot.themeMode = owner->ThemeOverride();
     snapshot.fontSize = config.fontSize;
+    snapshot.rowSlotsMax = static_cast<int>(PageSize());
     auto post = [this](WinishPanel::Snapshot built) {
         WinishPanel *view = _view;
         owner->Ui()->Post([view, built = std::move(built)]() mutable {
@@ -175,7 +176,6 @@ void WinishCandidateWindow::PushSnapshot() {
     // A short last page keeps the fullest page's height.
     snapshot.rowSlots =
         static_cast<int>(std::min(pageSize, candidates.size()));
-    snapshot.rowSlotsMax = static_cast<int>(pageSize);
     size_t activeBegin = activePage * pageSize;
     snapshot.highlight =
         HasSelection() &&

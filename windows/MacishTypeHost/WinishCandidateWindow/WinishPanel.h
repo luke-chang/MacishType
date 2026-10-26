@@ -61,7 +61,7 @@ public:
         bool expanded = false;
         // Shown alone in the list's place when set: one row's text with
         // the row's metrics and no other chrome. Only the anchor, theme,
-        // generation, and font size are read alongside it.
+        // generation, font size, and page size are read alongside it.
         std::wstring message;
         std::wstring prompt;         // panel-level band; empty draws none
         std::vector<Column> columns; // collapsed mode holds one
@@ -71,6 +71,8 @@ public:
         RECT anchor = {};   // caret rectangle in physical screen pixels
         std::optional<CompositionExtent> composition;
         uint64_t generation = 0;
+        // The size asked for; a page too tall for the work area draws at
+        // the largest size that fits.
         int fontSize = 14;
         // Whether the index column keeps its slot. Not the same question
         // as whether a row carries a label: preview columns are unlabeled
@@ -89,6 +91,7 @@ public:
         int rowSlots = 0;
         // Height cap in slots (the page size): the window reserves this
         // many rows, so candidate-count changes never move or resize it.
+        // A message draws at the font size a page of this many rows fits.
         int rowSlotsMax = 0;
     };
     // A candidate click reports a view slot: column * rowSlots + row (the
@@ -140,7 +143,7 @@ private:
     void ReleaseDeviceResources();
     bool EnsureTextFormats(int fontSize, UINT dpi);
     void ResetTextFormats();
-    Layout ComputeLayout(UINT dpi, const RECT &workArea);
+    Layout ComputeLayout(UINT dpi, const RECT &workArea, int fontSize);
     struct Placement {
         // Unrounded visible-panel edges in physical screen pixels: the
         // window rect derives from the anchored edge in one rounding.
@@ -324,6 +327,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _indexFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _annotationFormat;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> _captionFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _buttonTooltipFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _iconArrowFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _iconExpandFormat;

@@ -45,6 +45,56 @@ DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
     return line;
 }
 
+// Text widths come back out of sums the layout built from measured widths,
+// and DirectWrite trims anything a rounding error short; this much slack is
+// far below a pixel.
+constexpr float c_TrimSlack = 0.01f;
+
+// Frame and list padding at both ends, the footer divider, and the footer.
+constexpr float c_ChromeHeight =
+    2.0f * (M::c_BorderThickness + M::c_ListPadding) + M::c_BorderThickness +
+    M::c_FooterHeight;
+
+// Height slots of the page on screen: the snapshot's, or the tallest column
+// when that is taller.
+int RowSlotsOf(const WinishPanel::Snapshot &snapshot) {
+    int tallestColumn = 0;
+    for (const WinishPanel::Column &column : snapshot.columns) {
+        tallestColumn = std::max(tallestColumn,
+                                 static_cast<int>(column.rows.size()));
+    }
+    return std::max(snapshot.rowSlots, tallestColumn);
+}
+
+// The window's height reserve: a full page under a prompt band whatever the
+// snapshot shows, so candidate-count and prompt changes never resize it.
+float ReservedPanelHeight(const WinishPanel::Snapshot &snapshot,
+                          int fontSize, float scale) {
+    int rowSlots = std::max(snapshot.rowSlotsMax, RowSlotsOf(snapshot));
+    return (c_ChromeHeight + M::c_PromptHeight) * scale +
+           static_cast<float>(rowSlots) * (M::RowHeightFor(fontSize) * scale);
+}
+
+// The snapshot's font size, or the largest smaller one whose reserve fits
+// the work area. The reserve follows the page size, not the candidates
+// shown, so the size holds while the screen and page size do.
+int FittingFontSize(const WinishPanel::Snapshot &snapshot, UINT dpi,
+                    const RECT &workArea) {
+    // Empty when the monitor query failed: nothing to fit against.
+    if (IsRectEmpty(&workArea)) {
+        return snapshot.fontSize;
+    }
+    float scale = M::ScaleFor(dpi);
+    float available = static_cast<float>(workArea.bottom - workArea.top) -
+                      2.0f * M::c_WorkAreaPadding * scale;
+    int fontSize = snapshot.fontSize;
+    while (fontSize > M::c_MinimumFontSize &&
+           ReservedPanelHeight(snapshot, fontSize, scale) > available) {
+        fontSize--;
+    }
+    return fontSize;
+}
+
 } // namespace
 
 WinishPanel::WinishPanel(EventSink onEvent, HWND ownerWindow)
@@ -106,6 +156,7 @@ void WinishPanel::ResetTextFormats() {
     _candidateFormat.Reset();
     _indexFormat.Reset();
     _annotationFormat.Reset();
+    _captionFormat.Reset();
     _buttonTooltipFormat.Reset();
     _iconArrowFormat.Reset();
     _iconExpandFormat.Reset();
@@ -131,16 +182,15 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
     float scale = M::ScaleFor(dpi);
     auto make = [&](const wchar_t *family, float size,
                     ComPtr<IDWriteTextFormat> &format) {
-        return SUCCEEDED(DWrite()->CreateTextFormat(
-            family, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            size * scale, c_HostLocale, &format));
+        return MakeTextFormat(DWrite(), family, DWRITE_FONT_WEIGHT_NORMAL,
+                              size * scale, format);
     };
-    M::FontTier tier = M::TierFor(fontSize);
     if (!make(L"Segoe UI", static_cast<float>(fontSize),
               _candidateFormat) ||
-        !make(L"Segoe UI", tier.indexFontSize, _indexFormat) ||
-        !make(L"Segoe UI", M::c_AnnotationFontSize, _annotationFormat) ||
+        !make(L"Segoe UI", M::IndexFontSizeFor(fontSize), _indexFormat) ||
+        !make(L"Segoe UI", M::AnnotationFontSizeFor(fontSize),
+              _annotationFormat) ||
+        !make(L"Segoe UI", M::c_CaptionFontSize, _captionFormat) ||
         !make(L"Segoe UI", M::c_ButtonTooltipFontSize,
               _buttonTooltipFormat) ||
         !make(L"Segoe Fluent Icons", M::c_IconArrowSize,
@@ -154,14 +204,13 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
     return true;
 }
 
-WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
-                                               const RECT &workArea) {
+WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi, const RECT &workArea,
+                                               int fontSize) {
     Layout layout;
     layout.scale = M::ScaleFor(dpi);
     float scale = layout.scale;
 
-    M::FontTier tier = M::TierFor(_snapshot.fontSize);
-    layout.rowHeight = tier.rowHeight * scale;
+    layout.rowHeight = M::RowHeightFor(fontSize) * scale;
     float chromeEdge = (M::c_BorderThickness + M::c_ListPadding) * scale;
     float chromeWidth = 2.0f * chromeEdge;
     // Content never pushes the frame past the work area's padding.
@@ -206,26 +255,21 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         return layout;
     }
 
-    int tallestColumn = 0;
-    for (const Column &column : _snapshot.columns) {
-        tallestColumn = std::max(tallestColumn,
-                                 static_cast<int>(column.rows.size()));
-    }
-    layout.rowSlots = std::max(_snapshot.rowSlots, tallestColumn);
+    layout.rowSlots = RowSlotsOf(_snapshot);
     layout.promptHeight =
         _snapshot.prompt.empty() ? 0.0f : M::c_PromptHeight * scale;
 
     // Width follows the rows on screen: the original resizes per page and
     // sizes every expanded column by its own content.
-    // Dropping the index slot takes its width off the column minimum too,
-    // so an unlabeled panel is not padded out to the labeled width.
-    float textStartX = _snapshot.indexColumn ? M::c_TextStartX
+    // The column minimum starts at the text origin, so an unlabeled panel
+    // is not padded out to the labeled width.
+    float textStartX = _snapshot.indexColumn ? M::TextStartXFor(fontSize)
                                              : M::c_TextStartXUnlabeled;
     layout.textStartX = textStartX * scale;
     layout.columnMinWidth =
-        ((_snapshot.expanded ? M::c_ColumnMinWidthExpanded
-                             : M::c_ColumnMinWidthCollapsed) -
-         (M::c_TextStartX - textStartX)) * scale;
+        M::ColumnMinWidthFor(fontSize, _snapshot.expanded, textStartX) *
+        scale;
+    float tailWidth = M::TailWidthFor(_snapshot.expanded) * scale;
     float columnsWidth = 0.0f;
     for (const Column &column : _snapshot.columns) {
         float textWidth = 0.0f;
@@ -246,14 +290,8 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
             contentWidth += M::c_AnnotationGap * scale + annotationWidth;
         }
         float columnWidth =
-            _snapshot.expanded
-                ? std::max(layout.columnMinWidth,
-                           layout.textStartX + M::c_TailPadding * scale +
-                               contentWidth)
-                : std::max(layout.columnMinWidth,
-                           layout.textStartX +
-                               (M::c_TailPadding + M::c_DotsGutter) * scale +
-                               contentWidth);
+            std::max(layout.columnMinWidth,
+                     layout.textStartX + tailWidth + contentWidth);
         layout.columnWidth.push_back(columnWidth);
         columnsWidth += columnWidth;
     }
@@ -267,7 +305,7 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
         target = std::max(target,
                           2.0f * M::c_PromptTextInset * scale +
                               MeasureTextWidth(DWrite(),
-                                           _annotationFormat.Get(),
+                                           _captionFormat.Get(),
                                            _snapshot.prompt) -
                               chromeWidth);
     }
@@ -304,10 +342,8 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     }
 
     layout.panelWidth = chromeWidth + columnsWidth;
-    float chromeHeight = 2.0f * (M::c_BorderThickness + M::c_ListPadding) +
-                         M::c_BorderThickness + M::c_FooterHeight;
     layout.panelHeight =
-        chromeHeight * scale + layout.promptHeight +
+        c_ChromeHeight * scale + layout.promptHeight +
         static_cast<float>(layout.rowSlots) * layout.rowHeight;
 
     layout.listTop = chromeEdge + layout.promptHeight;
@@ -323,15 +359,10 @@ WinishPanel::Layout WinishPanel::ComputeLayout(UINT dpi,
     layout.buttonCenterX[2] =
         layout.panelWidth - M::c_ButtonExpandCenterFromRight * scale;
 
-    // The window reserves the full-page height (prompt included) so
-    // candidate-count and prompt changes never resize it; RenderAligned
-    // places the panel inside and ApplyRegion clips the reserve away.
-    float maxPanelHeight =
-        (chromeHeight + M::c_PromptHeight) * scale +
-        static_cast<float>(std::max(_snapshot.rowSlotsMax,
-                                    layout.rowSlots)) *
-            layout.rowHeight;
-    layout.windowSize = windowSizeFor(maxPanelHeight);
+    // RenderAligned places the panel inside the reserve and ApplyRegion
+    // clips the rest away.
+    layout.windowSize =
+        windowSizeFor(ReservedPanelHeight(_snapshot, fontSize, scale));
     return layout;
 }
 
@@ -405,11 +436,11 @@ WinishPanel::PositionPanel(const Layout &layout,
 }
 
 bool WinishPanel::Relayout(UINT dpi, const RECT &workArea) {
-    if (!EnsureDeviceResources() ||
-        !EnsureTextFormats(_snapshot.fontSize, dpi)) {
+    int fontSize = FittingFontSize(_snapshot, dpi, workArea);
+    if (!EnsureDeviceResources() || !EnsureTextFormats(fontSize, dpi)) {
         return false;
     }
-    _layout = ComputeLayout(dpi, workArea);
+    _layout = ComputeLayout(dpi, workArea, fontSize);
     _layoutWorkArea = workArea;
     return true;
 }
@@ -587,7 +618,7 @@ void WinishPanel::Show(Snapshot snapshot) {
             _snapshot.columns[_snapshot.activeColumn].rows[_snapshot.highlight];
         if (!selected.annotation.empty()) {
             float width = WinishTooltip::VisibleWidth(
-                _annotationFormat.Get(), selected.annotation, _layout.scale);
+                _captionFormat.Get(), selected.annotation, _layout.scale);
             // The outgoing tooltip fades where it is while the new one
             // fades in on the other flyout.
             if (SelectionTip().phase != TooltipPhase::Idle) {
@@ -709,7 +740,7 @@ bool WinishPanel::MakeTrimmedLayout(
     if (text.empty() ||
         FAILED(DWrite()->CreateTextLayout(
             text.c_str(), static_cast<UINT32>(text.size()), format,
-            maxWidth, height, &out))) {
+            maxWidth + c_TrimSlack, height, &out))) {
         return false;
     }
     DWRITE_TRIMMING trimming = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0,
@@ -745,7 +776,7 @@ void WinishPanel::DrawPrompt(const Layout &layout, const ThemeColors &theme,
                              ID2D1SolidColorBrush *brush) {
     float inset = M::c_PromptTextInset * layout.scale;
     ComPtr<IDWriteTextLayout> promptLayout;
-    if (!MakeTrimmedLayout(_snapshot.prompt, _annotationFormat.Get(),
+    if (!MakeTrimmedLayout(_snapshot.prompt, _captionFormat.Get(),
                            layout.panelWidth - 2.0f * inset,
                            layout.promptHeight, promptLayout)) {
         return;
@@ -821,9 +852,7 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
 
     // The expanded grid drops the radical column; the radical rides the
     // tooltip instead.
-    float tailReserve = _snapshot.expanded
-                            ? M::c_TailPadding * scale
-                            : (M::c_TailPadding + M::c_DotsGutter) * scale;
+    float tailReserve = M::TailWidthFor(_snapshot.expanded) * scale;
     ComPtr<IDWriteTextLayout> annotationLayout;
     float annotationLeft = 0.0f; // column-local
     float textMaxWidth = columnWidth - layout.textStartX - tailReserve;
@@ -860,17 +889,17 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
             part, brush);
     };
 
+    float slotLeft = M::c_IndexSlotLeft * scale;
     ComPtr<IDWriteTextLayout> labelLayout;
     if (_snapshot.indexColumn &&
         MakeTrimmedLayout(cell.label, _indexFormat.Get(),
-                          M::c_TextStartX * scale, layout.rowHeight,
+                          layout.textStartX - slotLeft, layout.rowHeight,
                           labelLayout)) {
+        float slotCenter = (slotLeft + layout.textStartX) / 2.0f;
         DWRITE_TEXT_METRICS metrics = {};
         labelLayout->GetMetrics(&metrics);
         drawAtBaseline(labelLayout.Get(),
-                       originX + columnLeft +
-                           M::c_IndexCenterX * scale -
-                           metrics.width / 2.0f,
+                       originX + columnLeft + slotCenter - metrics.width / 2.0f,
                        secondary);
     }
 
@@ -1258,7 +1287,7 @@ WinishPanel::TooltipStyle WinishPanel::TooltipStyleFor(int button) const {
     if (button >= 0) {
         return {_buttonTooltipFormat.Get(), M::c_ButtonTooltipHeight};
     }
-    return {_annotationFormat.Get(), M::c_CellTooltipHeight};
+    return {_captionFormat.Get(), M::c_CellTooltipHeight};
 }
 
 void WinishPanel::ShowTooltip(TooltipState &tip, PanelCell cell, int button,
@@ -1690,17 +1719,19 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         self->RepositionSelectionTooltip();
         return 0;
     // A drag can land the panel on a monitor whose WM_DPICHANGED was
-    // ignored; settle the scale where the panel actually ended up,
-    // keeping the visible panel's anchored edge at its drop point
-    // (keeping the window's top instead would shift a bottom-aligned
-    // panel by the reserve slack).
+    // ignored, or whose work area fits a different size; settle the layout
+    // where the panel actually ended up, keeping the visible panel's
+    // anchored edge at its drop point (keeping the window's top instead
+    // would shift a bottom-aligned panel by the reserve slack).
     case WM_EXITSIZEMOVE: {
         RECT visible = self->VisiblePanelRect();
         HMONITOR monitor =
             MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST);
         UINT dpi = DpiForMonitor(monitor);
         MONITORINFO info = {sizeof(info)};
-        if (dpi == self->_formatDpi || !GetMonitorInfoW(monitor, &info)) {
+        if (!GetMonitorInfoW(monitor, &info) ||
+            (dpi == self->_formatDpi &&
+             EqualRect(&info.rcWork, &self->_layoutWorkArea))) {
             return 0;
         }
         self->_inDpiRelayout = true;
