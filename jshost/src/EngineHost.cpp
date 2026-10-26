@@ -2238,8 +2238,11 @@ JSValue JsEngineHost::nativeNavigationIntent(JSContext *ctx,
                                              JSValueConst *argv) {
     (void)thisVal;
     (void)argc;
+    WebKeyEvent event = webKeyEventFrom(ctx, argv[0]);
+    NavigationRule *rule = hostServices().navigation;
     std::optional<NavigationIntent> intent =
-        navigationIntent(webKeyEventFrom(ctx, argv[0]));
+        rule != nullptr ? rule->navigationIntent(event)
+                        : navigationIntent(event);
     if (!intent) {
         return JS_NULL;
     }

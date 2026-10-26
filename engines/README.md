@@ -1208,7 +1208,9 @@ those keys without rebuilding the tables:
 - `navigationIntent(event)` — the same `{ direction, options }` pair the
   host would use, or `null` for non-nav keys. Nav keys are recognized by
   `key`, or by `code` when `key` is empty or `"Unidentified"`. A key with
-  `ctrlKey`, `altKey`, or `metaKey` set never navigates. Pass it straight
+  `ctrlKey`, `altKey`, or `metaKey` set never navigates. Tab and
+  Shift+Tab answer `null` on a host whose candidate window gives Tab an
+  action of its own instead of moving the highlight. Pass it straight
   to `navigateCandidates`:
 
   ```js

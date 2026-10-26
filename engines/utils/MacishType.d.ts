@@ -98,7 +98,9 @@ export interface CandidateWindowState {
    * the action themselves without reimplementing the keyCode table. Nav
    * keys are recognized by `key`, or by `code` when `key` is empty or
    * `"Unidentified"`. A key with `ctrlKey`, `altKey`, or `metaKey` set
-   * never navigates.
+   * never navigates. Tab and Shift+Tab answer null on a host whose
+   * candidate window gives Tab an action of its own instead of moving the
+   * highlight.
    *
    * @example
    *   const intent = event.candidateWindow.navigationIntent(event);

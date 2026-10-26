@@ -434,6 +434,17 @@ def main():
     failures.check("Navigation", "a key without a name navigates by its code",
                    "intentfx unnamed down" in out, out)
 
+    # A host that brings its own navigation rule answers navigationIntent by
+    # it: here one where Tab, typed or remapped, navigates nowhere.
+    out = run_verbs(cli, FIXTURE_ENGINES / "intentfixture", [
+        '{"do":"activate"}',
+        '{"do":"key","key":"z","code":"KeyZ"}',
+        '{"do":"quit"}',
+    ], extra_args=["--no-tab-navigation"])
+    failures.check("Navigation", "the host's own rule answers navigationIntent",
+                   "intentfx loose none up none" in out
+                   and "intentfx remap left none none" in out, out)
+
     # candidateIndex's own rules (AssociatedKeys.sh's other checks need the
     # session layer): KeyQ replays the helper against synthetic events.
     out = run_verbs(cli, FIXTURE_ENGINES / "shiftindexfixture", [

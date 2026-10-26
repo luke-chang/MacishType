@@ -1,9 +1,12 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "MacishType/WebKeyEvent.h"
 
 
 namespace MacishType {
@@ -68,12 +71,26 @@ public:
     virtual const std::string &coverageBitmapBase64() = 0;
 };
 
+class NavigationRule {
+public:
+    virtual ~NavigationRule() = default;
+
+    // The candidate window navigation the host dispatches `event` with,
+    // which navigationIntent hands engines; nullopt for a key the host
+    // does not navigate on. The direction is a static contract string.
+    virtual std::optional<NavigationIntent>
+    navigationIntent(const WebKeyEvent &event) = 0;
+};
+
 struct HostServices {
     ResourceLocator *resources = nullptr;
     PlatformInfo *platform = nullptr;
     Translator *translator = nullptr;
     // Optional: null falls back to full coverage (no candidate filtering).
     FontCoverageProvider *fontCoverage = nullptr;
+    // Optional: null answers navigationIntent by the shared rule
+    // (navigationIntent in WebKeyEvent.h).
+    NavigationRule *navigation = nullptr;
 };
 
 // Pointers are borrowed; the host keeps them alive for the process

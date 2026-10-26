@@ -449,9 +449,10 @@ private:
                                                         JSValueConst thisVal,
                                                         int argc,
                                                         JSValueConst *argv);
-    // hostglue's navigationIntent, by the rule the hosts dispatch with
-    // (navigationIntent in WebKeyEvent.h): the key event, as the lookups
-    // above take it, to { direction, options } or null.
+    // hostglue's navigationIntent, by the rule the host dispatches with
+    // (HostServices::navigation, else navigationIntent in WebKeyEvent.h):
+    // the key event, as the lookups above take it, to { direction, options }
+    // or null.
     static JSValue nativeNavigationIntent(JSContext *ctx,
                                           JSValueConst thisVal, int argc,
                                           JSValueConst *argv);

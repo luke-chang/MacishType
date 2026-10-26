@@ -12,6 +12,9 @@
 //                       (test-only format; rewritten on every change)
 //     --activate        createInstance + incrementActive after load
 //     --load-only       exit after load settles (0 = loaded, 1 = failed)
+//     --no-tab-navigation
+//                       install a NavigationRule under which Tab navigates
+//                       nowhere
 //
 // Without --load-only, commands are read from stdin as JSON lines:
 //   {"do":"key","key":"h","code":"KeyH","shift":false,"ctrl":false,
@@ -166,6 +169,19 @@ public:
 
     std::vector<std::string> preferredLanguages() override {
         return languages;
+    }
+};
+
+// A host rule for --no-tab-navigation: the shared one, except that Tab
+// navigates nowhere, as on a host whose window gives Tab its own action.
+class CliNavigationRule : public NavigationRule {
+public:
+    std::optional<NavigationIntent>
+    navigationIntent(const WebKeyEvent &event) override {
+        if (keyName(event) == "Tab") {
+            return std::nullopt;
+        }
+        return MacishType::navigationIntent(event);
     }
 };
 
@@ -546,6 +562,7 @@ struct CliOptions {
     std::filesystem::path menuStorePath;
     bool activate = false;
     bool loadOnly = false;
+    bool tabNavigates = true;
 };
 
 // Menu-value persistence for contract tests: one `key=true|false` line per
@@ -625,6 +642,8 @@ std::optional<CliOptions> parseArguments(int argc, char **argv) {
             options.activate = true;
         } else if (argument == "--load-only") {
             options.loadOnly = true;
+        } else if (argument == "--no-tab-navigation") {
+            options.tabNavigates = false;
         } else if (!argument.empty() && argument[0] == '-') {
             std::cerr << "unknown option: " << argument << "\n";
             return std::nullopt;
@@ -640,7 +659,7 @@ std::optional<CliOptions> parseArguments(int argc, char **argv) {
                      " [--tables DIR]"
                      " [--languages LIST] [--settings JSON]"
                      " [--menu-store FILE] [--activate]"
-                     " [--load-only] <engine-dir>\n";
+                     " [--load-only] [--no-tab-navigation] <engine-dir>\n";
         return std::nullopt;
     }
     return options;
@@ -664,6 +683,10 @@ int main(int argc, char **argv) {
     HostServices services;
     services.resources = &resources;
     services.platform = &platform;
+    static CliNavigationRule navigation;
+    if (!options->tabNavigates) {
+        services.navigation = &navigation;
+    }
     setHostServices(services);
 
     CliEventLoop loop;
