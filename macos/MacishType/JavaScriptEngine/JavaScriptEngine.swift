@@ -593,7 +593,7 @@ class JavaScriptEngine: InputEngine {
 
     /// The candidateWindow proxy's vocabulary; case order is the JS-side
     /// key order. Per-implementation fields are deliberately absent.
-    private enum CandidateWindowField: String, CaseIterable {
+    enum CandidateWindowField: String, CaseIterable {
         case layoutDirection, fontSize, indexLabels, pageSize
         case handleNavigationKeys, handleIndexLabelKeys
         case indexLabelDigitsRequireShift, associatedModeIndexLabels
@@ -609,71 +609,61 @@ class JavaScriptEngine: InputEngine {
             )
             return
         }
-        switch known {
-        case .layoutDirection:
-            guard jsValue.isString, let s = jsValue.toString(),
-                  let dir = CandidateWindow.LayoutDirection(rawValue: s) else {
-                warnInvalidWrite(field, "must be \"horizontal\" or \"vertical\"", jsValue)
-                return
-            }
-            candidateWindowCache.layoutDirection = dir
-        case .fontSize:
-            guard let n = Self.wholeNumber(jsValue), n >= 8 else {
-                warnInvalidWrite(field, "must be an integer >= 8", jsValue)
-                return
-            }
-            candidateWindowCache.fontSize = n
-        case .indexLabels:
-            guard jsValue.isString, let s = jsValue.toString(),
-                  CandidateWindowConfiguration.isValidIndexLabels(s) else {
-                warnInvalidWrite(field, "must be ASCII printable (0x20-0x7E)", jsValue)
-                return
-            }
-            candidateWindowCache.indexLabels = s
-        case .pageSize:
-            guard let n = Self.wholeNumber(jsValue),
-                  CandidateWindowConfiguration.isValidPageSize(n) else {
-                warnInvalidWrite(
-                    field,
-                    "must be integer in \(CandidateWindowConfiguration.validPageSizeRange)",
-                    jsValue)
-                return
-            }
-            candidateWindowCache.pageSize = n
-        case .handleNavigationKeys:
-            guard jsValue.isBoolean else {
-                warnInvalidWrite(field, "must be boolean", jsValue); return
-            }
-            candidateWindowCache.handleNavigationKeys = jsValue.toBool()
-        case .handleIndexLabelKeys:
-            guard jsValue.isBoolean else {
-                warnInvalidWrite(field, "must be boolean", jsValue); return
-            }
-            candidateWindowCache.handleIndexLabelKeys = jsValue.toBool()
-        case .indexLabelDigitsRequireShift:
-            guard jsValue.isBoolean else {
-                warnInvalidWrite(field, "must be boolean", jsValue); return
-            }
-            candidateWindowCache.indexLabelDigitsRequireShift = jsValue.toBool()
-        case .associatedModeIndexLabels:
-            guard jsValue.isString, let s = jsValue.toString(),
-                  let mode = AssociatedModeIndexLabels(rawValue: s) else {
-                warnInvalidWrite(
-                    field,
-                    "must be \"numbers\", \"shiftNumbers\", or \"inherit\"",
-                    jsValue)
-                return
-            }
-            candidateWindowCache.associatedModeIndexLabels = mode
+        if let reason = Self.writeCandidateWindowField(known, jsValue, into: &candidateWindowCache) {
+            Logger.javaScriptEngine.notice(
+                "manifest.candidateWindow.\(field, privacy: .public) write ignored — \(reason, privacy: .public); got \(jsValue.toString() ?? "(unknown)", privacy: .public)"
+            )
         }
     }
 
-    private func warnInvalidWrite(
-        _ field: String, _ reason: String, _ jsValue: JSValue
-    ) {
-        Logger.javaScriptEngine.notice(
-            "manifest.candidateWindow.\(field, privacy: .public) write ignored — \(reason, privacy: .public); got \(jsValue.toString() ?? "(unknown)", privacy: .public)"
-        )
+    /// Stores a valid write in `cache` and returns nil; otherwise leaves
+    /// `cache` untouched and returns why the write was rejected.
+    static func writeCandidateWindowField(
+        _ field: CandidateWindowField, _ jsValue: JSValue,
+        into cache: inout Manifest.CandidateWindowOverrides
+    ) -> String? {
+        switch field {
+        case .layoutDirection:
+            guard jsValue.isString, let s = jsValue.toString(),
+                  let dir = CandidateWindow.LayoutDirection(rawValue: s) else {
+                return "must be \"horizontal\" or \"vertical\""
+            }
+            cache.layoutDirection = dir
+        case .fontSize:
+            guard let n = Self.wholeNumber(jsValue),
+                  CandidateWindowConfiguration.isValidFontSize(n) else {
+                return "must be integer in \(CandidateWindowConfiguration.validFontSizeRange)"
+            }
+            cache.fontSize = n
+        case .indexLabels:
+            guard jsValue.isString, let s = jsValue.toString(),
+                  CandidateWindowConfiguration.isValidIndexLabels(s) else {
+                return "must be ASCII printable (0x20-0x7E)"
+            }
+            cache.indexLabels = s
+        case .pageSize:
+            guard let n = Self.wholeNumber(jsValue),
+                  CandidateWindowConfiguration.isValidPageSize(n) else {
+                return "must be integer in \(CandidateWindowConfiguration.validPageSizeRange)"
+            }
+            cache.pageSize = n
+        case .handleNavigationKeys:
+            guard jsValue.isBoolean else { return "must be boolean" }
+            cache.handleNavigationKeys = jsValue.toBool()
+        case .handleIndexLabelKeys:
+            guard jsValue.isBoolean else { return "must be boolean" }
+            cache.handleIndexLabelKeys = jsValue.toBool()
+        case .indexLabelDigitsRequireShift:
+            guard jsValue.isBoolean else { return "must be boolean" }
+            cache.indexLabelDigitsRequireShift = jsValue.toBool()
+        case .associatedModeIndexLabels:
+            guard jsValue.isString, let s = jsValue.toString(),
+                  let mode = AssociatedModeIndexLabels(rawValue: s) else {
+                return "must be \"numbers\", \"shiftNumbers\", or \"inherit\""
+            }
+            cache.associatedModeIndexLabels = mode
+        }
+        return nil
     }
 
     private func readCandidateWindowField(_ field: String) -> Any? {

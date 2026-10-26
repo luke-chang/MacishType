@@ -6,7 +6,7 @@
 const EPOCH = 1704110400000; // 2024-01-01T12:00:00Z -> 07:00 in New York
 
 // resolvedOptions() with no options: a valid locale/calendar/numbering plus
-// the system IANA time zone (the value McBopomofo's timezone macros read).
+// the system IANA time zone.
 const base = new Intl.DateTimeFormat("en-US").resolvedOptions();
 console.log(`resolved-calendar ${base.calendar}`);
 console.log(`resolved-numbering ${base.numberingSystem}`);
@@ -14,7 +14,7 @@ console.log(
   `resolved-timezone-nonempty ${typeof base.timeZone === "string" && base.timeZone.length > 0}`,
 );
 
-// Calling without `new` must also work (McBopomofo does this).
+// Calling without `new` must also work.
 const tzNoNew = Intl.DateTimeFormat().resolvedOptions().timeZone;
 console.log(`no-new-timezone-nonempty ${typeof tzNoNew === "string" && tzNoNew.length > 0}`);
 
@@ -76,7 +76,7 @@ try {
 }
 console.log(`invalid-tz ${tzError}`);
 
-// McBopomofo's timezone macro, reproduced: locale zh-TW, generic zone name.
+// A long generic zone name in a zh-TW locale.
 const tzName = new Intl.DateTimeFormat("zh-TW", {
   timeZone: "Asia/Taipei",
   timeZoneName: "longGeneric",

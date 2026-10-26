@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <optional>
 #include <variant>
 
@@ -40,8 +39,7 @@ bool isValidPageSize(double pageSize) {
 }
 
 bool isValidFontSize(double fontSize) {
-    return isWholeNumber(fontSize) && fontSize >= 8 &&
-           fontSize <= std::numeric_limits<int>::max();
+    return isWholeNumber(fontSize) && fontSize >= 8 && fontSize <= 36;
 }
 
 bool isValidIndexLabels(const std::string &labels) {

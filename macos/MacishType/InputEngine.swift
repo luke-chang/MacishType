@@ -413,7 +413,9 @@ class InputEngine: ObservableObject {
     /// Subclasses override to also reload their own keys; call `super` first.
     func reloadConfig() {
         candidateWindowDirection = defaultsValue(Self.directionSubKey, fallback: Self.defaultDirection)
-        candidateWindowFontSize = defaultsValue(Self.fontSizeSubKey, fallback: Self.defaultFontSize)
+        candidateWindowFontSize = defaultsValue(
+            Self.fontSizeSubKey, fallback: Self.defaultFontSize,
+            where: CandidateWindowConfiguration.isValidFontSize)
         enableAssociatedMode = defaultsValue(Self.enableAssociatedModeSubKey, fallback: Self.defaultEnableAssociatedMode)
         outputToSimplified = defaultsValue(Self.outputToSimplifiedSubKey, fallback: Self.defaultOutputToSimplified)
     }
@@ -421,6 +423,11 @@ class InputEngine: ObservableObject {
     func defaultsValue<T>(_ subKey: String, fallback: T) -> T {
         let key = Self.composedKey(engineID: self.engineID, subKey: subKey)
         return (UserDefaults.standard.object(forKey: key) as? T) ?? fallback
+    }
+
+    func defaultsValue<T>(_ subKey: String, fallback: T, where isValid: (T) -> Bool) -> T {
+        let value = defaultsValue(subKey, fallback: fallback)
+        return isValid(value) ? value : fallback
     }
 
     func defaultsValue<T: RawRepresentable>(_ subKey: String, fallback: T) -> T

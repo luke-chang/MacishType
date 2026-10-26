@@ -138,7 +138,7 @@ ignores sections for implementations it does not provide.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | ★ `layoutDirection` | `"horizontal"` \| `"vertical"` | `"horizontal"` | Candidate row vs. column. |
-| ★ `fontSize` | integer ≥ 8 | `16` | Point size for candidate text. |
+| ★ `fontSize` | integer 8–36 | `16` | Point size for candidate text. |
 | `indexLabels` | string | `"1234567890"` | Per-candidate label characters; ASCII-printable only (0x20-0x7E), which includes space (see below). |
 | `pageSize` | integer 1–11 | `9` | Candidates per page. |
 | `handleNavigationKeys` | boolean | `true` | When true, the host intercepts standard nav keys (arrows / Tab / Page / Home / End) and Enter while the candidate window is visible — `handleKey` / `handleAssociatedKey` never see them. Set false to route those keys to the engine. One case stays with the engine either way: in associated mode with nothing highlighted, Enter has no candidate to commit, so it dismisses like any other unhandled key. |
@@ -1369,7 +1369,10 @@ valid ones still commit.
 control stays visible but the user's change has no effect). If the
 engine intends to manage these itself, declare a placeholder value in
 `manifest.json`'s `candidateWindow` to hide the corresponding Settings
-UI control, then drive the actual value through this object.
+UI control, then drive the actual value through this object. The
+placeholder must be a valid value for its field (see
+[`candidateWindow`](#candidatewindow-optional)); an invalid one is
+dropped at load like any other invalid field, and the control stays.
 
 ##### `manifest.modules`
 

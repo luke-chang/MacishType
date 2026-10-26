@@ -28,8 +28,7 @@ class MacishCandidateItemView: NSView {
     static private(set) var defaultTrailingPadding: CGFloat = Base16Metrics.defaultTrailingPadding
     private static var verticalPadding: CGFloat = Base16Metrics.verticalPadding
 
-    static func updateFontSize(_ newSize: CGFloat) {
-        let size = max(newSize, 8)
+    static func updateFontSize(_ size: CGFloat) {
         guard size != candidateFontSize else { return }
         let scale = size / Base16Metrics.candidateFontSize
         candidateFontSize = size

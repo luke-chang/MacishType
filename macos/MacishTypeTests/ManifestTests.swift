@@ -55,6 +55,14 @@ struct ManifestTests {
         #expect(overrides.expandable == false)  // valid neighbor survives
     }
 
+    @Test func fontSizeOutOfRangeIsDropped() throws {
+        let cases: [(raw: Int, decoded: Int?)] = [(7, nil), (37, nil), (8, 8), (36, 36)]
+        for (raw, decoded) in cases {
+            let manifest = try decode(#"{"entry": "e", "candidateWindow": {"fontSize": \#(raw)}}"#)
+            #expect(manifest.candidateWindow?.fontSize == decoded)
+        }
+    }
+
     // MARK: candidateWindow.macish
 
     @Test func macishSectionDecodesItsFiveFields() throws {

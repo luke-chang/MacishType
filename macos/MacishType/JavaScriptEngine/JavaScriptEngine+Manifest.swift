@@ -213,7 +213,8 @@ extension JavaScriptEngine {
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
                 layoutDirection = Manifest.tolerant(c, .layoutDirection, as: CandidateWindow.LayoutDirection.self)
-                fontSize = Manifest.tolerant(c, .fontSize, as: Int.self)
+                fontSize = Manifest.tolerant(
+                    c, .fontSize, as: Int.self, where: CandidateWindowConfiguration.isValidFontSize)
                 widerExpandedColumns = Manifest.tolerant(c, .widerExpandedColumns, as: Bool.self)
                 moveOnExpand = Manifest.tolerant(c, .moveOnExpand, as: Bool.self)
                 horizontalMaxVisibleRows = Manifest.tolerant(c, .horizontalMaxVisibleRows, as: Int.self)
@@ -230,10 +231,10 @@ extension JavaScriptEngine {
                 // CandidateWindowConfiguration has didSet preconditions on
                 // these two (always-on, not stripped in release). Validate
                 // here so out-of-range manifest values don't crash later.
-                indexLabels = Self.validateIndexLabels(
-                    Manifest.tolerant(c, .indexLabels, as: String.self))
-                pageSize = Self.validatePageSize(
-                    Manifest.tolerant(c, .pageSize, as: Int.self))
+                indexLabels = Manifest.tolerant(
+                    c, .indexLabels, as: String.self, where: CandidateWindowConfiguration.isValidIndexLabels)
+                pageSize = Manifest.tolerant(
+                    c, .pageSize, as: Int.self, where: CandidateWindowConfiguration.isValidPageSize)
             }
 
             /// What the host seeds its cache with: the section the given
@@ -278,24 +279,6 @@ extension JavaScriptEngine {
                     verticalMinVisibleRows = Manifest.tolerant(c, .verticalMinVisibleRows, as: Int.self)
                 }
             }
-
-            private static func validateIndexLabels(_ raw: String?) -> String? {
-                guard let v = raw else { return nil }
-                if CandidateWindowConfiguration.isValidIndexLabels(v) { return v }
-                Logger.javaScriptEngine.error(
-                    "manifest indexLabels rejected (non-ASCII-printable): \(v, privacy: .public)"
-                )
-                return nil
-            }
-
-            private static func validatePageSize(_ raw: Int?) -> Int? {
-                guard let v = raw else { return nil }
-                if CandidateWindowConfiguration.isValidPageSize(v) { return v }
-                Logger.javaScriptEngine.error(
-                    "manifest pageSize out of range \(CandidateWindowConfiguration.validPageSizeRange, privacy: .public): \(v, privacy: .public)"
-                )
-                return nil
-            }
         }
 
         /// Per-field tolerant decode: a mismatched value is logged under its
@@ -312,6 +295,21 @@ extension JavaScriptEngine {
                 )
                 return nil
             }
+        }
+
+        /// `tolerant` plus a value check: a decoded value `isValid` rejects
+        /// is logged and dropped the same way.
+        private static func tolerant<K: CodingKey, T: Decodable>(
+            _ container: KeyedDecodingContainer<K>, _ key: K, as type: T.Type,
+            where isValid: (T) -> Bool
+        ) -> T? {
+            guard let value = tolerant(container, key, as: type) else { return nil }
+            if isValid(value) { return value }
+            let path = container.codingPath.map(\.stringValue).joined(separator: ".")
+            Logger.javaScriptEngine.error(
+                "manifest \(path, privacy: .public).\(key.stringValue, privacy: .public) ignored: \(String(describing: value), privacy: .public) is not a valid value"
+            )
+            return nil
         }
 
         // MARK: Modules

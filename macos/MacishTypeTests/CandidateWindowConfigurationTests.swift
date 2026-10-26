@@ -225,6 +225,13 @@ struct CandidateWindowConfigurationTests {
         #expect(!CandidateWindowConfiguration.isValidPageSize(12))
     }
 
+    @Test func fontSizeBoundsAreClosed() {
+        #expect(!CandidateWindowConfiguration.isValidFontSize(7))
+        #expect(CandidateWindowConfiguration.isValidFontSize(8))
+        #expect(CandidateWindowConfiguration.isValidFontSize(36))
+        #expect(!CandidateWindowConfiguration.isValidFontSize(37))
+    }
+
     @Test func indexLabelsMustBeSingleASCIIPrintableScalars() {
         #expect(CandidateWindowConfiguration.isValidIndexLabels("123abc"))
         #expect(CandidateWindowConfiguration.isValidIndexLabels(" "))    // space reserves a slot

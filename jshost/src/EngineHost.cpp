@@ -1475,7 +1475,7 @@ void JsEngineHost::setCandidateWindowField(const std::string &field,
         }
         if (field == "fontSize" && !isValidFontSize(*number)) {
             MACISHTYPE_NOTICE() << "candidateWindow.fontSize: expected an "
-                                   "integer >= 8, write ignored";
+                                   "integer 8-36, write ignored";
             return;
         }
         engineCandidateWindow_[field] = *number;

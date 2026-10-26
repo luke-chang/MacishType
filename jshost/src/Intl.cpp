@@ -542,7 +542,7 @@ JSValue JsEngineHost::nativeIntlDateTimeResolve(JSContext *ctx,
     JSValue result = JS_NewObject(ctx);
 
     // Time zone: validate/canonicalize an explicit zone, else read the system
-    // default (the value McBopomofo's timezone macros surface).
+    // default.
     std::string resolvedZone;
     if (requestedZone.empty()) {
         UErrorCode status = U_ZERO_ERROR;

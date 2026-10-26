@@ -77,6 +77,19 @@ struct JavaScriptBridgeTests {
         #expect(configuration.pageSize == 4)
     }
 
+    @Test func aRejectedFontSizeWriteKeepsThePriorValue() {
+        var cache = JavaScriptEngine.Manifest.CandidateWindowOverrides()
+        func write(_ script: String) -> String? {
+            JavaScriptEngine.writeCandidateWindowField(.fontSize, evaluate(script)!, into: &cache)
+        }
+        #expect(write("36") == nil)
+        #expect(cache.fontSize == 36)
+        for script in ["7", "37", "12.5", "NaN", "'16'"] {
+            #expect(write(script) != nil)
+        }
+        #expect(cache.fontSize == 36)
+    }
+
     /// The array here is sparse, so this measures the cap alone.
     @Test func textArrayCapsAnOversizedLength() {
         #expect(JavaScriptEngine.textArray(evaluate("new Array(3e9)"))?.count

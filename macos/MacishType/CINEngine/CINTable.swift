@@ -2,9 +2,8 @@ import Foundation
 
 /// Parsed CIN table: keyname (display roots), chardef (code → candidates),
 /// and the directives a generic table-based engine needs (selkey, endkey,
-/// keep_key_case). Mirrors the cin format documented by OpenVanilla's
-/// OVCINDataTable BNF and gcin/jscin; only the directives actually used by
-/// real-world tables are honored, everything else is ignored.
+/// keep_key_case). Follows the de facto cin format; only the directives
+/// actually used by real-world tables are honored, everything else is ignored.
 ///
 /// Storage is a single immutable UTF-8 byte blob (the raw file) plus a sorted
 /// array of byte-range entries — codes and candidates are never materialized
@@ -22,8 +21,8 @@ nonisolated final class CINTable: Sendable {
     let ename: String?
     let cname: String?
 
-    /// Selection keys. Defaults to "123456789" when %selkey is absent,
-    /// matching the gen_inp fallback. Not necessarily digits (e.g. dayi3).
+    /// Selection keys. Defaults to "123456789" when %selkey is absent.
+    /// Not necessarily digits.
     let selkey: String
 
     /// Keys that, once appended, immediately compose (act like Space).

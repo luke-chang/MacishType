@@ -34,6 +34,7 @@ struct CandidateWindowConfiguration: Equatable {
     // FSEvents callbacks). Without `nonisolated`, Swift 6 infers main-actor
     // isolation from the enclosing module and the static parsers can't use them.
     nonisolated static let validPageSizeRange: ClosedRange<Int> = 1...11
+    nonisolated static let validFontSizeRange: ClosedRange<Int> = 8...36
 
     nonisolated static func isValidIndexLabels(_ s: String) -> Bool {
         s.allSatisfy(\.isValidIndexLabel)
@@ -41,6 +42,10 @@ struct CandidateWindowConfiguration: Equatable {
 
     nonisolated static func isValidPageSize(_ v: Int) -> Bool {
         validPageSizeRange.contains(v)
+    }
+
+    nonisolated static func isValidFontSize(_ fontSize: Int) -> Bool {
+        validFontSizeRange.contains(fontSize)
     }
 
     /// `""` collapses the index column; `" "` reserves the slot but renders
