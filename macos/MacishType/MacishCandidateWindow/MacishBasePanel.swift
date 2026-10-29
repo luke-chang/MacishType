@@ -157,6 +157,17 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
         return resolved ?? color
     }
 
+    /// `color` as the panel's appearance resolves it. Item views hand the
+    /// highlight to a layer as a `CGColor`, which would otherwise resolve a
+    /// dynamic color under the system appearance rather than the client's.
+    private func resolvedForPanel(_ color: NSColor) -> NSColor {
+        var resolved = color
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            resolved = color.usingColorSpace(.sRGB) ?? color
+        }
+        return resolved
+    }
+
     func syncTheme() {
         self.appearance = impl.clientAppearance
 
@@ -166,13 +177,14 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             if #available(macOS 26, *) {
                 highlightColor = tahoeAdjustedColor(color)
             } else {
-                highlightColor = style == .sequoia ? Self.adjustedAccentColor(color) : color
+                let resolved = resolvedForPanel(color)
+                highlightColor = style == .sequoia ? Self.adjustedAccentColor(resolved) : resolved
             }
         } else {
             if #available(macOS 26, *) {
                 highlightColor = tahoeAdjustedColor(.controlAccentColor)
             } else {
-                highlightColor = .selectedContentBackgroundColor
+                highlightColor = resolvedForPanel(.selectedContentBackgroundColor)
             }
         }
         for item in allItemViews { syncPanelState(item) }
