@@ -31,7 +31,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
         return String(indexLabels[indexLabels.index(indexLabels.startIndex, offsetBy: position)])
     }
     let maxDisplayCandidates = 200
-    var isAnimating = false
+    var isAnimating: Bool { frameDisplayLink != nil || activeMove != nil }
     private(set) var itemHeight: CGFloat = 0
     private(set) var baseColumnWidth: CGFloat = 0
 
@@ -50,6 +50,8 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
     private var themeObserver: (any NSObjectProtocol)?
     private var scrollerStyleObserver: (any NSObjectProtocol)?
     private var previousPlacement: WindowPlacement?
+    /// Where the window was last placed; `setContentSize` keeps the
+    /// bottom-left corner instead.
     private var previousTopLeft: NSPoint = .zero
     private var dragOffset: NSPoint = .zero
     private var dragStartScreen: NSPoint = .zero
@@ -205,26 +207,26 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             }
             previousPlacement = placement
             previousTopLeft = topLeft
-            isAnimating = true
             let newFrame = NSRect(origin: newOrigin, size: frame.size)
+            let move = FrameMove(target: newFrame)
+            activeMove = move
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = self.animationDuration
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 self.animator().setFrame(newFrame, display: true)
             }, completionHandler: { [weak self] in
-                self?.isAnimating = false
+                guard let self, self.activeMove === move else { return }
+                self.activeMove = nil
             })
         } else {
-            // A new anchor supersedes any in-flight frame animation. Skipping
-            // the move here would strand the window wherever the last layout
-            // pass happened to leave it.
-            if isAnimating {
-                stopFrameAnimation()
-                isAnimating = false
-            }
-            previousPlacement = placement
-            previousTopLeft = topLeft
-            setFrameTopLeftPoint(topLeft)
+            // A new anchor supersedes any in-flight frame animation. Ending
+            // one can resize the window, so the anchor is placed for the size
+            // it ends at.
+            cancelFrameAnimation()
+            let (finalTopLeft, finalPlacement) = topLeftPoint(forWindowSize: frame.size, near: rect)
+            previousPlacement = finalPlacement
+            previousTopLeft = finalTopLeft
+            setFrameTopLeftPoint(finalTopLeft)
         }
         orderFrontRegardless()
     }
@@ -292,7 +294,8 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
                 height: contentSize.height
             )
         }
-        let currentFrame = self.frame
+        // Mid-move, the window belongs where the move is headed.
+        let currentFrame = activeMove?.target ?? frame
         let screenRect = screen(containing: lastShowNearRect)?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? .zero
         var newOrigin = NSPoint(
@@ -314,14 +317,30 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
 
     // MARK: - Frame Animation
 
+    /// An animator-driven move from `show(near:)`. Its completion handler
+    /// still runs after a cancel, so it checks it is still the active move
+    /// before clearing anything.
+    private final class FrameMove {
+        let target: NSRect
+        init(target: NSRect) { self.target = target }
+    }
+
+    private var activeMove: FrameMove?
+
     private var frameDisplayLink: CADisplayLink?
     private var frameAnimStart: CFTimeInterval = 0
     private var frameAnimFrom: NSRect = .zero
     private var frameAnimTo: NSRect = .zero
 
     func animateFrame(to targetFrame: NSRect) {
-        guard targetFrame != frame else { return }
         stopFrameAnimation()
+        cancelMove()
+        previousTopLeft = NSPoint(x: targetFrame.minX, y: targetFrame.maxY)
+        guard targetFrame != frame else {
+            frameAnimationDidTick(t: 1)
+            frameAnimationDidFinish()
+            return
+        }
         frameAnimFrom = frame
         frameAnimTo = targetFrame
         frameAnimStart = CACurrentMediaTime()
@@ -333,6 +352,34 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
     func stopFrameAnimation() {
         frameDisplayLink?.invalidate()
         frameDisplayLink = nil
+    }
+
+    /// Ends whichever frame animation is running: a display-link one at its
+    /// end state, so a transition is never left half done, and an animator
+    /// move where it stands.
+    func cancelFrameAnimation() {
+        finishFrameAnimation()
+        cancelMove()
+    }
+
+    /// Places the window outside an animation.
+    func place(_ frame: NSRect) {
+        setFrame(frame, display: true)
+        previousTopLeft = NSPoint(x: frame.minX, y: frame.maxY)
+    }
+
+    /// An animator move keeps driving the frame past a plain `setFrame`;
+    /// only a newer animation of the frame, here a zero-length one,
+    /// replaces it. The window stays where the move left it, which is where
+    /// the next animated `show(near:)` starts from.
+    private func cancelMove() {
+        guard activeMove != nil else { return }
+        activeMove = nil
+        previousTopLeft = NSPoint(x: frame.minX, y: frame.maxY)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            self.animator().setFrame(self.frame, display: false)
+        }
     }
 
     /// Evaluate the ease-in-out cubic bezier (0.42, 0, 0.58, 1) to match
@@ -353,7 +400,17 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
 
     @objc private func frameAnimTick() {
         let elapsed = CACurrentMediaTime() - frameAnimStart
-        let progress = min(elapsed / animationDuration, 1.0)
+        advanceFrameAnimation(to: min(elapsed / animationDuration, 1.0))
+    }
+
+    /// Runs a display-link animation's last step now, end state and
+    /// `frameAnimationDidFinish` included.
+    private func finishFrameAnimation() {
+        guard frameDisplayLink != nil else { return }
+        advanceFrameAnimation(to: 1)
+    }
+
+    private func advanceFrameAnimation(to progress: CGFloat) {
         let t = Self.easeInOut(progress)
 
         let currentFrame = Self.interpolateRect(frameAnimFrom, frameAnimTo, t)
@@ -381,10 +438,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
     // MARK: - Hide
 
     func hide() {
-        stopFrameAnimation()
-        // The tick that would have cleared this never arrives once the link
-        // is gone, and the flag outlives the panel's visibility.
-        isAnimating = false
+        cancelFrameAnimation()
         orderOut(nil)
     }
 

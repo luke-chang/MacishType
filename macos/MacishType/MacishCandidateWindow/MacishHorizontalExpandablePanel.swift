@@ -340,7 +340,6 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
                 item.isHidden = true
             }
         }
-        isAnimating = false
         transitionState = nil
     }
 
@@ -485,7 +484,6 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
             isExpanding: true
         )
 
-        isAnimating = true
         animateTransition(cornerFrom: frame.size.height / 2, cornerTo: Self.defaultCornerRadius,
                           frameTo: targetWindowFrame)
     }
@@ -616,7 +614,6 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
             isExpanding: false
         )
 
-        isAnimating = true
         animateTransition(cornerFrom: Self.defaultCornerRadius, cornerTo: targetRightRadius,
                           frameTo: targetWindowFrame)
     }
@@ -950,7 +947,8 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
         guard isVisible, displayMode == .expanded, !candidates.isEmpty else { return }
         let contentSize = layoutItems()
         let targetFrame = windowFrame(for: contentSize, reposition: false)
-        setFrame(targetFrame, display: true)
+        cancelFrameAnimation()
+        place(targetFrame)
         updateCorners()
     }
 
@@ -958,11 +956,10 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
 
     private func resetState() {
         displayMode = .collapsed
-        isAnimating = false
         transitionState = nil
         expandedGridRows = []
         expandedRowsBuilt = false
-        stopFrameAnimation()
+        cancelFrameAnimation()
     }
 
     // MARK: - Overflow Helpers

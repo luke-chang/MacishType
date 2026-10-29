@@ -90,6 +90,7 @@ class MacishHorizontalSimplePanel: MacishHorizontalBasePanel {
     // MARK: - Layout
 
     override func buildCandidateLayout() {
+        cancelFrameAnimation()
         currentPage = 0
         pages = []
         nextCandidateOffset = 0

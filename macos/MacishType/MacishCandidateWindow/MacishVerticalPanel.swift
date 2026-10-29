@@ -73,6 +73,8 @@ class MacishVerticalPanel: MacishBasePanel {
         isBuildingLayout = true
         defer { isBuildingLayout = false }
         isFullyRendered = false
+        // A rebuild supersedes an in-flight width animation.
+        cancelFrameAnimation()
 
         guard !candidates.isEmpty else {
             reconcileItemViews(&itemViews, count: 0)
@@ -134,7 +136,7 @@ class MacishVerticalPanel: MacishBasePanel {
 
         let windowSize = NSSize(width: windowWidth, height: windowHeight)
         let targetFrame = windowFrame(for: windowSize, reposition: isVisible && lastShowNearRect != .zero)
-        setFrame(targetFrame, display: true)
+        place(targetFrame)
         updateCorners()
 
         if hasOverflow, NSScroller.preferredScrollerStyle != .legacy {
@@ -283,8 +285,6 @@ class MacishVerticalPanel: MacishBasePanel {
 
             let newSize = NSSize(width: newWindowWidth, height: frame.height)
             let targetFrame = windowFrame(for: newSize, reposition: false)
-
-            isAnimating = true
             animateFrame(to: targetFrame)
         }
 
@@ -471,12 +471,6 @@ class MacishVerticalPanel: MacishBasePanel {
             let adjacentToSelection = i == selectedIndex - 1 || i == selectedIndex
             sep.alphaValue = (hasSelection && adjacentToSelection) ? 0 : 1
         }
-    }
-
-    // MARK: - Frame Animation
-
-    override func frameAnimationDidFinish() {
-        isAnimating = false
     }
 
     // MARK: - Scroller Style
