@@ -235,12 +235,12 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
 
     override func buildCandidateLayout() {
         resetState()
-        removeAllItemViews()
-        separatorViews.forEach { $0.removeFromSuperview() }
-        separatorViews.removeAll()
+        reconcileItemViews(&expandedItemViews, count: 0)
+        hideSeparators()
         rowHighlightView?.alphaValue = 0
 
         guard !candidates.isEmpty else {
+            reconcileItemViews(&row0ItemViews, count: 0)
             setContentSize(NSSize(width: 0, height: 0))
             return
         }
@@ -254,14 +254,7 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
         expandedColumnWidth = maxPageSlotWidth / CGFloat(expandedPageSize)
         gridRows = computeCollapsedGrid()
 
-        // Create row 0 items
-        for (pos, gridItem) in gridRows[0].items.enumerated() {
-            let item = createItemView()
-            item.absoluteIndex = gridItem.candidateIndex
-            item.configure(label: label(for: pos), candidate: candidates[gridItem.candidateIndex])
-            candidateContainer.addSubview(item, positioned: .above, relativeTo: rowHighlightView)
-            row0ItemViews.append(item)
-        }
+        populateRow(&row0ItemViews, candidateIndices: gridRows[0].items.map(\.candidateIndex))
 
         updateItemHighlights()
 
@@ -383,15 +376,10 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
 
         // Create rows 1+ items on first expand
         if !expandedRowsBuilt {
-            for rowIndex in 1..<gridRows.count {
-                let gridRow = gridRows[rowIndex]
-                for (pos, gridItem) in gridRow.items.enumerated() {
-                    let item = createItemView()
-                    item.absoluteIndex = gridItem.candidateIndex
-                    item.configure(label: label(for: pos), candidate: candidates[gridItem.candidateIndex])
-                    candidateContainer.addSubview(item, positioned: .above, relativeTo: rowHighlightView)
-                    expandedItemViews.append(item)
-                }
+            for gridRow in gridRows.dropFirst() {
+                var rowViews: [MacishCandidateItemView] = []
+                populateRow(&rowViews, candidateIndices: gridRow.items.map(\.candidateIndex))
+                expandedItemViews += rowViews
             }
             let expandedWidth = expandedColumnWidth * CGFloat(expandedPageSize)
                 + NSScroller.scrollerWidth(for: .regular, scrollerStyle: NSScroller.preferredScrollerStyle)
@@ -985,14 +973,5 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
         let overflow = allRow0.subtracting(expandedRow0)
         let duplicates = Set(expandedItemViews.filter { overflow.contains($0.absoluteIndex) }.map(\.absoluteIndex))
         return (overflow, duplicates)
-    }
-
-    // MARK: - Item View Lifecycle
-
-    private func removeAllItemViews() {
-        for item in row0ItemViews { item.removeFromSuperview() }
-        for item in expandedItemViews { item.removeFromSuperview() }
-        row0ItemViews.removeAll()
-        expandedItemViews.removeAll()
     }
 }

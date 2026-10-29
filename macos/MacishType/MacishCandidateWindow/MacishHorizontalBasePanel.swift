@@ -29,6 +29,16 @@ class MacishHorizontalBasePanel: MacishBasePanel {
         return (items, offset)
     }
 
+    /// Fills one row of item views, one per candidate index, labeled by
+    /// position in the row.
+    func populateRow(_ views: inout [MacishCandidateItemView], candidateIndices: [Int]) {
+        reconcileItemViews(&views, count: candidateIndices.count)
+        for (pos, (candidateIndex, item)) in zip(candidateIndices, views).enumerated() {
+            item.absoluteIndex = candidateIndex
+            item.configure(label: label(for: pos), candidate: candidates[candidateIndex])
+        }
+    }
+
     func applyUniformCorners() {
         super.updateCorners()
     }

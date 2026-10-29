@@ -173,7 +173,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
                 highlightColor = .selectedContentBackgroundColor
             }
         }
-        for item in allItemViews { item.highlightColor = highlightColor }
+        for item in allItemViews { syncPanelState(item) }
     }
 
     // MARK: - Positioning
@@ -494,12 +494,53 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
         return lower ..< min(lower + max(0, count), displayCount)
     }
 
-    func createItemView() -> MacishCandidateItemView {
-        let item = MacishCandidateItemView(style: style)
+    /// AppKit keeps inherited-property dependencies on `candidateContainer`
+    /// for every subview it has ever hosted, deallocated ones included, so a
+    /// fresh view per rebuild grows that table for the panel's lifetime.
+    /// Reusing views bounds it by the most ever shown at once. Pooled views
+    /// stay attached, hidden.
+    private var reusableItemViews: [MacishCandidateItemView] = []
+
+    /// A pooled or new item view, attached to `candidateContainer`.
+    func dequeueItemView() -> MacishCandidateItemView {
+        let item: MacishCandidateItemView
+        if let recycled = reusableItemViews.popLast() {
+            recycled.prepareForReuse()
+            item = recycled
+        } else {
+            item = MacishCandidateItemView(style: style)
+            candidateContainer.addSubview(item, positioned: .above, relativeTo: rowHighlightView)
+        }
+        syncPanelState(item)
+        return item
+    }
+
+    /// A rebuild's item views: the first `count` of `views` are reset where
+    /// they stand, the rest go back to the pool, and the shortfall is
+    /// dequeued.
+    func reconcileItemViews(_ views: inout [MacishCandidateItemView], count: Int) {
+        if views.count > count {
+            recycleItemViews(views[count...])
+            views.removeSubrange(count...)
+        }
+        for view in views { view.prepareForReuse() }
+        while views.count < count { views.append(dequeueItemView()) }
+    }
+
+    func recycleItemViews(_ items: some Collection<MacishCandidateItemView>) {
+        for item in items { item.isHidden = true }
+        reusableItemViews.append(contentsOf: items)
+    }
+
+    private func syncPanelState(_ item: MacishCandidateItemView) {
         item.highlightColor = highlightColor
         item.digitLabelsShiftGated = configuration.indexLabelDigitsRequireShift
         item.shiftHeld = impl.shiftHeld
-        return item
+    }
+
+    /// Separators outlive a rebuild for the same reason item views are reused.
+    func hideSeparators(from index: Int = 0) {
+        for separator in separatorViews.dropFirst(index) { separator.isHidden = true }
     }
 
     func ensureSeparators(count: Int, width: CGFloat) {
@@ -515,9 +556,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             separatorViews[i].isHidden = false
             separatorViews[i].needsDisplay = true
         }
-        for i in count..<separatorViews.count {
-            separatorViews[i].isHidden = true
-        }
+        hideSeparators(from: count)
     }
 
     func updateCorners() {
@@ -547,14 +586,11 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             computeBaseMetrics()
         }
         self.configuration = configuration
-        for item in allItemViews {
-            item.digitLabelsShiftGated = configuration.indexLabelDigitsRequireShift
-            item.shiftHeld = impl.shiftHeld
-        }
+        for item in allItemViews { syncPanelState(item) }
     }
 
     func refreshShiftHeld() {
-        for item in allItemViews { item.shiftHeld = impl.shiftHeld }
+        for item in allItemViews { syncPanelState(item) }
     }
     /// Shared tail for subclass `apply` overrides. `reposition` re-anchors
     /// the window for panels whose `buildCandidateLayout` doesn't do it

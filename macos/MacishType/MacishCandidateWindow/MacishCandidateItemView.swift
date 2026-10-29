@@ -103,6 +103,8 @@ class MacishCandidateItemView: NSView {
     }
 
     private var trailingConstraint: NSLayoutConstraint!
+    private var leadingConstraint: NSLayoutConstraint!
+    private var minHeightConstraint: NSLayoutConstraint!
     private var indexLabelWidthConstraint: NSLayoutConstraint!
     private var indexCandidateGapConstraint: NSLayoutConstraint!
     private var candidateAnnotationGapConstraint: NSLayoutConstraint!
@@ -134,16 +136,13 @@ class MacishCandidateItemView: NSView {
             highlightView = v
         }
 
-        indexLabel.font = .systemFont(ofSize: Self.indexFontSize)
         indexLabel.translatesAutoresizingMaskIntoConstraints = false
         indexLabel.alignment = .center
 
-        candidateLabel.font = .systemFont(ofSize: Self.candidateFontSize)
         candidateLabel.lineBreakMode = .byTruncatingTail
         candidateLabel.translatesAutoresizingMaskIntoConstraints = false
         candidateLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        annotationLabel.font = .systemFont(ofSize: Self.annotationFontSize)
         annotationLabel.lineBreakMode = .byTruncatingTail
         annotationLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -153,9 +152,10 @@ class MacishCandidateItemView: NSView {
 
         trailingConstraint = annotationLabel.trailingAnchor.constraint(
             lessThanOrEqualTo: trailingAnchor, constant: -Self.defaultTrailingPadding)
-        indexLabelWidthConstraint = indexLabel.widthAnchor.constraint(equalToConstant: Self.indexWidth)
-        indexCandidateGapConstraint = candidateLabel.leadingAnchor.constraint(
-            equalTo: indexLabel.trailingAnchor, constant: Self.effectiveGap)
+        leadingConstraint = indexLabel.leadingAnchor.constraint(equalTo: leadingAnchor)
+        minHeightConstraint = heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
+        indexLabelWidthConstraint = indexLabel.widthAnchor.constraint(equalToConstant: 0)
+        indexCandidateGapConstraint = candidateLabel.leadingAnchor.constraint(equalTo: indexLabel.trailingAnchor)
         candidateAnnotationGapConstraint = annotationLabel.leadingAnchor.constraint(
             equalTo: candidateLabel.trailingAnchor, constant: 0)
         annotationZeroWidthConstraint = annotationLabel.widthAnchor.constraint(equalToConstant: 0)
@@ -165,7 +165,7 @@ class MacishCandidateItemView: NSView {
             greaterThanOrEqualToConstant: Self.candidateFontSize)
 
         NSLayoutConstraint.activate([
-            indexLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.leadingPadding),
+            leadingConstraint,
             indexLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             indexLabelWidthConstraint,
             indexCandidateGapConstraint,
@@ -174,8 +174,45 @@ class MacishCandidateItemView: NSView {
             annotationLabel.centerYAnchor.constraint(equalTo: candidateLabel.centerYAnchor),
             trailingConstraint,
             candidateMinWidthConstraint,
-            heightAnchor.constraint(greaterThanOrEqualToConstant: Self.candidateFontSize + Self.verticalPadding),
+            minHeightConstraint,
         ])
+        syncStaticMetrics()
+        updateAppearance()
+    }
+
+    /// Static metrics are taken as they stand now rather than when the view
+    /// was built.
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        isHighlighted = false
+        showIndex = true
+        isPressed = false
+        trailingInset = Self.defaultTrailingPadding
+        setCandidateColumnWidth(0)
+        syncStaticMetrics()
+    }
+
+    /// The static metrics follow the font size and the index column. A view
+    /// takes them when built and again when recycled; every other path can
+    /// assume they are current.
+    private func syncStaticMetrics() {
+        let constants: [(NSLayoutConstraint, CGFloat)] = [
+            (leadingConstraint, Self.leadingPadding),
+            (indexLabelWidthConstraint, Self.indexWidth),
+            (indexCandidateGapConstraint, Self.effectiveGap),
+            (minHeightConstraint, Self.itemHeight),
+        ]
+        for (constraint, constant) in constants where constraint.constant != constant {
+            constraint.constant = constant
+        }
+        let fonts: [(NSTextField, CGFloat)] = [
+            (indexLabel, Self.indexFontSize),
+            (candidateLabel, Self.candidateFontSize),
+            (annotationLabel, Self.annotationFontSize),
+        ]
+        for (label, size) in fonts where label.font?.pointSize != size {
+            label.font = .systemFont(ofSize: size)
+        }
     }
 
     /// Vertical panel calls this to align all rows' candidate labels to the
@@ -208,15 +245,6 @@ class MacishCandidateItemView: NSView {
     }
 
     func configure(label: String, candidate: Candidate) {
-        // Sync index-side constraints to current static metrics on every
-        // reconfigure — protects against item recycling. Guarded so a
-        // recycled item with already-current values doesn't dirty Auto Layout.
-        if indexLabelWidthConstraint.constant != Self.indexWidth {
-            indexLabelWidthConstraint.constant = Self.indexWidth
-        }
-        if indexCandidateGapConstraint.constant != Self.effectiveGap {
-            indexCandidateGapConstraint.constant = Self.effectiveGap
-        }
         indexLabel.stringValue = label
         candidateLabel.stringValue = candidate.text
 
@@ -284,9 +312,21 @@ class MacishCandidateItemView: NSView {
         return ceil(view.annotationLabel.intrinsicContentSize.width)
     }
 
+    /// A press that began on this view before it was rebound must not land
+    /// on whatever candidate it shows now; one that ends while the view is
+    /// hidden, pooled ones included, lands on nothing.
+    private var isPressed = false
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        super.mouseDown(with: event)
+    }
+
     override func mouseUp(with event: NSEvent) {
-        guard (window as? CandidateItemClickable)?.didDrag != true else { return }
-        (window as? CandidateItemClickable)?.itemClicked(at: absoluteIndex, doubleClick: event.clickCount >= 2)
+        defer { isPressed = false }
+        guard isPressed, !isHidden,
+              let clickable = window as? CandidateItemClickable, !clickable.didDrag else { return }
+        clickable.itemClicked(at: absoluteIndex, doubleClick: event.clickCount >= 2)
     }
 
     override func layout() {

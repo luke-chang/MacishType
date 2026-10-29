@@ -73,11 +73,10 @@ class MacishVerticalPanel: MacishBasePanel {
         isBuildingLayout = true
         defer { isBuildingLayout = false }
         isFullyRendered = false
-        removeAllItemViews()
-        separatorViews.forEach { $0.removeFromSuperview() }
-        separatorViews.removeAll()
 
         guard !candidates.isEmpty else {
+            reconcileItemViews(&itemViews, count: 0)
+            hideSeparators()
             setContentSize(.zero)
             return
         }
@@ -112,14 +111,12 @@ class MacishVerticalPanel: MacishBasePanel {
         candidateContainer.frame.size = NSSize(width: itemWidth, height: contentHeight)
 
         let initialCount = min(pageSize + 2, displayCount)
-        for i in 0..<initialCount {
-            let item = createItemView()
+        reconcileItemViews(&itemViews, count: initialCount)
+        for (i, item) in itemViews.enumerated() {
             item.absoluteIndex = i
             item.trailingInset = itemTrailing
             item.setCandidateColumnWidth(candidateColumnWidth)
             item.frame = NSRect(x: 0, y: yForRow(i), width: itemWidth, height: itemHeight)
-            candidateContainer.addSubview(item)
-            itemViews.append(item)
         }
         isFullyRendered = initialCount >= displayCount
 
@@ -246,12 +243,11 @@ class MacishVerticalPanel: MacishBasePanel {
         let (_, _, initialTrailing) = scrollerGeometry(
             contentWidth: min(initialContentWidth, maxContentWidth), hasOverflow: true)
         for i in itemViews.count..<displayCount {
-            let item = createItemView()
+            let item = dequeueItemView()
             item.absoluteIndex = i
             item.trailingInset = initialTrailing
             item.setCandidateColumnWidth(candidateColumnWidth)
             item.frame = NSRect(x: 0, y: yForRow(i), width: containerWidth, height: itemHeight)
-            candidateContainer.addSubview(item)
             itemViews.append(item)
         }
 
@@ -262,7 +258,6 @@ class MacishVerticalPanel: MacishBasePanel {
         // remaining below threshold and flip showAnnotations to false).
         let metrics = computeContentMetrics(candidates: candidates, fullScan: true)
         let columnChanged = metrics.columnWidth != candidateColumnWidth
-        let showChanged = metrics.showAnnotations != showAnnotations
 
         if columnChanged {
             candidateColumnWidth = metrics.columnWidth
@@ -270,9 +265,7 @@ class MacishVerticalPanel: MacishBasePanel {
                 item.setCandidateColumnWidth(metrics.columnWidth)
             }
         }
-        if showChanged {
-            showAnnotations = metrics.showAnnotations
-        }
+        showAnnotations = metrics.showAnnotations
 
         let cappedWidth = min(metrics.totalWidth, maxContentWidth)
         if cappedWidth > initialContentWidth {
@@ -295,7 +288,8 @@ class MacishVerticalPanel: MacishBasePanel {
             animateFrame(to: targetFrame)
         }
 
-        updateNumbering(force: showChanged)
+        // The rows just added have never been configured.
+        updateNumbering(force: true)
         updateItemHighlights()
     }
 
@@ -491,12 +485,5 @@ class MacishVerticalPanel: MacishBasePanel {
         scrollView.scrollerStyle = NSScroller.preferredScrollerStyle
         guard isVisible, !candidates.isEmpty else { return }
         buildCandidateLayout()
-    }
-
-    // MARK: - Item View Lifecycle
-
-    private func removeAllItemViews() {
-        for item in itemViews { item.removeFromSuperview() }
-        itemViews.removeAll()
     }
 }

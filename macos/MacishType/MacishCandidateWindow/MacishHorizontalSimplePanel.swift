@@ -94,10 +94,12 @@ class MacishHorizontalSimplePanel: MacishHorizontalBasePanel {
         pages = []
         nextCandidateOffset = 0
         remainingPagesBuilt = false
-        for views in pageItemViews { views.forEach { $0.removeFromSuperview() } }
+        var page0Views = pageItemViews.first ?? []
+        recycleItemViews(pageItemViews.dropFirst().joined())
         pageItemViews = []
 
         guard !candidates.isEmpty else {
+            reconcileItemViews(&page0Views, count: 0)
             setContentSize(.zero)
             return
         }
@@ -105,14 +107,7 @@ class MacishHorizontalSimplePanel: MacishHorizontalBasePanel {
         computeBaseMetrics()
         pages = [computeFirstPage()]
 
-        var page0Views: [MacishCandidateItemView] = []
-        for (pos, gridItem) in currentPageItems.enumerated() {
-            let item = createItemView()
-            item.absoluteIndex = gridItem.candidateIndex
-            item.configure(label: label(for: pos), candidate: candidates[gridItem.candidateIndex])
-            candidateContainer.addSubview(item, positioned: .above, relativeTo: rowHighlightView)
-            page0Views.append(item)
-        }
+        populateRow(&page0Views, candidateIndices: currentPageItems.map(\.candidateIndex))
         pageItemViews = [page0Views]
 
         updateItemHighlights()
@@ -160,16 +155,10 @@ class MacishHorizontalSimplePanel: MacishHorizontalBasePanel {
     private func buildRemainingPages() {
         guard !remainingPagesBuilt else { return }
         computeRemainingPages()
-        for pageIdx in 1..<pages.count {
+        for page in pages.dropFirst() {
             var views: [MacishCandidateItemView] = []
-            for (pos, gridItem) in pages[pageIdx].enumerated() {
-                let item = createItemView()
-                item.absoluteIndex = gridItem.candidateIndex
-                item.configure(label: label(for: pos), candidate: candidates[gridItem.candidateIndex])
-                item.isHidden = true
-                candidateContainer.addSubview(item, positioned: .above, relativeTo: rowHighlightView)
-                views.append(item)
-            }
+            populateRow(&views, candidateIndices: page.map(\.candidateIndex))
+            for view in views { view.isHidden = true }
             pageItemViews.append(views)
         }
         remainingPagesBuilt = true
