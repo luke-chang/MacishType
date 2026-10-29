@@ -40,10 +40,12 @@ class MacishHorizontalSimplePanel: MacishHorizontalBasePanel {
 
         pageArrowView = MacishPageArrowView(style: style)
         pageArrowView.onPageUp = { [weak self] in
-            self?.handleNavigation(direction: .pageBackward, wrapping: false)
+            guard let self, self.isVisible else { return }
+            self.handleNavigation(direction: .pageBackward, wrapping: false)
         }
         pageArrowView.onPageDown = { [weak self] in
-            self?.handleNavigation(direction: .pageForward, wrapping: false)
+            guard let self, self.isVisible else { return }
+            self.handleNavigation(direction: .pageForward, wrapping: false)
         }
         candidateContainer.addSubview(pageArrowView)
     }

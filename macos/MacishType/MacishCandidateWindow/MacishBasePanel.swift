@@ -479,7 +479,9 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
     // MARK: - Commit
 
     func itemClicked(at index: Int, doubleClick: Bool) {
-        guard !isAnimating else { return }
+        // A press can outlive the panel's candidates: the panel was hidden
+        // or swapped out before the release, and `impl.candidates` moved on.
+        guard isVisible, index < displayCount, !isAnimating else { return }
         guard impl.rowsSelectable else { return }
         if doubleClick {
             confirm(candidateAt: index)

@@ -74,7 +74,7 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
 
         chevronView = MacishChevronView(style: style)
         chevronView.onClick = { [weak self] in
-            guard let self, !self.isAnimating, self.displayMode == .collapsed else { return }
+            guard let self, self.isVisible, !self.isAnimating, self.displayMode == .collapsed else { return }
             let collapsedCount = self.collapsedVisibleCount
             guard self.displayCount > collapsedCount else { return }
             self.expandWindow(animated: true)
