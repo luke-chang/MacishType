@@ -401,6 +401,8 @@ class MacishHorizontalExpandablePanel: MacishHorizontalBasePanel {
         if !animated {
             rowHighlightView?.alphaValue = 1
             setContentSize(contentSize)
+            scrollView.hasVerticalScroller = scrollView.documentView!.frame.height
+                > scrollView.contentView.bounds.height
             updateCorners()
             ensureSelectionVisible(animated: false)
             if lastShowNearRect != .zero { show(near: lastShowNearRect) }
