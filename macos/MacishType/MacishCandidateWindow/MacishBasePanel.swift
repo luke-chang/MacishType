@@ -470,10 +470,8 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             guard dx * dx + dy * dy > 9 else { return }
             didDrag = true
         }
-        setFrameOrigin(NSPoint(
-            x: screenPoint.x - dragOffset.x,
-            y: screenPoint.y - dragOffset.y
-        ))
+        let origin = NSPoint(x: screenPoint.x - dragOffset.x, y: screenPoint.y - dragOffset.y)
+        place(NSRect(origin: origin, size: frame.size))
     }
 
     // MARK: - Commit
