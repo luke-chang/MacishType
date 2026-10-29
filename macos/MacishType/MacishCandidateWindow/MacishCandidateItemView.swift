@@ -350,11 +350,10 @@ class MacishCandidateItemView: NSView {
             annotationLabel.textColor = .white
             if let hv = highlightView {
                 layer?.backgroundColor = nil
-                let insetRect = bounds.insetBy(dx: contentInset, dy: contentInset)
-                hv.frame = insetRect
-                hv.layer?.cornerRadius = insetRect.height / 2
                 hv.layer?.backgroundColor = highlightColor.cgColor
                 hv.isHidden = false
+                // `layout()` sizes the pill; the frame may not be final yet.
+                needsLayout = true
             } else {
                 layer?.backgroundColor = highlightColor.cgColor
             }
