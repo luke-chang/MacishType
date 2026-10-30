@@ -428,16 +428,33 @@ class JavaScriptEngine: InputEngine {
 
     /// Built with JSC's JSON parser because the ObjC bridge stores keys by
     /// assignment: a `"__proto__"` key would hit the inherited setter and swap
-    /// the object's prototype instead of becoming an own property.
-    /// `sortingKeys` is for objects whose key order engines can observe, so
-    /// it doesn't follow Swift's per-process hash seed.
-    static func jsObject(
-        _ dictionary: [String: some Encodable], sortingKeys: Bool, in context: JSContext
-    ) -> JSValue {
-        let encoder = JSONEncoder()
-        if sortingKeys { encoder.outputFormatting = .sortedKeys }
+    /// the object's prototype instead of becoming an own property. Keys are
+    /// sorted, so an object whose key order engines can observe doesn't follow
+    /// Swift's per-process hash seed.
+    static func jsObject(_ dictionary: [String: some Encodable], in context: JSContext) -> JSValue {
+        jsObject(in: context) {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return try encoder.encode(dictionary)
+        }
+    }
+
+    /// The same handoff for a table keyed by exact strings. `NSDictionary`
+    /// compares its `NSString` keys by code units, where a `[String: _]`
+    /// would merge canonically equivalent ones.
+    static func jsObject<Value>(_ table: [ExactString: Value], in context: JSContext) -> JSValue {
+        jsObject(in: context) {
+            let object = NSMutableDictionary(capacity: table.count)
+            for (key, value) in table { object[key.string as NSString] = value }
+            // JSONSerialization raises, rather than throws, on a value it can't encode.
+            guard JSONSerialization.isValidJSONObject(object) else { throw CocoaError(.coderInvalidValue) }
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+    }
+
+    private static func jsObject(in context: JSContext, encode: () throws -> Data) -> JSValue {
         do {
-            let json = String(decoding: try encoder.encode(dictionary), as: UTF8.self)
+            let json = String(decoding: try encode(), as: UTF8.self)
             let string = json.withCString(JSStringCreateWithUTF8CString)
             defer { JSStringRelease(string) }
             if let ref = JSValueMakeFromJSONString(context.jsGlobalContextRef, string) {
@@ -472,7 +489,7 @@ class JavaScriptEngine: InputEngine {
             )
             return
         }
-        updater.call(withArguments: [Self.jsObject(settings, sortingKeys: true, in: context)])
+        updater.call(withArguments: [Self.jsObject(settings, in: context)])
         lastPushedSettings = settings
     }
 
@@ -507,27 +524,22 @@ class JavaScriptEngine: InputEngine {
         // Resolved language may be nil (no manifest field and no plist value);
         // a declared module still gets a view below, just an empty one.
         let language = intendedLanguage
-        // Engines reach a table only through `query()`, so its key order is
-        // unobservable.
-        func table(_ entries: [String: some Encodable]) -> JSValue {
-            Self.jsObject(entries, sortingKeys: false, in: context)
-        }
         for name in names {
             switch name {
             case "fontCoverage":
                 injectCoverageModule(name)
             case "symbolNames":
-                updater.call(withArguments: [name, table(moduleData(name, language) {
+                updater.call(withArguments: [name, Self.jsObject(moduleData(name, language) {
                     SymbolNameDictionary.isAvailable(for: $0)
                         ? SymbolNameDictionary.acquire(for: $0).entries : nil
-                })])
+                }, in: context)])
             case "wordFrequency":
                 // miss = 0: an absent char has frequency 0 (matches
                 // WordFrequencyDictionary.frequency's `?? 0`).
-                updater.call(withArguments: [name, table(moduleData(name, language) {
+                updater.call(withArguments: [name, Self.jsObject(moduleData(name, language) {
                     WordFrequencyDictionary.isAvailable(for: $0)
                         ? WordFrequencyDictionary.acquire(for: $0).entries : nil
-                }), 0])
+                }, in: context), 0])
             default:
                 // `enabledNames` listed it but no case handles it: a new flag
                 // was added to Modules without wiring its dictionary here. No
@@ -545,8 +557,8 @@ class JavaScriptEngine: InputEngine {
     /// needn't guard for absence. An unresolvable language, or a missing table
     /// for that language, yields an empty one.
     private func moduleData<Value>(
-        _ name: String, _ language: String?, _ load: (String) -> [String: Value]?
-    ) -> [String: Value] {
+        _ name: String, _ language: String?, _ load: (String) -> [ExactString: Value]?
+    ) -> [ExactString: Value] {
         guard let language else {
             Logger.javaScriptEngine.error(
                 "module '\(name, privacy: .public)' enabled but no resolved language — empty view"

@@ -74,10 +74,10 @@ final class ArrayDictionary {
     /// `character → raw codes` for the lookup window, inverted on demand from
     /// the unfiltered main table — deliberately scope-independent, so lookup
     /// reports codes even for characters filtered out of typing.
-    private var reverseIndex: [Character: [String]]?
+    private var reverseIndex: [ExactString: [String]]?
     /// `character → (code, selection key)` inverted from `shortTable`; built
     /// and released together with `reverseIndex`.
-    private var reverseShortIndex: [Character: [(code: String, label: Character)]]?
+    private var reverseShortIndex: [ExactString: [(code: String, label: Character)]]?
     private let frequency: WordFrequencyDictionary.Handle?
     private let symbolNames: SymbolNameDictionary.Handle?
 
@@ -176,24 +176,22 @@ final class ArrayDictionary {
     /// short-code table once. Idempotent; single-character values only.
     func prepareReverseIndex() {
         guard reverseIndex == nil else { return }
-        var index: [Character: [String]] = [:]
+        var index: [ExactString: [String]] = [:]
         // With the .full scope, mainTable already is the unfiltered table.
         let fullTable = scope == .full
             ? mainTable
             : ArrayByteTable(bytes: Self.bundledTableBytes("Array30"))
         fullTable.forEachMatchingCode(where: { _, _ in true }) { code, values in
-            for value in values {
-                guard value.count == 1, let char = value.first else { continue }
-                index[char, default: []].append(code)
+            for value in values where value.count == 1 {
+                index[ExactString(value), default: []].append(code)
             }
         }
         reverseIndex = index
 
-        var shortIndex: [Character: [(code: String, label: Character)]] = [:]
+        var shortIndex: [ExactString: [(code: String, label: Character)]] = [:]
         for (code, entries) in shortTable.sorted(by: { $0.key < $1.key }) {
-            for entry in entries {
-                guard entry.value.count == 1, let char = entry.value.first else { continue }
-                shortIndex[char, default: []].append((code, entry.label))
+            for entry in entries where entry.value.count == 1 {
+                shortIndex[ExactString(entry.value), default: []].append((code, entry.label))
             }
         }
         reverseShortIndex = shortIndex
@@ -207,13 +205,13 @@ final class ArrayDictionary {
     /// Raw codes for `character` from the prepared index; callers render
     /// them via `radicalReadout`.
     func reverseCodes(for character: Character) -> [String] {
-        reverseIndex?[character] ?? []
+        reverseIndex?[ExactString(character)] ?? []
     }
 
     /// Short codes for `character` from the prepared index: the raw code plus
     /// the fixed selection key that commits it.
     func reverseShortCodes(for character: Character) -> [(code: String, label: Character)] {
-        reverseShortIndex?[character] ?? []
+        reverseShortIndex?[ExactString(character)] ?? []
     }
 
     /// Wildcard query against the main table. A leading `*` with no other
@@ -257,10 +255,10 @@ final class ArrayDictionary {
 
         // Codes are visited in code order, so equal-frequency ties resolve
         // deterministically by code (where each char first appears).
-        var seen = Set<String>()
+        var seen = Set<ExactString>()
         var found: [(char: String, code: String, order: Int, freq: Int)] = []
         mainTable.forEachMatchingCode(where: matches) { code, values in
-            for char in values where seen.insert(char).inserted {
+            for char in values where seen.insert(ExactString(char)).inserted {
                 found.append((char, code, found.count, frequency?.frequency(char) ?? 0))
             }
         }

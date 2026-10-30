@@ -372,7 +372,9 @@ final class ArrayEngine: InputEngine {
             : entries.map { $0.value }
         return (values.map { $0.map { Candidate($0) } ?? placeholder },
                 filled ? ArrayDictionary.selectionKeyLabels : String(entries.map(\.label)),
-                target.flatMap { values.firstIndex(of: $0) } ?? -1)
+                target.flatMap { target in
+                    values.firstIndex { $0.map(ExactString.init) == ExactString(target) }
+                } ?? -1)
     }
 
     private func renderWildcardActions(_ ctx: ArrayEngineContext, _ dictionary: ArrayDictionary) -> [EngineAction] {

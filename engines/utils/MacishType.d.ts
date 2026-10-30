@@ -556,9 +556,11 @@ export interface InputEngineConstructor {
    * All input codes that produce `character` in this engine. Called only
    * when the manifest declares `capabilities.reverseLookup: true`.
    *
-   * `character` is a single user-perceived character (grapheme cluster);
-   * its `.length` can exceed 1 (surrogate pairs, combining marks), so
-   * don't assume `length === 1`. Return `[]` when it has no codes.
+   * `character` is a single user-perceived character (grapheme cluster),
+   * exactly as it appears in the text; its `.length` can exceed 1
+   * (surrogate pairs, combining marks), so don't assume `length === 1`.
+   * The recommended convention is to match it code point for code point.
+   * Return `[]` when it has no codes.
    */
   reverseLookup?(character: string): (string | ReverseCode)[];
   /**
@@ -705,7 +707,7 @@ export interface CandidateWindow {
 }
 
 /** A frozen, read-only host-provided table. `query(key)` returns the value
- *  mapped to `key`. */
+ *  mapped to `key`, matched code point for code point. */
 export interface LookupModule<V> {
   query(key: string): V;
 }

@@ -218,11 +218,12 @@ final class CodeLookupWindow: NSWindow {
                 return
             }
             self.state.status = .ready
-            var seen = Set<Character>()
+            var seen = Set<ExactString>()
             var rows: [CodeLookupState.Row] = []
             for char in self.query where !char.isWhitespace {
-                guard seen.insert(char).inserted else { continue }
-                rows.append(.init(id: char, codes: engine.reverseLookup(char)))
+                let key = ExactString(char)
+                guard seen.insert(key).inserted else { continue }
+                rows.append(.init(id: key, codes: engine.reverseLookup(char)))
             }
             self.state.rows = rows
         }
@@ -294,10 +295,10 @@ private final class FixedDividerSplitViewController: NSSplitViewController {
 @MainActor
 final class CodeLookupState: ObservableObject {
     struct Row: Identifiable {
-        let id: Character
+        let id: ExactString
         let codes: [ReverseCode]
 
-        var character: String { String(id) }
+        var character: String { id.string }
     }
 
     enum Status {

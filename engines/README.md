@@ -272,7 +272,8 @@ symbolNames.query("！");     // "驚嘆號"   (absent → undefined)
 wordFrequency.query("的");   // 615175     (absent → 0)
 ```
 
-The absent-key result is per module (see the table above). For `fontCoverage`,
+The absent-key result is per module (see the table above). The lookup tables
+match `key` code point for code point. For `fontCoverage`,
 `query` checks that **every** scalar of the argument is renderable (so a
 multi-scalar value — phrase, IVS/emoji sequence — is `true` only if all of it
 renders). A module you enabled is **always present** — a lookup table with no
@@ -311,8 +312,9 @@ export default class MyEngine {
   /**
    * All input codes that produce `character` in this engine.
    * @param {string} character - a single user-perceived character
-   *   (grapheme cluster). Its `.length` can exceed 1 (surrogate pairs,
-   *   combining marks) — don't assume `length === 1`.
+   *   (grapheme cluster), exactly as it appears in the text. Its `.length`
+   *   can exceed 1 (surrogate pairs, combining marks) — don't assume
+   *   `length === 1`.
    * @returns {(string | {code: string, annotation?: string})[]}
    *   Plain code strings, or objects carrying an optional short label the
    *   host renders dimmed next to the code. Return `[]` for no codes.
@@ -326,6 +328,14 @@ export default class MyEngine {
 The method is static because reverse lookup isn't tied to any text-field
 session. Declaring the capability without defining the method is harmless —
 every query just returns no codes.
+
+Recommended convention: match `character` code point for code point, so
+every code returned types exactly the character that was looked up. A `Map`
+keyed by the table's values does this:
+
+```js
+const codes = reverseIndex.get(character) ?? [];
+```
 
 Two further optional statics manage the lookup data's lifecycle:
 

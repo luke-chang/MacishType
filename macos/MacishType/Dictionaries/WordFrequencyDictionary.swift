@@ -4,7 +4,7 @@ import Foundation
 /// `acquire(for:)` a `Handle`; first acquire loads `WordFrequency.<locale>.txt`,
 /// last release unloads. Higher counts mean more frequent characters.
 final class WordFrequencyDictionary {
-    private static let store = RefCountedDictionary<[String: Int]>(
+    private static let store = RefCountedDictionary<[ExactString: Int]>(
         resourceBaseName: "WordFrequency", logger: .wordFrequency,
         parse: WordFrequencyDictionary.parse)
 
@@ -16,28 +16,28 @@ final class WordFrequencyDictionary {
         Handle(inner: store.acquire(for: locale))
     }
 
-    private nonisolated static func parse(_ content: String) -> [String: Int] {
-        var entries: [String: Int] = [:]
+    private nonisolated static func parse(_ content: String) -> [ExactString: Int] {
+        var entries: [ExactString: Int] = [:]
         for (char, value) in content.tableRows {
             guard !char.isEmpty, let count = Int(value) else { continue }
-            entries[String(char)] = count
+            entries[ExactString(String(char))] = count
         }
         return entries
     }
 
     final class Handle {
-        private let inner: RefCountedDictionary<[String: Int]>.Handle
+        private let inner: RefCountedDictionary<[ExactString: Int]>.Handle
 
-        fileprivate init(inner: RefCountedDictionary<[String: Int]>.Handle) {
+        fileprivate init(inner: RefCountedDictionary<[ExactString: Int]>.Handle) {
             self.inner = inner
         }
 
         /// Frequency count for `char`, or 0 when absent.
         func frequency(_ char: String) -> Int {
-            inner.value[char] ?? 0
+            inner.value[ExactString(char)] ?? 0
         }
 
         /// The whole table, for callers that marshal it elsewhere in one shot.
-        var entries: [String: Int] { inner.value }
+        var entries: [ExactString: Int] { inner.value }
     }
 }

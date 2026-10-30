@@ -902,7 +902,8 @@ class InputEngine: ObservableObject {
         reverseLookupFailed = false
     }
 
-    /// All input codes producing `character`, in table order. Empty when
+    /// All input codes producing `character`, in table order, matched code
+    /// point for code point (key tables by `ExactString`). Empty when
     /// unsupported, not prepared, or the character has no codes.
     func reverseLookup(_ character: Character) -> [ReverseCode] { [] }
 

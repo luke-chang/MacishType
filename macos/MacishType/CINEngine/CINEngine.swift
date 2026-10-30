@@ -125,7 +125,7 @@ class CINEngine: InputEngine {
     /// `character → raw codes` inverted from the table, built on demand for
     /// the code lookup window. Single-character values only; scope-unfiltered
     /// (the forward path filters at lookup time, not at table build).
-    private var reverseIndex: [Character: [String]]?
+    private var reverseIndex: [ExactString: [String]]?
 
     override var supportsReverseLookup: Bool { cinTableURL != nil }
 
@@ -143,11 +143,10 @@ class CINEngine: InputEngine {
             return false
         }
         if reverseIndex == nil {
-            var index: [Character: [String]] = [:]
+            var index: [ExactString: [String]] = [:]
             table.enumerateCandidates { code, values in
-                for value in values {
-                    guard value.count == 1, let char = value.first else { continue }
-                    index[char, default: []].append(code)
+                for value in values where value.count == 1 {
+                    index[ExactString(value), default: []].append(code)
                 }
             }
             reverseIndex = index
@@ -161,7 +160,7 @@ class CINEngine: InputEngine {
     }
 
     override func reverseLookup(_ character: Character) -> [ReverseCode] {
-        guard let table, let codes = reverseIndex?[character] else { return [] }
+        guard let table, let codes = reverseIndex?[ExactString(character)] else { return [] }
         return codes.map { ReverseCode(table.rootDisplay($0)) }
     }
 

@@ -4,7 +4,7 @@ import Foundation
 /// `Handle`; first acquire loads `AssociatedDictionary.<locale>.txt`, last
 /// release unloads.
 final class AssociatedDictionary {
-    private static let store = RefCountedDictionary<[Character: [String]]>(
+    private static let store = RefCountedDictionary<[ExactString: [String]]>(
         resourceBaseName: "AssociatedDictionary", logger: .associatedDictionary,
         parse: AssociatedDictionary.parse)
 
@@ -20,30 +20,30 @@ final class AssociatedDictionary {
         Handle(inner: store.acquire(for: locale))
     }
 
-    nonisolated static func parse(_ content: String) -> [Character: [String]] {
-        var entries: [Character: [String]] = [:]
+    nonisolated static func parse(_ content: String) -> [ExactString: [String]] {
+        var entries: [ExactString: [String]] = [:]
         for (key, value) in content.tableRows {
-            guard key.count == 1, let keyChar = key.first else { continue }
+            guard key.count == 1 else { continue }
             // Spaces and C0 controls separate the phrases.
             let phrases = value.unicodeScalars
                 .split(whereSeparator: { $0.value <= 0x20 })
                 .map(String.init)
             guard !phrases.isEmpty else { continue }
-            entries[keyChar] = phrases
+            entries[ExactString(String(key))] = phrases
         }
         return entries
     }
 
     /// RAII handle: releasing it (nil-assign or dealloc) decrements the refcount.
     final class Handle {
-        private let inner: RefCountedDictionary<[Character: [String]]>.Handle
+        private let inner: RefCountedDictionary<[ExactString: [String]]>.Handle
 
-        fileprivate init(inner: RefCountedDictionary<[Character: [String]]>.Handle) {
+        fileprivate init(inner: RefCountedDictionary<[ExactString: [String]]>.Handle) {
             self.inner = inner
         }
 
         func lookup(_ char: Character) -> [String] {
-            inner.value[char] ?? []
+            inner.value[ExactString(char)] ?? []
         }
     }
 }
