@@ -109,13 +109,16 @@ nonisolated struct ArrayByteTable: Sendable {
     func lookup(_ code: String) -> [String] {
         let key = Array(code.utf8)
         return buf.withUnsafeBufferPointer { buffer in
-            var index = lowerBound(buffer, key)
-            var result = [String]()
-            while index < entries.count, isExact(buffer, entries[index], key) {
-                result.append(String(decoding: buffer[entries[index].value], as: UTF8.self))
-                index += 1
+            key.withUnsafeBufferPointer { key in
+                let keyRange = 0 ..< key.count
+                var index = lowerBound(buffer, key)
+                var result = [String]()
+                while index < entries.count, Self.equal(buffer, entries[index].code, key, keyRange) {
+                    result.append(String(decoding: buffer[entries[index].value], as: UTF8.self))
+                    index += 1
+                }
+                return result
             }
-            return result
         }
     }
 
@@ -134,7 +137,7 @@ nonisolated struct ArrayByteTable: Sendable {
             while k < entries.count {
                 let first = entries[k]
                 var j = k + 1
-                while j < entries.count, sameCode(buffer, entries[j], first) { j += 1 }
+                while j < entries.count, Self.equal(buffer, entries[j].code, buffer, first.code) { j += 1 }
                 let codeRange = first.code
                 if matches(buffer, codeRange) {
                     var values = [String]()
@@ -151,41 +154,116 @@ nonisolated struct ArrayByteTable: Sendable {
 
     // MARK: - Byte-range helpers
 
-    private func lowerBound(_ buffer: UnsafeBufferPointer<UInt8>, _ key: [UInt8]) -> Int {
+    private func lowerBound(_ buffer: UnsafeBufferPointer<UInt8>, _ key: UnsafeBufferPointer<UInt8>) -> Int {
+        let keyRange = 0 ..< key.count
         var lo = 0, hi = entries.count
         while lo < hi {
             let mid = (lo + hi) / 2
-            if compareCode(buffer, entries[mid], key) < 0 { lo = mid + 1 } else { hi = mid }
+            if Self.compare(buffer, entries[mid].code, key, keyRange) < 0 { lo = mid + 1 } else { hi = mid }
         }
         return lo
     }
 
-    private func compareCode(_ buffer: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Int {
-        let codeLen = Int(entry.codeEnd - entry.codeStart), keyLen = key.count
-        let sharedLen = min(codeLen, keyLen)
-        let start = Int(entry.codeStart)
-        var k = 0
-        while k < sharedLen {
-            let codeByte = buffer[start + k], keyByte = key[k]
-            if codeByte != keyByte { return codeByte < keyByte ? -1 : 1 }
-            k += 1
+    /// Byte order, a range that is a prefix of the other first.
+    private static func compare(
+        _ lhs: UnsafeBufferPointer<UInt8>, _ lhsRange: Range<Int>,
+        _ rhs: UnsafeBufferPointer<UInt8>, _ rhsRange: Range<Int>
+    ) -> Int {
+        let lhsLen = lhsRange.count, rhsLen = rhsRange.count
+        let sharedLen = min(lhsLen, rhsLen)
+        var offset = 0
+        while offset < sharedLen {
+            let lhsByte = lhs[lhsRange.lowerBound + offset], rhsByte = rhs[rhsRange.lowerBound + offset]
+            if lhsByte != rhsByte { return lhsByte < rhsByte ? -1 : 1 }
+            offset += 1
         }
-        return codeLen == keyLen ? 0 : (codeLen < keyLen ? -1 : 1)
+        return lhsLen == rhsLen ? 0 : (lhsLen < rhsLen ? -1 : 1)
     }
 
-    private func isExact(_ buffer: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Bool {
-        guard Int(entry.codeEnd - entry.codeStart) == key.count else { return false }
-        let start = Int(entry.codeStart)
-        for k in 0 ..< key.count where buffer[start + k] != key[k] { return false }
+    /// `compare(...) == 0`, settled by the lengths first.
+    private static func equal(
+        _ lhs: UnsafeBufferPointer<UInt8>, _ lhsRange: Range<Int>,
+        _ rhs: UnsafeBufferPointer<UInt8>, _ rhsRange: Range<Int>
+    ) -> Bool {
+        let len = lhsRange.count
+        guard rhsRange.count == len else { return false }
+        var offset = 0
+        while offset < len {
+            if lhs[lhsRange.lowerBound + offset] != rhs[rhsRange.lowerBound + offset] { return false }
+            offset += 1
+        }
         return true
     }
+}
 
-    private func sameCode(_ buffer: UnsafeBufferPointer<UInt8>, _ lhs: Entry, _ rhs: Entry) -> Bool {
-        let len = Int(lhs.codeEnd - lhs.codeStart)
-        guard Int(rhs.codeEnd - rhs.codeStart) == len else { return false }
-        let lhsStart = Int(lhs.codeStart), rhsStart = Int(rhs.codeStart)
-        for k in 0 ..< len where buffer[lhsStart + k] != buffer[rhsStart + k] { return false }
-        return true
+// MARK: - Value lookup
+
+extension ArrayByteTable {
+    /// `value → codes` over a table: its row indices ordered by value bytes,
+    /// ties in code order, searched by bisection. Four bytes a row on top of
+    /// the table it keeps. Values match by their exact bytes.
+    nonisolated struct ValueIndex: Sendable {
+        private let table: ArrayByteTable
+        private let rows: [Int32]
+
+        init(_ table: ArrayByteTable) {
+            self.table = table
+            let entries = table.entries
+            rows = table.buf.withUnsafeBufferPointer { buffer in
+                // Each value's first eight bytes as one integer, so most
+                // comparisons in the sort touch no buffer.
+                var prefixes = [UInt64](repeating: 0, count: entries.count)
+                var row = 0
+                while row < entries.count {
+                    let value = entries[row].value
+                    var prefix: UInt64 = 0
+                    var offset = 0
+                    while offset < 8 {
+                        prefix <<= 8
+                        if offset < value.count { prefix |= UInt64(buffer[value.lowerBound + offset]) }
+                        offset += 1
+                    }
+                    prefixes[row] = prefix
+                    row += 1
+                }
+                var rows = Array(0 ..< Int32(entries.count))
+                rows.sort { lhs, rhs in
+                    let left = prefixes[Int(lhs)], right = prefixes[Int(rhs)]
+                    if left != right { return left < right }
+                    let order = ArrayByteTable.compare(buffer, entries[Int(lhs)].value, buffer, entries[Int(rhs)].value)
+                    return order != 0 ? order < 0 : lhs < rhs
+                }
+                return rows
+            }
+        }
+
+        /// Codes whose value is exactly `value`, in code order.
+        func codes(for value: String) -> [String] {
+            let key = Array(value.utf8)
+            let entries = table.entries
+            return table.buf.withUnsafeBufferPointer { buffer in
+                key.withUnsafeBufferPointer { key in
+                    let keyRange = 0 ..< key.count
+                    var lo = 0, hi = rows.count
+                    while lo < hi {
+                        let mid = (lo + hi) / 2
+                        if ArrayByteTable.compare(buffer, entries[Int(rows[mid])].value, key, keyRange) < 0 {
+                            lo = mid + 1
+                        } else {
+                            hi = mid
+                        }
+                    }
+                    var codes = [String]()
+                    while lo < rows.count {
+                        let entry = entries[Int(rows[lo])]
+                        guard ArrayByteTable.equal(buffer, entry.value, key, keyRange) else { break }
+                        codes.append(String(decoding: buffer[entry.code], as: UTF8.self))
+                        lo += 1
+                    }
+                    return codes
+                }
+            }
+        }
     }
 }
 

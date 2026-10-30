@@ -82,4 +82,37 @@ struct ArrayByteTableTests {
         #expect(visited[1].0 == "b")
         #expect(visited[1].1 == ["四"])
     }
+
+    @Test func valueIndexReturnsEveryCodeOfAValueInCodeOrder() {
+        let index = ArrayByteTable.ValueIndex(makeTable(["a\t二", "b\t一", "c\t三", "d\t一", "d\t一"]))
+        #expect(index.codes(for: "一") == ["b", "d", "d"])
+        #expect(index.codes(for: "二") == ["a"])
+        #expect(index.codes(for: "四").isEmpty)
+    }
+
+    @Test func valueIndexMatchesWholeValuesOnly() {
+        let index = ArrayByteTable.ValueIndex(makeTable(["a\t一二", "b\t一"]))
+        #expect(index.codes(for: "一") == ["b"])
+        #expect(index.codes(for: "一二") == ["a"])
+        #expect(index.codes(for: "二").isEmpty)
+    }
+
+    /// Values agreeing in their first eight bytes are ordered by the rest.
+    @Test func valueIndexOrdersPastTheEightBytePrefix() {
+        let index = ArrayByteTable.ValueIndex(makeTable(["a\t一二三五", "b\t一二三四", "c\t一二三五"]))
+        #expect(index.codes(for: "一二三四") == ["b"])
+        #expect(index.codes(for: "一二三五") == ["a", "c"])
+        #expect(index.codes(for: "一二三").isEmpty)
+    }
+
+    /// Canonically equivalent spellings are different values.
+    @Test func valueIndexMatchesExactCodePoints() {
+        let index = ArrayByteTable.ValueIndex(makeTable(["a\t\u{5140}", "b\t\u{FA0C}"]))
+        #expect(index.codes(for: "\u{5140}") == ["a"])
+        #expect(index.codes(for: "\u{FA0C}") == ["b"])
+    }
+
+    @Test func valueIndexOverAnEmptyTable() {
+        #expect(ArrayByteTable.ValueIndex(ArrayByteTable(bytes: [])).codes(for: "一").isEmpty)
+    }
 }

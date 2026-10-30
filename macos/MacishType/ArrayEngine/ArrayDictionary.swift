@@ -71,10 +71,10 @@ final class ArrayDictionary {
     private let shortTable: [String: [ShortCodeEntry]]
     /// Current scope; `reloadTables` rebuilds the filtered tables when it changes.
     private var scope: InputEngine.CharacterSetScope
-    /// `character → raw codes` for the lookup window, inverted on demand from
+    /// `character → raw codes` for the lookup window, built on demand over
     /// the unfiltered main table — deliberately scope-independent, so lookup
     /// reports codes even for characters filtered out of typing.
-    private var reverseIndex: [ExactString: [String]]?
+    private var reverseIndex: ArrayByteTable.ValueIndex?
     /// `character → (code, selection key)` inverted from `shortTable`; built
     /// and released together with `reverseIndex`.
     private var reverseShortIndex: [ExactString: [(code: String, label: Character)]]?
@@ -172,25 +172,20 @@ final class ArrayDictionary {
 
     // MARK: - Reverse Lookup
 
-    /// Build the char → codes indexes by inverting the main table and the
-    /// short-code table once. Idempotent; single-character values only.
+    /// Build the char → codes indexes: the main table ordered by value, the
+    /// short-code table inverted. Idempotent. Lookups take one character, so
+    /// only single-character values are ever found.
     func prepareReverseIndex() {
         guard reverseIndex == nil else { return }
-        var index: [ExactString: [String]] = [:]
         // With the .full scope, mainTable already is the unfiltered table.
         let fullTable = scope == .full
             ? mainTable
             : ArrayByteTable(bytes: Self.bundledTableBytes("Array30"))
-        fullTable.forEachMatchingCode(where: { _, _ in true }) { code, values in
-            for value in values where value.count == 1 {
-                index[ExactString(value), default: []].append(code)
-            }
-        }
-        reverseIndex = index
+        reverseIndex = ArrayByteTable.ValueIndex(fullTable)
 
         var shortIndex: [ExactString: [(code: String, label: Character)]] = [:]
         for (code, entries) in shortTable.sorted(by: { $0.key < $1.key }) {
-            for entry in entries where entry.value.count == 1 {
+            for entry in entries {
                 shortIndex[ExactString(entry.value), default: []].append((code, entry.label))
             }
         }
@@ -205,7 +200,7 @@ final class ArrayDictionary {
     /// Raw codes for `character` from the prepared index; callers render
     /// them via `radicalReadout`.
     func reverseCodes(for character: Character) -> [String] {
-        reverseIndex?[ExactString(character)] ?? []
+        reverseIndex?.codes(for: String(character)) ?? []
     }
 
     /// Short codes for `character` from the prepared index: the raw code plus
