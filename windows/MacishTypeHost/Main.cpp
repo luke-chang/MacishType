@@ -1140,10 +1140,11 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
         {Kind::Action, "settings", LoadHostString(IDS_MENU_SETTINGS)},
         {Kind::Action, "about", LoadHostString(IDS_MENU_ABOUT)},
     };
-    // Centered on the button it came from. The tray reports the button with
-    // its origin in pixels but its size in DIPs, so the size is scaled back
-    // by the monitor's DPI; a rectangle that still misses the click is not
-    // trusted, and the click itself stands in.
+    // Centered on the button it came from, along whichever way the taskbar
+    // runs. The tray reports the button with its origin in pixels but its
+    // size in DIPs, so the size is scaled back by the monitor's DPI; a
+    // rectangle that still misses the click is not trusted, and the click
+    // itself stands in.
     POINT anchor = {request.IntField("x"), request.IntField("y")};
     RECT area = ParseAnchorRect(request);
     auto dpi = static_cast<int>(
@@ -1152,7 +1153,8 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
                    area.left + MulDiv(area.right - area.left, dpi, 96),
                    area.top + MulDiv(area.bottom - area.top, dpi, 96)};
     if (button.right > button.left && PtInRect(&button, anchor)) {
-        anchor.x = button.left + (button.right - button.left) / 2;
+        anchor = {button.left + (button.right - button.left) / 2,
+                  button.top + (button.bottom - button.top) / 2};
     }
     state.contextMenu.Show({
         .items = std::move(items),

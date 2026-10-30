@@ -41,7 +41,7 @@ enum class ContextMenuEvent {
 struct ContextMenuSnapshot {
     std::vector<ContextMenuItem> items;
     // Where the menu was asked for, in screen pixels: it picks the monitor,
-    // and the menu centers on its x.
+    // and the menu centers on it along the taskbar.
     POINT anchor = {};
     ThemeMode themeMode = ThemeMode::Auto;
     // Stamped on every event, so the owner can drop those of a show it has

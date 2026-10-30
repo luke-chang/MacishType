@@ -40,7 +40,7 @@ public:
 
 protected:
     ResolvedFlyoutTheme ThemeFor(ThemeMode mode) const override;
-    POINT Layout(const RECT &work) override;
+    POINT Layout(const FlyoutDock &dock) override;
     D2D1_RECT_F PanelRect() const override;
     void DrawFill(const D2D1_ROUNDED_RECT &panel) override;
     void DrawContent() override;
@@ -90,13 +90,7 @@ private:
     std::vector<float> _acceleratorTops;
     D2D1_RECT_F _checkInk = {};
 
-    // Logical.
-    float _panelWidth = 0.0f;
-    float _panelHeight = 0.0f;
-    // Device pixels: where the panel rests inside the window.
-    D2D1_POINT_2F _panelOrigin = {};
-    // The slide in: how far down the panel starts, and where it is now.
-    float _slideDistance = 0.0f;
+    // The slide in: where the panel is now, device pixels along the way out.
     float _slideOffset = 0.0f;
     FlyoutClock::time_point _slideStart = {};
     bool _sliding = false;

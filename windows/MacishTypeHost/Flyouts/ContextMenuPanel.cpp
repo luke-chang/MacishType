@@ -77,7 +77,7 @@ void ContextMenuPanel::Show(ContextMenuSnapshot snapshot) {
     _focusRow = -1;
     bool entering = !_shown;
     if (entering) {
-        _slideOffset = _slideDistance;
+        _slideOffset = SlideDistance();
     }
     // Drawn before it is shown, so the first frame on screen is the panel.
     Render();
@@ -198,8 +198,9 @@ float ContextMenuPanel::ItemHeight(int index) const {
                : M::c_RowHeight;
 }
 
-// The window is larger than the panel by its shadow margin, and below it by
-// the corner inset: a press there is a press outside the menu.
+// The window is larger than the panel by its shadow margin, and on the
+// taskbar's side by the corner inset: a press there is a press outside the
+// menu.
 bool ContextMenuPanel::InPanel(POINT point) const {
     D2D1_RECT_F panel = PanelRect();
     auto x = static_cast<float>(point.x);
@@ -227,7 +228,7 @@ int ContextMenuPanel::HitTest(POINT point) const {
 
 // As wide as the longest row: the label's column offset on the left, and on
 // the right either a matching gap or the shortcut column.
-POINT ContextMenuPanel::Layout(const RECT &work) {
+POINT ContextMenuPanel::Layout(const FlyoutDock &dock) {
     float scale = Scale();
     size_t count = _snapshot.items.size();
     _labelTops.assign(count, -M::c_TitleSize / 2 * scale);
@@ -262,26 +263,14 @@ POINT ContextMenuPanel::Layout(const RECT &work) {
         }
         widest = std::max(widest, row);
     }
-    _panelWidth = std::max(M::c_MinPanelWidth, widest);
-    _panelHeight = 2 * M::c_PanelPadding + listHeight;
-    Frame frame = FrameAround(_panelWidth, _panelHeight);
-    _panelOrigin = frame.panelOrigin;
-    SIZE size = WindowSize();
-    _slideDistance = static_cast<float>(size.cy) - _panelOrigin.y;
-    // Centered on the anchor, held the inset clear of either side of the
-    // work area; the shadow margin goes back on to place the window.
-    LONG panelWidth = size.cx - 2 * frame.margin;
-    LONG left = std::max(work.left + frame.inset,
-                         std::min(_snapshot.anchor.x - panelWidth / 2,
-                                  work.right - frame.inset - panelWidth));
-    return {left - frame.margin, work.bottom - size.cy};
+    // Centered on the anchor along the taskbar, held the inset clear of
+    // either end of the work area.
+    return PlacePanel(dock, std::max(M::c_MinPanelWidth, widest),
+                      2 * M::c_PanelPadding + listHeight, _snapshot.anchor);
 }
 
 D2D1_RECT_F ContextMenuPanel::PanelRect() const {
-    float top = _panelOrigin.y + _slideOffset;
-    return D2D1::RectF(_panelOrigin.x, top,
-                       _panelOrigin.x + _panelWidth * Scale(),
-                       top + _panelHeight * Scale());
+    return SlidRect(_slideOffset);
 }
 
 void ContextMenuPanel::DrawFill(const D2D1_ROUNDED_RECT &panel) {
@@ -402,11 +391,7 @@ void ContextMenuPanel::DrawRow(ID2D1DeviceContext *d2d,
 
 void ContextMenuPanel::OnScaleChanged() { CreateFormats(); }
 
-void ContextMenuPanel::OnDisplayChanged() {
-    Reposition(_snapshot.anchor);
-    _shield->Show();
-    Raise(false);
-}
+void ContextMenuPanel::OnDisplayChanged() { _shield->Show(); }
 
 void ContextMenuPanel::StartSlide() {
     _sliding = true;
@@ -420,7 +405,7 @@ void ContextMenuPanel::Tick() {
         return;
     }
     float progress = std::min(1.0f, ElapsedMs(_slideStart) / M::c_SlideMs);
-    _slideOffset = _slideDistance * (1.0f - EaseOut(progress));
+    _slideOffset = SlideDistance() * (1.0f - EaseOut(progress));
     Render();
     if (progress >= 1.0f) {
         _sliding = false;

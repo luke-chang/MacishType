@@ -105,7 +105,7 @@ void SwitcherPanel::Show(SwitcherSnapshot snapshot) {
 void SwitcherPanel::Reveal() {
     CancelReveal();
     if (_phase == Phase::Hidden || _phase == Phase::Pending) {
-        _slideOffset = _slideDistance;
+        _slideOffset = SlideDistance();
     }
     // Drawn before it is shown, so the first frame on screen is the panel.
     Render();
@@ -242,27 +242,18 @@ void SwitcherPanel::Close() {
     }
 }
 
-POINT SwitcherPanel::Layout(const RECT &work) {
+// Centered on the tray along the taskbar and held the inset clear of either
+// end, as the stock's is: wider than the tray, the flyout comes to rest in
+// the corner at the tray's end, while a HUD shorter than a vertical
+// taskbar's tray rests level with its middle.
+POINT SwitcherPanel::Layout(const FlyoutDock &dock) {
     _listHeight = _list.Height();
-    _panelHeight = Chrome().header + _listHeight + Chrome().footer;
-    Frame frame = FrameAround(M::c_PanelWidth, _panelHeight);
-    _panelOrigin = frame.panelOrigin;
-    SIZE size = WindowSize();
-    _slideDistance = static_cast<float>(size.cy) - _panelOrigin.y;
-    // The stock flyout sits 13 logical in from the work area's bottom-right
-    // corner, located by matching its screenshot against the tray icons. The
-    // window is wider than the panel by the shadow margin on both sides, so
-    // add that back; vertically it already ends at the taskbar.
-    return {work.right - frame.inset + frame.margin - size.cx,
-            work.bottom - size.cy};
+    return PlacePanel(dock, M::c_PanelWidth,
+                      Chrome().header + _listHeight + Chrome().footer,
+                      dock.tray);
 }
 
-D2D1_RECT_F SwitcherPanel::PanelRect() const {
-    float top = _panelOrigin.y + _slideOffset;
-    return D2D1::RectF(_panelOrigin.x, top,
-                       _panelOrigin.x + M::c_PanelWidth * Scale(),
-                       top + _panelHeight * Scale());
-}
+D2D1_RECT_F SwitcherPanel::PanelRect() const { return SlidRect(_slideOffset); }
 
 D2D1_RECT_F SwitcherPanel::ListBounds() const {
     D2D1_RECT_F panel = PanelRect();
@@ -434,11 +425,7 @@ void SwitcherPanel::DrawFooter(ID2D1DeviceContext *d2d) {
 
 void SwitcherPanel::OnScaleChanged() { CreateFormats(); }
 
-void SwitcherPanel::OnDisplayChanged() {
-    Reposition(_snapshot.anchor);
-    ArmDismiss();
-    Raise(false);
-}
+void SwitcherPanel::OnDisplayChanged() { ArmDismiss(); }
 
 void SwitcherPanel::StartTimer() {
     SetTimer(Window(), c_AnimationTimer, 8, nullptr);
@@ -470,7 +457,7 @@ void SwitcherPanel::Tick() {
         // the way it arrived.
         float eased =
             hiding ? 1.0f - EaseOut(1.0f - progress) : EaseOut(progress);
-        float target = hiding ? _slideDistance : 0.0f;
+        float target = hiding ? SlideDistance() : 0.0f;
         _slideOffset = _slideFrom + (target - _slideFrom) * eased;
         if (progress >= 1.0f) {
             _sliding = false;

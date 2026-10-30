@@ -32,10 +32,10 @@ struct SwitcherChrome {
 
 // UI-thread half of the switcher: the full flyout -- header with the chord
 // chips, the list, the settings footer -- sliding out from behind the taskbar
-// at the work area's bottom-right corner, with a shield underneath for light
-// dismiss. As the chord's HUD it is the list alone, no shield, and it waits
-// out a delay before showing. Picks and closes go out through the sink; the
-// loop thread never touches this class directly.
+// beside the tray, with a shield underneath for light dismiss. As the chord's
+// HUD it is the list alone, no shield, and it waits out a delay before
+// showing. Picks and closes go out through the sink; the loop thread never
+// touches this class directly.
 class SwitcherPanel : public FlyoutWindow {
 public:
     using EventSink =
@@ -52,7 +52,7 @@ public:
 
 protected:
     ResolvedFlyoutTheme ThemeFor(ThemeMode mode) const override;
-    POINT Layout(const RECT &work) override;
+    POINT Layout(const FlyoutDock &dock) override;
     D2D1_RECT_F PanelRect() const override;
     void DrawFill(const D2D1_ROUNDED_RECT &panel) override;
     void DrawContent() override;
@@ -111,11 +111,8 @@ private:
 
     // Logical.
     float _listHeight = 0.0f;
-    float _panelHeight = 0.0f;
-    // Device pixels: where the panel sits inside the window.
-    D2D1_POINT_2F _panelOrigin = {};
-    // The slide: how far down the panel starts, and where it is now.
-    float _slideDistance = 0.0f;
+    // The slide, device pixels along the way out: where the panel is now and
+    // where the current slide began.
     float _slideOffset = 0.0f;
     float _slideFrom = 0.0f;
     FlyoutClock::time_point _slideStart = {};

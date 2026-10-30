@@ -27,11 +27,29 @@ inline constexpr float c_ShadowMargin = 24.0f;
 inline constexpr float c_ShadowBlur = 6.0f;
 inline constexpr float c_ShadowOffsetY = 6.0f;
 inline constexpr float c_ShadowOpacity = 0.22f;
-// How far the panel keeps in from the work area's edges: the bottom and
-// the right for the switcher's corner, the bottom and both sides for the
-// menu.
+// How far the panel keeps in from the work area's edge on the taskbar's
+// side, and from either end along the taskbar.
 inline constexpr float c_CornerInset = 13.0f;
 } // namespace FlyoutMetrics
+
+// The screen edge the taskbar is on, which a flyout slides in from.
+enum class DockEdge { Left, Top, Right, Bottom };
+
+inline bool IsHorizontal(DockEdge edge) {
+    return edge == DockEdge::Top || edge == DockEdge::Bottom;
+}
+
+// Where a flyout goes on its monitor, in screen pixels: the edge it slides in
+// from, the work area with the taskbar's side drawn in to wherever the
+// taskbar is right now (auto-hidden, it keeps only a sliver on screen, which
+// the work area does not count), and the point along that edge the tray
+// centers on.
+struct FlyoutDock {
+    DockEdge edge = DockEdge::Bottom;
+    RECT bounds = {};
+    // Only its coordinate along the taskbar counts.
+    POINT tray = {};
+};
 
 // UI-thread base of every flyout: a never-activated, non-redirected popup
 // composed through WinRT -- the material under a swap chain the D2D pass
@@ -59,7 +77,6 @@ protected:
     bool Acrylic() const { return _acrylic; }
     ID2D1DeviceContext *Context() const { return UIDevices().context.Get(); }
     IDWriteFactory *DWrite() const { return UIDevices().dwrite.Get(); }
-    SIZE WindowSize() const { return _windowSize; }
 
     // Re-reads the theme and swaps the material in or out. Called before
     // every show as well as on every change signal, since either the theme or
@@ -68,24 +85,26 @@ protected:
     // Adopts a DPI; a change reaches the subclass through OnScaleChanged, so
     // whatever baked the old scale is rebuilt.
     void SetDpi(UINT dpi);
-    // Lays the panel out against the work area and DPI of the monitor that
-    // holds `anchor`, and moves the window where Layout puts it: before every
-    // show, and again whenever the desktop changes under an open flyout.
+    // Lays the panel out against the dock and DPI of the monitor that holds
+    // `anchor`, and moves the window where Layout puts it: before every show.
+    // While the flyout stays up, the base lays it out again against the same
+    // anchor whenever the desktop changes under it.
     void Reposition(POINT anchor);
     // Puts the window at the top of the topmost band, showing it if asked.
     void Raise(bool show);
-    // Device pixels: where the panel rests in its window, and the margin and
-    // inset the window was sized with.
-    struct Frame {
-        D2D1_POINT_2F panelOrigin;
-        LONG margin;
-        LONG inset;
-    };
-    // Sizes the window around a panel of this logical size -- the shadow
-    // margin to the left, to the right and above, and the corner inset below
-    // down to the taskbar, so the panel can slide out from behind it, clipped
-    // by the window edge.
-    Frame FrameAround(float panelWidth, float panelHeight);
+    // Frames a panel of this logical size against the dock -- the shadow
+    // margin on three sides and, on the taskbar's, only the corner inset out
+    // to the taskbar, so the panel can slide out from behind it, clipped by
+    // the window edge -- centered on `center` along the dock's edge and held
+    // the inset clear of both ends. Returns where the window's top-left goes
+    // on screen.
+    POINT PlacePanel(const FlyoutDock &dock, float panelWidth,
+                     float panelHeight, POINT center);
+    // The panel's rectangle in window coordinates, device pixels, `offset`
+    // along the way out toward the taskbar from where it rests.
+    D2D1_RECT_F SlidRect(float offset) const;
+    // How far along the way out the panel is wholly past the window edge.
+    float SlideDistance() const { return _frame.slideDistance; }
     // Paints the whole frame and presents it. A failure drops the swap chain,
     // and the thread's device when that is what went; the next call makes
     // them again under the same composition tree.
@@ -97,9 +116,9 @@ protected:
 
     // The palette RefreshMaterial resolves, read afresh on every call.
     virtual ResolvedFlyoutTheme ThemeFor(ThemeMode mode) const = 0;
-    // Lays the panel out for the work area at the current scale, framing it
-    // with FrameAround; returns where the window's top-left goes on screen.
-    virtual POINT Layout(const RECT &work) = 0;
+    // Lays the panel out for the dock at the current scale, through
+    // PlacePanel; returns where the window's top-left goes on screen.
+    virtual POINT Layout(const FlyoutDock &dock) = 0;
     // The panel's rectangle in window coordinates, device pixels.
     virtual D2D1_RECT_F PanelRect() const = 0;
     // The fills, then the content over them, both inside the frame Render set
@@ -115,7 +134,8 @@ protected:
     // has already been rebuilt, and a Render follows the hook.
     virtual void OnThemeChanged() {}
     // The desktop changed under a showing window: a monitor, a resolution, a
-    // work area. A Render follows the hook.
+    // work area. The panel has been laid out again; a Raise and a Render
+    // follow the hook.
     virtual void OnDisplayChanged() {}
     // Messages the base does not take; the default is DefWindowProc.
     virtual LRESULT HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
@@ -140,6 +160,11 @@ private:
     void ReleaseWindow();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
+    // Reposition's work; `fresh` takes a new dock rather than the one the
+    // open flyout was laid out against.
+    void PlaceWindow(POINT anchor, bool fresh);
+    // A desktop change under a showing window.
+    void OnDesktopChanged();
     void DrawShadow(const D2D1_ROUNDED_RECT &panel);
     void DrawBorder(const D2D1_ROUNDED_RECT &panel);
 
@@ -147,10 +172,26 @@ private:
     // run off the UI thread.
     static constexpr UINT c_ThemeMessage = WM_APP + 1;
 
+    // Device pixels: where the panel rests in its window and how large it
+    // is, and the way out -- a unit step toward the taskbar, and how far
+    // along it the panel is wholly past the window edge.
+    struct Frame {
+        D2D1_POINT_2F panelOrigin = {};
+        D2D1_SIZE_F panelSize = {};
+        D2D1_POINT_2F slideAxis = {0.0f, 1.0f};
+        float slideDistance = 0.0f;
+    };
+
     HWND _window = nullptr;
     UINT _dpi = 96;
     float _scale = 1.0f;
     SIZE _windowSize = {};
+    Frame _frame;
+    // What the open flyout was laid out against: the anchor it was shown
+    // for, its dock, and the work area the dock was taken from.
+    POINT _anchor = {};
+    FlyoutDock _dock;
+    RECT _dockWork = {};
     ThemeMode _themeMode = ThemeMode::Auto;
     ResolvedFlyoutTheme _theme = {};
     bool _acrylic = false;

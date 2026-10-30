@@ -2,7 +2,9 @@
 
 #include <dwmapi.h>
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "../../Common/Log.h"
 #include "../D2DHelpers.h"
@@ -22,6 +24,121 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypeFlyout";
+
+// The shell's windows are read, never sent to: a hung Explorer cannot stall
+// the UI thread. One worth reading is shown and placed.
+bool ShownRect(HWND window, RECT *rect) {
+    return window != nullptr && IsWindowVisible(window) &&
+           GetWindowRect(window, rect) && !IsRectEmpty(rect);
+}
+
+// The edge of the monitor the taskbar hangs off, if it hangs off this one: a
+// strip spanning the monitor along one side, wholly on screen or, auto-
+// hidden, all but a sliver past that side.
+std::optional<DockEdge> EdgeOf(const RECT &bar, const RECT &monitor) {
+    if (bar.right - bar.left >= bar.bottom - bar.top) {
+        if (bar.left > monitor.left || bar.right < monitor.right) {
+            return std::nullopt;
+        }
+        if (bar.top <= monitor.top && bar.bottom > monitor.top) {
+            return DockEdge::Top;
+        }
+        if (bar.bottom >= monitor.bottom && bar.top < monitor.bottom) {
+            return DockEdge::Bottom;
+        }
+        return std::nullopt;
+    }
+    if (bar.top > monitor.top || bar.bottom < monitor.bottom) {
+        return std::nullopt;
+    }
+    if (bar.left <= monitor.left && bar.right > monitor.left) {
+        return DockEdge::Left;
+    }
+    if (bar.right >= monitor.right && bar.left < monitor.right) {
+        return DockEdge::Right;
+    }
+    return std::nullopt;
+}
+
+// The primary taskbar lives on the primary monitor and alone has the tray.
+// Another monitor's own taskbar may sit on another edge (Windows 10 lets
+// each be moved apart); where a monitor has none, the flyout takes the
+// primary's edge. Off the primary, it goes to the end matching the side the
+// tray is on there. Without a taskbar to read, the bottom-right corner.
+FlyoutDock DockOn(const MONITORINFO &info) {
+    FlyoutDock dock;
+    dock.bounds = info.rcWork;
+    dock.tray = {info.rcWork.right, info.rcWork.bottom};
+    bool onPrimary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+    MONITORINFO primaryInfo = info;
+    if (!onPrimary &&
+        !GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY),
+                         &primaryInfo)) {
+        return dock;
+    }
+    HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr);
+    RECT primaryBar = {};
+    std::optional<DockEdge> primaryEdge;
+    if (ShownRect(primary, &primaryBar)) {
+        primaryEdge = EdgeOf(primaryBar, primaryInfo.rcMonitor);
+    }
+    if (!primaryEdge) {
+        return dock;
+    }
+    RECT bar = primaryBar;
+    std::optional<DockEdge> barEdge;
+    if (onPrimary) {
+        barEdge = primaryEdge;
+    } else {
+        for (HWND secondary = FindWindowExW(nullptr, nullptr,
+                                            L"Shell_SecondaryTrayWnd", nullptr);
+             secondary != nullptr && !barEdge;
+             secondary = FindWindowExW(nullptr, secondary,
+                                       L"Shell_SecondaryTrayWnd", nullptr)) {
+            if (ShownRect(secondary, &bar)) {
+                barEdge = EdgeOf(bar, info.rcMonitor);
+            }
+        }
+    }
+    dock.edge = barEdge.value_or(*primaryEdge);
+    RECT tray = {};
+    bool trayKnown = ShownRect(
+        FindWindowExW(primary, nullptr, L"TrayNotifyWnd", nullptr), &tray);
+    if (onPrimary && trayKnown) {
+        dock.tray = {(tray.left + tray.right) / 2,
+                     (tray.top + tray.bottom) / 2};
+    } else {
+        // Past the middle of its own taskbar, the tray is at the far end:
+        // the right, or the bottom.
+        bool farEnd = !trayKnown ||
+                      (IsHorizontal(*primaryEdge)
+                           ? tray.left + tray.right >=
+                                 primaryBar.left + primaryBar.right
+                           : tray.top + tray.bottom >=
+                                 primaryBar.top + primaryBar.bottom);
+        dock.tray = farEnd ? POINT{dock.bounds.right, dock.bounds.bottom}
+                           : POINT{dock.bounds.left, dock.bounds.top};
+    }
+    if (!barEdge) {
+        return dock;
+    }
+    RECT &bounds = dock.bounds;
+    switch (dock.edge) {
+    case DockEdge::Left:
+        bounds.left = std::max(bounds.left, bar.right);
+        break;
+    case DockEdge::Top:
+        bounds.top = std::max(bounds.top, bar.bottom);
+        break;
+    case DockEdge::Right:
+        bounds.right = std::min(bounds.right, bar.left);
+        break;
+    case DockEdge::Bottom:
+        bounds.bottom = std::min(bounds.bottom, bar.top);
+        break;
+    }
+    return dock;
+}
 
 } // namespace
 
@@ -174,6 +291,16 @@ void FlyoutWindow::SetDpi(UINT dpi) {
 }
 
 void FlyoutWindow::Reposition(POINT anchor) {
+    _anchor = anchor;
+    PlaceWindow(anchor, true);
+}
+
+// The dock is taken when the flyout opens and kept while it stays up: an
+// auto-hidden taskbar sliding in or out moves neither the edge nor the work
+// area, and the stock flyout stays where it opened through that. Whatever
+// does move them -- the taskbar to another edge, the work area, a monitor,
+// which never shares a work area with another -- lays the panel out afresh.
+void FlyoutWindow::PlaceWindow(POINT anchor, bool fresh) {
     if (_repositioning) {
         return;
     }
@@ -184,10 +311,22 @@ void FlyoutWindow::Reposition(POINT anchor) {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
     }
     SetDpi(DpiForMonitor(monitor));
-    POINT origin = Layout(info.rcWork);
+    FlyoutDock dock = DockOn(info);
+    if (fresh || dock.edge != _dock.edge ||
+        !EqualRect(&info.rcWork, &_dockWork)) {
+        _dock = dock;
+        _dockWork = info.rcWork;
+    }
+    POINT origin = Layout(_dock);
     SetWindowPos(_window, HWND_TOPMOST, origin.x, origin.y, _windowSize.cx,
                  _windowSize.cy, SWP_NOACTIVATE);
     _repositioning = false;
+}
+
+void FlyoutWindow::OnDesktopChanged() {
+    PlaceWindow(_anchor, false);
+    OnDisplayChanged();
+    Raise(false);
 }
 
 void FlyoutWindow::Raise(bool show) {
@@ -196,15 +335,55 @@ void FlyoutWindow::Raise(bool show) {
                      (show ? SWP_SHOWWINDOW : 0));
 }
 
-FlyoutWindow::Frame FlyoutWindow::FrameAround(float panelWidth,
-                                              float panelHeight) {
+// The span runs along the taskbar, the depth away from it. The taskbar is
+// at the window's near end (its origin) when it is on the left or the top.
+POINT FlyoutWindow::PlacePanel(const FlyoutDock &dock, float panelWidth,
+                               float panelHeight, POINT center) {
     LONG margin = std::lround(FlyoutMetrics::c_ShadowMargin * _scale);
     auto inset = static_cast<LONG>(FlyoutMetrics::c_CornerInset * _scale);
-    _windowSize = {
-        std::lround((panelWidth + 2 * FlyoutMetrics::c_ShadowMargin) * _scale),
-        std::lround(panelHeight * _scale) + margin + inset};
-    auto origin = static_cast<float>(margin);
-    return {{origin, origin}, margin, inset};
+    bool horizontal = IsHorizontal(dock.edge);
+    bool nearEnd = dock.edge == DockEdge::Left || dock.edge == DockEdge::Top;
+    // The margin on both sides of the span; in depth, the inset on the
+    // taskbar's side and the margin on the far one.
+    LONG span = std::lround(
+        ((horizontal ? panelWidth : panelHeight) +
+         2 * FlyoutMetrics::c_ShadowMargin) *
+        _scale);
+    float panelDepth = (horizontal ? panelHeight : panelWidth) * _scale;
+    LONG depth = std::lround(panelDepth) + margin + inset;
+    _windowSize = horizontal ? SIZE{span, depth} : SIZE{depth, span};
+    auto marginOffset = static_cast<float>(margin);
+    auto restDepth = static_cast<float>(nearEnd ? inset : margin);
+    float step = nearEnd ? -1.0f : 1.0f;
+    _frame.panelOrigin = horizontal ? D2D1::Point2F(marginOffset, restDepth)
+                                    : D2D1::Point2F(restDepth, marginOffset);
+    _frame.panelSize = D2D1::SizeF(panelWidth * _scale, panelHeight * _scale);
+    _frame.slideAxis = horizontal ? D2D1::Point2F(0.0f, step)
+                                  : D2D1::Point2F(step, 0.0f);
+    _frame.slideDistance = nearEnd ? restDepth + panelDepth
+                                   : static_cast<float>(depth) - marginOffset;
+    // Over the span the panel is the window less a margin on either side.
+    const RECT &bounds = dock.bounds;
+    LONG panelSpan = span - 2 * margin;
+    LONG spanStart = horizontal ? bounds.left : bounds.top;
+    LONG spanEnd = horizontal ? bounds.right : bounds.bottom;
+    LONG spanCenter = horizontal ? center.x : center.y;
+    LONG spanOrigin =
+        std::max(spanStart + inset, std::min(spanCenter - panelSpan / 2,
+                                             spanEnd - inset - panelSpan)) -
+        margin;
+    LONG depthOrigin = nearEnd ? (horizontal ? bounds.top : bounds.left)
+                               : (horizontal ? bounds.bottom : bounds.right) -
+                                     depth;
+    return horizontal ? POINT{spanOrigin, depthOrigin}
+                      : POINT{depthOrigin, spanOrigin};
+}
+
+D2D1_RECT_F FlyoutWindow::SlidRect(float offset) const {
+    float left = _frame.panelOrigin.x + _frame.slideAxis.x * offset;
+    float top = _frame.panelOrigin.y + _frame.slideAxis.y * offset;
+    return D2D1::RectF(left, top, left + _frame.panelSize.width,
+                       top + _frame.panelSize.height);
 }
 
 void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
@@ -334,14 +513,14 @@ LRESULT FlyoutWindow::HandleMessage(UINT message, WPARAM wparam,
         if (IsWindowVisible(_window)) {
             RefreshMaterial(_themeMode);
             OnThemeChanged();
-            OnDisplayChanged();
+            OnDesktopChanged();
             Render();
         }
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
         if (IsWindowVisible(_window)) {
-            OnDisplayChanged();
+            OnDesktopChanged();
             Render();
         }
         return 0;
