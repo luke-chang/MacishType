@@ -20,6 +20,11 @@ EngineReloads::EngineReloads(EventLoop *loop, EngineCatalog *engines,
 
 void EngineReloads::Start() {
     _requests = ReadReloadRequests().value_or(ReloadRequests());
+    Rediscover();
+}
+
+void EngineReloads::Rediscover() {
+    _stale.clear();
     _engines->LoadJsEngines(*_settings);
 }
 
@@ -98,7 +103,9 @@ void EngineReloads::CarryOut(const std::wstring &folder,
                           << (facts.automatic
                                   ? "; reloading once no session uses it"
                                   : "; stale until a reload request");
-        _engines->MarkStale(*engine);
+        if (_stale.insert(engine->Id()).second) {
+            _hooks.statesChanged();
+        }
         return;
     case ReloadVerdict::Reload:
         if (!what.empty()) {
@@ -129,7 +136,7 @@ void EngineReloads::Rescan() {
 }
 
 void EngineReloads::SessionLeft() {
-    if (!_engines->StaleEngines().empty()) {
+    if (!_stale.empty()) {
         _pendingPass = _loop->PostDeferred([this] { ReloadPending(); });
     }
 }
@@ -137,10 +144,14 @@ void EngineReloads::SessionLeft() {
 void EngineReloads::ReloadPending() {
     // This pass covers any one still due.
     _pendingPass = {};
-    for (const std::wstring &folder : _engines->StaleEngines()) {
-        InputEngine *engine = _engines->FindJsEngineInFolder(folder);
+    // A copy, as each reload takes its engine off; by id is discovery order.
+    for (const std::string &id : std::set<std::string>(_stale)) {
+        std::wstring wideId = Widen(id);
+        std::optional<std::wstring_view> folder = JsEngineFolderName(wideId);
+        InputEngine *engine =
+            folder ? _engines->FindJsEngineInFolder(*folder) : nullptr;
         if (engine != nullptr && !Waits(*engine)) {
-            Reload(folder, false);
+            Reload(*folder, false);
         }
     }
 }
@@ -175,19 +186,24 @@ void EngineReloads::ServeRequests() {
     if (changed) {
         // The counters are part of the engineStates reply, so the watchers
         // hear even when every state reads the same.
-        _hooks.requestsServed();
+        _hooks.statesChanged();
     }
 }
 
 void EngineReloads::Reload(std::wstring_view folder, bool loadTried) {
     if (InputEngine *engine = _engines->FindJsEngineInFolder(folder)) {
         MACISHTYPE_INFO() << engine->Id() << ": reloading";
+        _stale.erase(engine->Id());
         _hooks.endSessions(*engine);
     }
     if (_engines->RefreshJsEngine(folder, loadTried, *_settings)) {
         _hooks.rotationChanged();
     }
     _hooks.folderRead();
+}
+
+bool EngineReloads::Stale(const InputEngine &engine) const {
+    return _stale.contains(engine.Id());
 }
 
 bool EngineReloads::Waits(const InputEngine &engine) const {

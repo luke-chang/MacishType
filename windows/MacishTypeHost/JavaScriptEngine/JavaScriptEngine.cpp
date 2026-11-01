@@ -337,16 +337,8 @@ bool JavaScriptEngine::RereadManifest() {
 
 void JavaScriptEngine::Unload(std::string error) {
     _host.reset();
-    _stale = false;
     _manifestFailed = true;
     SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
-}
-
-void JavaScriptEngine::MarkStale() {
-    if (!_stale) {
-        _stale = true;
-        _statusChanged();
-    }
 }
 
 std::optional<std::string> JavaScriptEngine::ReloadTrigger(

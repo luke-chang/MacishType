@@ -154,26 +154,9 @@ void EngineCatalog::HandleStorageChanges(
     }
 }
 
-void EngineCatalog::MarkStale(const InputEngine &engine) {
-    if (JavaScriptEngine *jsEngine = JsEngine(engine)) {
-        jsEngine->MarkStale();
-    }
-}
-
-bool EngineCatalog::Stale(const InputEngine &engine) const {
-    JavaScriptEngine *jsEngine = JsEngine(engine);
-    return jsEngine != nullptr && jsEngine->Stale();
-}
-
 bool EngineCatalog::HasRuntime(const InputEngine &engine) const {
     JavaScriptEngine *jsEngine = JsEngine(engine);
     return jsEngine != nullptr && jsEngine->HasRuntime();
-}
-
-std::vector<std::wstring> EngineCatalog::StaleEngines() const {
-    return FoldersOf(_jsEngines, [](const JavaScriptEngine &engine) {
-        return engine.Stale();
-    });
 }
 
 std::vector<std::wstring> EngineCatalog::UntriedEngines() const {

@@ -32,8 +32,9 @@ public:
         // An engine folder was read again: its manifest may have turned
         // associated mode on.
         std::function<void()> folderRead;
-        // The request counters served changed.
-        std::function<void()> requestsServed;
+        // What engineStates reports changed: an engine went stale, or a
+        // request was served.
+        std::function<void()> statesChanged;
     };
 
     // `settings` is the snapshot last applied, read as it changes.
@@ -47,6 +48,9 @@ public:
     // next one reloads every engine with a counter, a reload too many rather
     // than one reported done that never ran.
     void Start();
+    // Rediscovers the JS engines (EngineCatalog::LoadJsEngines); none is
+    // stale after. Every session on them must be gone first.
+    void Rediscover();
     // The watcher saw engine folder `folder` change.
     void FolderChanged(const std::wstring &folder, EngineFolderChange change,
                        const std::set<std::string> &paths);
@@ -74,6 +78,10 @@ public:
     void ServeRequests();
     // The counters served, which engineStates reports.
     const ReloadRequests &Requests() const { return _requests; }
+    // Whether `engine` waits for a reload: its files changed while a
+    // session held it back, or while automatic reloads were off. It clears
+    // with the next reload of the folder, whether that succeeds or not.
+    bool Stale(const InputEngine &engine) const;
 
 private:
     // What ReloadPolicy weighs of a change of kind `change` to a folder of
@@ -98,6 +106,9 @@ private:
     const SettingsSnapshot *_settings;
     Hooks _hooks;
     ReloadRequests _requests;
+    // The stale engines, by id. Reading a folder again takes its engine
+    // off, whatever replaces it.
+    std::set<std::string> _stale;
     // The pass over the stale engines, due once a session ends.
     EventLoop::Handle _pendingPass;
 };

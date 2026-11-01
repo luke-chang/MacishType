@@ -22,7 +22,7 @@ class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
 // wait for the runtime; that loads on the engine's first session or a
-// reload, and `statusChanged` hears whenever LoadStatus or Stale changes.
+// reload, and `statusChanged` hears whenever LoadStatus changes.
 // `fetchRecovered`, given for an engine whose folder is watched, hears when
 // fetches that failed resolve now: the first of their paths, each the
 // canonical engine folder joined with the relative path the fetch asked
@@ -48,8 +48,8 @@ public:
     bool EnsureLoaded();
     // Drops the runtime and records the engine as failed for `error`: its
     // manifest no longer parses or now targets another language, or its
-    // folder cannot be read. That keeps EnsureLoaded from loading again,
-    // and clears Stale. Every session on the engine must be gone first.
+    // folder cannot be read. That keeps EnsureLoaded from loading again.
+    // Every session on the engine must be gone first.
     void Unload(std::string error);
     const std::string &Folder() const { return _info.folder; }
 
@@ -66,11 +66,6 @@ public:
     // Files changed in the engine's _storage, for its storage listeners.
     void HandleStorageChanges(const std::set<std::string> &changedPaths);
 
-    // Set once the engine's files changed in a way that calls for a reload
-    // the engine waits for: the session using it to end, or, with
-    // automatic reloads off, a request. A replacement starts clear.
-    bool Stale() const { return _stale; }
-    void MarkStale();
     // Whether the module loaded. An instance that failed to construct
     // leaves it loaded, though the status then reads failed.
     bool HasRuntime() const { return _host != nullptr; }
@@ -151,7 +146,6 @@ private:
     // Whether the runtime has storage listeners, as it last reported.
     bool _storageListening = false;
     FetchRecoveryHook _fetchRecovered;
-    bool _stale = false;
     // Set by Unload: only a manifest change can mend such a failure.
     bool _manifestFailed = false;
 };

@@ -238,7 +238,7 @@ struct BackendState {
                 },
             .rotationChanged = [this] { RotationChanged(*this); },
             .folderRead = [this] { PreloadAssociatedDictionaries(*this); },
-            .requestsServed = [this] { EngineStatesChanged(*this); },
+            .statesChanged = [this] { EngineStatesChanged(*this); },
         }};
     // After everything a folder change reaches.
     EngineWatcher engineWatcher{
@@ -747,9 +747,9 @@ std::string_view Utf8Prefix(std::string_view text, size_t limit) {
 }
 
 std::string EngineStatesReplyJson(const EngineCatalog &engines,
-                                  const ReloadRequests &requests) {
+                                  const EngineReloads &reloads) {
     std::string json = R"({"ok":true,"requests":{)";
-    for (const auto &[name, counter] : requests) {
+    for (const auto &[name, counter] : reloads.Requests()) {
         size_t before = json.size();
         if (json.back() != '{') {
             json += ',';
@@ -775,7 +775,7 @@ std::string EngineStatesReplyJson(const EngineCatalog &engines,
         json += R"({"id":")";
         AppendJsonEscaped(json, engine->Id());
         if (status.state == EngineLoadStatus::State::Loaded) {
-            json += engines.Stale(*engine) ? R"(","state":"stale"})"
+            json += reloads.Stale(*engine) ? R"(","state":"stale"})"
                                            : R"(","state":"loaded"})";
             continue;
         }
@@ -1194,12 +1194,12 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (callback != nullptr) {
             WatchEngineStates(state, clientPid, callback);
         }
-        return EngineStatesReplyJson(state.engines, state.reloads.Requests());
+        return EngineStatesReplyJson(state.engines, state.reloads);
     }
     if (method == "reload") {
         CloseMenu(state, true);
         DropSessionsIf(state, [](const InputEngine &) { return true; });
-        state.engines.LoadJsEngines(state.settings);
+        state.reloads.Rediscover();
         PreloadAssociatedDictionaries(state);
         return R"({"ok":true})";
     }
