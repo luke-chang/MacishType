@@ -1,0 +1,20 @@
+#pragma once
+
+#include <cstdio>
+
+namespace MacishType::Windows {
+
+struct Checks {
+    int failures = 0;
+
+    void Expect(bool ok, const char *what) {
+        if (!ok) {
+            std::fprintf(stderr, "FAIL: %s\n", what);
+            ++failures;
+        }
+    }
+};
+
+void TestReloadPolicy(Checks &checks);
+
+} // namespace MacishType::Windows

@@ -164,6 +164,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="EngineCatalog.cpp" />
+    <ClCompile Include="EngineReloads.cpp" />
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="EngineWatcher.cpp" />
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
@@ -185,6 +186,7 @@
     <ClCompile Include="LoopWait.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
+    <ClCompile Include="ReloadPolicy.cpp" />
     <ClCompile Include="SettingsStore.cpp" />
     <ClCompile Include="SettingsWatcher.cpp" />
   </ItemGroup>
@@ -192,6 +194,8 @@
     <ClInclude Include="AlertSound.h" />
     <ClInclude Include="DataTablePath.h" />
     <ClInclude Include="EngineCatalog.h" />
+    <ClInclude Include="EngineFolderChange.h" />
+    <ClInclude Include="EngineReloads.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EngineWatcher.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
@@ -223,6 +227,7 @@
     <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
     <ClInclude Include="LoopWait.h" />
     <ClInclude Include="PipeServer.h" />
+    <ClInclude Include="ReloadPolicy.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SettingsStore.h" />
     <ClInclude Include="SettingsWatcher.h" />

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../Common/StringConvert.h"
+#include "EngineFolderChange.h"
 #include "EventLoop.h"
 #include "LoopWait.h"
 
@@ -24,18 +25,9 @@ namespace MacishType::Windows {
 // the storage listener instead. Loop thread only.
 class EngineWatcher {
 public:
-    enum class Change {
-        // Files in the folder changed; the paths say which.
-        Files,
-        // Anything in the folder may have changed: its watch overflowed or
-        // lost track of it.
-        Everything,
-        // The folder itself came, went, or was renamed.
-        Folder,
-    };
     // `folder` is an engine folder name, as the file system spells it.
     using FolderListener = std::function<void(
-        const std::wstring &folder, Change change,
+        const std::wstring &folder, EngineFolderChange change,
         const std::set<std::string> &paths)>;
     using StorageListener = std::function<void(
         const std::wstring &folder, const std::set<std::string> &paths)>;
@@ -55,7 +47,7 @@ public:
 private:
     struct Watch;
     struct Pending {
-        Change change = Change::Files;
+        EngineFolderChange change = EngineFolderChange::Files;
         std::set<std::string> paths;
         EventLoop::Handle settle;
     };
@@ -96,7 +88,7 @@ private:
     // watch reaches it: where a link leads or once led, or a folder right
     // in the directory.
     bool IsEngineRoot(const std::filesystem::path &directory) const;
-    void Schedule(const std::wstring &folder, Change change,
+    void Schedule(const std::wstring &folder, EngineFolderChange change,
                   const std::string &path = {});
     void ScheduleStorage(const std::wstring &folder, const std::string &path);
     void ScheduleRescan();

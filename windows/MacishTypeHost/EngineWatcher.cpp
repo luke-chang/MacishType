@@ -242,11 +242,11 @@ void EngineWatcher::OnSignaled(Watch &watch) {
         MACISHTYPE_INFO() << "engine folder " << Narrow(folder)
                           << " no longer leads to the folder watched";
         CloseLink(folder);
-        Schedule(folder, Change::Everything);
+        Schedule(folder, EngineFolderChange::Everything);
         return;
     }
     if (overflowed) {
-        Schedule(folder, Change::Everything);
+        Schedule(folder, EngineFolderChange::Everything);
     }
     for (const auto &[action, reported] : entries) {
         std::wstring name = LongName(prefix, reported);
@@ -277,7 +277,7 @@ void EngineWatcher::Lost(Watch &watch, DWORD error) {
     MACISHTYPE_INFO() << "lost the watch on engine folder "
                       << Narrow(watch.folder) << ", error " << error;
     CloseLink(watch.folder);
-    Schedule(watch.folder, Change::Everything);
+    Schedule(watch.folder, EngineFolderChange::Everything);
 }
 
 void EngineWatcher::Retire(std::unique_ptr<Watch> watch) {
@@ -371,7 +371,7 @@ void EngineWatcher::RouteRootEntry(const std::filesystem::path &prefix,
     // A folder's own write time moves with what it holds, whose changes
     // arrive on their own. A link is watched once its change settles.
     if (action != FILE_ACTION_MODIFIED) {
-        Schedule(folder, Change::Folder);
+        Schedule(folder, EngineFolderChange::Folder);
     }
 }
 
@@ -409,7 +409,7 @@ void EngineWatcher::RouteInFolder(const std::wstring &folder,
     if (action == FILE_ACTION_MODIFIED && IsFolder(path)) {
         return;
     }
-    Schedule(folder, Change::Files, Narrow(path.wstring()));
+    Schedule(folder, EngineFolderChange::Files, Narrow(path.wstring()));
 }
 
 bool EngineWatcher::IsEngineRoot(const std::filesystem::path &directory) const {
@@ -422,7 +422,8 @@ bool EngineWatcher::IsEngineRoot(const std::filesystem::path &directory) const {
            IsEngineFolderName(directory.filename().wstring());
 }
 
-void EngineWatcher::Schedule(const std::wstring &folder, Change change,
+void EngineWatcher::Schedule(const std::wstring &folder,
+                             EngineFolderChange change,
                              const std::string &path) {
     Pending &pending = _pending[folder];
     pending.change = std::max(pending.change, change);
@@ -435,7 +436,7 @@ void EngineWatcher::Schedule(const std::wstring &folder, Change change,
         // A link is made a folder first and a link after, so whether it is
         // one is only certain once the burst settles; a lost watch is
         // opened again here too.
-        if (settled.mapped().change != Change::Files) {
+        if (settled.mapped().change != EngineFolderChange::Files) {
             SyncLink(folder);
         }
         _folderChanged(folder, settled.mapped().change,

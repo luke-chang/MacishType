@@ -1,0 +1,19 @@
+// Unit tests for the host's logic that runs without the system: no pipe,
+// no windows, no engines loaded.
+
+#include <cstdio>
+
+#include "Checks.h"
+
+int main() {
+    MacishType::Windows::Checks checks;
+
+    MacishType::Windows::TestReloadPolicy(checks);
+
+    if (checks.failures != 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", checks.failures);
+        return 1;
+    }
+    std::printf("all checks passed\n");
+    return 0;
+}
