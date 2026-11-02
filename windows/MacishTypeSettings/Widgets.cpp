@@ -9,6 +9,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ComboBoxDropdown.h"
+#include "ConfirmFlyout.h"
+#include "MenuFlyout.h"
+#include "SpinFlyout.h"
+
 #pragma comment(lib, "comctl32")
 
 namespace MacishType::Windows {
@@ -669,21 +674,23 @@ bool ComboBox::OnKey(UINT key) {
 }
 
 ExpandCollapseState ComboBox::GetExpandState() const {
-    return PopupOpen() && PopupAnchor() == this ? ExpandCollapseState_Expanded
-                                                : ExpandCollapseState_Collapsed;
+    const ComboBoxDropdown &dropdown = ComboBoxDropdown::Shared();
+    return dropdown.IsOpen() && dropdown.Anchor() == this
+               ? ExpandCollapseState_Expanded
+               : ExpandCollapseState_Collapsed;
 }
 
 void ComboBox::SetExpanded(bool expanded) {
     if (!expanded) {
-        ClosePopup();
+        ComboBoxDropdown::Shared().Close();
         return;
     }
     std::vector<PopupItem> items;
     for (const auto &option : _options) {
         items.push_back({option});
     }
-    OpenPopup(this, std::move(items), _index, true,
-              [this](int chosen) { Choose(chosen); });
+    ComboBoxDropdown::Shared().Open(this, std::move(items), _index,
+                                    [this](int chosen) { Choose(chosen); });
 }
 
 // ---------------------------------------------------------------- buttons
@@ -1021,7 +1028,7 @@ std::optional<double> TextBox::Parse(const std::wstring &text) {
 
 TextBox::~TextBox() {
     RemoveWindowSubclass(_edit, RichEditSubclass, 1);
-    CloseSpin(this);
+    SpinFlyout::Shared().CloseFor(this);
     DestroyWindow(_edit);
 }
 
@@ -1138,8 +1145,12 @@ void TextBox::PlaceWindow() {
                          TRUE);
         }
     }
+    OnWindowMoved();
+}
+
+void TextBox::OnWindowMoved() {
     if (_number && GetFocus() == _edit) {
-        PlaceSpin();
+        SpinFlyout::Shared().Follow();
     }
 }
 
@@ -1274,11 +1285,12 @@ void TextBox::FocusChanged(bool focused) {
     if (!_number) {
         return;
     }
+    SpinFlyout &spin = SpinFlyout::Shared();
     if (focused) {
-        OpenSpin(this, [this](int delta) { Step(delta); });
-        UpdateSpin(_value<_maximum, _value> _minimum);
+        spin.Open(this, [this](int delta) { Step(delta); });
+        spin.Update(_value < _maximum, _minimum < _value);
     } else {
-        CloseSpin(this);
+        spin.CloseFor(this);
     }
 }
 
@@ -1352,9 +1364,14 @@ void TextBox::ShowContextMenu(LPARAM lParam) {
         point.y = client.bottom;
         ClientToScreen(_edit, &point);
     }
+    Window *window = OwnerWindow();
+    if (window == nullptr) {
+        return;
+    }
     HWND edit = _edit;
-    OpenContextMenu(
-        point, keyboard, std::move(items), [edit, commands](int chosen) {
+    MenuFlyout::Shared().OpenContext(
+        *window, point, keyboard, std::move(items),
+        [edit, commands](int chosen) {
             UINT command = commands[static_cast<size_t>(chosen)];
             if (command == EM_SETSEL) {
                 SendMessageW(edit, EM_SETSEL, 0, GetWindowTextLengthW(edit));
@@ -1413,7 +1430,7 @@ void TextBox::SetNumber(double value) {
     }
     SendMessageW(_edit, EM_SETSEL, text.size(), text.size());
     if (GetFocus() == _edit) {
-        UpdateSpin(_value<_maximum, _value> _minimum);
+        SpinFlyout::Shared().Update(_value < _maximum, _minimum < _value);
     }
     if (_value != before) {
         RaiseNumberChanged(this, before, _value);
@@ -1747,31 +1764,33 @@ void OrderRow::OpenMenu() {
                                     {L"下移", L'\xE74B', index < last},
                                     {L"移除", L'\xE74D', !_native}};
     // Copies, since a choice can rebuild the page and the row with it.
-    OpenPopup(MenuButton(), std::move(items), -1, false,
-              [key = engineId, title = _name, index,
-               anchorId = MenuButton()->id](int chosen) {
-                  switch (chosen) {
-                  case 0:
-                      ShowPage(key);
-                      break;
-                  case 1:
-                  case 2: {
-                      // The focus follows the engine to its new place.
-                      Window &window = *TheApp().window;
-                      bool keyboard = window.FocusVisible();
-                      MoveEngine(key, chosen == 1 ? index - 1 : index + 1);
-                      window.SetFocusWidget(EngineMenuButton(key), keyboard);
-                      break;
-                  }
-                  case 3:
-                      if (Widget *button = FindWidget(anchorId)) {
-                          OpenConfirm(button, L"要移除「" + title + L"」嗎？",
-                                      L"引擎儲存的資料會一起移到資源回收筒。",
-                                      L"是", [key]() { RemoveEngine(key); });
-                      }
-                      break;
-                  }
-              });
+    MenuFlyout::Shared().Open(
+        MenuButton(), std::move(items),
+        [key = engineId, title = _name, index,
+         anchorId = MenuButton()->id](int chosen) {
+            switch (chosen) {
+            case 0:
+                ShowPage(key);
+                break;
+            case 1:
+            case 2: {
+                // The focus follows the engine to its new place.
+                Window &window = *TheApp().window;
+                bool keyboard = window.FocusVisible();
+                MoveEngine(key, chosen == 1 ? index - 1 : index + 1);
+                window.SetFocusWidget(EngineMenuButton(key), keyboard);
+                break;
+            }
+            case 3:
+                if (Widget *button = FindWidget(anchorId)) {
+                    ConfirmFlyout::Shared().Open(
+                        button, L"要移除「" + title + L"」嗎？",
+                        L"引擎儲存的資料會一起移到資源回收筒。", L"是",
+                        [key]() { RemoveEngine(key); });
+                }
+                break;
+            }
+        });
 }
 
 namespace {

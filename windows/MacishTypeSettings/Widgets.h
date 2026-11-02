@@ -392,6 +392,7 @@ public:
     bool OnChildKey(UINT key) override;
     void OnDpiChanged() override { ApplyFont(); }
     void OnThemeChanged() override { ApplyColors(); }
+    void OnWindowMoved() override;
     void ApplyColors();
     void ApplyFont();
     void Commit();

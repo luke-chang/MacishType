@@ -111,6 +111,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Core\Application.cpp" />
+    <ClCompile Include="Core\Popup.cpp" />
     <ClCompile Include="Core\Surface.cpp" />
     <ClCompile Include="Core\Uia.cpp" />
     <ClCompile Include="Core\Widget.cpp" />
@@ -124,6 +125,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Core\Application.h" />
+    <ClInclude Include="Core\Popup.h" />
     <ClInclude Include="Core\Surface.h" />
     <ClInclude Include="Core\Uia.h" />
     <ClInclude Include="Core\Widget.h" />

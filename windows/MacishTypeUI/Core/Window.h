@@ -18,28 +18,7 @@
 
 namespace MacishType::Windows {
 
-// The popup a window has open, if any: it closes on what closes popups and
-// takes keys first.
-class PopupHost {
-public:
-    virtual ~PopupHost() = default;
-    virtual bool IsOpen() const = 0;
-    virtual void Close() = 0;
-    virtual bool Key(UINT key) = 0;
-    // The widget the open popup hangs off; the popup draws its focus.
-    virtual Widget *Anchor() const = 0;
-    virtual HWND Hwnd() const = 0;
-    // The owner moved; what follows it follows.
-    virtual void OwnerMoved() = 0;
-};
-
-// What shows a widget's tooltip over the window.
-class TooltipHost {
-public:
-    virtual ~TooltipHost() = default;
-    virtual void Show(Widget *target) = 0;
-    virtual void Hide() = 0;
-};
+class Popup;
 
 // A top-level window showing a widget tree through the compositor: its own
 // frame over the whole client area, pointer and keyboard dispatch, focus and
@@ -103,9 +82,9 @@ public:
     void Relayout();
     void StartAnimation();
 
-    PopupHost *popups = nullptr;
-    TooltipHost *tooltips = nullptr;
-    bool PopupOpen() const { return popups != nullptr && popups->IsOpen(); }
+    // Whether a popup is open over the window: one at a time, which takes
+    // the keys first and closes on a press anywhere else.
+    bool PopupOpen() const { return _popup != nullptr; }
     void ClosePopup();
     void CancelTooltip();
 
@@ -140,6 +119,9 @@ protected:
     virtual void OnThemeChanged() {}
     virtual void OnFramePainted() {}
     virtual void OnDestroyed() {}
+    // Shows the tooltip of the widget the pointer rests on, or hides it.
+    virtual void ShowTooltip(Widget *) {}
+    virtual void HideTooltip() {}
 
     // In epx.
     float titleBarHeight = 29;
@@ -147,6 +129,8 @@ protected:
     SIZE minimumSize{640, 420};
 
 private:
+    friend class Popup;
+
     static LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam,
                                  LPARAM lParam);
     LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
@@ -192,6 +176,7 @@ private:
     int _tooltipTarget = 0;
     LRESULT _captionHot = 0;
     LRESULT _captionHeld = 0;
+    Popup *_popup = nullptr;
     IRawElementProviderSimple *_automationRoot = nullptr;
 };
 

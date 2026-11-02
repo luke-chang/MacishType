@@ -242,39 +242,13 @@ std::unique_ptr<Widget> BuildPane();
 std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
                                   std::wstring &title);
 
-// Popup.cpp
+// A row of a combo box's list or a menu.
 struct PopupItem {
     std::wstring text;
     wchar_t glyph = 0;
     bool enabled = true;
     std::wstring shortcut;
 };
-void OpenPopup(Widget *anchor, std::vector<PopupItem> items, int selected,
-               bool alignSelected, std::function<void(int)> onChoose);
-void ClosePopup();
-bool PopupOpen();
-Widget *PopupAnchor();
-HWND PopupWindow();
-bool PopupKey(UINT key);
-// A text box's context menu near the screen pixel it was asked for at.
-void OpenContextMenu(POINT screen, bool keyboard, std::vector<PopupItem> items,
-                     std::function<void(int)> onChoose);
-// A flyout under the anchor asking to confirm an action.
-void OpenConfirm(Widget *anchor, const std::wstring &question,
-                 const std::wstring &detail, std::wstring action,
-                 std::function<void()> onConfirm);
-// A number box's spin buttons: a flyout beside the box while it has the
-// focus. onStep gets +1 or -1.
-void OpenSpin(Widget *owner, std::function<void(int)> onStep);
-void UpdateSpin(bool upEnabled, bool downEnabled);
-// Follows the owner box after it moved.
-void PlaceSpin();
-void CloseSpin(const Widget *owner);
-void ShowTooltip(Widget *target);
-void HideTooltip();
-// What the settings window shows its popup and tooltips through.
-PopupHost &ThePopupHost();
-TooltipHost &TheTooltipHost();
 
 // Accessibility.cpp
 class TextBox;

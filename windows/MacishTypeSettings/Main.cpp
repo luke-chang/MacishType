@@ -13,6 +13,7 @@
 #include "Harness.h"
 #include "NavigationView.h"
 #include "Resource.h"
+#include "ToolTip.h"
 
 namespace MacishType::Windows {
 
@@ -55,11 +56,6 @@ void ParseOptions() {
 
 class SettingsWindow : public Window {
 public:
-    SettingsWindow() {
-        popups = &ThePopupHost();
-        tooltips = &TheTooltipHost();
-    }
-
     // Drawn by the NavigationView over an overlaid pane that reaches the
     // top.
     void DrawTitleBar(Canvas &canvas) const {
@@ -135,6 +131,10 @@ protected:
         NoteFramePainted(MillisecondsSinceCreation());
     }
     void OnDestroyed() override { PostQuitMessage(0); }
+    void ShowTooltip(Widget *target) override {
+        ToolTip::Shared().Show(target);
+    }
+    void HideTooltip() override { ToolTip::Shared().Hide(); }
 
 private:
     // The caption buttons as the high contrast theme draws them on the

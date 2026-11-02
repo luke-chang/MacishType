@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../Platform/SystemTheme.h"
+#include "Popup.h"
 #include "Uia.h"
 
 #pragma comment(lib, "dwmapi")
@@ -198,7 +199,7 @@ void Window::Unhover(const Widget *scope) {
 Widget *Window::FocusRingTarget(const Widget *scope) const {
     if (!_focusVisible || _focused == nullptr || !IsWithin(_focused, scope) ||
         _focused->FocusWindow() != nullptr ||
-        (popups != nullptr && popups->Anchor() == _focused)) {
+        (_popup != nullptr && _popup->Anchor() == _focused)) {
         return nullptr;
     }
     return _focused;
@@ -263,8 +264,8 @@ void Window::StartAnimation() {
 }
 
 void Window::ClosePopup() {
-    if (popups != nullptr) {
-        popups->Close();
+    if (_popup != nullptr) {
+        _popup->Close();
     }
 }
 
@@ -273,9 +274,7 @@ void Window::CancelTooltip() {
         KillTimer(_hwnd, c_TooltipTimer);
     }
     _tooltipTarget = 0;
-    if (tooltips != nullptr) {
-        tooltips->Hide();
-    }
+    HideTooltip();
 }
 
 bool Window::PreTranslateAll(const MSG &message) {
@@ -432,8 +431,9 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         break;
     case WM_MOVE:
         ClosePopup();
-        if (popups != nullptr) {
-            popups->OwnerMoved();
+        if (_root != nullptr) {
+            ForEachWidget(_root.get(),
+                          [](Widget *widget) { widget->OnWindowMoved(); });
         }
         break;
     case WM_MOUSEMOVE:
@@ -504,8 +504,8 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             KillTimer(_hwnd, c_TooltipTimer);
             Widget *target = FindWidget(_tooltipTarget);
             if (target != nullptr && target == _hovered && !PopupOpen() &&
-                _pressed == nullptr && tooltips != nullptr) {
-                tooltips->Show(target);
+                _pressed == nullptr) {
+                ShowTooltip(target);
             }
             return 0;
         }
@@ -788,7 +788,7 @@ bool Window::HandleKey(const MSG &message) {
     }
     UINT key = static_cast<UINT>(message.wParam);
     CancelTooltip();
-    if (PopupOpen() && popups->Key(key)) {
+    if (_popup != nullptr && _popup->OnKey(key)) {
         return true;
     }
     if (key == VK_ESCAPE && _root != nullptr && _root->DismissOverlay()) {
@@ -826,7 +826,7 @@ bool Window::HandleKey(const MSG &message) {
 // Popups dismiss on any click outside them; a click on the control that
 // opened the popup only closes it.
 bool Window::DismissPopupFor(const MSG &message) {
-    if (!PopupOpen() || message.hwnd == popups->Hwnd()) {
+    if (_popup == nullptr || message.hwnd == _popup->Hwnd()) {
         return false;
     }
     if (message.message != WM_LBUTTONDOWN &&
@@ -835,7 +835,7 @@ bool Window::DismissPopupFor(const MSG &message) {
         message.message != WM_NCRBUTTONDOWN) {
         return false;
     }
-    Widget *anchor = popups->Anchor();
+    Widget *anchor = _popup->Anchor();
     ClosePopup();
     if (message.hwnd == _hwnd && message.message == WM_LBUTTONDOWN) {
         return WidgetAt(ToEpx(message.lParam)) == anchor;
