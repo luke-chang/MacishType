@@ -68,7 +68,7 @@
     <MacishTypeMessageCompiler>$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x86\mc.exe</MacishTypeMessageCompiler>
   </PropertyGroup>
   <Target Name="MacishTypeCompileEventManifest"
-          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip'"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings'"
           BeforeTargets="ClCompile;ResourceCompile"
           Inputs="$(SolutionDir)MacishType.man"
           Outputs="$(IntDir)MacishTypeEtw.h;$(IntDir)MacishTypeEtw.rc;$(IntDir)MacishTypeEtwTEMP.BIN">
@@ -76,7 +76,7 @@
     <Exec WorkingDirectory="$(IntDir)"
           Command="&quot;$(MacishTypeMessageCompiler)&quot; -um -z MacishTypeEtw &quot;$(SolutionDir)MacishType.man&quot;" />
   </Target>
-  <!-- The two shipping binaries carry the commit and day they were built
+  <!-- The shipping binaries carry the commit and day they were built
        from: VersionInfo.rc2 and VersionStamp.cpp read the stamp from this
        header. It is rewritten only when the stamp changes, so a clean tree
        relinks nothing and a dirty tree pays one small translation unit and
@@ -86,7 +86,7 @@
        the package one value. git's stderr is dropped because ConsoleOutput
        would otherwise fold it into the hash. -->
   <Target Name="MacishTypeWriteBuildInfo"
-          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip'"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings'"
           BeforeTargets="ClCompile;ResourceCompile">
     <Exec Condition="'$(MacishTypeVersionStamp)'==''"
           Command="git -C &quot;$(MacishTypeRepoRoot)&quot; rev-parse --short=7 HEAD 2&gt;nul"

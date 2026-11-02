@@ -1,0 +1,14 @@
+// Hand-written: the resource editor rewrites this file and drops the
+// include below. Keep the pragma on line 3 -- VS preserves UTF-8 only there.
+#pragma code_page(65001)
+
+#include "Resource.h"
+
+IDI_APPICON ICON "..\\Resources\\AppIcon.ico"
+
+#ifndef APSTUDIO_INVOKED
+#include "..\Common\Version.h"
+#define MACISHTYPE_FILE_DESCRIPTION "MacishType Settings"
+#define MACISHTYPE_FILETYPE VFT_APP
+#include "..\Common\VersionInfo.rc2"
+#endif

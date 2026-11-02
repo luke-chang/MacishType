@@ -110,18 +110,22 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Platform\Canvas.cpp" />
     <ClCompile Include="Platform\Material.cpp" />
+    <ClCompile Include="Platform\ResourceBitmap.cpp" />
     <ClCompile Include="Platform\SystemTheme.cpp" />
     <ClCompile Include="Platform\ThreadGraphics.cpp" />
     <ClCompile Include="Platform\UIEffects.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Platform\Canvas.h" />
     <ClInclude Include="Platform\D2DDevices.h" />
     <ClInclude Include="Platform\D2DHelpers.h" />
     <ClInclude Include="Platform\DWriteHelpers.h" />
     <ClInclude Include="Platform\Easing.h" />
     <ClInclude Include="Platform\Material.h" />
     <ClInclude Include="Platform\MonitorDpi.h" />
+    <ClInclude Include="Platform\ResourceBitmap.h" />
     <ClInclude Include="Platform\SystemTheme.h" />
     <ClInclude Include="Platform\ThreadGraphics.h" />
     <ClInclude Include="Platform\UICompositor.h" />

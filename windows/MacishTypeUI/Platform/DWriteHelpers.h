@@ -4,7 +4,9 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "../../Common/HostLocale.h"
@@ -41,6 +43,41 @@ inline float MeasureTextWidth(IDWriteFactory *dwrite, IDWriteTextFormat *format,
     DWRITE_TEXT_METRICS metrics = {};
     layout->GetMetrics(&metrics);
     return metrics.widthIncludingTrailingWhitespace;
+}
+
+// The text laid out `width` wide, wrapping as the format says.
+inline Microsoft::WRL::ComPtr<IDWriteTextLayout>
+MakeLayout(IDWriteFactory *dwrite, std::wstring_view text,
+           IDWriteTextFormat *format, float width) {
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    dwrite->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()),
+                             format, std::max(width, 1.0f), 10000.0f, &layout);
+    return layout;
+}
+
+// The text wrapped at `width`; none for no text.
+inline Microsoft::WRL::ComPtr<IDWriteTextLayout>
+WrappedLayout(IDWriteFactory *dwrite, std::wstring_view text,
+              IDWriteTextFormat *format, float width) {
+    if (text.empty()) {
+        return nullptr;
+    }
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout =
+        MakeLayout(dwrite, text, format, width);
+    if (layout != nullptr) {
+        layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    }
+    return layout;
+}
+
+// The height a layout takes; 0 for none.
+inline float LayoutHeight(IDWriteTextLayout *layout) {
+    if (layout == nullptr) {
+        return 0;
+    }
+    DWRITE_TEXT_METRICS metrics = {};
+    layout->GetMetrics(&metrics);
+    return metrics.height;
 }
 
 // Ink bounds of a string in DIPs, relative to the layout origin. DWrite
