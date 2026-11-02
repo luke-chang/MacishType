@@ -13,8 +13,6 @@ namespace MacishType::Windows {
 // Its children, in Tab order, are the pane button, the pane and the viewer.
 class NavigationView : public Widget {
 public:
-    static constexpr float c_PaneWidth = 300;
-
     NavigationView(std::unique_ptr<Widget> paneToggle,
                    std::unique_ptr<Widget> pane);
 
@@ -73,7 +71,6 @@ private:
     void SlidePane(bool open);
     D2D1_RECT_F ContentColumn() const;
     void DrawOverlay(Canvas &canvas);
-    void DrawContrastPaneBorder(Canvas &canvas);
 
     std::wstring _title;
     bool _narrow = false;

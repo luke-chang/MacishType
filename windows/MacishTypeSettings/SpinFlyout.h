@@ -2,7 +2,9 @@
 
 #include <functional>
 
-#include "FlyoutLook.h"
+#include "../MacishTypeUI/Core/Popup.h"
+#include "../MacishTypeUI/Look/FlyoutLook.h"
+#include "App.h"
 
 namespace MacishType::Windows {
 
@@ -23,7 +25,7 @@ public:
 
 protected:
     void Draw(Canvas &canvas) override;
-    PopupBacking Backing() const override { return FlyoutBacking(); }
+    PopupBacking Backing() const override { return Look::FlyoutBacking(); }
     LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private:

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../MacishTypeUI/Look/NavigationLook.h"
+
 namespace MacishType::Windows {
 
 void ScrollViewer::SetContent(std::unique_ptr<Widget> content,
@@ -185,25 +187,8 @@ void ScrollViewer::DrawScrollbar(Canvas &canvas) {
         return;
     }
     Thumb thumb = ThumbGeometry();
-    bool wide = Hovered() || _dragging;
-    float width = wide ? 6.0f : 2.0f;
-    float right = bounds.right - 4;
-    D2D1_RECT_F track =
-        D2D1::RectF(right - 10, bounds.top + 2, right + 2, bounds.bottom - 2);
-    D2D1_COLOR_F ink = Colors().scrollThumb;
-    if (HighContrast()) {
-        const SystemColors &s = Colors().system;
-        if (wide) {
-            ContrastFrame(canvas, track, 4,
-                          {s.window, s.buttonText, s.buttonText});
-        }
-        ink = wide ? s.highlight : s.buttonText;
-    } else if (wide) {
-        canvas.FillRounded(track, 4, Colors().subtleHover);
-    }
-    canvas.FillRounded(
-        D2D1::RectF(right - width, thumb.top, right, thumb.top + thumb.height),
-        width / 2, ink);
+    Look::DrawScrollbar(canvas, bounds, thumb.top, thumb.height,
+                        Hovered() || _dragging);
 }
 
 } // namespace MacishType::Windows

@@ -1,0 +1,106 @@
+#pragma once
+
+#include <windows.h>
+
+#include <d2d1_1.h>
+#include <dwrite.h>
+#include <wrl/client.h>
+
+#include <optional>
+
+namespace MacishType::Windows::Look {
+
+// The system colors a high contrast theme sets, by the names WinUI's theme
+// resources give them.
+struct SystemColors {
+    D2D1_COLOR_F window;
+    D2D1_COLOR_F windowText;
+    D2D1_COLOR_F highlight;
+    D2D1_COLOR_F highlightText;
+    D2D1_COLOR_F hotlight;
+    D2D1_COLOR_F grayText;
+    D2D1_COLOR_F buttonFace;
+    D2D1_COLOR_F buttonText;
+    // The window frame's, active and not.
+    D2D1_COLOR_F activeCaption;
+    D2D1_COLOR_F inactiveCaption;
+};
+
+// The theme's colors by WinUI's resource names; under high contrast they
+// map onto the system colors as WinUI maps them.
+struct Palette {
+    D2D1_COLOR_F textPrimary;
+    D2D1_COLOR_F textSecondary;
+    D2D1_COLOR_F textTertiary;
+    D2D1_COLOR_F textDisabled;
+    D2D1_COLOR_F cardBackground;
+    D2D1_COLOR_F cardBackgroundHover;
+    D2D1_COLOR_F cardBackgroundSolid;
+    D2D1_COLOR_F cardStroke;
+    D2D1_COLOR_F controlFill;
+    D2D1_COLOR_F controlFillHover;
+    D2D1_COLOR_F controlFillPressed;
+    D2D1_COLOR_F controlStroke;
+    D2D1_COLOR_F controlStrokeBottom;
+    D2D1_COLOR_F controlStrong;
+    D2D1_COLOR_F controlAlt;
+    D2D1_COLOR_F controlAltHover;
+    D2D1_COLOR_F inputActive;
+    D2D1_COLOR_F subtleHover;
+    D2D1_COLOR_F subtlePressed;
+    D2D1_COLOR_F divider;
+    D2D1_COLOR_F critical;
+    D2D1_COLOR_F criticalBackground;
+    D2D1_COLOR_F focusOuter;
+    D2D1_COLOR_F focusInner;
+    D2D1_COLOR_F accent;
+    D2D1_COLOR_F accentSecondary;
+    D2D1_COLOR_F accentTertiary;
+    D2D1_COLOR_F accentText;
+    D2D1_COLOR_F textOnAccent;
+    D2D1_COLOR_F scrollThumb;
+    D2D1_COLOR_F controlFillDisabled;
+    D2D1_COLOR_F controlStrongFillDisabled;
+    D2D1_COLOR_F controlStrongStrokeDisabled;
+    D2D1_COLOR_F accentDisabled;
+    D2D1_COLOR_F textOnAccentDisabled;
+    // The page and the solid surfaces over it, such as an overlaid pane.
+    D2D1_COLOR_F solidBackground;
+    COLORREF editText;
+    COLORREF editBackground;
+    COLORREF editBackgroundFocused;
+    COLORREF editPlaceholder;
+    COLORREF editTextDisabled;
+    COLORREF editBackgroundDisabled;
+    SystemColors system;
+};
+
+struct Fonts {
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> body;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> bodyStrong;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> caption;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> title;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph8;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph10;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph12;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph14;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph16;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph20;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> badge;
+};
+
+// Reads the app mode, high contrast, the accent and the system colors, or
+// takes the mode given instead of the user's. UI thread only, as every
+// window of the process shares the look.
+void Refresh(std::optional<bool> dark = std::nullopt);
+// Makes the text formats, once the thread has its DirectWrite factory.
+void CreateFonts();
+
+bool Dark();
+bool HighContrast();
+const Palette &Colors();
+const Fonts &Font();
+// The text boxes' GDI font at a DPI, kept for the process.
+HFONT EditFont(UINT dpi);
+
+} // namespace MacishType::Windows::Look

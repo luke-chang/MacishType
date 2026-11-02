@@ -16,6 +16,8 @@ public:
     Canvas(ID2D1DeviceContext *context, float dpi)
         : _context(context), _dpi(dpi) {}
     ID2D1DeviceContext *Context() const { return _context; }
+    // Device pixels per DIP.
+    float Scale() const { return _dpi / 96.0f; }
     void FillRounded(D2D1_RECT_F rect, float radius, D2D1_COLOR_F color);
     // `thickness` is in device pixels, inside the rect.
     void StrokeRounded(D2D1_RECT_F rect, float radius, D2D1_COLOR_F color,

@@ -6,7 +6,7 @@
 
 #include "NavigationView.h"
 
-#include "../MacishTypeUI/Platform/Easing.h"
+#include "../MacishTypeUI/Look/Primitives.h"
 
 namespace MacishType::Windows {
 
@@ -116,21 +116,6 @@ private:
     ComPtr<IDWriteTextLayout> _layout;
 };
 
-// A header over a description, each wrapped to the width; either may be
-// empty.
-class TextPair {
-public:
-    void Layout(const std::wstring &header, const std::wstring &description,
-                float width);
-    float Height() const;
-    void Draw(Canvas &canvas, D2D1_POINT_2F origin, D2D1_COLOR_F headerColor,
-              D2D1_COLOR_F descriptionColor) const;
-
-private:
-    ComPtr<IDWriteTextLayout> _header;
-    ComPtr<IDWriteTextLayout> _description;
-};
-
 class Card : public Widget {
 public:
     Card(wchar_t icon, std::wstring header, std::wstring description,
@@ -143,7 +128,7 @@ private:
     std::wstring _header;
     std::wstring _description;
     Widget *_control = nullptr;
-    TextPair _text;
+    Look::TextPair _text;
     float _textTop = 0;
 };
 
@@ -261,10 +246,7 @@ public:
     }
 
 protected:
-    virtual D2D1_COLOR_F GlyphColor() const;
-    virtual ContrastLook HighContrastLook() const;
-    // The glyph's horizontal scale about its center.
-    virtual float GlyphWidthScale() const { return 1; }
+    wchar_t Glyph() const { return _glyph; }
 
 private:
     wchar_t _glyph;
@@ -297,11 +279,7 @@ public:
     // pointer moves again.
     bool KeepsHoverAfterRelease() const override;
     bool Animate(float milliseconds) override;
-
-protected:
-    D2D1_COLOR_F GlyphColor() const override;
-    ContrastLook HighContrastLook() const override;
-    float GlyphWidthScale() const override { return _squeeze; }
+    void Draw(Canvas &canvas) override;
 
 private:
     bool _held = false;
@@ -506,7 +484,7 @@ private:
     float _progress;
     float _headerHeight = 68;
     float _itemsHeight = 0;
-    TextPair _text;
+    Look::TextPair _text;
 };
 
 class ExpanderItem : public Widget {
@@ -521,7 +499,7 @@ private:
     std::wstring _description;
     Widget *_control;
     bool _leading;
-    TextPair _text;
+    Look::TextPair _text;
 };
 
 // ---------------------------------------------------------------- engine order

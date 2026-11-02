@@ -9,6 +9,12 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../MacishTypeUI/Look/ButtonLook.h"
+#include "../MacishTypeUI/Look/CardLook.h"
+#include "../MacishTypeUI/Look/InputLook.h"
+#include "../MacishTypeUI/Look/Metrics.h"
+#include "../MacishTypeUI/Look/Motion.h"
+#include "../MacishTypeUI/Look/NavigationLook.h"
 #include "ComboBoxDropdown.h"
 #include "ConfirmFlyout.h"
 #include "MenuFlyout.h"
@@ -39,36 +45,11 @@ constexpr GUID c_AccStateProperty = {
 
 float Pixel() { return 1.0f / TheApp().window->Scale(); }
 
-// An outline's width in pixels: a hairline, or 1 epx in high contrast.
-float OutlineWidth() {
-    return HighContrast() ? TheApp().window->Scale() : 1.0f;
+Look::ControlVisual VisualOf(const Widget &widget) {
+    return {widget.Hovered(), widget.Pressed(), widget.IsEnabled()};
 }
 
 float Center(const D2D1_RECT_F &rect) { return (rect.top + rect.bottom) / 2; }
-
-float EaseOutCubic(float t) {
-    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
-}
-
-// A cross on a filled circle, marking an error.
-void DrawErrorBadge(Canvas &canvas, D2D1_POINT_2F center, D2D1_COLOR_F fill,
-                    D2D1_COLOR_F cross) {
-    canvas.FillEllipse(center, 8, 8, fill);
-    canvas.Glyph(
-        L'\xE711', Font().glyph8.Get(),
-        D2D1::RectF(center.x - 8, center.y - 8, center.x + 8, center.y + 8),
-        cross);
-}
-
-// A high contrast input box: outlined in the selection color while lit.
-ContrastLook InputContrastLook(bool active, bool lit) {
-    const SystemColors &s = Colors().system;
-    return {s.buttonFace,
-            !active ? s.grayText
-            : lit   ? s.highlight
-                    : s.buttonText,
-            active ? s.buttonText : s.grayText};
-}
 
 } // namespace
 
@@ -80,7 +61,6 @@ namespace {
 // new item, anchored at its new end and easing out, while the old item's
 // copy fades. Each item clips its own copy, so the stretch shows as a short
 // grow in the old item and the shrink as a short one in the new.
-constexpr float c_IndicatorDuration = 600;
 constexpr float c_IndicatorHalf = 8;
 
 struct IndicatorMove {
@@ -98,47 +78,43 @@ IndicatorMove &TheIndicatorMove() {
 }
 
 // The indicator's extent for the item of pageId, in the pane's coordinates;
-// false when that item shows none.
-bool IndicatorSpan(const std::wstring &pageId, float middle, float &top,
-                   float &bottom, float &opacity) {
+// none when that item shows none.
+std::optional<Look::IndicatorSpan> IndicatorSpan(const std::wstring &pageId,
+                                                 float middle) {
     const IndicatorMove &move = TheIndicatorMove();
-    opacity = 1;
     if (!move.active) {
         if (pageId != TheApp().pageId) {
-            return false;
+            return std::nullopt;
         }
-        top = middle - c_IndicatorHalf;
-        bottom = middle + c_IndicatorHalf;
-        return true;
+        return Look::IndicatorSpan{middle - c_IndicatorHalf,
+                                   middle + c_IndicatorHalf, 1};
     }
     bool outgoing = pageId == move.from;
     if (!outgoing && pageId != move.to) {
-        return false;
+        return std::nullopt;
     }
-    float progress = std::min(move.elapsed / c_IndicatorDuration, 1.0f);
+    float progress =
+        std::min(move.elapsed / Look::c_IndicatorMilliseconds, 1.0f);
     float distance = move.toCenter - move.fromCenter;
     bool down = distance > 0;
     if (progress < 1.0f / 3) {
-        float stretch = std::abs(distance) *
-                        CubicBezier(0.9f, 0.1f, 1.0f, 0.2f, progress * 3);
-        top = move.fromCenter - c_IndicatorHalf - (down ? 0 : stretch);
-        bottom = move.fromCenter + c_IndicatorHalf + (down ? stretch : 0);
-        return true;
+        float stretch =
+            std::abs(distance) * Look::IndicatorStretch(progress * 3);
+        return Look::IndicatorSpan{
+            move.fromCenter - c_IndicatorHalf - (down ? 0 : stretch),
+            move.fromCenter + c_IndicatorHalf + (down ? stretch : 0), 1};
     }
-    float settle =
-        CubicBezier(0.1f, 0.9f, 0.2f, 1.0f, (progress - 1.0f / 3) * 1.5f);
+    float settle = Look::IndicatorSettle((progress - 1.0f / 3) * 1.5f);
     float travel = std::abs(distance) * settle;
+    Look::IndicatorSpan span{0, 0, outgoing ? 1 - settle : 1};
     if (down) {
-        top = move.fromCenter - c_IndicatorHalf + travel;
-        bottom = move.toCenter + c_IndicatorHalf;
+        span.top = move.fromCenter - c_IndicatorHalf + travel;
+        span.bottom = move.toCenter + c_IndicatorHalf;
     } else {
-        top = move.toCenter - c_IndicatorHalf;
-        bottom = move.fromCenter + c_IndicatorHalf - travel;
+        span.top = move.toCenter - c_IndicatorHalf;
+        span.bottom = move.fromCenter + c_IndicatorHalf - travel;
     }
-    if (outgoing) {
-        opacity = 1 - settle;
-    }
-    return true;
+    return span;
 }
 
 LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
@@ -151,10 +127,10 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
             SendMessageW(edit, EM_GETRECT, 0,
                          reinterpret_cast<LPARAM>(&format));
             HDC dc = GetDC(edit);
-            HGDIOBJ previous = SelectObject(dc, TheTheme().editFont);
+            HGDIOBJ previous =
+                SelectObject(dc, Look::EditFont(GetDpiForWindow(edit)));
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, box->IsEnabled() ? Colors().editPlaceholder
-                                              : Colors().editTextDisabled);
+            SetTextColor(dc, Look::EditPlaceholder(box->IsEnabled()));
             DrawTextW(dc, box->Placeholder().c_str(), -1, &format,
                       DT_SINGLELINE | DT_NOPREFIX | DT_LEFT | DT_TOP);
             SelectObject(dc, previous);
@@ -229,51 +205,17 @@ float NavItem::Layout(float left, float top, float width) {
 }
 
 void NavItem::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    bool contrast = HighContrast();
-    bool lit = Hovered() || IsSelected();
-    SubtleFill(canvas, bounds, Pressed(), lit);
-    float middle = Center(bounds);
-    float top = 0;
-    float bottom = 0;
-    float opacity = 1;
-    if (IndicatorSpan(pageId, middle, top, bottom, opacity)) {
-        // Each item clips its own indicator, 1 inside its fill.
-        canvas.PushClip(D2D1::RectF(bounds.left, bounds.top + 1,
-                                    bounds.left + 3, bounds.bottom - 1));
-        canvas.PushOpacity(opacity);
-        canvas.FillRounded(
-            D2D1::RectF(bounds.left, top, bounds.left + 3, bottom), 1.5f,
-            contrast ? colors.system.highlightText : colors.accent);
-        canvas.PopOpacity();
-        canvas.PopClip();
-    }
-    // A disabled engine's item stays selectable, so high contrast keeps its
-    // text out of the disabled gray.
-    D2D1_COLOR_F color = contrast  ? (lit ? colors.system.highlightText
-                                          : colors.system.buttonText)
-                         : _dimmed ? colors.textDisabled
-                                   : colors.textPrimary;
-    D2D1_RECT_F icon = D2D1::RectF(bounds.left + 8, middle - 12,
-                                   bounds.left + 32, middle + 12);
-    if (!_badge.empty()) {
-        canvas.Glyph(_badge[0], Font().badge.Get(), icon, color);
-    } else {
-        canvas.Glyph(_glyph, Font().glyph16.Get(), icon, color);
-    }
-    float right = bounds.right - (_failed ? 44 : 12);
-    canvas.Text(_text, Font().body.Get(),
-                D2D1::RectF(bounds.left + 44, bounds.top, right, bounds.bottom),
-                color, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    if (_failed) {
-        const SystemColors &s = colors.system;
-        DrawErrorBadge(canvas, D2D1::Point2F(bounds.right - 20, middle),
-                       contrast ? (lit ? s.highlightText : s.highlight)
-                                : colors.critical,
-                       contrast ? (lit ? s.highlight : s.highlightText)
-                                : colors.textOnAccent);
-    }
+    Look::NavItemVisual visual;
+    visual.glyph = _glyph;
+    visual.badge = _badge;
+    visual.text = _text;
+    visual.hovered = Hovered();
+    visual.pressed = Pressed();
+    visual.selected = IsSelected();
+    visual.dimmed = _dimmed;
+    visual.failed = _failed;
+    visual.indicator = IndicatorSpan(pageId, Center(bounds));
+    Look::DrawNavItem(canvas, bounds, visual);
 }
 
 void NavItem::Activate() { ShowPage(pageId); }
@@ -317,7 +259,7 @@ bool StepIndicator(float milliseconds) {
         return false;
     }
     move.elapsed += milliseconds;
-    move.active = move.elapsed < c_IndicatorDuration;
+    move.active = move.elapsed < Look::c_IndicatorMilliseconds;
     return true;
 }
 
@@ -331,13 +273,13 @@ void NavHeader::Draw(Canvas &canvas) {
                                          bounds.left + 76, bounds.top + 84));
     float textTop = bounds.top + 35.5f;
     canvas.Text(
-        L"MacishType", Font().bodyStrong.Get(),
+        L"MacishType", Look::Font().bodyStrong.Get(),
         D2D1::RectF(bounds.left + 90, textTop, bounds.right, textTop + 20),
-        Colors().textPrimary);
+        Look::Colors().textPrimary);
     canvas.Text(
-        L"版本 0.3.0", Font().caption.Get(),
+        L"版本 0.3.0", Look::Font().caption.Get(),
         D2D1::RectF(bounds.left + 90, textTop + 20, bounds.right, textTop + 36),
-        Colors().textSecondary);
+        Look::Colors().textSecondary);
 }
 
 float Separator::Layout(float left, float top, float width) {
@@ -346,11 +288,7 @@ float Separator::Layout(float left, float top, float width) {
     return 7;
 }
 
-void Separator::Draw(Canvas &canvas) {
-    canvas.Fill(D2D1::RectF(bounds.left, bounds.top, bounds.right,
-                            bounds.top + OutlineWidth() * Pixel()),
-                Colors().divider);
-}
+void Separator::Draw(Canvas &canvas) { Look::DrawSeparator(canvas, bounds); }
 
 float Pane::Layout(float left, float top, float width) {
     float y = top;
@@ -385,14 +323,14 @@ float SectionHeader::Layout(float left, float top, float width) {
 }
 
 void SectionHeader::Draw(Canvas &canvas) {
-    canvas.Text(_text, Font().bodyStrong.Get(), bounds, Colors().textPrimary,
-                DWRITE_TEXT_ALIGNMENT_LEADING,
+    canvas.Text(_text, Look::Font().bodyStrong.Get(), bounds,
+                Look::Colors().textPrimary, DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
 float SectionFooter::Layout(float left, float top, float width) {
     _layout = WrappedLayout(UIDevices().dwrite.Get(), _text,
-                            Font().caption.Get(), width - 2);
+                            Look::Font().caption.Get(), width - 2);
     float height = LayoutHeight(_layout.Get());
     bounds = D2D1::RectF(left + 1, top + 4, left + width - 1, top + 4 + height);
     return 4 + height;
@@ -400,33 +338,7 @@ float SectionFooter::Layout(float left, float top, float width) {
 
 void SectionFooter::Draw(Canvas &canvas) {
     canvas.Layout(_layout.Get(), D2D1::Point2F(bounds.left, bounds.top),
-                  Colors().textSecondary);
-}
-
-void TextPair::Layout(const std::wstring &header,
-                      const std::wstring &description, float width) {
-    _header = WrappedLayout(UIDevices().dwrite.Get(), header, Font().body.Get(),
-                            width);
-    _description = WrappedLayout(UIDevices().dwrite.Get(), description,
-                                 Font().caption.Get(), width);
-}
-
-float TextPair::Height() const {
-    return LayoutHeight(_header.Get()) + LayoutHeight(_description.Get());
-}
-
-void TextPair::Draw(Canvas &canvas, D2D1_POINT_2F origin,
-                    D2D1_COLOR_F headerColor,
-                    D2D1_COLOR_F descriptionColor) const {
-    if (_header) {
-        canvas.Layout(_header.Get(), origin, headerColor);
-    }
-    if (_description) {
-        canvas.Layout(
-            _description.Get(),
-            D2D1::Point2F(origin.x, origin.y + LayoutHeight(_header.Get())),
-            descriptionColor);
-    }
+                  Look::Colors().textSecondary);
 }
 
 Card::Card(wchar_t icon, std::wstring header, std::wstring description,
@@ -444,8 +356,10 @@ Card::Card(wchar_t icon, std::wstring header, std::wstring description,
 
 float Card::Layout(float left, float top, float width) {
     float controlWidth = _control ? _control->DesiredWidth() : 0;
-    float textLeft = left + 16 + (_icon ? 42.0f : 0.0f);
-    float textRight = left + width - 16 - (_control ? controlWidth + 16 : 0);
+    float textLeft =
+        left + Look::c_CardPadding + (_icon ? Look::c_CardIconSpace : 0.0f);
+    float textRight = left + width - Look::c_CardPadding -
+                      (_control ? controlWidth + Look::c_CardPadding : 0);
     float textWidth = std::max(textRight - textLeft, 40.0f);
     _text.Layout(_header, _description, textWidth);
     float textHeight = _text.Height();
@@ -461,21 +375,7 @@ float Card::Layout(float left, float top, float width) {
 }
 
 void Card::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    canvas.FillRounded(bounds, 4, colors.cardBackground);
-    canvas.StrokeRounded(bounds, 4, colors.cardStroke, OutlineWidth());
-    float middle = Center(bounds);
-    bool active = IsEnabled();
-    D2D1_COLOR_F primary = active ? colors.textPrimary : colors.textDisabled;
-    if (_icon) {
-        canvas.Glyph(_icon, Font().glyph20.Get(),
-                     D2D1::RectF(bounds.left + 18, middle - 12,
-                                 bounds.left + 38, middle + 12),
-                     primary);
-    }
-    float textLeft = bounds.left + 16 + (_icon ? 42.0f : 0.0f);
-    _text.Draw(canvas, D2D1::Point2F(textLeft, _textTop), primary,
-               active ? colors.textSecondary : colors.textDisabled);
+    Look::DrawCard(canvas, bounds, _icon, _text, _textTop, IsEnabled());
     DrawChildren(canvas);
 }
 
@@ -490,8 +390,8 @@ float InfoBar::Layout(float left, float top, float width) {
     float textLeft = left + 16 + 16 + 12;
     float textWidth = std::max(left + width - 16 - textLeft, 40.0f);
     std::wstring text = _title + L"  " + _message;
-    _layout = MakeLayout(UIDevices().dwrite.Get(), text, Font().body.Get(),
-                         textWidth);
+    _layout = MakeLayout(UIDevices().dwrite.Get(), text,
+                         Look::Font().body.Get(), textWidth);
     _layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     _layout->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD,
                            {0, static_cast<UINT32>(_title.size())});
@@ -504,15 +404,7 @@ float InfoBar::Layout(float left, float top, float width) {
 }
 
 void InfoBar::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    canvas.FillRounded(bounds, 4, colors.criticalBackground);
-    canvas.StrokeRounded(bounds, 4, colors.cardStroke, OutlineWidth());
-    DrawErrorBadge(canvas, D2D1::Point2F(bounds.left + 24, bounds.top + 24),
-                   colors.critical,
-                   HighContrast() ? colors.system.window : colors.textOnAccent);
-    canvas.Layout(_layout.Get(),
-                  D2D1::Point2F(bounds.left + 44, bounds.top + 14),
-                  colors.textPrimary);
+    Look::DrawInfoBar(canvas, bounds, _layout.Get());
     DrawChildren(canvas);
 }
 
@@ -523,67 +415,12 @@ ToggleSwitch::ToggleSwitch(bool on, std::function<void(bool)> onChange)
     : _on(on), _knob(on ? 1.0f : 0.0f), _onChange(std::move(onChange)) {}
 
 float ToggleSwitch::DesiredWidth() {
-    return std::max(MeasureTextWidth(UIDevices().dwrite.Get(),
-                                     Font().body.Get(), L"開啟"),
-                    MeasureTextWidth(UIDevices().dwrite.Get(),
-                                     Font().body.Get(), L"關閉")) +
-           12 + 40;
+    return Look::ToggleSwitchWidth(L"開啟", L"關閉");
 }
 
 void ToggleSwitch::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    float middle = Center(bounds);
-    bool active = IsEnabled();
-    canvas.Text(
-        _on ? L"開啟" : L"關閉", Font().body.Get(),
-        D2D1::RectF(bounds.left, bounds.top, bounds.right - 52, bounds.bottom),
-        active ? colors.textPrimary : colors.textDisabled,
-        DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    D2D1_RECT_F track =
-        D2D1::RectF(bounds.right - 40, middle - 10, bounds.right, middle + 10);
-    bool hover = Hovered();
-    D2D1_COLOR_F knob = !active ? (_on ? colors.textOnAccentDisabled
-                                       : colors.controlStrongFillDisabled)
-                        : _on   ? colors.textOnAccent
-                                : colors.controlStrong;
-    if (HighContrast()) {
-        // Hovered or held, on and off trade their colors.
-        const SystemColors &s = colors.system;
-        ContrastLook look =
-            !active ? ContrastLook{s.window, s.grayText, s.grayText}
-            : _on
-                ? (hover
-                       ? ContrastLook{s.buttonFace, s.buttonText, s.buttonText}
-                       : ContrastLook{s.highlight, s.highlight,
-                                      s.highlightText})
-                : (hover
-                       ? ContrastLook{s.highlightText, s.highlight, s.highlight}
-                       : ContrastLook{s.buttonFace, s.buttonText,
-                                      s.buttonText});
-        ContrastFrame(canvas, track, 10, look);
-        knob = look.text;
-    } else if (!active) {
-        // Off loses its fill; on keeps a gray one.
-        if (_on) {
-            canvas.FillRounded(track, 10, colors.accentDisabled);
-        } else {
-            canvas.StrokeRounded(track, 10, colors.controlStrongStrokeDisabled);
-        }
-    } else if (_on) {
-        canvas.FillRounded(track, 10,
-                           hover ? colors.accentSecondary : colors.accent);
-    } else {
-        canvas.FillRounded(track, 10,
-                           hover ? colors.controlAltHover : colors.controlAlt);
-        canvas.StrokeRounded(track, 10, colors.controlStrong);
-    }
-    float position = EaseOutCubic(_knob);
-    float x = track.left + 10 + (track.right - track.left - 20) * position;
-    float radius = hover ? 7.0f : 6.0f;
-    float halfWidth = Pressed() ? 8.5f : radius;
-    canvas.FillRounded(D2D1::RectF(x - halfWidth, middle - radius,
-                                   x + halfWidth, middle + radius),
-                       radius, knob);
+    Look::DrawToggleSwitch(canvas, bounds, _on ? L"開啟" : L"關閉", _on, _knob,
+                           VisualOf(*this));
 }
 
 void ToggleSwitch::Toggle() {
@@ -598,7 +435,8 @@ void ToggleSwitch::Toggle() {
 }
 
 bool ToggleSwitch::Animate(float milliseconds) {
-    return Approach(_knob, _on ? 1.0f : 0.0f, milliseconds / 167.0f);
+    return Approach(_knob, _on ? 1.0f : 0.0f,
+                    milliseconds / Look::c_ToggleMilliseconds);
 }
 
 // ---------------------------------------------------------------- combo box
@@ -611,39 +449,15 @@ ComboBox::ComboBox(std::vector<std::wstring> options, int index,
 float ComboBox::DesiredWidth() {
     float widest = 0;
     for (const auto &option : _options) {
-        widest = std::max(widest, MeasureTextWidth(UIDevices().dwrite.Get(),
-                                                   Font().body.Get(), option));
+        widest =
+            std::max(widest, MeasureTextWidth(UIDevices().dwrite.Get(),
+                                              Look::Font().body.Get(), option));
     }
-    return std::max(200.0f, widest + 11 + 12 + 12 + 14);
+    return Look::ComboBoxWidth(widest);
 }
 
 void ComboBox::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    D2D1_COLOR_F fill = Pressed()   ? colors.controlFillPressed
-                        : Hovered() ? colors.controlFillHover
-                                    : colors.controlFill;
-    bool active = IsEnabled();
-    D2D1_COLOR_F text = !active     ? colors.textDisabled
-                        : Pressed() ? colors.textSecondary
-                                    : colors.textPrimary;
-    D2D1_COLOR_F chevron = active ? colors.textSecondary : colors.textDisabled;
-    if (HighContrast()) {
-        ContrastLook look = InputContrastLook(active, Hovered());
-        ContrastFrame(canvas, bounds, 4, look);
-        text = chevron = look.text;
-    } else {
-        ControlFrame(canvas, bounds, fill, active);
-    }
-    canvas.Text(Value(), Font().body.Get(),
-                D2D1::RectF(bounds.left + 11, bounds.top, bounds.right - 40,
-                            bounds.bottom),
-                text, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    float middle = Center(bounds);
-    canvas.Glyph(L'\xE70D', Font().glyph12.Get(),
-                 D2D1::RectF(bounds.right - 32, middle - 8, bounds.right - 12,
-                             middle + 8),
-                 chevron);
+    Look::DrawComboBox(canvas, bounds, Value(), VisualOf(*this));
 }
 
 void ComboBox::Activate() { SetExpanded(true); }
@@ -701,44 +515,10 @@ Button::Button(std::wstring text, bool accent, std::function<void()> onClick)
     name = _text;
 }
 
-float Button::DesiredWidth() {
-    return std::max(120.0f, MeasureTextWidth(UIDevices().dwrite.Get(),
-                                             Font().body.Get(), _text) +
-                                22);
-}
+float Button::DesiredWidth() { return Look::ButtonWidth(_text); }
 
 void Button::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    D2D1_COLOR_F text = colors.textPrimary;
-    bool active = IsEnabled();
-    if (HighContrast()) {
-        ContrastLook look =
-            ButtonContrastLook(_accent, Hovered(), Pressed(), active);
-        ContrastFrame(canvas, bounds, 4, look);
-        text = look.text;
-    } else if (_accent && !active) {
-        canvas.FillRounded(bounds, 4, colors.accentDisabled);
-        text = colors.textOnAccentDisabled;
-    } else if (_accent) {
-        D2D1_COLOR_F fill = Pressed()   ? colors.accentTertiary
-                            : Hovered() ? colors.accentSecondary
-                                        : colors.accent;
-        canvas.FillRounded(bounds, 4, fill);
-        text = colors.textOnAccent;
-    } else {
-        D2D1_COLOR_F fill = Pressed()   ? colors.controlFillPressed
-                            : Hovered() ? colors.controlFillHover
-                                        : colors.controlFill;
-        ControlFrame(canvas, bounds, fill, active);
-        if (!active) {
-            text = colors.textDisabled;
-        } else if (Pressed()) {
-            text = colors.textSecondary;
-        }
-    }
-    canvas.Text(_text, Font().body.Get(), bounds, text,
-                DWRITE_TEXT_ALIGNMENT_CENTER,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    Look::DrawButton(canvas, bounds, _text, _accent, VisualOf(*this));
 }
 
 void Button::Activate() {
@@ -755,42 +535,8 @@ GlyphButton::GlyphButton(wchar_t glyph, std::wstring accessibleName,
 }
 
 void GlyphButton::Draw(Canvas &canvas) {
-    D2D1_COLOR_F glyph = GlyphColor();
-    if (HighContrast()) {
-        ContrastLook look = HighContrastLook();
-        ContrastFrame(canvas, bounds, 4, look);
-        glyph = look.text;
-    } else {
-        SubtleFill(canvas, bounds, Pressed(), Hovered());
-    }
-    float scale = GlyphWidthScale();
-    if (scale != 1) {
-        float center = (bounds.left + bounds.right) / 2;
-        canvas.PushTransform(
-            D2D1::Matrix3x2F::Scale(scale, 1, D2D1::Point2F(center, 0)));
-    }
-    canvas.Glyph(_glyph, Font().glyph16.Get(), bounds, glyph);
-    if (scale != 1) {
-        canvas.PopTransform();
-    }
+    Look::DrawGlyphButton(canvas, bounds, _glyph, VisualOf(*this));
 }
-
-D2D1_COLOR_F GlyphButton::GlyphColor() const { return Colors().textPrimary; }
-
-// WinUI's subtle button, which high contrast outlines.
-ContrastLook GlyphButton::HighContrastLook() const {
-    return ButtonContrastLook(false, Hovered(), Pressed(), IsEnabled());
-}
-
-namespace {
-
-// As measured on the WinUI button: held, the lines narrow to about half;
-// released, they spring back past full width.
-constexpr float c_SqueezedWidth = 0.53f;
-constexpr float c_SqueezeDuration = 120;
-constexpr float c_SpringDuration = 200;
-
-} // namespace
 
 void PaneToggle::OnPress(D2D1_POINT_2F) {
     _held = true;
@@ -815,31 +561,20 @@ bool PaneToggle::Animate(float milliseconds) {
     _clock += milliseconds;
     float t = 0;
     if (_held) {
-        t = std::min(1.0f, _clock / c_SqueezeDuration);
-        _squeeze = 1 - (1 - c_SqueezedWidth) * CubicBezier(0, 0, 0, 1, t);
+        t = std::min(1.0f, _clock / Look::c_SqueezeMilliseconds);
+        _squeeze = 1 - (1 - Look::c_SqueezedWidth) * Look::Squeeze(t);
     } else {
-        t = std::min(1.0f, _clock / c_SpringDuration);
-        _squeeze = _from + (1 - _from) * CubicBezier(0.8f, 0, 0.4f, 1.2f, t);
+        t = std::min(1.0f, _clock / Look::c_SpringMilliseconds);
+        _squeeze = _from + (1 - _from) * Look::Spring(t);
     }
     _moving = t < 1;
     return _moving;
 }
 
-D2D1_COLOR_F PaneToggle::GlyphColor() const {
-    const Palette &colors = Colors();
+void PaneToggle::Draw(Canvas &canvas) {
     Window *window = OwnerWindow();
-    return window != nullptr && !window->Active() ? colors.textTertiary
-           : Pressed()                            ? colors.textSecondary
-                                                  : colors.textPrimary;
-}
-
-// The TitleBar control's button takes no outline, and as on Settings it does
-// not dim while the window is inactive.
-ContrastLook PaneToggle::HighContrastLook() const {
-    const SystemColors &s = Colors().system;
-    D2D1_COLOR_F none = D2D1::ColorF(0, 0.0f);
-    return Hovered() ? ContrastLook{s.highlight, none, s.highlightText}
-                     : ContrastLook{none, none, s.buttonText};
+    Look::DrawPaneToggle(canvas, bounds, Glyph(), VisualOf(*this),
+                         window == nullptr || window->Active(), _squeeze);
 }
 
 bool PaneToggle::KeepsHoverAfterRelease() const {
@@ -858,66 +593,10 @@ CheckBox::CheckBox(std::wstring label, bool checked) : _checked(checked) {
     name = _text;
 }
 
-float CheckBox::DesiredWidth() {
-    return 28 +
-           MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), _text);
-}
+float CheckBox::DesiredWidth() { return Look::CheckBoxWidth(_text); }
 
 void CheckBox::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    float middle = Center(bounds);
-    D2D1_RECT_F box =
-        D2D1::RectF(bounds.left, middle - 10, bounds.left + 20, middle + 10);
-    bool active = IsEnabled();
-    if (HighContrast()) {
-        const SystemColors &s = colors.system;
-        bool held = Pressed();
-        bool hot = Hovered();
-        ContrastLook look =
-            !active
-                ? (_checked ? ContrastLook{s.grayText, s.grayText, s.window}
-                            : ContrastLook{s.window, s.grayText, s.grayText})
-            : _checked
-                ? (held ? ContrastLook{s.buttonFace, s.buttonFace, s.buttonText}
-                   : hot
-                       ? ContrastLook{s.buttonText, s.buttonText, s.buttonFace}
-                       : ContrastLook{s.highlight, s.highlight,
-                                      s.highlightText})
-            : held ? ContrastLook{s.highlight, s.highlight, s.highlightText}
-            : hot  ? ContrastLook{s.highlightText, s.highlight, s.highlight}
-                   : ContrastLook{s.buttonFace, s.buttonText, s.buttonFace};
-        ContrastFrame(canvas, box, 4, look);
-        if (_checked) {
-            canvas.Glyph(L'\xE73E', Font().glyph12.Get(), box, look.text);
-        }
-        canvas.Text(_text, Font().body.Get(),
-                    D2D1::RectF(bounds.left + 28, bounds.top, bounds.right,
-                                bounds.bottom),
-                    active ? s.buttonText : s.grayText,
-                    DWRITE_TEXT_ALIGNMENT_LEADING,
-                    DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        return;
-    }
-    if (_checked && !active) {
-        canvas.FillRounded(box, 4, colors.accentDisabled);
-        canvas.Glyph(L'\xE73E', Font().glyph12.Get(), box,
-                     colors.textOnAccentDisabled);
-    } else if (_checked) {
-        canvas.FillRounded(box, 4,
-                           Hovered() ? colors.accentSecondary : colors.accent);
-        canvas.Glyph(L'\xE73E', Font().glyph12.Get(), box, colors.textOnAccent);
-    } else if (!active) {
-        canvas.StrokeRounded(box, 4, colors.controlStrongStrokeDisabled);
-    } else {
-        canvas.FillRounded(
-            box, 4, Hovered() ? colors.controlAltHover : colors.controlAlt);
-        canvas.StrokeRounded(box, 4, colors.controlStrong);
-    }
-    canvas.Text(
-        _text, Font().body.Get(),
-        D2D1::RectF(bounds.left + 28, bounds.top, bounds.right, bounds.bottom),
-        active ? colors.textPrimary : colors.textDisabled,
-        DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    Look::DrawCheckBox(canvas, bounds, _text, _checked, VisualOf(*this));
 }
 
 void CheckBox::Toggle() {
@@ -928,12 +607,13 @@ void CheckBox::Toggle() {
 }
 
 float Label::DesiredWidth() {
-    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), _text);
+    return MeasureTextWidth(UIDevices().dwrite.Get(), Look::Font().body.Get(),
+                            _text);
 }
 
 void Label::Draw(Canvas &canvas) {
-    canvas.Text(_text, Font().body.Get(), bounds, Colors().textSecondary,
-                DWRITE_TEXT_ALIGNMENT_LEADING,
+    canvas.Text(_text, Look::Font().body.Get(), bounds,
+                Look::Colors().textSecondary, DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
@@ -942,28 +622,10 @@ Link::Link(std::wstring text, std::wstring url) : _url(std::move(url)) {
     name = _text;
 }
 
-float Link::DesiredWidth() {
-    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(),
-                            _text) +
-           22;
-}
+float Link::DesiredWidth() { return Look::LinkWidth(_text); }
 
 void Link::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    if (HighContrast()) {
-        const SystemColors &s = colors.system;
-        canvas.Text(_text, Font().body.Get(), bounds,
-                    Pressed()   ? s.highlight
-                    : Hovered() ? s.windowText
-                                : s.hotlight,
-                    DWRITE_TEXT_ALIGNMENT_CENTER,
-                    DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        return;
-    }
-    SubtleFill(canvas, bounds, Pressed(), Hovered());
-    canvas.Text(_text, Font().body.Get(), bounds, colors.accentText,
-                DWRITE_TEXT_ALIGNMENT_CENTER,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    Look::DrawLink(canvas, bounds, _text, VisualOf(*this));
 }
 
 void Link::Activate() {
@@ -1033,7 +695,7 @@ TextBox::~TextBox() {
 }
 
 void TextBox::ApplyFont() {
-    HFONT font = TheTheme().editFont;
+    HFONT font = Look::EditFont(GetDpiForWindow(_edit));
     SendMessageW(_edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     HDC dc = GetDC(_edit);
     HGDIOBJ previous = SelectObject(dc, font);
@@ -1046,17 +708,12 @@ void TextBox::ApplyFont() {
 }
 
 void TextBox::ApplyColors() {
-    const Palette &colors = Colors();
-    bool focused = Focused();
-    bool active = IsEnabled();
-    SendMessageW(_edit, EM_SETBKGNDCOLOR, 0,
-                 !active   ? colors.editBackgroundDisabled
-                 : focused ? colors.editBackgroundFocused
-                           : colors.editBackground);
+    Look::EditColors colors = Look::EditLook(Focused(), IsEnabled());
+    SendMessageW(_edit, EM_SETBKGNDCOLOR, 0, colors.background);
     CHARFORMAT2W format{};
     format.cbSize = sizeof(format);
     format.dwMask = CFM_COLOR;
-    format.crTextColor = active ? colors.editText : colors.editTextDisabled;
+    format.crTextColor = colors.text;
     SendMessageW(_edit, EM_SETCHARFORMAT, SCF_DEFAULT,
                  reinterpret_cast<LPARAM>(&format));
     SendMessageW(_edit, EM_SETCHARFORMAT, SCF_ALL,
@@ -1155,63 +812,16 @@ void TextBox::OnWindowMoved() {
 }
 
 void TextBox::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    bool focused = Focused();
-    bool active = IsEnabled();
-    D2D1_COLOR_F fill = !active     ? colors.controlFillDisabled
-                        : focused   ? colors.inputActive
-                        : Hovered() ? colors.controlFillHover
-                                    : colors.controlFill;
-    D2D1_COLOR_F glyph = active ? colors.textSecondary : colors.textDisabled;
-    if (HighContrast()) {
-        ContrastLook look = InputContrastLook(active, focused || Hovered());
-        ContrastFrame(canvas, bounds, 4, look);
-        if (active && focused) {
-            canvas.Fill(D2D1::RectF(bounds.left + 2, bounds.bottom - 2,
-                                    bounds.right - 2, bounds.bottom),
-                        colors.system.highlight);
-        }
-        glyph = look.text;
-    } else {
-        canvas.FillRounded(bounds, 4, fill);
-        canvas.StrokeRounded(bounds, 4, colors.controlStroke);
-        // A disabled box keeps the plain outline all round.
-        if (active && focused) {
-            canvas.Fill(D2D1::RectF(bounds.left + 2, bounds.bottom - 2,
-                                    bounds.right - 2, bounds.bottom),
-                        colors.accent);
-        } else if (active) {
-            canvas.Fill(D2D1::RectF(bounds.left + 2, bounds.bottom - Pixel(),
-                                    bounds.right - 2, bounds.bottom),
-                        colors.controlStrong);
-        }
-    }
-    float middle = Center(bounds);
-    if (_number) {
-        canvas.Glyph(L'\xEC8F', Font().glyph12.Get(),
-                     D2D1::RectF(bounds.right - 20, middle - 8,
-                                 bounds.right - 8, middle + 8),
-                     glyph);
-    }
-    if (DeleteVisible()) {
-        D2D1_RECT_F button = DeleteRect();
-        bool hot = Hovered() && _deleteHovered;
-        bool held = hot && _deletePressed;
-        const SystemColors &s = colors.system;
-        if (HighContrast()) {
-            if (held) {
-                canvas.FillRounded(button, 4, s.highlight);
-            }
-            canvas.Glyph(L'\xE894', Font().glyph12.Get(), button,
-                         held  ? s.highlightText
-                         : hot ? s.highlight
-                               : s.buttonText);
-        } else {
-            SubtleFill(canvas, button, held, hot);
-            canvas.Glyph(L'\xE894', Font().glyph12.Get(), button,
-                         held ? colors.textTertiary : colors.textSecondary);
-        }
-    }
+    Look::TextBoxVisual visual;
+    visual.focused = Focused();
+    visual.hovered = Hovered();
+    visual.enabled = IsEnabled();
+    visual.number = _number;
+    visual.clearShown = DeleteVisible();
+    visual.clearHovered = _deleteHovered;
+    visual.clearPressed = _deletePressed;
+    visual.clear = DeleteRect();
+    Look::DrawTextBox(canvas, bounds, visual);
 }
 
 // The clear button shows while the box has the focus and some text.
@@ -1511,58 +1121,26 @@ bool Expander::HitSelf(D2D1_POINT_2F point) const {
 }
 
 void Expander::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    canvas.FillRounded(bounds, 4, colors.cardBackground);
-    D2D1_RECT_F header = D2D1::RectF(bounds.left, bounds.top, bounds.right,
-                                     bounds.top + _headerHeight);
-    if (Hovered()) {
-        canvas.FillRounded(header, 4, colors.cardBackgroundHover);
-    }
-    // How far through the slide the content is: 0 hidden above, 1 in place.
-    float shown = _progress >= 1 ? (_expanded ? 1.0f : 0.0f)
-                  : _expanded    ? CubicBezier(0, 0, 0, 1, _progress)
-                                 : 1.0f - CubicBezier(1, 1, 0, 1, _progress);
-    if (ItemsVisible()) {
-        D2D1_RECT_F items = D2D1::RectF(bounds.left, header.bottom,
-                                        bounds.right, bounds.bottom);
-        canvas.PushClip(items);
-        canvas.PushOffset(0, -_itemsHeight * (1.0f - shown));
+    Look::ExpanderVisual visual;
+    visual.hovered = Hovered();
+    visual.enabled = IsEnabled();
+    visual.bitmap = _bitmap != nullptr ? _bitmap() : nullptr;
+    visual.icon = _icon;
+    visual.text = &_text;
+    visual.textLeft = bounds.left + 16 + IconSpace();
+    visual.headerHeight = _headerHeight;
+    visual.shown = Look::ExpanderShown(_progress, _expanded);
+    Look::DrawExpander(canvas, bounds, visual, [&] {
+        if (!ItemsVisible()) {
+            return;
+        }
+        canvas.PushClip(D2D1::RectF(bounds.left, bounds.top + _headerHeight,
+                                    bounds.right, bounds.bottom));
+        canvas.PushOffset(0, -_itemsHeight * (1.0f - visual.shown));
         _content->Draw(canvas);
         canvas.PopOffset();
         canvas.PopClip();
-    }
-    canvas.StrokeRounded(bounds, 4, colors.cardStroke, OutlineWidth());
-    float middle = Center(header);
-    bool active = IsEnabled();
-    D2D1_COLOR_F primary = active ? colors.textPrimary : colors.textDisabled;
-    // High contrast draws the header as a button: its own outline, and its
-    // title and chevron in the button colors.
-    D2D1_COLOR_F title = primary;
-    if (HighContrast()) {
-        const SystemColors &s = colors.system;
-        title = !active ? s.grayText : Hovered() ? s.highlight : s.buttonText;
-        canvas.StrokeRounded(header, 4, title, TheApp().window->Scale());
-    }
-    if (_bitmap != nullptr) {
-        canvas.Bitmap(_bitmap(), D2D1::RectF(bounds.left + 16, middle - 16,
-                                             bounds.left + 48, middle + 16));
-    } else if (_icon) {
-        canvas.Glyph(_icon, Font().glyph20.Get(),
-                     D2D1::RectF(bounds.left + 18, middle - 12,
-                                 bounds.left + 38, middle + 12),
-                     primary);
-    }
-    float textTop = header.top + (_headerHeight - _text.Height()) / 2;
-    _text.Draw(canvas, D2D1::Point2F(bounds.left + 16 + IconSpace(), textTop),
-               title, active ? colors.textSecondary : colors.textDisabled);
-    // Measured on the WinUI expander: the chevron's center 25 from the card's
-    // right edge, the glyph at 14.
-    D2D1_POINT_2F pivot = D2D1::Point2F(bounds.right - 25, middle + 0.75f);
-    D2D1_RECT_F chevron =
-        D2D1::RectF(pivot.x - 16, pivot.y - 16, pivot.x + 16, pivot.y + 16);
-    canvas.PushTransform(D2D1::Matrix3x2F::Rotation(180.0f * shown, pivot));
-    canvas.Glyph(L'\xE70D', Font().glyph14.Get(), chevron, title);
-    canvas.PopTransform();
+    });
     if (_headerControl) {
         _headerControl->Draw(canvas);
     }
@@ -1580,14 +1158,14 @@ void Expander::SetExpanded(bool expanded) {
     RaiseStructureChanged(OwnerWindow());
 }
 
-// WinUI's timing: 333ms in on cubic-bezier(0, 0, 0, 1), 167ms out on
-// cubic-bezier(1, 1, 0, 1).
 bool Expander::Animate(float milliseconds) {
     if (_progress >= 1) {
         return false;
     }
-    _progress = std::min(1.0f, _progress + milliseconds /
-                                               (_expanded ? 333.0f : 167.0f));
+    _progress = std::min(
+        1.0f,
+        _progress + milliseconds / (_expanded ? Look::c_ExpandMilliseconds
+                                              : Look::c_CollapseMilliseconds));
     if (_progress >= 1 && _collapsing) {
         _collapsing = false;
         Relayout();
@@ -1631,22 +1209,9 @@ float ExpanderItem::Layout(float left, float top, float width) {
 }
 
 void ExpanderItem::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    // In high contrast the header's own outline divides it from the first item.
     bool first = parent && parent->children.front().get() == this;
-    if (!(HighContrast() && first)) {
-        canvas.Fill(D2D1::RectF(bounds.left, bounds.top, bounds.right,
-                                bounds.top + OutlineWidth() * Pixel()),
-                    colors.cardStroke);
-    }
-    if (!_leading) {
-        bool active = IsEnabled();
-        float textTop =
-            bounds.top + (bounds.bottom - bounds.top - _text.Height()) / 2;
-        _text.Draw(canvas, D2D1::Point2F(bounds.left + 58, textTop),
-                   active ? colors.textPrimary : colors.textDisabled,
-                   active ? colors.textSecondary : colors.textDisabled);
-    }
+    Look::DrawExpanderItem(canvas, bounds, first, _leading ? nullptr : &_text,
+                           bounds.left + 58, IsEnabled());
     DrawChildren(canvas);
 }
 
@@ -1839,43 +1404,20 @@ float OrderRow::Layout(float left, float top, float width) {
 }
 
 void OrderRow::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    bool dragging = List()->draggingRow == this;
-    float middle = Center(bounds);
-    canvas.PushOffset(0, offset);
-    float hint = EaseOutCubic(_hint);
-    float scale = 1.0f - 0.05f * hint;
-    canvas.PushTransform(D2D1::Matrix3x2F::Scale(
-        scale, scale, D2D1::Point2F((bounds.left + bounds.right) / 2, middle)));
-    // High contrast keeps every row opaque.
-    canvas.PushOpacity(HighContrast() ? 1.0f
-                       : dragging     ? 0.8f
-                                      : 1.0f - 0.5f * hint);
-    canvas.FillRounded(bounds, 4,
-                       dragging ? colors.cardBackgroundSolid
-                                : colors.cardBackground);
-    canvas.StrokeRounded(bounds, 4, colors.cardStroke, OutlineWidth());
-    for (int column = 0; column < 2; column++) {
-        for (int row = -1; row <= 1; row++) {
-            canvas.FillEllipse(
-                D2D1::Point2F(bounds.left + 23.75f +
-                                  7.5f * static_cast<float>(column),
-                              middle + 6.25f * static_cast<float>(row)),
-                1.5f, 1.5f, colors.textPrimary);
-        }
-    }
-    canvas.Text(_title, Font().body.Get(),
-                D2D1::RectF(bounds.left + 58, middle - 18, bounds.right - 64,
-                            middle + 2),
-                _dimmed ? colors.textDisabled : colors.textPrimary);
-    canvas.Text(_kind, Font().caption.Get(),
-                D2D1::RectF(bounds.left + 58, middle + 2, bounds.right - 64,
-                            middle + 18),
-                colors.textSecondary);
-    DrawChildren(canvas);
-    canvas.PopOpacity();
-    canvas.PopTransform();
-    canvas.PopOffset();
+    const Look::Palette &colors = Look::Colors();
+    Look::ReorderItemVisual visual{offset, _hint, List()->draggingRow == this};
+    Look::DrawReorderItem(canvas, bounds, visual, [&] {
+        float middle = Center(bounds);
+        canvas.Text(_title, Look::Font().body.Get(),
+                    D2D1::RectF(bounds.left + 58, middle - 18,
+                                bounds.right - 64, middle + 2),
+                    _dimmed ? colors.textDisabled : colors.textPrimary);
+        canvas.Text(_kind, Look::Font().caption.Get(),
+                    D2D1::RectF(bounds.left + 58, middle + 2, bounds.right - 64,
+                                middle + 18),
+                    colors.textSecondary);
+        DrawChildren(canvas);
+    });
 }
 
 void OrderRow::OnPress(D2D1_POINT_2F point) {
@@ -1904,11 +1446,20 @@ void OrderRow::OnRelease(bool) {
 bool OrderRow::Animate(float milliseconds) {
     OrderRow *dragged = List()->draggingRow;
     bool hinting = Approach(_hint, dragged && dragged != this ? 1.0f : 0.0f,
-                            milliseconds / 200.0f);
+                            milliseconds / Look::c_ReorderHintMilliseconds);
     if (dragged == this) {
         return hinting;
     }
     return Approach(offset, 0, milliseconds * 0.6f) || hinting;
+}
+
+void DrawFocusWithin(Canvas &canvas, const Widget *scope) {
+    Window *window = scope->OwnerWindow();
+    if (Widget *focused =
+            window != nullptr ? window->FocusRingTarget(scope) : nullptr) {
+        Look::DrawFocusRing(canvas, focused->FocusBounds(),
+                            focused->FocusRadius());
+    }
 }
 
 } // namespace MacishType::Windows

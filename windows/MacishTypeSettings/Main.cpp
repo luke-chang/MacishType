@@ -9,6 +9,8 @@
 #include "../Common/Log.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Core/Application.h"
+#include "../MacishTypeUI/Look/Metrics.h"
+#include "../MacishTypeUI/Look/NavigationLook.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "Harness.h"
 #include "NavigationView.h"
@@ -54,35 +56,29 @@ void ParseOptions() {
     LocalFree(arguments);
 }
 
+// The look, in the app mode --theme names if it names one.
+void RefreshLook() {
+    const std::wstring &forced = TheHarness().theme;
+    Look::Refresh(forced.empty() ? std::nullopt
+                                 : std::optional<bool>(forced == L"dark"));
+}
+
 class SettingsWindow : public Window {
 public:
     // Drawn by the NavigationView over an overlaid pane that reaches the
     // top.
     void DrawTitleBar(Canvas &canvas) const {
         bool narrow = TheApp().Navigation()->Narrow();
-        float titleLeft = narrow ? 14 + c_ToggleTitleShift : 14;
-        // High contrast's palette makes the two one color: the title does
-        // not dim there, as on Settings.
-        D2D1_COLOR_F titleColor =
-            Active() ? Colors().textPrimary : Colors().textSecondary;
-        // Centers the ideographs on the caption button glyphs.
-        canvas.Text(c_Title, Font().caption.Get(),
-                    D2D1::RectF(titleLeft, 6.5f,
-                                titleLeft - 14 + NavigationView::c_PaneWidth,
-                                22.5f),
-                    titleColor);
-        if (!HighContrast()) {
-            return;
-        }
-        DrawCaptionButtons(canvas);
-        // The frame's top edge, which the window leaves to its client and
-        // DWM draws over it only outside high contrast. DWM still blacks out
-        // the topmost epx, so the edge sits under it, as on Settings.
-        if (!IsZoomed(Hwnd())) {
-            const SystemColors &s = Colors().system;
-            canvas.Fill(D2D1::RectF(0, 1, ClientWidth(), 2),
-                        Active() ? s.activeCaption : s.inactiveCaption);
-        }
+        Look::TitleBarVisual visual;
+        visual.title = c_Title;
+        visual.titleLeft = narrow ? 14 + c_ToggleTitleShift : 14;
+        visual.titleRight = visual.titleLeft - 14 + Look::c_PaneWidth;
+        visual.active = Active();
+        visual.zoomed = IsZoomed(Hwnd()) != FALSE;
+        visual.width = ClientWidth();
+        visual.captionHot = CaptionHot();
+        visual.captionHeld = CaptionHeld();
+        Look::DrawTitleBar(canvas, visual);
     }
 
 protected:
@@ -112,21 +108,18 @@ protected:
         return false;
     }
     void DrawBackground(Canvas &canvas) override {
-        D2D1_RECT_F client = D2D1::RectF(0, 0, ClientWidth(), ClientHeight());
-        if (HighContrast()) {
-            canvas.Fill(client, Colors().system.window);
-        } else if (TheHarness().noMica) {
-            canvas.Fill(client, TheTheme().dark ? D2D1::ColorF(0x202020)
-                                                : D2D1::ColorF(0xF3F3F3));
-        }
+        Look::DrawWindowBackground(
+            canvas, D2D1::RectF(0, 0, ClientWidth(), ClientHeight()),
+            !TheHarness().noMica);
     }
-    bool DarkFrame() const override { return TheTheme().dark; }
+    bool DarkFrame() const override { return Look::Dark(); }
     DWM_SYSTEMBACKDROP_TYPE Backdrop() const override {
         return TheHarness().noMica ? DWMSBT_NONE : DWMSBT_MAINWINDOW;
     }
-    bool DrawsCaptionButtons() const override { return HighContrast(); }
-    void OnDpiChanged() override { CreateFonts(Dpi()); }
-    void OnThemeChanged() override { LoadTheme(); }
+    bool DrawsCaptionButtons() const override {
+        return Look::DrawsCaptionButtons();
+    }
+    void OnThemeChanged() override { RefreshLook(); }
     void OnFramePainted() override {
         NoteFramePainted(MillisecondsSinceCreation());
     }
@@ -135,35 +128,6 @@ protected:
         ToolTip::Shared().Show(target);
     }
     void HideTooltip() override { ToolTip::Shared().Hide(); }
-
-private:
-    // The caption buttons as the high contrast theme draws them on the
-    // Settings window: lit with the selection colors while hovered or held,
-    // and not dimmed while the window is inactive.
-    void DrawCaptionButtons(Canvas &canvas) const {
-        const SystemColors &s = Colors().system;
-        struct Spot {
-            LRESULT code;
-            wchar_t glyph;
-        };
-        // The caption glyphs' Contrast variants, drawn heavier.
-        const Spot spots[] = {
-            {HTMINBUTTON, L'\xEF2D'},
-            {HTMAXBUTTON, IsZoomed(Hwnd()) ? L'\xEF2F' : L'\xEF2E'},
-            {HTCLOSE, L'\xEF2C'}};
-        float left = ClientWidth() - 3 * captionButtonWidth;
-        for (const Spot &spot : spots) {
-            D2D1_RECT_F button =
-                D2D1::RectF(left, 0, left + captionButtonWidth, titleBarHeight);
-            bool lit = CaptionHot() == spot.code || CaptionHeld() == spot.code;
-            if (lit) {
-                canvas.Fill(button, s.highlight);
-            }
-            canvas.Glyph(spot.glyph, Font().glyph10.Get(), button,
-                         lit ? s.highlightText : s.buttonText);
-            left += captionButtonWidth;
-        }
-    }
 };
 
 bool ForwardToRunningInstance() {
@@ -318,7 +282,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         MessageBoxW(nullptr, L"device setup failed", c_Title, MB_ICONERROR);
         return 1;
     }
-    LoadTheme();
+    RefreshLook();
+    Look::CreateFonts();
 
     SettingsWindow window;
     app.window = &window;
@@ -328,7 +293,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         MessageBoxW(nullptr, L"window setup failed", c_Title, MB_ICONERROR);
         return 1;
     }
-    CreateFonts(window.Dpi());
     window.SetSize(TheHarness().size.value_or(c_WindowSize));
 
     app.pageId = app.options.page;

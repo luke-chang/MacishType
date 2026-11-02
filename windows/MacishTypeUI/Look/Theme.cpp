@@ -1,17 +1,34 @@
-#include "App.h"
+#include "Theme.h"
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
-#include "../MacishTypeUI/Platform/SystemTheme.h"
-#include "Harness.h"
+#include "../Platform/D2DDevices.h"
+#include "../Platform/DWriteHelpers.h"
+#include "../Platform/SystemTheme.h"
 
-namespace MacishType::Windows {
+namespace MacishType::Windows::Look {
 
 namespace {
+
+using Microsoft::WRL::ComPtr;
+
+struct Theme {
+    bool dark = false;
+    bool highContrast = false;
+    Palette colors{};
+    Fonts fonts;
+    std::unordered_map<UINT, HFONT> editFonts;
+};
+
+Theme &TheTheme() {
+    static Theme theme;
+    return theme;
+}
 
 D2D1_COLOR_F Rgba(int red, int green, int blue, float alpha) {
     return D2D1::ColorF(red / 255.0f, green / 255.0f, blue / 255.0f, alpha);
@@ -76,6 +93,7 @@ void ApplyHighContrast(Palette &p) {
     p.controlAlt = p.controlAltHover = p.inputActive = s.buttonFace;
     p.subtleHover = p.subtlePressed = s.highlight;
     p.divider = s.windowText;
+    p.solidBackground = s.window;
     p.critical = s.windowText;
     p.criticalBackground = s.window;
     p.focusOuter = s.windowText;
@@ -97,10 +115,9 @@ void ApplyHighContrast(Palette &p) {
 
 } // namespace
 
-void LoadTheme() {
+void Refresh(std::optional<bool> dark) {
     Theme &theme = TheTheme();
-    const std::wstring &forced = TheHarness().theme;
-    theme.dark = forced == L"dark" || (forced.empty() && !AppsUseLightTheme());
+    theme.dark = dark.value_or(!AppsUseLightTheme());
     winrt::Windows::UI::ViewManagement::UISettings settings;
     using winrt::Windows::UI::ViewManagement::UIColorType;
     Palette &p = theme.colors;
@@ -134,6 +151,7 @@ void LoadTheme() {
             FromUI(settings.GetColorValue(UIColorType::AccentLight3));
         p.textOnAccent = Rgba(0, 0, 0, 1.0f);
         p.scrollThumb = Rgba(255, 255, 255, 0.545f);
+        p.solidBackground = Rgba(0x20, 0x20, 0x20, 1.0f);
         p.editText = RGB(0xFF, 0xFF, 0xFF);
         p.editBackground = RGB(0x37, 0x37, 0x37);
         p.editBackgroundFocused = RGB(0x22, 0x22, 0x22);
@@ -174,6 +192,7 @@ void LoadTheme() {
         p.accentText = FromUI(settings.GetColorValue(UIColorType::AccentDark2));
         p.textOnAccent = Rgba(255, 255, 255, 1.0f);
         p.scrollThumb = Rgba(0, 0, 0, 0.447f);
+        p.solidBackground = Rgba(0xF3, 0xF3, 0xF3, 1.0f);
         p.editText = RGB(0x1B, 0x1B, 0x1B);
         p.editBackground = RGB(0xFE, 0xFE, 0xFE);
         p.editBackgroundFocused = RGB(0xFF, 0xFF, 0xFF);
@@ -200,78 +219,7 @@ void LoadTheme() {
     }
 }
 
-bool HighContrast() { return TheTheme().highContrast; }
-
-ContrastLook ButtonContrastLook(bool accent, bool hovered, bool pressed,
-                                bool enabled) {
-    const SystemColors &s = Colors().system;
-    if (!enabled) {
-        return {s.buttonFace, s.grayText, s.grayText};
-    }
-    if (accent) {
-        if (pressed) {
-            return {s.buttonFace, s.highlight, s.highlight};
-        }
-        return hovered
-                   ? ContrastLook{s.buttonText, s.highlight, s.buttonFace}
-                   : ContrastLook{s.highlight, s.highlight, s.highlightText};
-    }
-    if (pressed) {
-        return {s.highlightText, s.highlightText, s.highlight};
-    }
-    return hovered ? ContrastLook{s.highlightText, s.highlight, s.highlight}
-                   : ContrastLook{s.buttonFace, s.buttonText, s.buttonText};
-}
-
-void ContrastFrame(Canvas &canvas, D2D1_RECT_F rect, float radius,
-                   const ContrastLook &look) {
-    canvas.FillRounded(rect, radius, look.fill);
-    canvas.StrokeRounded(rect, radius, look.stroke, TheApp().window->Scale());
-}
-
-void ControlFrame(Canvas &canvas, D2D1_RECT_F rect, D2D1_COLOR_F fill,
-                  bool active) {
-    const Palette &colors = TheTheme().colors;
-    canvas.FillRounded(rect, 4, active ? fill : colors.controlFillDisabled);
-    canvas.StrokeRounded(rect, 4, colors.controlStroke);
-    if (active) {
-        float pixel = 1 / TheApp().window->Scale();
-        canvas.Fill(D2D1::RectF(rect.left + 3, rect.bottom - pixel,
-                                rect.right - 3, rect.bottom),
-                    colors.controlStrokeBottom);
-    }
-}
-
-void SubtleFill(Canvas &canvas, D2D1_RECT_F rect, bool pressed, bool hovered) {
-    const Palette &colors = Colors();
-    if (pressed) {
-        canvas.FillRounded(rect, 4, colors.subtlePressed);
-    } else if (hovered) {
-        canvas.FillRounded(rect, 4, colors.subtleHover);
-    }
-}
-
-void DrawFocusRing(Canvas &canvas, D2D1_RECT_F rect, float radius,
-                   float innerRadius) {
-    Theme &theme = TheTheme();
-    float scale = TheApp().window->Scale();
-    canvas.StrokeRounded(D2D1::RectF(rect.left - 3, rect.top - 3,
-                                     rect.right + 3, rect.bottom + 3),
-                         radius + 3, theme.colors.focusOuter, 2 * scale);
-    canvas.StrokeRounded(D2D1::RectF(rect.left - 1, rect.top - 1,
-                                     rect.right + 1, rect.bottom + 1),
-                         innerRadius, theme.colors.focusInner, scale);
-}
-
-void DrawFocusWithin(Canvas &canvas, const Widget *scope) {
-    Window *window = scope->OwnerWindow();
-    if (Widget *focused =
-            window != nullptr ? window->FocusRingTarget(scope) : nullptr) {
-        DrawFocusRing(canvas, focused->FocusBounds(), focused->FocusRadius());
-    }
-}
-
-void CreateFonts(UINT dpi) {
+void CreateFonts() {
     Theme &theme = TheTheme();
     auto make = [&](const wchar_t *family, DWRITE_FONT_WEIGHT weight,
                     float size, ComPtr<IDWriteTextFormat> &out) {
@@ -315,19 +263,26 @@ void CreateFonts(UINT dpi) {
     StackLikeXaml(theme.fonts.bodyStrong.Get(), 20);
     StackLikeXaml(theme.fonts.caption.Get(), 16);
     StackLikeXaml(theme.fonts.title.Get(), 36);
+}
 
-    if (theme.editFont) {
-        DeleteObject(theme.editFont);
+bool Dark() { return TheTheme().dark; }
+
+bool HighContrast() { return TheTheme().highContrast; }
+
+const Palette &Colors() { return TheTheme().colors; }
+
+const Fonts &Font() { return TheTheme().fonts; }
+
+HFONT EditFont(UINT dpi) {
+    HFONT &font = TheTheme().editFonts[dpi];
+    if (font == nullptr) {
+        font = CreateFontW(-MulDiv(14, static_cast<int>(dpi), 96), 0, 0, 0,
+                           FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           ANTIALIASED_QUALITY, DEFAULT_PITCH,
+                           L"Segoe UI Variable Text");
     }
-    theme.editFont = CreateFontW(
-        -MulDiv(14, static_cast<int>(dpi), 96), 0, 0, 0, FW_NORMAL, FALSE,
-        FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI Variable Text");
+    return font;
 }
 
-Theme &TheTheme() {
-    static Theme theme;
-    return theme;
-}
-
-} // namespace MacishType::Windows
+} // namespace MacishType::Windows::Look

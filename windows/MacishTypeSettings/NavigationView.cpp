@@ -2,7 +2,9 @@
 
 #include <algorithm>
 
-#include "../MacishTypeUI/Platform/Easing.h"
+#include "../MacishTypeUI/Look/Metrics.h"
+#include "../MacishTypeUI/Look/Motion.h"
+#include "../MacishTypeUI/Look/NavigationLook.h"
 
 namespace MacishType::Windows {
 
@@ -13,9 +15,6 @@ constexpr float c_ViewportTop = 72;
 constexpr float c_NarrowWidth = 800;
 // The TitleBar control's pane button.
 constexpr D2D1_RECT_F c_ToggleRect{2, 1, 42, 29};
-constexpr float c_OverlayRadius = 8;
-constexpr float c_PaneOpenMilliseconds = 350;
-constexpr float c_PaneCloseMilliseconds = 120;
 
 } // namespace
 
@@ -32,7 +31,7 @@ void NavigationView::Arrange(float width, float height) {
         _narrow = narrow;
         _paneOpen = false;
         _paneDuration = 0;
-        _paneShift = narrow ? -c_PaneWidth : 0;
+        _paneShift = narrow ? -Look::c_PaneWidth : 0;
         // The focus leaves what the new layout hides.
         Window *window = OwnerWindow();
         Widget *focused = window != nullptr ? window->FocusedWidget() : nullptr;
@@ -45,30 +44,28 @@ void NavigationView::Arrange(float width, float height) {
     }
     bounds = D2D1::RectF(0, 0, width, height);
     PaneToggle()->bounds = c_ToggleRect;
-    Pane()->Layout(0, c_TitleBarHeight, c_PaneWidth);
+    Pane()->Layout(0, Look::c_TitleBarHeight, Look::c_PaneWidth);
     D2D1_RECT_F column = ContentColumn();
-    Scroller().Arrange(D2D1::RectF(_narrow ? 0 : c_PaneWidth,
-                                   c_TitleBarHeight + c_ViewportTop, width,
-                                   height),
+    Scroller().Arrange(D2D1::RectF(_narrow ? 0 : Look::c_PaneWidth,
+                                   Look::c_TitleBarHeight + c_ViewportTop,
+                                   width, height),
                        column.left, column.right - column.left);
 }
 
 void NavigationView::Draw(Canvas &canvas) {
     if (!_narrow) {
         Pane()->Draw(canvas);
-        if (HighContrast()) {
-            DrawContrastPaneBorder(canvas);
-        }
+        Look::DrawPaneEdge(canvas, bounds.bottom);
         DrawFocusWithin(canvas, Pane());
     }
     D2D1_RECT_F column = ContentColumn();
     // WinUI's title sits 2 lower than its 20 margin and the font metrics give.
-    float titleTop = c_TitleBarHeight + 22;
-    canvas.Text(_title, Font().title.Get(),
+    float titleTop = Look::c_TitleBarHeight + 22;
+    canvas.Text(_title, Look::Font().title.Get(),
                 D2D1::RectF(column.left, titleTop, column.right, titleTop + 40),
-                Colors().textPrimary);
+                Look::Colors().textPrimary);
     Scroller().Draw(canvas);
-    if (_narrow && _paneShift > -c_PaneWidth) {
+    if (_narrow && _paneShift > -Look::c_PaneWidth) {
         DrawOverlay(canvas);
     }
     if (drawTitleBar) {
@@ -105,7 +102,7 @@ Widget *NavigationView::HitChildren(D2D1_POINT_2F point) {
                              D2D1::Point2F(point.x - _paneShift, point.y))
                    : nullptr;
     }
-    if (!_narrow && point.x < c_PaneWidth) {
+    if (!_narrow && point.x < Look::c_PaneWidth) {
         return HitTest(Pane(), point);
     }
     return HitTest(&Scroller(), point);
@@ -119,8 +116,7 @@ bool NavigationView::Animate(float) {
                         std::chrono::steady_clock::now() - _paneStart)
                         .count();
     float t = std::min(1.0f, elapsed / _paneDuration);
-    _paneShift = _paneFrom +
-                 (_paneTo - _paneFrom) * CubicBezier(0.1f, 0.9f, 0.2f, 1.0f, t);
+    _paneShift = _paneFrom + (_paneTo - _paneFrom) * Look::PaneSlide(t);
     if (t >= 1) {
         _paneShift = _paneTo;
         _paneDuration = 0;
@@ -196,20 +192,23 @@ void NavigationView::SetPage(std::unique_ptr<Widget> page, std::wstring title,
 void NavigationView::SlidePane(bool open) {
     _paneOpen = open;
     _paneFrom = _paneShift;
-    _paneTo = open ? 0 : -c_PaneWidth;
+    _paneTo = open ? 0 : -Look::c_PaneWidth;
     _paneStart = std::chrono::steady_clock::now();
-    _paneDuration = open ? c_PaneOpenMilliseconds : c_PaneCloseMilliseconds;
+    _paneDuration =
+        open ? Look::c_PaneOpenMilliseconds : Look::c_PaneCloseMilliseconds;
     StartAnimation();
     RaiseStructureChanged(OwnerWindow());
 }
 
 float NavigationView::OverlayRight() const {
-    return _narrow && _paneShift > -c_PaneWidth ? c_PaneWidth + _paneShift : 0;
+    return _narrow && _paneShift > -Look::c_PaneWidth
+               ? Look::c_PaneWidth + _paneShift
+               : 0;
 }
 
 bool NavigationView::OverOverlay(D2D1_POINT_2F point) const {
-    return _paneOpen && point.y >= c_TitleBarHeight &&
-           point.x < c_PaneWidth + _paneShift;
+    return _paneOpen && point.y >= Look::c_TitleBarHeight &&
+           point.x < Look::c_PaneWidth + _paneShift;
 }
 
 bool NavigationView::OverToggle(D2D1_POINT_2F point) const {
@@ -217,7 +216,7 @@ bool NavigationView::OverToggle(D2D1_POINT_2F point) const {
 }
 
 D2D1_RECT_F NavigationView::ContentColumn() const {
-    float left = (_narrow ? 0 : c_PaneWidth) + 24;
+    float left = (_narrow ? 0 : Look::c_PaneWidth) + 24;
     float right = bounds.right - 24;
     float width = std::min(1000.0f, right - left);
     left += (right - left - width) / 2;
@@ -225,35 +224,15 @@ D2D1_RECT_F NavigationView::ContentColumn() const {
 }
 
 // SplitView's overlay: the pane slides over the page, clipped to the window.
-// As on Settings it takes the window's whole height under the title bar's
-// content and casts no shadow.
 void NavigationView::DrawOverlay(Canvas &canvas) {
     float bottom = bounds.bottom;
     canvas.PushClip(D2D1::RectF(0, 0, bounds.right, bottom));
     canvas.PushOffset(_paneShift, 0);
-    if (HighContrast()) {
-        canvas.Fill(D2D1::RectF(0, 0, c_PaneWidth, bottom),
-                    Colors().system.window);
-        DrawContrastPaneBorder(canvas);
-    } else {
-        // SolidBackgroundFillColorBase, its right corners rounded; the left
-        // ones sit off the window, the top just under the frame's edge.
-        canvas.FillRounded(
-            D2D1::RectF(-c_OverlayRadius, 1, c_PaneWidth, bottom),
-            c_OverlayRadius,
-            TheTheme().dark ? D2D1::ColorF(0x202020) : D2D1::ColorF(0xF3F3F3));
-    }
+    Look::DrawOverlayPane(canvas, bottom);
     Pane()->Draw(canvas);
     DrawFocusWithin(canvas, Pane());
     canvas.PopOffset();
     canvas.PopClip();
-}
-
-// SplitView's high contrast pane border: the button text color down the
-// pane's right edge, from just under the frame's top edge as on Settings.
-void NavigationView::DrawContrastPaneBorder(Canvas &canvas) {
-    canvas.Fill(D2D1::RectF(c_PaneWidth - 1, 4, c_PaneWidth, bounds.bottom),
-                Colors().system.buttonText);
 }
 
 } // namespace MacishType::Windows

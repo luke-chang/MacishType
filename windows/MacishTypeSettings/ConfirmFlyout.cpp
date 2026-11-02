@@ -1,13 +1,13 @@
 #include "ConfirmFlyout.h"
 
 #include <algorithm>
-#include <chrono>
 
+#include "../MacishTypeUI/Look/ButtonLook.h"
+#include "../MacishTypeUI/Look/Metrics.h"
+#include "../MacishTypeUI/Look/Motion.h"
 namespace MacishType::Windows {
 
 namespace {
-
-using namespace std::chrono_literals;
 
 // Measured on the WinUI flyout confirming a removal: content padded 16, 15,
 // 16, 17 and at most 320 wide, the detail 4 under the question, the button
@@ -24,13 +24,12 @@ constexpr float c_ButtonWidth = 100;
 constexpr float c_ButtonHeight = 32;
 constexpr float c_Gap = 4;
 constexpr float c_Slide = 10;
-constexpr auto c_SlideDuration = 300ms;
-constexpr auto c_FadeDuration = 83ms;
 
 float ButtonWidth(const std::wstring &action) {
-    return std::max(c_ButtonWidth, MeasureTextWidth(UIDevices().dwrite.Get(),
-                                                    Font().body.Get(), action) +
-                                       22);
+    return std::max(c_ButtonWidth,
+                    MeasureTextWidth(UIDevices().dwrite.Get(),
+                                     Look::Font().body.Get(), action) +
+                        22);
 }
 
 } // namespace
@@ -41,8 +40,8 @@ ConfirmFlyout &ConfirmFlyout::Shared() {
 }
 
 ConfirmFlyout::ConfirmFlyout()
-    : Popup(L"MacishTypeUI.ConfirmFlyout", c_MenuShadowMargin, c_FlyoutRadius) {
-}
+    : Popup(L"MacishTypeUI.ConfirmFlyout", Look::c_MenuShadowMargin,
+            Look::c_FlyoutRadius) {}
 
 void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
                          const std::wstring &detail, std::wstring action,
@@ -65,11 +64,13 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     IDWriteFactory *dwrite = UIDevices().dwrite.Get();
     float content = std::min(
         c_MaxWidth,
-        std::max({MeasureTextWidth(dwrite, Font().body.Get(), question),
-                  MeasureTextWidth(dwrite, Font().caption.Get(), detail),
+        std::max({MeasureTextWidth(dwrite, Look::Font().body.Get(), question),
+                  MeasureTextWidth(dwrite, Look::Font().caption.Get(), detail),
                   ButtonWidth(_action)}));
-    _question = WrappedLayout(dwrite, question, Font().body.Get(), content);
-    _detail = WrappedLayout(dwrite, detail, Font().caption.Get(), content);
+    _question =
+        WrappedLayout(dwrite, question, Look::Font().body.Get(), content);
+    _detail =
+        WrappedLayout(dwrite, detail, Look::Font().caption.Get(), content);
     D2D1_SIZE_F panel =
         D2D1::SizeF(c_PaddingLeft + content + c_PaddingRight,
                     c_PaddingTop + LayoutHeight(_question.Get()) + c_DetailGap +
@@ -97,8 +98,8 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     PlaceBacking();
     Render();
     StopReveal();
-    FadeIn(c_FadeDuration);
-    SlideIn(c_Slide * scale * (_above ? 1.0f : -1.0f), c_SlideDuration);
+    FadeIn(Look::c_FlyoutFade);
+    SlideIn(c_Slide * scale * (_above ? 1.0f : -1.0f), Look::c_ConfirmSlide);
     Popup::Open();
 }
 
@@ -123,9 +124,10 @@ bool ConfirmFlyout::OnKey(UINT key) {
 }
 
 void ConfirmFlyout::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
+    const Look::Palette &colors = Look::Colors();
     D2D1_RECT_F panel = Panel();
-    DrawFlyoutFrame(canvas, panel, c_FlyoutRadius, Extent(), c_MenuShadow);
+    Look::DrawFlyoutFrame(canvas, panel, Look::c_FlyoutRadius, Extent(),
+                          Look::c_MenuShadow);
     float left = panel.left + c_PaddingLeft;
     float top = panel.top + c_PaddingTop;
     canvas.Layout(_question.Get(), D2D1::Point2F(left, top),
@@ -134,24 +136,10 @@ void ConfirmFlyout::Draw(Canvas &canvas) {
     canvas.Layout(_detail.Get(), D2D1::Point2F(left, top),
                   colors.textSecondary);
     D2D1_RECT_F button = ButtonRect();
-    bool held = _buttonPressed && _buttonHovered;
-    D2D1_COLOR_F text = held ? colors.textSecondary : colors.textPrimary;
-    if (HighContrast()) {
-        ContrastLook look =
-            ButtonContrastLook(false, _buttonHovered, held, true);
-        ContrastFrame(canvas, button, 4, look);
-        text = look.text;
-    } else {
-        ControlFrame(canvas, button,
-                     held             ? colors.controlFillPressed
-                     : _buttonHovered ? colors.controlFillHover
-                                      : colors.controlFill);
-    }
-    canvas.Text(_action, Font().body.Get(), button, text,
-                DWRITE_TEXT_ALIGNMENT_CENTER,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    Look::DrawButton(canvas, button, _action, false,
+                     {_buttonHovered, _buttonPressed && _buttonHovered, true});
     if (_keyboard) {
-        DrawFocusRing(canvas, button, 4);
+        Look::DrawFocusRing(canvas, button, 4);
     }
 }
 

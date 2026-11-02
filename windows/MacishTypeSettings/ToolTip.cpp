@@ -1,13 +1,11 @@
 #include "ToolTip.h"
 
 #include <algorithm>
-#include <chrono>
 
+#include "../MacishTypeUI/Look/Motion.h"
 namespace MacishType::Windows {
 
 namespace {
-
-using namespace std::chrono_literals;
 
 // Measured on the WinUI tooltip: caption type padded 9, 6, 9, 8 in a panel
 // at most 320 wide with corners of 4, centered 4.5 above its target; it
@@ -19,7 +17,6 @@ constexpr float c_MaxWidth = 320;
 constexpr float c_Radius = 4;
 constexpr float c_Gap = 4.5f;
 constexpr float c_Margin = 16;
-constexpr auto c_FadeDuration = 167ms;
 
 } // namespace
 
@@ -40,10 +37,10 @@ void ToolTip::Show(Widget *target) {
     float scale = Scale();
     IDWriteFactory *dwrite = UIDevices().dwrite.Get();
     float textWidth =
-        std::min(MeasureTextWidth(dwrite, Font().caption.Get(), text),
+        std::min(MeasureTextWidth(dwrite, Look::Font().caption.Get(), text),
                  c_MaxWidth - 2 * c_PaddingX - 2);
-    _layout =
-        WrappedLayout(dwrite, text, Font().caption.Get(), textWidth + 0.5f);
+    _layout = WrappedLayout(dwrite, text, Look::Font().caption.Get(),
+                            textWidth + 0.5f);
     D2D1_SIZE_F panel = D2D1::SizeF(textWidth + 2 * c_PaddingX,
                                     LayoutHeight(_layout.Get()) + c_PaddingTop +
                                         c_PaddingBottom);
@@ -62,7 +59,7 @@ void ToolTip::Show(Widget *target) {
     Place(panelLeft, panelTop, panel, SWP_NOACTIVATE);
     PlaceBacking();
     Render();
-    FadeIn(c_FadeDuration);
+    FadeIn(Look::c_ToolTipFade);
     ShowWindow(Hwnd(), SW_SHOWNOACTIVATE);
     _shown = true;
 }
@@ -77,11 +74,12 @@ void ToolTip::Hide() {
 
 void ToolTip::Draw(Canvas &canvas) {
     D2D1_RECT_F panel = Panel();
-    DrawFlyoutFrame(canvas, panel, c_Radius, Extent(), c_SmallShadow);
+    Look::DrawFlyoutFrame(canvas, panel, c_Radius, Extent(),
+                          Look::c_SmallShadow);
     canvas.Layout(
         _layout.Get(),
         D2D1::Point2F(panel.left + c_PaddingX, panel.top + c_PaddingTop),
-        Colors().textPrimary);
+        Look::Colors().textPrimary);
 }
 
 LRESULT ToolTip::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {

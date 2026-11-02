@@ -1,5 +1,7 @@
 #include "SpinFlyout.h"
 
+#include "../MacishTypeUI/Look/Metrics.h"
+
 namespace MacishType::Windows {
 
 namespace {
@@ -28,7 +30,7 @@ SpinFlyout &SpinFlyout::Shared() {
 }
 
 SpinFlyout::SpinFlyout()
-    : Popup(L"MacishTypeUI.SpinFlyout", c_Margin, c_FlyoutRadius) {}
+    : Popup(L"MacishTypeUI.SpinFlyout", c_Margin, Look::c_FlyoutRadius) {}
 
 void SpinFlyout::Open(Widget *box, std::function<void(int)> onStep) {
     Window *owner = box->OwnerWindow();
@@ -92,24 +94,11 @@ void SpinFlyout::CloseFor(const Widget *box) {
 }
 
 void SpinFlyout::Draw(Canvas &canvas) {
-    const Palette &colors = Colors();
-    DrawFlyoutFrame(canvas, Panel(), c_FlyoutRadius, Extent(), c_SmallShadow);
+    Look::DrawFlyoutFrame(canvas, Panel(), Look::c_FlyoutRadius, Extent(),
+                          Look::c_SmallShadow);
     for (int i = 0; i < 2; i++) {
-        D2D1_RECT_F button = ButtonRect(i);
-        bool hot = _enabled[i] && _hovered == i;
-        bool held = hot && _pressed == i;
-        D2D1_COLOR_F ink = !_enabled[i] ? colors.textDisabled
-                           : held       ? colors.textTertiary
-                                        : colors.textSecondary;
-        if (HighContrast()) {
-            const SystemColors &s = colors.system;
-            ink = !_enabled[i] ? s.grayText
-                  : hot        ? s.highlightText
-                               : s.buttonText;
-        }
-        SubtleFill(canvas, button, held, hot);
-        canvas.Glyph(i == 0 ? L'\xE70E' : L'\xE70D', Font().glyph16.Get(),
-                     button, ink);
+        Look::DrawSpinButton(canvas, ButtonRect(i), i == 0,
+                             {_hovered == i, _pressed == i, _enabled[i]});
     }
 }
 

@@ -2,12 +2,13 @@
 
 #include <algorithm>
 
+#include "../MacishTypeUI/Look/Metrics.h"
 #include "../MacishTypeUI/Platform/UICompositor.h"
 
 namespace MacishType::Windows {
 
 ListFlyout::ListFlyout(const wchar_t *className)
-    : Popup(className, c_MenuShadowMargin, c_FlyoutRadius) {}
+    : Popup(className, Look::c_MenuShadowMargin, Look::c_FlyoutRadius) {}
 
 void ListFlyout::Close() {
     if (!IsOpen()) {
@@ -93,7 +94,8 @@ void ListFlyout::OnCreated() {
 }
 
 void ListFlyout::Draw(Canvas &canvas) {
-    DrawFlyoutFrame(canvas, Panel(), c_FlyoutRadius, Extent(), c_MenuShadow);
+    Look::DrawFlyoutFrame(canvas, Panel(), Look::c_FlyoutRadius, Extent(),
+                          Look::c_MenuShadow);
     for (int i = 0; i < static_cast<int>(_items.size()); i++) {
         DrawRow(canvas, i);
     }
