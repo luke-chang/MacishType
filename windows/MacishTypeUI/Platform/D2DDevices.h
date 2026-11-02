@@ -62,9 +62,6 @@ struct D2DDevices {
             ReleaseDevice();
             return false;
         }
-        // Everything is laid out in device pixels already: one DIP stays one
-        // pixel.
-        context->SetDpi(96.0f, 96.0f);
         context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         return true;
     }
@@ -88,8 +85,9 @@ struct D2DDevices {
     }
 };
 
-// The UI thread's devices, shared by every surface on the thread; any other
-// thread gets a set of its own that nothing shares.
+// The devices of the calling thread's ThreadGraphics, shared by every surface
+// on the thread; a thread without one gets a set of its own that nothing
+// shares.
 D2DDevices &UIDevices();
 
 } // namespace MacishType::Windows

@@ -6,17 +6,16 @@
 #include <cmath>
 #include <cstdlib>
 
-#include "../D2DHelpers.h"
-#include "../DWriteHelpers.h"
+#include "../../MacishTypeUI/Platform/D2DHelpers.h"
+#include "../../MacishTypeUI/Platform/DWriteHelpers.h"
+#include "../../MacishTypeUI/Platform/MonitorDpi.h"
+#include "../../MacishTypeUI/Platform/SystemTheme.h"
+#include "../../MacishTypeUI/Platform/UICompositor.h"
 #include "../HostStrings.h"
-#include "../MonitorDpi.h"
-#include "../SystemTheme.h"
-#include "../UICompositor.h"
 #include "WinishBand.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
 
-#pragma comment(lib, "dxguid") // effect CLSIDs
 
 namespace MacishType::Windows {
 
@@ -145,7 +144,7 @@ bool WinishPanel::EnsureDeviceResources() {
     if (UICompositor() == nullptr) {
         return false;
     }
-    if (!UIDevices().Create() || !_composition.Create(_window)) {
+    if (!UIDevices().Create() || !_composition.Create(_window, true)) {
         return false;
     }
     _effects.Watch(_window, c_EffectsMessage);
@@ -708,7 +707,7 @@ bool WinishPanel::RenderFrame() {
     if (!EnsureDeviceResources() ||
         !_composition.EnsureSwapChain(UIDevices().d3d.Get(),
                                       _layout.windowSize) ||
-        !_composition.BeginDraw(Context())) {
+        !_composition.BeginDraw(Context(), 96.0f)) {
         ReleaseDeviceResources();
         return false;
     }

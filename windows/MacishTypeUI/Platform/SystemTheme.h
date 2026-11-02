@@ -13,6 +13,9 @@ inline bool HighContrastOn() {
     return (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
 }
 
+// The user's app mode; light when the setting cannot be read.
+bool AppsUseLightTheme();
+
 // DWM brings the blur back up to about a second after high contrast goes
 // off, later than the flag says, and a window composed before then keeps a
 // dead host backdrop. These two share one process-wide record of the switch

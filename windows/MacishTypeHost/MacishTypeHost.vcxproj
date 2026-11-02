@@ -170,7 +170,6 @@
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
     <ClCompile Include="Flyouts\ContextMenuFlyout.cpp" />
     <ClCompile Include="Flyouts\ContextMenuPanel.cpp" />
-    <ClCompile Include="Flyouts\FlyoutMaterial.cpp" />
     <ClCompile Include="Flyouts\FlyoutShield.cpp" />
     <ClCompile Include="Flyouts\FlyoutTheme.cpp" />
     <ClCompile Include="Flyouts\FlyoutWindow.cpp" />
@@ -205,7 +204,6 @@
     <ClInclude Include="Flyouts\ContextMenuTypes.h" />
     <ClInclude Include="Flyouts\FlyoutDrawing.h" />
     <ClInclude Include="Flyouts\FlyoutKey.h" />
-    <ClInclude Include="Flyouts\FlyoutMaterial.h" />
     <ClInclude Include="Flyouts\FlyoutProxy.h" />
     <ClInclude Include="Flyouts\FlyoutProxyImpl.h" />
     <ClInclude Include="Flyouts\FlyoutShield.h" />
@@ -243,6 +241,9 @@
     </ProjectReference>
     <ProjectReference Include="..\Imported\Shared\Shared.vcxproj">
       <Project>{3f8a2d6c-9b1e-4c47-a5d0-6e2b7c9f1a83}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\MacishTypeUI\MacishTypeUI.vcxproj">
+      <Project>{4c60416e-cba3-43bc-8b9f-91fa4c834c08}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

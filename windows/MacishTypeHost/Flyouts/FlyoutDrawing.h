@@ -5,7 +5,7 @@
 
 #include <cmath>
 
-#include "../DWriteHelpers.h"
+#include "../../MacishTypeUI/Platform/DWriteHelpers.h"
 #include "FlyoutTheme.h"
 
 namespace MacishType::Windows {

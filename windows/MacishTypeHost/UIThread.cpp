@@ -1,16 +1,7 @@
 #include "UIThread.h"
 
-#include <unknwn.h>
-
-#include <dispatcherqueue.h>
-#include <winrt/base.h>
-
 #include "../Common/Log.h"
-#include "D2DDevices.h"
-#include "UICompositor.h"
-
-#pragma comment(lib, "coremessaging")
-#pragma comment(lib, "windowsapp")
+#include "../MacishTypeUI/Platform/ThreadGraphics.h"
 
 namespace MacishType::Windows {
 
@@ -19,41 +10,7 @@ namespace {
 constexpr wchar_t c_WindowClass[] = L"MacishTypeUIThread";
 constexpr UINT c_TaskMessage = WM_APP;
 
-// Lives on Run's stack, so the compositor goes before the apartment does.
-struct CompositorSlot {
-    winrt::Windows::UI::Composition::Compositor compositor{nullptr};
-    bool attempted = false;
-};
-
-thread_local CompositorSlot *t_compositor = nullptr;
-thread_local D2DDevices *t_devices = nullptr;
-
 } // namespace
-
-D2DDevices &UIDevices() {
-    if (t_devices != nullptr) {
-        return *t_devices;
-    }
-    thread_local D2DDevices own;
-    return own;
-}
-
-winrt::Windows::UI::Composition::Compositor UICompositor() {
-    if (t_compositor == nullptr) {
-        return nullptr;
-    }
-    if (!t_compositor->attempted) {
-        t_compositor->attempted = true;
-        try {
-            t_compositor->compositor =
-                winrt::Windows::UI::Composition::Compositor();
-        } catch (winrt::hresult_error const &error) {
-            MACISHTYPE_ERROR() << "compositor unavailable hr="
-                               << LogHex(static_cast<long>(error.code()));
-        }
-    }
-    return t_compositor->compositor;
-}
 
 UIThread::UIThread() {
     // The hidden window must be created on the UI thread itself; hold the
@@ -96,32 +53,7 @@ LRESULT CALLBACK UIThread::WindowProc(HWND window, UINT message,
 }
 
 void UIThread::Run(HANDLE ready) {
-    // A Compositor can only be built on a thread that has a
-    // DispatcherQueue, and both want the apartment; the controller lives
-    // for as long as the loop runs.
-    bool apartment = false;
-    winrt::com_ptr<ABI::Windows::System::IDispatcherQueueController>
-        dispatcherQueue;
-    try {
-        winrt::init_apartment(winrt::apartment_type::single_threaded);
-        apartment = true;
-        DispatcherQueueOptions options = {sizeof(DispatcherQueueOptions),
-                                          DQTYPE_THREAD_CURRENT,
-                                          DQTAT_COM_NONE};
-        HRESULT hr =
-            CreateDispatcherQueueController(options, dispatcherQueue.put());
-        if (FAILED(hr)) {
-            MACISHTYPE_ERROR() << "DispatcherQueue unavailable hr="
-                               << LogHex(hr);
-        }
-    } catch (winrt::hresult_error const &error) {
-        MACISHTYPE_ERROR() << "UI thread apartment init failed hr="
-                           << LogHex(static_cast<long>(error.code()));
-    }
-    CompositorSlot compositor;
-    t_compositor = &compositor;
-    D2DDevices devices;
-    t_devices = &devices;
+    ThreadGraphics graphics;
     WNDCLASSW windowClass = {};
     windowClass.lpfnWndProc = &UIThread::WindowProc;
     windowClass.hInstance = GetModuleHandleW(nullptr);
@@ -144,14 +76,6 @@ void UIThread::Run(HANDLE ready) {
     }
     DestroyWindow(_window);
     _window = nullptr;
-    t_devices = nullptr;
-    devices = {};
-    t_compositor = nullptr;
-    compositor.compositor = nullptr;
-    dispatcherQueue = nullptr;
-    if (apartment) {
-        winrt::uninit_apartment();
-    }
 }
 
 } // namespace MacishType::Windows

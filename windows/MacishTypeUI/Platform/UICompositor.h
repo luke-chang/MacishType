@@ -6,9 +6,9 @@
 
 namespace MacishType::Windows {
 
-// The UI thread's compositor, made on its first use there and shared by every
-// surface on the thread; null on any other thread, and where the thread
-// cannot have one.
+// The compositor of the calling thread's ThreadGraphics, made on its first
+// use and shared by every surface on the thread; null on a thread without
+// one, and where the thread cannot have a compositor.
 winrt::Windows::UI::Composition::Compositor UICompositor();
 
 } // namespace MacishType::Windows

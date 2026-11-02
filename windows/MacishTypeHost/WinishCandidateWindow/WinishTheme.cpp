@@ -2,7 +2,7 @@
 
 #include <windows.h>
 
-#include "../SystemTheme.h"
+#include "../../MacishTypeUI/Platform/SystemTheme.h"
 #include "WinishMetrics.h"
 
 namespace MacishType::Windows {
@@ -11,19 +11,6 @@ namespace {
 
 D2D1_COLOR_F FromRgb(UINT32 rgb, float alpha = 1.0f) {
     return D2D1::ColorF(rgb, alpha);
-}
-
-bool AppsUseLightTheme() {
-    DWORD value = 1;
-    DWORD size = sizeof(value);
-    if (RegGetValueW(HKEY_CURRENT_USER,
-                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes"
-                     L"\\Personalize",
-                     L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value,
-                     &size) != ERROR_SUCCESS) {
-        return true;
-    }
-    return value != 0;
 }
 
 // AccentPalette holds eight RGBA entries: [0]Light3 [1]Light2 [2]Light1

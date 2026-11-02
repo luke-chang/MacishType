@@ -4,9 +4,9 @@
 #include <chrono>
 #include <cmath>
 
-#include "../D2DDevices.h"
-#include "../D2DHelpers.h"
-#include "../DWriteHelpers.h"
+#include "../../MacishTypeUI/Platform/D2DDevices.h"
+#include "../../MacishTypeUI/Platform/D2DHelpers.h"
+#include "../../MacishTypeUI/Platform/DWriteHelpers.h"
 #include "WinishBand.h"
 #include "WinishMetrics.h"
 
@@ -78,7 +78,7 @@ void WinishTooltip::EnsureWindow(HWND owner) {
 
 bool WinishTooltip::EnsureComposition(SIZE size) {
     bool fresh = _composition.Root() == nullptr;
-    if (!_composition.Create(_window) ||
+    if (!_composition.Create(_window, true) ||
         !_composition.EnsureSwapChain(UIDevices().d3d.Get(), size)) {
         _composition.Detach();
         UIDevices().ReleaseIfLost();
@@ -140,7 +140,7 @@ bool WinishTooltip::Render(const ThemeColors &theme, bool shadows) {
         _format == nullptr) {
         return false;
     }
-    if (!_composition.BeginDraw(context)) {
+    if (!_composition.BeginDraw(context, 96.0f)) {
         _composition.Detach();
         UIDevices().ReleaseIfLost();
         return false;

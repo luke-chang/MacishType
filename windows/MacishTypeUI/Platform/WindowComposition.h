@@ -20,12 +20,14 @@
 
 namespace MacishType::Windows {
 
-// A popup's composition: the desktop window target on its window, a
-// container root the owner can hang more visuals off, and a content sprite
-// on top showing the swap chain at its own size from the window's top-left.
+// A window's composition: the desktop window target on it, a container root
+// the owner can hang more visuals off, and a content sprite on top showing
+// the swap chain at its own size from the window's top-left.
 class WindowComposition {
 public:
-    bool Create(HWND window) {
+    // `topmost` puts the visuals over the window's child windows rather than
+    // under them.
+    bool Create(HWND window, bool topmost) {
         if (_root != nullptr) {
             return true;
         }
@@ -38,7 +40,7 @@ public:
             auto interop =
                 compositor.as<AbiDesktop::ICompositorDesktopInterop>();
             if (FAILED(interop->CreateDesktopWindowTarget(
-                    window, true,
+                    window, topmost,
                     reinterpret_cast<AbiDesktop::IDesktopWindowTarget **>(
                         winrt::put_abi(_target))))) {
                 return false;
@@ -115,10 +117,10 @@ public:
 
     IDXGISwapChain1 *SwapChain() const { return _swapChain.Get(); }
 
-    // Aims `context` at the back buffer, cleared to transparent. False is a
-    // back buffer the context cannot draw into: a lost device, or a chain
-    // from a different one.
-    bool BeginDraw(ID2D1DeviceContext *context) {
+    // Aims `context` at the back buffer at `dpi`, cleared to transparent;
+    // at 96 a DIP is a device pixel. False is a back buffer the context
+    // cannot draw into: a lost device, or a chain from a different one.
+    bool BeginDraw(ID2D1DeviceContext *context, float dpi) {
         Microsoft::WRL::ComPtr<IDXGISurface> surface;
         D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
             D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
@@ -133,6 +135,7 @@ public:
         context->SetTarget(target.Get());
         // The context is the thread's: the pass starts from the defaults
         // whatever the previous surface's pass left.
+        context->SetDpi(dpi, dpi);
         context->SetTransform(D2D1::IdentityMatrix());
         context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
         context->BeginDraw();

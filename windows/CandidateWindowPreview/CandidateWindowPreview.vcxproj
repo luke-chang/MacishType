@@ -155,6 +155,11 @@
   <ItemGroup>
     <ResourceCompile Include="CandidateWindowPreview.rc" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MacishTypeUI\MacishTypeUI.vcxproj">
+      <Project>{4c60416e-cba3-43bc-8b9f-91fa4c834c08}</Project>
+    </ProjectReference>
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

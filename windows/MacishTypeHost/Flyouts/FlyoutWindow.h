@@ -10,11 +10,11 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Composition.h>
 
-#include "../D2DDevices.h"
+#include "../../MacishTypeUI/Platform/D2DDevices.h"
+#include "../../MacishTypeUI/Platform/UICompositor.h"
+#include "../../MacishTypeUI/Platform/UIEffects.h"
+#include "../../MacishTypeUI/Platform/WindowComposition.h"
 #include "../ThemeMode.h"
-#include "../UICompositor.h"
-#include "../UIEffects.h"
-#include "../WindowComposition.h"
 #include "FlyoutTheme.h"
 
 namespace MacishType::Windows {
@@ -155,8 +155,6 @@ private:
                                        WPARAM wparam, LPARAM lparam);
     bool Create();
     bool NeedsNewWindow() const;
-    // Whether a window composed now gets a working host backdrop.
-    bool BackdropReady() const;
     void ReleaseWindow();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);

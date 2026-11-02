@@ -1,6 +1,6 @@
 #include "FlyoutTheme.h"
 
-#include "../SystemTheme.h"
+#include "../../MacishTypeUI/Platform/SystemTheme.h"
 #include "../WinishCandidateWindow/WinishTheme.h"
 
 namespace MacishType::Windows {
@@ -37,9 +37,9 @@ constexpr FlyoutTheme c_LightTheme = {
     // the body does.
     .tintLevel = 1.0f,
     .tintOpacity = 0.0f,
-    .toneLevel = 0.957f,
-    .toneAlpha = 0.93f,
-    .saturation = 0.80f,
+    .material = {.toneLevel = 0.957f,
+                 .toneAlpha = 0.93f,
+                 .saturation = 0.80f},
     .footerTintLevel = 0.0f,
     .footerTintScale = 0.97f,
 };
@@ -72,9 +72,9 @@ constexpr FlyoutTheme c_DarkTheme = {
     // it down to a dark one keeps it.
     .tintLevel = 0.1725f,
     .tintOpacity = 0.15f,
-    .toneLevel = 0.161f,
-    .toneAlpha = 0.96f,
-    .saturation = 0.32f,
+    .material = {.toneLevel = 0.161f,
+                 .toneAlpha = 0.96f,
+                 .saturation = 0.32f},
     .footerTintLevel = 0.103f,
     .footerTintScale = 0.576f,
 };
@@ -133,9 +133,8 @@ constexpr FlyoutTheme c_MenuLightTheme = [] {
     // Two steps off the documented FocusStrokeColorInner in both themes:
     // these are the measured pixels rather than the token.
     theme.focusInner = {0xFDFDFD, 1.0f};
-    theme.toneLevel = 0.976f;
-    theme.toneAlpha = 0.855f;
-    theme.saturation = 0.85f;
+    theme.material = {
+        .toneLevel = 0.976f, .toneAlpha = 0.855f, .saturation = 0.85f};
     return theme;
 }();
 
@@ -147,9 +146,8 @@ constexpr FlyoutTheme c_MenuDarkTheme = [] {
     theme.textDisabled = {0xFFFFFF, 93.0f / 255.0f};
     theme.focusInner = {0x0D0D0D, 1.0f};
     theme.tintOpacity = 0.0f;
-    theme.toneLevel = 0.175f;
-    theme.toneAlpha = 0.961f;
-    theme.saturation = 0.36f;
+    theme.material = {
+        .toneLevel = 0.175f, .toneAlpha = 0.961f, .saturation = 0.36f};
     return theme;
 }();
 

@@ -1,4 +1,4 @@
-#include "FlyoutMaterial.h"
+#include "Material.h"
 
 #include <d2d1effects.h>
 #include <windows.graphics.effects.interop.h>
@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+#pragma comment(lib, "dxguid")
 #pragma comment(lib, "windowsapp")
 
 namespace MacishType::Windows {
@@ -190,16 +191,16 @@ private:
 
 } // namespace
 
-WUC::CompositionBrush MakeFlyoutMaterial(const WUC::Compositor &compositor,
-                                         const FlyoutTheme &theme) {
-    auto effect = winrt::make_self<ToneEffect>(theme.saturation);
+WUC::CompositionBrush MakeMaterial(const WUC::Compositor &compositor,
+                                   const MaterialRecipe &recipe) {
+    auto effect = winrt::make_self<ToneEffect>(recipe.saturation);
     auto factory = compositor.CreateEffectFactory(*effect);
     auto brush = factory.CreateBrush();
     brush.SetSourceParameter(L"Backdrop", compositor.CreateHostBackdropBrush());
     // The tone is gray, so it carries brightness only; its alpha is how much
     // of the backdrop's own brightness the blend leaves in place.
-    auto level = static_cast<uint8_t>(theme.toneLevel * 255.0f + 0.5f);
-    auto alpha = static_cast<uint8_t>(theme.toneAlpha * 255.0f + 0.5f);
+    auto level = static_cast<uint8_t>(recipe.toneLevel * 255.0f + 0.5f);
+    auto alpha = static_cast<uint8_t>(recipe.toneAlpha * 255.0f + 0.5f);
     brush.SetSourceParameter(
         L"Tint", compositor.CreateColorBrush(
                      winrt::Windows::UI::Color{alpha, level, level, level}));

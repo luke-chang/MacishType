@@ -15,9 +15,9 @@
 
 #include "../../Common/PipeProtocol.h"
 
-#include "../D2DDevices.h"
-#include "../UIEffects.h"
-#include "../WindowComposition.h"
+#include "../../MacishTypeUI/Platform/D2DDevices.h"
+#include "../../MacishTypeUI/Platform/UIEffects.h"
+#include "../../MacishTypeUI/Platform/WindowComposition.h"
 #include "WinishTheme.h"
 #include "WinishTooltip.h"
 

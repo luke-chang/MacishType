@@ -4,6 +4,8 @@
 #include <d2d1effects.h>
 #include <wrl/client.h>
 
+#pragma comment(lib, "dxguid")
+
 namespace MacishType::Windows {
 
 inline D2D1_RECT_F RectAround(D2D1_POINT_2F center, float halfWidth,

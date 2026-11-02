@@ -28,6 +28,10 @@ public:
     // transparency setting (AreEffectsFast stays true with it off) and high
     // contrast being off.
     bool Live() const;
+    // Whether a window composed now gets a working host backdrop: the
+    // effects are live and DWM's blur is back from high contrast. Like
+    // HighContrastSettling, it records a switch it reads.
+    bool BackdropReady() const;
 
 private:
     winrt::Windows::UI::ViewManagement::UISettings _settings{nullptr};

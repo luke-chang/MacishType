@@ -75,4 +75,9 @@ bool EffectsWatch::Live() const {
     }
 }
 
+// The settle goes first so it reads the flag while high contrast is on.
+bool EffectsWatch::BackdropReady() const {
+    return !HighContrastSettling() && Live();
+}
+
 } // namespace MacishType::Windows

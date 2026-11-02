@@ -4,6 +4,7 @@
 
 #include <d2d1_1.h>
 
+#include "../../MacishTypeUI/Platform/Material.h"
 #include "../ThemeMode.h"
 
 namespace MacishType::Windows {
@@ -61,19 +62,12 @@ struct FlyoutTheme {
     // High contrast forbids material and dims nothing: no acrylic, no washes.
     bool highContrast;
 
-    // Acrylic recipe, measured per theme against the stock switcher. The
-    // backdrop's chroma is scaled, then a gray tone is blended in by
-    // luminosity: the panel takes the tone's brightness and keeps only the
-    // backdrop's hue and chroma, which is why the stock panel stays at its
-    // own gray over both black and white instead of following them. The
-    // tone's alpha is how much of the backdrop's brightness still shows. A
-    // gray tint may be painted over the result, and the footer gets a tint
-    // of its own on the same material.
+    // Acrylic, measured per theme against the stock switcher. A gray tint
+    // may be painted over the material, and the footer gets a tint of its
+    // own on the same material.
     float tintLevel;
     float tintOpacity;
-    float toneLevel;
-    float toneAlpha;
-    float saturation;
+    MaterialRecipe material;
     float footerTintLevel;
     float footerTintScale;
 };

@@ -7,12 +7,12 @@
 #include <string>
 #include <utility>
 
-#include "HostLocale.h"
+#include "../../Common/HostLocale.h"
 
 namespace MacishType::Windows {
 
-// A text format in the host's locale, at a size already scaled for the DPI.
-// A failure leaves `format` as it was.
+// A text format in the IME's locale, at `size` in the drawing context's
+// DIPs. A failure leaves `format` as it was.
 inline bool MakeTextFormat(IDWriteFactory *dwrite, const wchar_t *family,
                            DWRITE_FONT_WEIGHT weight, float size,
                            Microsoft::WRL::ComPtr<IDWriteTextFormat> &format) {

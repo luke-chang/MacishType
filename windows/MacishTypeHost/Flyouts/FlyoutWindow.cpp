@@ -7,14 +7,12 @@
 #include <optional>
 
 #include "../../Common/Log.h"
-#include "../D2DHelpers.h"
-#include "../MonitorDpi.h"
-#include "../SystemTheme.h"
-#include "FlyoutMaterial.h"
+#include "../../MacishTypeUI/Platform/D2DHelpers.h"
+#include "../../MacishTypeUI/Platform/Material.h"
+#include "../../MacishTypeUI/Platform/MonitorDpi.h"
+#include "../../MacishTypeUI/Platform/SystemTheme.h"
 
-#pragma comment(lib, "coremessaging")
 #pragma comment(lib, "dwmapi")
-#pragma comment(lib, "dxguid")
 
 namespace MacishType::Windows {
 
@@ -206,7 +204,7 @@ bool FlyoutWindow::Create() {
     _dpi = GetDpiForWindow(_window);
     _scale = static_cast<float>(_dpi) / 96.0f;
     _effects.Watch(_window, c_ThemeMessage);
-    _bornWithBackdrop = BackdropReady();
+    _bornWithBackdrop = _effects.BackdropReady();
     return true;
 }
 
@@ -214,12 +212,7 @@ bool FlyoutWindow::Create() {
 // composes it and never revisits that, so one composed before the backdrop
 // was ready keeps a dead material, and only a new window brings it back.
 bool FlyoutWindow::NeedsNewWindow() const {
-    return !_bornWithBackdrop && BackdropReady();
-}
-
-// The settle goes first so it reads the flag while high contrast is on.
-bool FlyoutWindow::BackdropReady() const {
-    return !HighContrastSettling() && _effects.Live();
+    return !_bornWithBackdrop && _effects.BackdropReady();
 }
 
 void FlyoutWindow::ReleaseWindow() {
@@ -240,7 +233,7 @@ void FlyoutWindow::ReleaseDevices() {
 }
 
 bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
-    if (!composition.window.Create(window)) {
+    if (!composition.window.Create(window, true)) {
         return false;
     }
     try {
@@ -265,14 +258,14 @@ void FlyoutWindow::RefreshMaterial(ThemeMode mode) {
     _theme = ThemeFor(mode);
     // A window with a dead backdrop stays flat until it is rebuilt, and every
     // window does while DWM's blur is not back.
-    _acrylic = _bornWithBackdrop && BackdropReady();
+    _acrylic = _bornWithBackdrop && _effects.BackdropReady();
     if (_composition.backdrop == nullptr) {
         return;
     }
     try {
         if (_acrylic) {
             _composition.backdrop.Brush(
-                MakeFlyoutMaterial(UICompositor(), _theme.colors));
+                MakeMaterial(UICompositor(), _theme.colors.material));
         } else {
             _composition.backdrop.Brush(nullptr);
         }
@@ -449,7 +442,7 @@ bool FlyoutWindow::Render() {
     }
     if (!_composition.window.EnsureSwapChain(UIDevices().d3d.Get(),
                                              _windowSize) ||
-        !_composition.window.BeginDraw(Context())) {
+        !_composition.window.BeginDraw(Context(), 96.0f)) {
         ReleaseDevices();
         return false;
     }

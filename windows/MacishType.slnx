@@ -20,4 +20,5 @@
   <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
     <Platform Solution="*|ARM64" Project="ARM64EC" />
   </Project>
+  <Project Path="MacishTypeUI/MacishTypeUI.vcxproj" Id="4c60416e-cba3-43bc-8b9f-91fa4c834c08" />
 </Solution>

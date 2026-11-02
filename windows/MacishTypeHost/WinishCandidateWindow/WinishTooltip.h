@@ -7,7 +7,7 @@
 
 #include <string>
 
-#include "../WindowComposition.h"
+#include "../../MacishTypeUI/Platform/WindowComposition.h"
 #include "WinishTheme.h"
 
 namespace MacishType::Windows {

@@ -4,8 +4,8 @@ namespace MacishType::Windows {
 
 namespace {
 
-// DWM took about a second when measured. Too long only keeps the flyouts
-// flat a little longer; too short leaves one with a dead material for good.
+// DWM took about a second when measured. Too long only keeps materials flat
+// a little longer; too short leaves a window with a dead one for good.
 constexpr ULONGLONG c_ContrastSettle = 5000;
 
 // UI thread only, as every surface is.
@@ -33,6 +33,19 @@ bool HighContrastSettling() {
     Observe(HighContrastOn(), false);
     return g_contrastOffAt != 0 &&
            GetTickCount64() - g_contrastOffAt < c_ContrastSettle;
+}
+
+bool AppsUseLightTheme() {
+    DWORD value = 1;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes"
+                     L"\\Personalize",
+                     L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value,
+                     &size) != ERROR_SUCCESS) {
+        return true;
+    }
+    return value != 0;
 }
 
 } // namespace MacishType::Windows

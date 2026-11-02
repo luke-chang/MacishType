@@ -14,6 +14,7 @@
   <ItemGroup>
     <ClInclude Include="$(MSBuildThisFileDirectory)CrtReports.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)EtwLogSink.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)HostLocale.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonReader.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonWriter.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Log.h" />
