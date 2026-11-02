@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@
 
 namespace MacishType::Windows {
 
+class NavigationView;
 class WindowComposition;
 
 using Microsoft::WRL::ComPtr;
@@ -125,7 +127,6 @@ public:
     template <typename T> T *Add(std::unique_ptr<T> child) {
         T *raw = child.get();
         child->parent = this;
-        child->inPage = inPage;
         children.push_back(std::move(child));
         return raw;
     }
@@ -160,6 +161,18 @@ public:
     // False hides the children from hit testing, focus and UI Automation
     // (a collapsed expander).
     virtual bool ChildrenVisible() const { return true; }
+    // Whether hit testing, focus and UI Automation reach the child.
+    virtual bool ShowsChild(const Widget *) const { return ChildrenVisible(); }
+    // Where the child's own space sits in this widget's: its subtree is
+    // laid out there and drawn shifted by this much.
+    virtual D2D1_POINT_2F ChildOffset(const Widget *) const { return {}; }
+    // What of the child shows, in this widget's space; none clips nothing.
+    virtual std::optional<D2D1_RECT_F> ChildClip(const Widget *) const {
+        return std::nullopt;
+    }
+    // The topmost widget under a point in this widget's space among its
+    // descendants: by default the children last drawn first.
+    virtual Widget *HitChildren(D2D1_POINT_2F point);
     virtual bool HitSelf(D2D1_POINT_2F point) const {
         return Contains(bounds, point);
     }
@@ -190,7 +203,6 @@ public:
     Widget *parent = nullptr;
     std::vector<std::unique_ptr<Widget>> children;
     D2D1_RECT_F bounds{};
-    bool inPage = true;
     // False grays the widget and its descendants out and takes them out of
     // hit testing and the focus order.
     bool enabled = true;
@@ -199,7 +211,16 @@ public:
 };
 
 Widget *FindWidget(int id);
+// The widget under a point in root's own space.
 Widget *HitTest(Widget *root, D2D1_POINT_2F point);
+// Whether the widget is the ancestor or lies under it.
+bool IsWithin(const Widget *widget, const Widget *ancestor);
+// Where the widget's space sits in the window: its ancestors' offsets added
+// up.
+D2D1_POINT_2F OriginOf(const Widget *widget);
+// What its ancestors' clips leave of the window to the widget; none when
+// nothing clips it.
+std::optional<D2D1_RECT_F> ClipOf(const Widget *widget);
 void CollectFocusable(Widget *root, std::vector<Widget *> &out);
 void ForEachWidget(Widget *root, const std::function<void(Widget *)> &visit);
 
@@ -290,40 +311,31 @@ struct App {
     Fonts fonts;
     HFONT editFont = nullptr;
 
-    std::unique_ptr<Widget> pane;
-    std::unique_ptr<Widget> page;
-    // The title bar's pane button, shown while the window is too narrow to
-    // keep the pane docked; the pane then overlays the page when open.
-    std::unique_ptr<Widget> paneToggle;
-    bool narrow = false;
-    // Only ever while narrow.
-    bool paneOpen = false;
-    // How far left of its docked place the pane is drawn.
-    float paneShift = 0;
+    // The window's one root.
+    std::unique_ptr<NavigationView> root;
     std::wstring pageId;
-    std::wstring pageTitle;
-    float pageHeight = 0;
-    float scroll = 0;
-    float scrollTarget = 0;
 
     Widget *hovered = nullptr;
     Widget *pressed = nullptr;
     Widget *focused = nullptr;
     bool focusVisible = false;
-    bool scrollbarHovered = false;
-    bool scrollbarDragging = false;
 
     float Scale() const { return static_cast<float>(dpi) / 96.0f; }
     float ClientWidth() const;
     float ClientHeight() const;
-    D2D1_RECT_F Viewport() const;
-    D2D1_RECT_F ContentColumn() const;
+    // The navigation pane and the page shown; null before there are any.
+    Widget *Pane() const;
+    Widget *Page() const;
     // Where the overlaid pane stops covering the page; 0 when nothing
     // covers it.
     float OverlayRight() const;
+    // A rect in the widget's space, in the window's.
     D2D1_RECT_F ToWindow(const Widget *widget, D2D1_RECT_F rect) const;
     RECT ToScreenPixels(const Widget *widget, D2D1_RECT_F rect) const;
 };
+
+// The height of the caption buttons DWM draws.
+inline constexpr float c_TitleBarHeight = 29;
 
 App &TheApp();
 
@@ -376,10 +388,11 @@ void ShowPage(const std::wstring &pageId);
 void RebuildPane();
 void SetFocusWidget(Widget *widget, bool keyboard);
 void ScrollIntoView(Widget *widget);
+// Draws the focus ring when the focused widget lies under `scope` and is
+// drawn by the window; the canvas is in the widget's space.
+void DrawFocusWithin(Canvas &canvas, const Widget *scope);
 // The widget under a client point, in epx, as the pointer reaches it.
 Widget *WidgetAt(D2D1_POINT_2F point);
-// The roots on screen (title bar button, pane, page), in Tab order.
-std::vector<Widget *> RootWidgets();
 
 // Pages.cpp
 void MoveEngine(const std::wstring &engineId, int to);

@@ -145,8 +145,10 @@
     <ClCompile Include="Accessibility.cpp" />
     <ClCompile Include="Harness.cpp" />
     <ClCompile Include="Main.cpp" />
+    <ClCompile Include="NavigationView.cpp" />
     <ClCompile Include="Pages.cpp" />
     <ClCompile Include="Popup.cpp" />
+    <ClCompile Include="ScrollViewer.cpp" />
     <ClCompile Include="Surface.cpp" />
     <ClCompile Include="Theme.cpp" />
     <ClCompile Include="Widgets.cpp" />
@@ -154,7 +156,9 @@
   <ItemGroup>
     <ClInclude Include="App.h" />
     <ClInclude Include="Harness.h" />
+    <ClInclude Include="NavigationView.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="ScrollViewer.h" />
     <ClInclude Include="Widgets.h" />
   </ItemGroup>
   <ItemGroup>

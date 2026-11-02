@@ -18,6 +18,7 @@
 #include "../MacishTypeUI/Platform/SystemTheme.h"
 #include "../MacishTypeUI/Platform/ThreadGraphics.h"
 #include "Harness.h"
+#include "NavigationView.h"
 #include "Resource.h"
 
 #pragma comment(lib, "dwmapi")
@@ -39,19 +40,8 @@ constexpr UINT_PTR c_TooltipTimer = 3;
 // How long the pointer rests before WinUI shows a tooltip, as measured.
 constexpr UINT c_TooltipDelay = 800;
 constexpr ULONG_PTR c_CopyDataShowPage = 1;
-constexpr float c_PaneWidth = 300;
-constexpr float c_ViewportTop = 72;
-// The height of the caption buttons DWM draws.
-constexpr float c_TitleBarHeight = 29;
-// NavigationView keeps its pane docked from this window width up.
-constexpr float c_NarrowWidth = 800;
-// The TitleBar control's pane button, its glyph centered on the title as
-// there, and how far it pushes the title.
-constexpr D2D1_RECT_F c_ToggleRect{2, 1, 42, 29};
+// How far the title bar's pane button pushes the title.
 constexpr float c_ToggleTitleShift = 32;
-constexpr float c_OverlayRadius = 8;
-constexpr float c_PaneOpenMilliseconds = 350;
-constexpr float c_PaneCloseMilliseconds = 120;
 
 Surface g_surface;
 bool g_layoutDirty = true;
@@ -59,14 +49,8 @@ bool g_renderQueued = false;
 bool g_animating = false;
 double g_lastTick = 0;
 FILETIME g_creation{};
-float g_scrollGrab = 0;
 // The widget whose tooltip is pending or shown.
 int g_tooltipTarget = 0;
-// The overlaid pane's slide; no slide runs while the duration is 0.
-double g_paneStart = 0;
-float g_paneFrom = 0;
-float g_paneTo = 0;
-float g_paneDuration = 0;
 // Whether the pane opened from the keyboard; the focus goes back to the pane
 // button as it was then.
 bool g_paneKeyboard = false;
@@ -98,17 +82,9 @@ double MillisecondsSinceCreation() {
     return static_cast<double>(end.QuadPart - start.QuadPart) / 10000.0;
 }
 
-bool InPane(const Widget *widget) {
-    while (widget->parent) {
-        widget = widget->parent;
-    }
-    return widget == TheApp().pane.get();
-}
+bool InPane(const Widget *widget) { return IsWithin(widget, TheApp().Pane()); }
 
-// How far right of its laid-out place a widget is drawn.
-float ShiftOf(const Widget *widget) {
-    return !widget->inPage && InPane(widget) ? TheApp().paneShift : 0;
-}
+NavigationView &Navigation() { return *TheApp().root; }
 
 void ParseOptions() {
     constexpr std::wstring_view c_Page = L"--page=";
@@ -129,99 +105,17 @@ int ResizeBorder(HWND window) {
            GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
-float MaxScroll() {
-    App &app = TheApp();
-    D2D1_RECT_F viewport = app.Viewport();
-    return std::max(0.0f,
-                    app.pageHeight + 28 - (viewport.bottom - viewport.top));
-}
-
-// The scrollbar's track length, its thumb's height, and where the thumb
-// starts.
-struct Thumb {
-    float track;
-    float height;
-    float top;
-};
-
-Thumb ThumbGeometry() {
-    App &app = TheApp();
-    D2D1_RECT_F viewport = app.Viewport();
-    float maximum = MaxScroll();
-    float track = viewport.bottom - viewport.top - 8;
-    float height = std::max(24.0f, track * track / (track + maximum));
-    return {track, height,
-            viewport.top + 4 +
-                (maximum > 0 ? (track - height) * app.scroll / maximum : 0)};
-}
-
-void NotifyScrolled() {
-    App &app = TheApp();
-    if (app.page) {
-        ForEachWidget(app.page.get(),
-                      [](Widget *widget) { widget->OnScrolled(); });
-    }
-}
-
-void Scrolled() {
-    NotifyScrolled();
-    Invalidate();
-}
-
-void SetScroll(float value, bool animate) {
-    App &app = TheApp();
-    value = std::clamp(value, 0.0f, MaxScroll());
-    app.scrollTarget = value;
-    if (animate) {
-        StartAnimation();
-    } else {
-        app.scroll = value;
-        Scrolled();
-    }
-}
-
-bool StepPane() {
-    App &app = TheApp();
-    if (g_paneDuration <= 0) {
-        return false;
-    }
-    float t = std::min(
-        1.0f, static_cast<float>(MillisecondsSinceCreation() - g_paneStart) /
-                  g_paneDuration);
-    app.paneShift = g_paneFrom + (g_paneTo - g_paneFrom) *
-                                     CubicBezier(0.1f, 0.9f, 0.2f, 1.0f, t);
-    if (t >= 1) {
-        app.paneShift = g_paneTo;
-        g_paneDuration = 0;
-    }
-    // The text boxes keep out from under the pane.
-    Scrolled();
-    return g_paneDuration > 0;
-}
-
-void SlidePane(bool open) {
-    App &app = TheApp();
-    app.paneOpen = open;
-    g_paneFrom = app.paneShift;
-    g_paneTo = open ? 0 : -c_PaneWidth;
-    g_paneStart = MillisecondsSinceCreation();
-    g_paneDuration = open ? c_PaneOpenMilliseconds : c_PaneCloseMilliseconds;
-    StartAnimation();
-    RaiseStructureChanged();
-}
-
 // Like SplitView, takes the focus into the pane, onto the selected item.
 void OpenPane(bool keyboard) {
-    App &app = TheApp();
-    if (!app.narrow) {
+    if (!Navigation().Narrow()) {
         return;
     }
     ClosePopup();
     CancelTooltip();
-    SlidePane(true);
+    Navigation().SlidePane(true);
     g_paneKeyboard = keyboard;
     SetFocusWidget(
-        FindFirst<NavItem>(app.pane.get(),
+        FindFirst<NavItem>(TheApp().Pane(),
                            [](NavItem *item) { return item->IsSelected(); }),
         keyboard);
 }
@@ -229,87 +123,35 @@ void OpenPane(bool keyboard) {
 // Hands the focus back to the pane button when it was in the pane.
 void ClosePane() {
     App &app = TheApp();
-    if (!app.paneOpen) {
+    if (!Navigation().PaneOpen()) {
         return;
     }
-    SlidePane(false);
+    Navigation().SlidePane(false);
     if (app.hovered && InPane(app.hovered)) {
         app.hovered = nullptr;
     }
     if (app.focused && InPane(app.focused)) {
-        SetFocusWidget(app.paneToggle.get(), g_paneKeyboard);
+        SetFocusWidget(Navigation().PaneToggle(), g_paneKeyboard);
     }
     Invalidate();
 }
 
-void UpdateNarrow() {
+void DoLayout() {
     App &app = TheApp();
-    bool narrow = app.ClientWidth() < c_NarrowWidth;
-    if (narrow == app.narrow) {
+    if (app.root == nullptr) {
         return;
     }
-    app.narrow = narrow;
-    app.paneOpen = false;
-    g_paneDuration = 0;
-    app.paneShift = narrow ? -c_PaneWidth : 0;
-    if (narrow && app.focused && InPane(app.focused)) {
-        SetFocusWidget(app.paneToggle.get(), app.focusVisible);
-    } else if (!narrow && app.focused == app.paneToggle.get()) {
+    if (!Navigation().Arrange(app.ClientWidth(), app.ClientHeight())) {
+        return;
+    }
+    // The focus leaves what the new layout hides.
+    Widget *toggle = Navigation().PaneToggle();
+    if (Navigation().Narrow() && app.focused && InPane(app.focused)) {
+        SetFocusWidget(toggle, app.focusVisible);
+    } else if (!Navigation().Narrow() && app.focused == toggle) {
         SetFocusWidget(nullptr, false);
     }
     RaiseStructureChanged();
-}
-
-void DoLayout() {
-    App &app = TheApp();
-    UpdateNarrow();
-    if (app.paneToggle) {
-        app.paneToggle->bounds = c_ToggleRect;
-    }
-    if (app.pane) {
-        app.pane->Layout(0, c_TitleBarHeight, c_PaneWidth);
-    }
-    D2D1_RECT_F column = app.ContentColumn();
-    if (app.page) {
-        app.pageHeight =
-            app.page->Layout(column.left, 0, column.right - column.left);
-    }
-    float maximum = MaxScroll();
-    app.scroll = std::clamp(app.scroll, 0.0f, maximum);
-    app.scrollTarget = std::clamp(app.scrollTarget, 0.0f, maximum);
-    NotifyScrolled();
-}
-
-void DrawFocus(Canvas &canvas, Widget *widget) {
-    DrawFocusRing(canvas, widget->FocusBounds(), widget->FocusRadius());
-}
-
-void DrawScrollbar(Canvas &canvas) {
-    App &app = TheApp();
-    if (MaxScroll() <= 0) {
-        return;
-    }
-    D2D1_RECT_F viewport = app.Viewport();
-    Thumb thumb = ThumbGeometry();
-    bool wide = app.scrollbarHovered || app.scrollbarDragging;
-    float width = wide ? 6.0f : 2.0f;
-    float right = viewport.right - 4;
-    D2D1_RECT_F track = D2D1::RectF(right - 10, viewport.top + 2, right + 2,
-                                    viewport.bottom - 2);
-    D2D1_COLOR_F ink = app.colors.scrollThumb;
-    if (HighContrast()) {
-        const SystemColors &s = app.colors.system;
-        if (wide) {
-            ContrastFrame(canvas, track, 4,
-                          {s.window, s.buttonText, s.buttonText});
-        }
-        ink = wide ? s.highlight : s.buttonText;
-    } else if (wide) {
-        canvas.FillRounded(track, 4, app.colors.subtleHover);
-    }
-    canvas.FillRounded(
-        D2D1::RectF(right - width, thumb.top, right, thumb.top + thumb.height),
-        width / 2, ink);
 }
 
 // The caption button under a client point, in epx, as a hit-test code.
@@ -362,58 +204,22 @@ void SetCaptionHot(LRESULT code) {
     }
 }
 
-// SplitView's high contrast pane border: the button text color down the
-// pane's right edge, from just under the frame's top edge as on Settings.
-void DrawContrastPaneBorder(Canvas &canvas) {
-    App &app = TheApp();
-    canvas.Fill(
-        D2D1::RectF(c_PaneWidth - 1, 4, c_PaneWidth, app.ClientHeight()),
-        app.colors.system.buttonText);
-}
-
-// SplitView's overlay: the pane slides over the page, clipped to the window.
-// As on Settings it takes the window's whole height under the title bar's
-// content and casts no shadow.
-void DrawOverlay(Canvas &canvas) {
-    App &app = TheApp();
-    float bottom = app.ClientHeight();
-    canvas.PushClip(D2D1::RectF(0, 0, app.ClientWidth(), bottom));
-    canvas.PushOffset(app.paneShift, 0);
-    if (HighContrast()) {
-        canvas.Fill(D2D1::RectF(0, 0, c_PaneWidth, bottom),
-                    app.colors.system.window);
-        DrawContrastPaneBorder(canvas);
-    } else {
-        // SolidBackgroundFillColorBase, its right corners rounded; the left
-        // ones sit off the window, the top just under the frame's edge.
-        canvas.FillRounded(
-            D2D1::RectF(-c_OverlayRadius, 1, c_PaneWidth, bottom),
-            c_OverlayRadius,
-            app.dark ? D2D1::ColorF(0x202020) : D2D1::ColorF(0xF3F3F3));
-    }
-    app.pane->Draw(canvas);
-    if (app.focusVisible && app.focused && InPane(app.focused)) {
-        DrawFocus(canvas, app.focused);
-    }
-    canvas.PopOffset();
-    canvas.PopClip();
-}
-
-// Last, so the title bar's content lies over an overlaid pane that reaches
-// the top.
+// Drawn by the NavigationView over an overlaid pane that reaches the top.
 void DrawTitleBar(Canvas &canvas) {
     App &app = TheApp();
     bool contrast = HighContrast();
-    float titleLeft = app.narrow ? 14 + c_ToggleTitleShift : 14;
+    bool narrow = Navigation().Narrow();
+    float titleLeft = narrow ? 14 + c_ToggleTitleShift : 14;
     // High contrast's palette makes the two one color: the title does not dim
     // there, as on Settings.
     D2D1_COLOR_F titleColor =
         app.active ? app.colors.textPrimary : app.colors.textSecondary;
     // Centers the ideographs on the caption button glyphs.
-    canvas.Text(
-        c_Title, app.fonts.caption.Get(),
-        D2D1::RectF(titleLeft, 6.5f, titleLeft - 14 + c_PaneWidth, 22.5f),
-        titleColor);
+    canvas.Text(c_Title, app.fonts.caption.Get(),
+                D2D1::RectF(titleLeft, 6.5f,
+                            titleLeft - 14 + NavigationView::c_PaneWidth,
+                            22.5f),
+                titleColor);
     if (contrast) {
         DrawCaptionButtons(canvas);
         // The frame's top edge, which the window leaves to its client and
@@ -425,57 +231,20 @@ void DrawTitleBar(Canvas &canvas) {
                         app.active ? s.activeCaption : s.inactiveCaption);
         }
     }
-    if (app.narrow && app.paneToggle) {
-        app.paneToggle->Draw(canvas);
-        if (app.focusVisible && app.focused == app.paneToggle.get()) {
-            DrawFocus(canvas, app.focused);
-        }
-    }
 }
 
 void DrawFrame(Canvas &canvas) {
     App &app = TheApp();
-    bool contrast = HighContrast();
-    if (contrast) {
+    if (HighContrast()) {
         canvas.Fill(D2D1::RectF(0, 0, app.ClientWidth(), app.ClientHeight()),
                     app.colors.system.window);
     } else if (TheHarness().noMica) {
         canvas.Fill(D2D1::RectF(0, 0, app.ClientWidth(), app.ClientHeight()),
                     app.dark ? D2D1::ColorF(0x202020) : D2D1::ColorF(0xF3F3F3));
     }
-    if (app.pane && !app.narrow) {
-        app.pane->Draw(canvas);
-        if (contrast) {
-            DrawContrastPaneBorder(canvas);
-        }
-        if (app.focusVisible && app.focused && InPane(app.focused)) {
-            DrawFocus(canvas, app.focused);
-        }
+    if (app.root != nullptr) {
+        app.root->Draw(canvas);
     }
-    D2D1_RECT_F column = app.ContentColumn();
-    // WinUI's title sits 2 lower than its 20 margin and the font metrics give.
-    float titleTop = c_TitleBarHeight + 22;
-    canvas.Text(app.pageTitle, app.fonts.title.Get(),
-                D2D1::RectF(column.left, titleTop, column.right, titleTop + 40),
-                app.colors.textPrimary);
-    D2D1_RECT_F viewport = app.Viewport();
-    canvas.PushClip(viewport);
-    canvas.PushOffset(0, viewport.top - app.scroll);
-    if (app.page) {
-        app.page->Draw(canvas);
-        // While a popup is open the focus is in it; the popup draws the ring.
-        if (app.focusVisible && app.focused && app.focused->inPage &&
-            !app.focused->FocusWindow() && PopupAnchor() != app.focused) {
-            DrawFocus(canvas, app.focused);
-        }
-    }
-    canvas.PopOffset();
-    canvas.PopClip();
-    DrawScrollbar(canvas);
-    if (app.narrow && app.pane && app.paneShift > -c_PaneWidth) {
-        DrawOverlay(canvas);
-    }
-    DrawTitleBar(canvas);
 }
 
 void RenderNow() {
@@ -488,39 +257,19 @@ void RenderNow() {
     NoteFramePainted(MillisecondsSinceCreation());
 }
 
-D2D1_POINT_2F ToSpace(const Widget *widget, D2D1_POINT_2F point) {
-    App &app = TheApp();
-    if (!widget->inPage) {
-        return D2D1::Point2F(point.x - ShiftOf(widget), point.y);
-    }
-    return D2D1::Point2F(point.x, point.y - app.Viewport().top + app.scroll);
+// A client point in the widget's own space.
+D2D1_POINT_2F ToLocal(const Widget *widget, D2D1_POINT_2F point) {
+    D2D1_POINT_2F origin = OriginOf(widget);
+    return D2D1::Point2F(point.x - origin.x, point.y - origin.y);
 }
 
 bool OverToggle(D2D1_POINT_2F point) {
-    App &app = TheApp();
-    return app.narrow && app.paneToggle && HitTest(app.paneToggle.get(), point);
-}
-
-// Over the pane while it overlays the page, open or opening, below the
-// title bar.
-bool OverOverlay(D2D1_POINT_2F point) {
-    App &app = TheApp();
-    return app.paneOpen && point.y >= c_TitleBarHeight &&
-           point.x < c_PaneWidth + app.paneShift;
+    return TheApp().root != nullptr && Navigation().OverToggle(point);
 }
 
 bool InScrollbar(D2D1_POINT_2F point) {
-    App &app = TheApp();
-    D2D1_RECT_F viewport = app.Viewport();
-    return !app.paneOpen && MaxScroll() > 0 && point.x >= viewport.right - 16 &&
-           point.y >= viewport.top;
-}
-
-void ScrollToThumb(float y) {
-    Thumb thumb = ThumbGeometry();
-    float ratio = (y - g_scrollGrab - TheApp().Viewport().top - 4) /
-                  std::max(1.0f, thumb.track - thumb.height);
-    SetScroll(ratio * MaxScroll(), false);
+    return !Navigation().PaneOpen() &&
+           Navigation().Scroller().InScrollbar(point);
 }
 
 // Leaves a group a single Tab stop: the widget of it focused, or else the
@@ -548,7 +297,7 @@ void KeepOneStop(std::vector<Widget *> &order, const InGroup &inGroup,
 void KeepOneMenuStop(std::vector<Widget *> &order) {
     App &app = TheApp();
     Widget *footer =
-        app.pane ? static_cast<Pane *>(app.pane.get())->footer : nullptr;
+        app.Pane() ? static_cast<Pane *>(app.Pane())->footer : nullptr;
     KeepOneStop(
         order,
         [&](Widget *widget) {
@@ -581,13 +330,8 @@ void KeepOneListStop(std::vector<Widget *> &order) {
 void MoveFocus(int direction) {
     App &app = TheApp();
     std::vector<Widget *> order;
-    if (app.paneOpen) {
-        CollectFocusable(app.pane.get(), order);
-    } else {
-        for (Widget *root : RootWidgets()) {
-            CollectFocusable(root, order);
-        }
-    }
+    CollectFocusable(Navigation().PaneOpen() ? app.Pane() : app.root.get(),
+                     order);
     KeepOneMenuStop(order);
     KeepOneListStop(order);
     if (order.empty()) {
@@ -608,7 +352,7 @@ bool HandleKey(const MSG &message) {
     if (PopupOpen() && PopupKey(key)) {
         return true;
     }
-    if (key == VK_ESCAPE && app.paneOpen) {
+    if (key == VK_ESCAPE && Navigation().PaneOpen()) {
         ClosePane();
         return true;
     }
@@ -635,26 +379,10 @@ bool HandleKey(const MSG &message) {
             return true;
         }
     }
-    if (app.paneOpen) {
+    if (Navigation().PaneOpen()) {
         return false;
     }
-    D2D1_RECT_F viewport = app.Viewport();
-    float page = viewport.bottom - viewport.top - 48;
-    switch (key) {
-    case VK_PRIOR:
-        SetScroll(app.scrollTarget - page, true);
-        return true;
-    case VK_NEXT:
-        SetScroll(app.scrollTarget + page, true);
-        return true;
-    case VK_HOME:
-        SetScroll(0, true);
-        return true;
-    case VK_END:
-        SetScroll(MaxScroll(), true);
-        return true;
-    }
-    return false;
+    return Navigation().Scroller().OnPageKey(key);
 }
 
 void ApplyFrame(HWND window) {
@@ -674,8 +402,7 @@ void ApplyFrame(HWND window) {
 
 std::vector<TextBox *> TextBoxes() {
     App &app = TheApp();
-    return app.page ? FindAll<TextBox>(app.page.get())
-                    : std::vector<TextBox *>{};
+    return app.Page() ? FindAll<TextBox>(app.Page()) : std::vector<TextBox *>{};
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
@@ -786,22 +513,23 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
         TrackMouseEvent(&track);
         SetCaptionHot(0);
-        if (app.scrollbarDragging) {
-            ScrollToThumb(point.y);
+        ScrollViewer &scroller = Navigation().Scroller();
+        if (scroller.DraggingScrollbar()) {
+            scroller.DragScrollbar(point.y);
             return 0;
         }
         if (app.pressed && app.pressed->Draggable()) {
-            app.pressed->OnDrag(ToSpace(app.pressed, point));
+            app.pressed->OnDrag(ToLocal(app.pressed, point));
         }
         Widget *hit = WidgetAt(point);
         if (g_unhoveredAt && *g_unhoveredAt == lParam &&
-            hit == app.paneToggle.get()) {
+            hit == Navigation().PaneToggle()) {
             hit = nullptr;
         } else {
             g_unhoveredAt.reset();
         }
         if (hit) {
-            hit->OnHover(ToSpace(hit, point));
+            hit->OnHover(ToLocal(hit, point));
         }
         bool inScrollbar = InScrollbar(point);
         if (hit != app.hovered) {
@@ -812,9 +540,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                 SetTimer(window, c_TooltipTimer, c_TooltipDelay, nullptr);
             }
         }
-        if (hit != app.hovered || inScrollbar != app.scrollbarHovered) {
+        if (hit != app.hovered || inScrollbar != scroller.ScrollbarHovered()) {
             app.hovered = hit;
-            app.scrollbarHovered = inScrollbar;
+            scroller.SetScrollbarHovered(inScrollbar);
             Invalidate();
         }
         return 0;
@@ -867,7 +595,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         if (!app.pressed) {
             app.hovered = nullptr;
         }
-        app.scrollbarHovered = false;
+        if (app.root != nullptr) {
+            Navigation().Scroller().SetScrollbarHovered(false);
+        }
         Invalidate();
         return 0;
     case WM_SETCURSOR:
@@ -879,7 +609,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
             D2D1_POINT_2F point = ToEpx(cursor);
             Widget *hit = WidgetAt(point);
             if (auto *box = dynamic_cast<TextBox *>(hit)) {
-                bool button = box->OnDeleteButton(ToSpace(box, point));
+                bool button = box->OnDeleteButton(ToLocal(box, point));
                 SetCursor(LoadCursorW(nullptr, button ? IDC_ARROW : IDC_IBEAM));
                 return TRUE;
             }
@@ -894,22 +624,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         D2D1_POINT_2F point = ToEpx(lParam);
         // While the pane is open, a press anywhere off it only closes it; on
         // the pane button too, which then shows no press.
-        if (app.paneOpen && !OverOverlay(point)) {
+        if (Navigation().PaneOpen() && !Navigation().OverOverlay(point)) {
             ClosePane();
             return 0;
         }
         SetCapture(window);
         if (InScrollbar(point)) {
-            Thumb thumb = ThumbGeometry();
-            if (point.y >= thumb.top && point.y < thumb.top + thumb.height) {
-                g_scrollGrab = point.y - thumb.top;
-                app.scrollbarDragging = true;
-            } else {
-                SetScroll(app.scrollTarget +
-                              (point.y < thumb.top ? -1.0f : 1.0f) *
-                                  thumb.track,
-                          true);
-            }
+            Navigation().Scroller().PressScrollbar(point);
             Invalidate();
             return 0;
         }
@@ -920,7 +641,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
             if (hit->Focusable()) {
                 SetFocusWidget(hit, false);
             }
-            hit->OnPress(ToSpace(hit, point));
+            hit->OnPress(ToLocal(hit, point));
         } else {
             SetFocusWidget(nullptr, false);
         }
@@ -931,8 +652,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         D2D1_POINT_2F point = ToEpx(lParam);
         Widget *pressed = app.pressed;
         app.pressed = nullptr;
-        bool wasDraggingScrollbar = app.scrollbarDragging;
-        app.scrollbarDragging = false;
+        ScrollViewer &scroller = Navigation().Scroller();
+        bool wasDraggingScrollbar = scroller.DraggingScrollbar();
+        scroller.EndScrollbarDrag();
         ReleaseCapture();
         if (pressed && !wasDraggingScrollbar) {
             pressed->OnRelease(WidgetAt(point) == pressed);
@@ -940,7 +662,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         app.hovered = WidgetAt(point);
         // WinUI's pane button loses its hover as the pane opens, until the
         // pointer moves again.
-        if (app.paneOpen && pressed == app.paneToggle.get() &&
+        if (Navigation().PaneOpen() && pressed == Navigation().PaneToggle() &&
             app.hovered == pressed) {
             app.hovered = nullptr;
             g_unhoveredAt = lParam;
@@ -950,7 +672,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
     }
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
-        if (app.paneOpen && !OverOverlay(ToEpx(lParam)) &&
+        if (Navigation().PaneOpen() &&
+            !Navigation().OverOverlay(ToEpx(lParam)) &&
             !OverToggle(ToEpx(lParam))) {
             ClosePane();
             return 0;
@@ -962,11 +685,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
             app.pressed = nullptr;
             pressed->OnRelease(false);
         }
-        app.scrollbarDragging = false;
+        if (app.root != nullptr) {
+            Navigation().Scroller().EndScrollbarDrag();
+        }
         Invalidate();
         return 0;
     case WM_MOUSEWHEEL: {
-        if (app.paneOpen) {
+        if (Navigation().PaneOpen()) {
             return 0;
         }
         int delta = GET_WHEEL_DELTA_WPARAM(wParam);
@@ -981,15 +706,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         }
         ClosePopup();
         CancelTooltip();
-        if (delta % WHEEL_DELTA == 0) {
-            SetScroll(app.scrollTarget -
-                          static_cast<float>(delta / WHEEL_DELTA) * 100,
-                      true);
-        } else {
-            SetScroll(app.scroll -
-                          static_cast<float>(delta) * 100 / WHEEL_DELTA,
-                      false);
-        }
+        Navigation().Scroller().Wheel(delta);
         return 0;
     }
     case WM_TIMER:
@@ -999,16 +716,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                 std::min(50.0f, static_cast<float>(now - g_lastTick));
             g_lastTick = now;
             bool running = AnimationsStep(elapsed);
-            running = StepPane() || running;
-            if (app.scroll != app.scrollTarget) {
-                float alpha = 1.0f - std::exp(-elapsed / 45.0f);
-                app.scroll += (app.scrollTarget - app.scroll) * alpha;
-                if (std::fabs(app.scrollTarget - app.scroll) < 0.5f) {
-                    app.scroll = app.scrollTarget;
-                }
-                Scrolled();
-                running = running || app.scroll != app.scrollTarget;
-            }
             RenderNow();
             if (!running) {
                 KillTimer(window, c_AnimationTimer);
@@ -1092,9 +799,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         break;
     case WM_DESTROY:
         ClosePopup();
-        app.page.reset();
-        app.pane.reset();
-        app.paneToggle.reset();
+        app.root.reset();
         PostQuitMessage(0);
         return 0;
     }
@@ -1125,7 +830,7 @@ bool ForwardToRunningInstance() {
 // swallow the click, the title bar keeps it for dragging.
 bool DismissPaneFor(const MSG &message) {
     App &app = TheApp();
-    if (!app.paneOpen) {
+    if (app.root == nullptr || !Navigation().PaneOpen()) {
         return false;
     }
     switch (message.message) {
@@ -1196,33 +901,18 @@ float App::ClientHeight() const {
     return static_cast<float>(client.bottom) / Scale();
 }
 
-D2D1_RECT_F App::Viewport() const {
-    return D2D1::RectF(narrow ? 0 : c_PaneWidth,
-                       c_TitleBarHeight + c_ViewportTop, ClientWidth(),
-                       ClientHeight());
+Widget *App::Pane() const { return root ? root->Pane() : nullptr; }
+
+Widget *App::Page() const {
+    return root ? root->Scroller().Content() : nullptr;
 }
 
-D2D1_RECT_F App::ContentColumn() const {
-    float left = (narrow ? 0 : c_PaneWidth) + 24;
-    float right = ClientWidth() - 24;
-    float width = std::min(1000.0f, right - left);
-    left += (right - left - width) / 2;
-    return D2D1::RectF(left, 0, left + width, 0);
-}
-
-float App::OverlayRight() const {
-    return narrow && paneShift > -c_PaneWidth ? c_PaneWidth + paneShift : 0;
-}
+float App::OverlayRight() const { return root ? root->OverlayRight() : 0; }
 
 D2D1_RECT_F App::ToWindow(const Widget *widget, D2D1_RECT_F rect) const {
-    if (!widget->inPage) {
-        float shift = ShiftOf(widget);
-        return D2D1::RectF(rect.left + shift, rect.top, rect.right + shift,
-                           rect.bottom);
-    }
-    float offset = Viewport().top - scroll;
-    return D2D1::RectF(rect.left, rect.top + offset, rect.right,
-                       rect.bottom + offset);
+    D2D1_POINT_2F origin = OriginOf(widget);
+    return D2D1::RectF(rect.left + origin.x, rect.top + origin.y,
+                       rect.right + origin.x, rect.bottom + origin.y);
 }
 
 RECT App::ToScreenPixels(const Widget *widget, D2D1_RECT_F rect) const {
@@ -1237,7 +927,10 @@ RECT App::ToScreenPixels(const Widget *widget, D2D1_RECT_F rect) const {
     return {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
 }
 
-void ScrollToEnd() { SetScroll(MaxScroll(), false); }
+void ScrollToEnd() {
+    ScrollViewer &scroller = Navigation().Scroller();
+    scroller.SetScroll(scroller.MaxScroll(), false);
+}
 
 ID2D1Bitmap *AppIcon() {
     static ComPtr<ID2D1Bitmap> icon;
@@ -1279,12 +972,12 @@ void ShowPage(const std::wstring &pageId) {
     CancelTooltip();
     // NavigationView's minimal pane closes on a selection.
     ClosePane();
-    bool focusInPage = app.focused && app.focused->inPage;
+    bool focusInPage = app.focused && IsWithin(app.focused, app.Page());
     MoveIndicator(app.pageId, pageId);
     app.pageId = pageId;
-    app.page = BuildPage(pageId, app.pageTitle);
-    app.scroll = 0;
-    app.scrollTarget = 0;
+    std::wstring title;
+    std::unique_ptr<Widget> page = BuildPage(pageId, title);
+    Navigation().SetPage(std::move(page), std::move(title), false);
     if (focusInPage) {
         app.focused = nullptr;
         SetFocus(app.window);
@@ -1300,9 +993,9 @@ void RebuildPane() {
     if (auto *item = dynamic_cast<NavItem *>(app.focused)) {
         focusedPage = item->pageId;
     }
-    app.pane = BuildPane();
+    Navigation().SetPane(BuildPane());
     if (!focusedPage.empty()) {
-        app.focused = FindFirst<NavItem>(app.pane.get(), [&](NavItem *item) {
+        app.focused = FindFirst<NavItem>(app.Pane(), [&](NavItem *item) {
             return item->pageId == focusedPage;
         });
     }
@@ -1312,13 +1005,12 @@ void RebuildPane() {
 
 void RefreshPage() {
     App &app = TheApp();
-    float scroll = app.scroll;
-    app.page = BuildPage(app.pageId, app.pageTitle);
+    std::wstring title;
+    std::unique_ptr<Widget> page = BuildPage(app.pageId, title);
+    Navigation().SetPage(std::move(page), std::move(title), true);
     if (app.focused == nullptr && GetFocus() != app.window) {
         SetFocus(app.window);
     }
-    app.scroll = scroll;
-    app.scrollTarget = scroll;
     Relayout();
     RaiseStructureChanged();
 }
@@ -1346,57 +1038,25 @@ void SetFocusWidget(Widget *widget, bool keyboard) {
 }
 
 void ScrollIntoView(Widget *widget) {
+    if (widget != nullptr && TheApp().root != nullptr) {
+        Navigation().Scroller().BringIntoView(widget);
+    }
+}
+
+void DrawFocusWithin(Canvas &canvas, const Widget *scope) {
     App &app = TheApp();
-    if (widget == nullptr || !widget->inPage) {
+    Widget *focused = app.focused;
+    // While a popup is open the focus is in it; the popup draws the ring.
+    if (!app.focusVisible || focused == nullptr || !IsWithin(focused, scope) ||
+        focused->FocusWindow() != nullptr || PopupAnchor() == focused) {
         return;
     }
-    D2D1_RECT_F viewport = app.Viewport();
-    float height = viewport.bottom - viewport.top;
-    float top = widget->bounds.top - 12;
-    float bottom = widget->bounds.bottom + 12;
-    if (top < app.scrollTarget) {
-        SetScroll(top, true);
-    } else if (bottom > app.scrollTarget + height) {
-        SetScroll(bottom - height, true);
-    }
+    DrawFocusRing(canvas, focused->FocusBounds(), focused->FocusRadius());
 }
 
 Widget *WidgetAt(D2D1_POINT_2F point) {
     App &app = TheApp();
-    if (OverToggle(point)) {
-        return app.paneToggle.get();
-    }
-    if (app.paneOpen) {
-        // SplitView's light dismiss layer takes the pointer off the page.
-        return OverOverlay(point) && app.pane
-                   ? HitTest(app.pane.get(),
-                             D2D1::Point2F(point.x - app.paneShift, point.y))
-                   : nullptr;
-    }
-    if (!app.narrow && point.x < c_PaneWidth) {
-        return app.pane ? HitTest(app.pane.get(), point) : nullptr;
-    }
-    if (point.y >= app.Viewport().top && app.page) {
-        return HitTest(
-            app.page.get(),
-            D2D1::Point2F(point.x, point.y - app.Viewport().top + app.scroll));
-    }
-    return nullptr;
-}
-
-std::vector<Widget *> RootWidgets() {
-    App &app = TheApp();
-    std::vector<Widget *> roots;
-    if (app.narrow && app.paneToggle) {
-        roots.push_back(app.paneToggle.get());
-    }
-    if (app.pane && (!app.narrow || app.paneOpen)) {
-        roots.push_back(app.pane.get());
-    }
-    if (app.page) {
-        roots.push_back(app.page.get());
-    }
-    return roots;
+    return app.root != nullptr ? HitTest(app.root.get(), point) : nullptr;
 }
 
 } // namespace MacishType::Windows
@@ -1430,15 +1090,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     auto toggle = std::make_unique<PaneToggle>(
         L'\xE700', L"切換導覽",
         [] {
-            if (TheApp().paneOpen) {
+            if (Navigation().PaneOpen()) {
                 ClosePane();
             } else {
                 OpenPane(TheApp().focusVisible);
             }
         },
         L"切換導覽");
-    toggle->inPage = false;
-    app.paneToggle = std::move(toggle);
 
     WNDCLASSEXW windowClass{sizeof(windowClass)};
     windowClass.lpfnWndProc = WindowProc;
@@ -1464,8 +1122,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 
     app.pageId = app.options.page;
-    app.pane = BuildPane();
-    app.page = BuildPage(app.pageId, app.pageTitle);
+    app.root = std::make_unique<NavigationView>(std::move(toggle), BuildPane());
+    app.root->drawTitleBar = DrawTitleBar;
+    std::wstring title;
+    std::unique_ptr<Widget> page = BuildPage(app.pageId, title);
+    app.root->SetPage(std::move(page), std::move(title), false);
     g_layoutDirty = true;
     if (TheHarness().topmost) {
         SetWindowPos(app.window, HWND_TOPMOST, 0, 0, 0, 0,

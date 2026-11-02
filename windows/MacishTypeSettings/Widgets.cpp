@@ -285,8 +285,42 @@ void Widget::DrawChildren(Canvas &canvas) {
         return;
     }
     for (auto &child : children) {
+        D2D1_POINT_2F offset = ChildOffset(child.get());
+        std::optional<D2D1_RECT_F> clip = ChildClip(child.get());
+        bool shifted = offset.x != 0 || offset.y != 0;
+        if (clip) {
+            canvas.PushClip(*clip);
+        }
+        if (shifted) {
+            canvas.PushOffset(offset.x, offset.y);
+        }
         child->Draw(canvas);
+        if (shifted) {
+            canvas.PopOffset();
+        }
+        if (clip) {
+            canvas.PopClip();
+        }
     }
+}
+
+Widget *Widget::HitChildren(D2D1_POINT_2F point) {
+    for (auto child = children.rbegin(); child != children.rend(); ++child) {
+        if (!ShowsChild(child->get())) {
+            continue;
+        }
+        std::optional<D2D1_RECT_F> clip = ChildClip(child->get());
+        if (clip && !Contains(*clip, point)) {
+            continue;
+        }
+        D2D1_POINT_2F offset = ChildOffset(child->get());
+        if (Widget *hit =
+                HitTest(child->get(), D2D1::Point2F(point.x - offset.x,
+                                                    point.y - offset.y))) {
+            return hit;
+        }
+    }
+    return nullptr;
 }
 
 bool Widget::Hovered() const {
@@ -320,18 +354,52 @@ Widget *HitTest(Widget *root, D2D1_POINT_2F point) {
     if (!root->enabled) {
         return nullptr;
     }
-    if (root->ChildrenVisible()) {
-        for (auto child = root->children.rbegin();
-             child != root->children.rend(); ++child) {
-            if (Widget *hit = HitTest(child->get(), point)) {
-                return hit;
-            }
-        }
+    if (Widget *hit = root->HitChildren(point)) {
+        return hit;
     }
     if (root->HitTestable() && root->HitSelf(point)) {
         return root;
     }
     return nullptr;
+}
+
+bool IsWithin(const Widget *widget, const Widget *ancestor) {
+    for (; widget != nullptr; widget = widget->parent) {
+        if (widget == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+D2D1_POINT_2F OriginOf(const Widget *widget) {
+    D2D1_POINT_2F origin{};
+    for (; widget->parent != nullptr; widget = widget->parent) {
+        D2D1_POINT_2F offset = widget->parent->ChildOffset(widget);
+        origin.x += offset.x;
+        origin.y += offset.y;
+    }
+    return origin;
+}
+
+std::optional<D2D1_RECT_F> ClipOf(const Widget *widget) {
+    std::optional<D2D1_RECT_F> clip;
+    for (; widget->parent != nullptr; widget = widget->parent) {
+        std::optional<D2D1_RECT_F> own = widget->parent->ChildClip(widget);
+        if (!own) {
+            continue;
+        }
+        D2D1_POINT_2F origin = OriginOf(widget->parent);
+        D2D1_RECT_F mapped =
+            D2D1::RectF(own->left + origin.x, own->top + origin.y,
+                        own->right + origin.x, own->bottom + origin.y);
+        clip = clip ? D2D1::RectF(std::max(clip->left, mapped.left),
+                                  std::max(clip->top, mapped.top),
+                                  std::min(clip->right, mapped.right),
+                                  std::min(clip->bottom, mapped.bottom))
+                    : mapped;
+    }
+    return clip;
 }
 
 void CollectFocusable(Widget *root, std::vector<Widget *> &out) {
@@ -341,11 +409,10 @@ void CollectFocusable(Widget *root, std::vector<Widget *> &out) {
     if (root->Focusable()) {
         out.push_back(root);
     }
-    if (!root->ChildrenVisible()) {
-        return;
-    }
     for (auto &child : root->children) {
-        CollectFocusable(child.get(), out);
+        if (root->ShowsChild(child.get())) {
+            CollectFocusable(child.get(), out);
+        }
     }
 }
 
@@ -423,17 +490,17 @@ void NavItem::Draw(Canvas &canvas) {
 void NavItem::Activate() { ShowPage(pageId); }
 
 bool NavItem::OnKey(UINT key) {
-    return FocusNeighbor(FindAll<NavItem>(TheApp().pane.get()), this, key);
+    return FocusNeighbor(FindAll<NavItem>(TheApp().Pane()), this, key);
 }
 
 void MoveIndicator(const std::wstring &fromPage, const std::wstring &toPage) {
     IndicatorMove &move = TheIndicatorMove();
     move.active = false;
-    if (fromPage == toPage || TheApp().pane == nullptr) {
+    if (fromPage == toPage || TheApp().Pane() == nullptr) {
         return;
     }
     auto itemOf = [](const std::wstring &pageId) {
-        return FindFirst<NavItem>(TheApp().pane.get(), [&](NavItem *item) {
+        return FindFirst<NavItem>(TheApp().Pane(), [&](NavItem *item) {
             return item->pageId == pageId;
         });
     };
@@ -1241,9 +1308,10 @@ void TextBox::PlaceWindow() {
     int top = static_cast<int>(
         std::lround(rect.top * scale + (32 * scale - _editHeight) / 2));
     // A plain container child would paint opaque over the composition
-    // content, so the edit clips itself to the viewport, and away from an
-    // overlaid pane, with a region.
-    D2D1_RECT_F viewport = app.Viewport();
+    // content, so the edit clips itself to what its ancestors show, and away
+    // from an overlaid pane, with a region.
+    D2D1_RECT_F viewport =
+        ClipOf(this).value_or(D2D1::RectF(-1e6f, -1e6f, 1e6f, 1e6f));
     RECT placed{left, top, right, top + _editHeight};
     RECT visible{
         std::max(left,
@@ -1882,7 +1950,7 @@ bool RowMenuButton::OnKey(UINT key) {
 }
 
 Widget *EngineMenuButton(const std::wstring &engineId) {
-    Widget *page = TheApp().page.get();
+    Widget *page = TheApp().Page();
     OrderRow *row =
         page ? FindFirst<OrderRow>(page,
                                    [&](OrderRow *candidate) {

@@ -64,7 +64,6 @@ public:
 
 class Pane : public Widget {
 public:
-    Pane() { inPage = false; }
     float Layout(float left, float top, float width) override;
     CONTROLTYPEID ControlType() const override { return UIA_ListControlTypeId; }
     Widget *footer = nullptr;

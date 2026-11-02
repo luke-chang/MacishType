@@ -68,7 +68,7 @@ void NoteFramePainted(double milliseconds) {
 
 void RunDemo() {
     const std::wstring &demo = TheHarness().demo;
-    Widget *page = TheApp().page.get();
+    Widget *page = TheApp().Page();
     if (demo == L"combo") {
         if (auto *combo = FindFirst<ComboBox>(page)) {
             combo->Activate();

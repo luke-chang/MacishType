@@ -8,6 +8,7 @@
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
 #include "Harness.h"
+#include "NavigationView.h"
 
 namespace MacishType::Windows {
 
@@ -447,12 +448,8 @@ std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
 bool AnimationsStep(float milliseconds) {
     App &app = TheApp();
     bool running = StepIndicator(milliseconds);
-    for (Widget *root :
-         {app.paneToggle.get(), app.pane.get(), app.page.get()}) {
-        if (root == nullptr) {
-            continue;
-        }
-        ForEachWidget(root, [&](Widget *widget) {
+    if (app.root != nullptr) {
+        ForEachWidget(app.root.get(), [&](Widget *widget) {
             running = widget->Animate(milliseconds) || running;
         });
     }

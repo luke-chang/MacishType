@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "NavigationView.h"
+
 #pragma comment(lib, "uiautomationcore")
 
 namespace MacishType::Windows {
@@ -16,18 +18,17 @@ void AppendExposed(Widget *widget, std::vector<Widget *> &out) {
         out.push_back(widget);
         return;
     }
-    if (!widget->ChildrenVisible()) {
-        return;
-    }
     for (auto &child : widget->children) {
-        AppendExposed(child.get(), out);
+        if (widget->ShowsChild(child.get())) {
+            AppendExposed(child.get(), out);
+        }
     }
 }
 
 std::vector<Widget *> ExposedChildren(Widget *widget) {
     std::vector<Widget *> out;
-    if (widget->ChildrenVisible()) {
-        for (auto &child : widget->children) {
+    for (auto &child : widget->children) {
+        if (widget->ShowsChild(child.get())) {
             AppendExposed(child.get(), out);
         }
     }
@@ -36,7 +37,7 @@ std::vector<Widget *> ExposedChildren(Widget *widget) {
 
 std::vector<Widget *> RootChildren() {
     std::vector<Widget *> out;
-    for (Widget *root : RootWidgets()) {
+    if (Widget *root = TheApp().root.get()) {
         AppendExposed(root, out);
     }
     return out;
@@ -52,14 +53,14 @@ Widget *ExposedParent(Widget *widget) {
     return nullptr;
 }
 
+// Scrolled out of what its ancestors show.
 bool Offscreen(Widget *widget) {
-    if (!widget->inPage) {
+    std::optional<D2D1_RECT_F> clip = ClipOf(widget);
+    if (!clip) {
         return false;
     }
-    App &app = TheApp();
-    D2D1_RECT_F rect = app.ToWindow(widget, widget->bounds);
-    D2D1_RECT_F viewport = app.Viewport();
-    return rect.bottom <= viewport.top || rect.top >= viewport.bottom;
+    D2D1_RECT_F rect = TheApp().ToWindow(widget, widget->bounds);
+    return rect.bottom <= clip->top || rect.top >= clip->bottom;
 }
 
 class RootProvider;
