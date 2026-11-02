@@ -149,7 +149,6 @@
     <ClCompile Include="Pages.cpp" />
     <ClCompile Include="Popup.cpp" />
     <ClCompile Include="ScrollViewer.cpp" />
-    <ClCompile Include="Surface.cpp" />
     <ClCompile Include="Theme.cpp" />
     <ClCompile Include="Widgets.cpp" />
   </ItemGroup>

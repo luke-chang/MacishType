@@ -78,11 +78,11 @@ void RunDemo() {
             button->Activate();
         }
     } else if (demo == L"focus") {
-        SetFocusWidget(FindFirst<ToggleSwitch>(page), true);
+        TheApp().window->SetFocusWidget(FindFirst<ToggleSwitch>(page), true);
     } else if (demo == L"scroll") {
         ScrollToEnd();
     } else if (demo == L"text") {
-        SetFocusWidget(FindFirst<TextBox>(page), true);
+        TheApp().window->SetFocusWidget(FindFirst<TextBox>(page), true);
     } else if (demo == L"drag-first" || demo == L"drag-last") {
         auto *list = FindFirst<OrderList>(page);
         if (list != nullptr && list->children.size() > 2) {

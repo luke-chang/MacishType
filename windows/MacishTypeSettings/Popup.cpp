@@ -10,6 +10,7 @@
 #include <chrono>
 
 #include "../MacishTypeUI/Platform/D2DDevices.h"
+#include "../MacishTypeUI/Platform/D2DHelpers.h"
 #include "../MacishTypeUI/Platform/DWriteHelpers.h"
 #include "../MacishTypeUI/Platform/Material.h"
 #include "../MacishTypeUI/Platform/UICompositor.h"
@@ -87,9 +88,36 @@ constexpr float c_Radius = 8;
 constexpr float c_ShadowMargin = 24;
 constexpr auto c_RevealDuration = 250ms;
 
+struct ShadowLook {
+    float blur;
+    float offset;
+    float opacity;
+};
+
 constexpr ShadowLook c_MenuShadow{6, 8, 0.125f};
 
 // ---------------------------------------------------------------- shared
+
+// A popup's client pixel position in epx, at the settings window's scale.
+D2D1_POINT_2F ToEpx(POINT point) { return TheApp().window->ToEpx(point); }
+D2D1_POINT_2F ToEpx(LPARAM lParam) { return TheApp().window->ToEpx(lParam); }
+
+// Draws a panel's shadow, the mask the given size; clearPanel then clears the
+// panel's own area, for a translucent material drawn under the canvas.
+void DrawShadow(Canvas &canvas, const D2D1_ROUNDED_RECT &panel,
+                D2D1_SIZE_F size, const ShadowLook &look, bool clearPanel) {
+    ID2D1DeviceContext *context = canvas.Context();
+    DrawRoundedShadow(context, panel, size, look.blur,
+                      D2D1::ColorF(0, 0, 0, look.opacity),
+                      D2D1::Point2F(0, look.offset));
+    if (clearPanel) {
+        ComPtr<ID2D1SolidColorBrush> eraser;
+        context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f), &eraser);
+        context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        context->FillRoundedRectangle(panel, eraser.Get());
+        context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    }
+}
 
 // What a flyout's EffectsWatch posts to its window.
 constexpr UINT c_EffectsMessage = WM_APP;
@@ -128,8 +156,8 @@ bool PrepareFlyout(Flyout &flyout, const wchar_t *className, WNDPROC proc) {
     RegisterClassExW(&windowClass);
     HWND window = CreateWindowExW(
         WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-        className, L"", WS_POPUP, 0, 0, 10, 10, TheApp().window, nullptr,
-        GetModuleHandleW(nullptr), nullptr);
+        className, L"", WS_POPUP, 0, 0, 10, 10, TheApp().window->Hwnd(),
+        nullptr, GetModuleHandleW(nullptr), nullptr);
     if (window == nullptr) {
         return false;
     }
@@ -137,7 +165,7 @@ bool PrepareFlyout(Flyout &flyout, const wchar_t *className, WNDPROC proc) {
     DwmSetWindowAttribute(window, DWMWA_USE_HOSTBACKDROPBRUSH, &useHostBackdrop,
                           sizeof(useHostBackdrop));
     Surface surface;
-    if (!surface.Create(window)) {
+    if (!surface.Create(window, false)) {
         DestroyWindow(window);
         return false;
     }
@@ -164,13 +192,12 @@ bool PrepareFlyout(Flyout &flyout, const wchar_t *className, WNDPROC proc) {
 // The flyout tone is also its flat fallback while effects are off, and while
 // the window keeps a dead backdrop until it is rebuilt.
 void ApplyMaterial(const Flyout &flyout) {
-    App &app = TheApp();
     WUC::Compositor compositor = UICompositor();
     if (flyout.bornLive && flyout.effects.BackdropReady()) {
         flyout.material.Brush(MakeMaterial(
-            compositor, app.dark ? c_DarkMaterial : c_LightMaterial));
+            compositor, TheTheme().dark ? c_DarkMaterial : c_LightMaterial));
     } else if (HighContrast()) {
-        D2D1_COLOR_F window = app.colors.system.window;
+        D2D1_COLOR_F window = Colors().system.window;
         auto channel = [](float value) {
             return static_cast<uint8_t>(std::lround(value * 255));
         };
@@ -178,14 +205,14 @@ void ApplyMaterial(const Flyout &flyout) {
             compositor.CreateColorBrush(winrt::Windows::UI::Color{
                 255, channel(window.r), channel(window.g), channel(window.b)}));
     } else {
-        uint8_t tone = app.dark ? 0x2C : 0xF9;
+        uint8_t tone = TheTheme().dark ? 0x2C : 0xF9;
         flyout.material.Brush(compositor.CreateColorBrush(
             winrt::Windows::UI::Color{255, tone, tone, tone}));
     }
 }
 
 void PlaceMaterial(const Flyout &flyout, D2D1_RECT_F rect, float radius) {
-    float scale = TheApp().Scale();
+    float scale = TheApp().window->Scale();
     winrt::Windows::Foundation::Numerics::float2 size{
         (rect.right - rect.left) * scale, (rect.bottom - rect.top) * scale};
     flyout.material.Offset({rect.left * scale, rect.top * scale, 0});
@@ -198,14 +225,14 @@ void PlaceMaterial(const Flyout &flyout, D2D1_RECT_F rect, float radius) {
 // The flyout theme's outline: a black wash 1 epx wide just outside a panel,
 // the window text color in high contrast.
 void DrawOutline(Canvas &canvas, D2D1_RECT_F panel, float radius) {
-    App &app = TheApp();
+    Window &owner = *TheApp().window;
     D2D1_COLOR_F border =
-        HighContrast()
-            ? app.colors.system.windowText
-            : D2D1::ColorF(0, app.dark ? 51.0f / 255.0f : 15.0f / 255.0f);
+        HighContrast() ? Colors().system.windowText
+                       : D2D1::ColorF(0, TheTheme().dark ? 51.0f / 255.0f
+                                                         : 15.0f / 255.0f);
     canvas.StrokeRounded(D2D1::RectF(panel.left - 1, panel.top - 1,
                                      panel.right + 1, panel.bottom + 1),
-                         radius + 0.5f, border, app.Scale());
+                         radius + 0.5f, border, owner.Scale());
 }
 
 void FadeIn(const WUC::Visual &visual,
@@ -236,7 +263,7 @@ void SlideIn(const Flyout &flyout, float distance,
 }
 
 HMONITOR AppMonitor() {
-    return MonitorFromWindow(TheApp().window, MONITOR_DEFAULTTONEAREST);
+    return MonitorFromWindow(TheApp().window->Hwnd(), MONITOR_DEFAULTTONEAREST);
 }
 
 RECT WorkArea() {
@@ -249,7 +276,7 @@ RECT WorkArea() {
 // with the margin around it for the shadow.
 void PlaceFlyoutWindow(HWND window, float panelLeft, float panelTop,
                        D2D1_SIZE_F panel, float margin, UINT flags) {
-    float scale = TheApp().Scale();
+    float scale = TheApp().window->Scale();
     SetWindowPos(
         window, HWND_TOP,
         static_cast<int>(std::lround(panelLeft - margin * scale)),
@@ -375,11 +402,10 @@ float MenuTextLeft() {
 D2D1_RECT_F ConfirmButtonRect() {
     PopupState &state = State();
     D2D1_RECT_F panel = PanelRect();
-    float width =
-        std::max(c_ConfirmButtonWidth,
-                 MeasureTextWidth(UIDevices().dwrite.Get(),
-                                  TheApp().fonts.body.Get(), state.action) +
-                     22);
+    float width = std::max(c_ConfirmButtonWidth,
+                           MeasureTextWidth(UIDevices().dwrite.Get(),
+                                            Font().body.Get(), state.action) +
+                               22);
     float right = panel.right - c_ConfirmPaddingRight;
     float bottom = panel.bottom - c_ConfirmPaddingBottom;
     return D2D1::RectF(right - width, bottom - c_ConfirmButtonHeight, right,
@@ -388,7 +414,7 @@ D2D1_RECT_F ConfirmButtonRect() {
 
 void DrawComboRow(Canvas &canvas, int index) {
     PopupState &state = State();
-    const Palette &colors = TheApp().colors;
+    const Palette &colors = Colors();
     D2D1_RECT_F row = RowRect(index);
     bool selected = index == state.selected;
     bool contrast = HighContrast();
@@ -409,12 +435,12 @@ void DrawComboRow(Canvas &canvas, int index) {
     float textLeft = PanelRect().left + c_TextLeft;
     if (item.glyph) {
         canvas.Glyph(
-            item.glyph, TheApp().fonts.glyph16.Get(),
+            item.glyph, Font().glyph16.Get(),
             D2D1::RectF(textLeft, row.top + 4, textLeft + 16, row.bottom - 4),
             ink);
         textLeft += 28;
     }
-    canvas.Text(item.text, TheApp().fonts.body.Get(),
+    canvas.Text(item.text, Font().body.Get(),
                 D2D1::RectF(textLeft, row.top, row.right - 11, row.bottom), ink,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -428,7 +454,7 @@ void DrawComboRow(Canvas &canvas, int index) {
 
 void DrawMenuRow(Canvas &canvas, int index) {
     PopupState &state = State();
-    const Palette &colors = TheApp().colors;
+    const Palette &colors = Colors();
     const PopupItem &item = state.items[static_cast<size_t>(index)];
     D2D1_RECT_F slot = SlotRect(index);
     // The keyboard's row gets the ring alone; a held row is lighter than a
@@ -452,18 +478,18 @@ void DrawMenuRow(Canvas &canvas, int index) {
         float middle = (slot.top + slot.bottom) / 2 - 0.5f;
         float iconLeft = slot.left + c_MenuIconLeft;
         canvas.Glyph(
-            item.glyph, TheApp().fonts.glyph16.Get(),
+            item.glyph, Font().glyph16.Get(),
             D2D1::RectF(iconLeft, middle - 8, iconLeft + 16, middle + 8), ink);
     }
     // Menu items set no line height, so their text sits 1 above body text
     // centered in the same slot.
-    canvas.Text(item.text, TheApp().fonts.body.Get(),
+    canvas.Text(item.text, Font().body.Get(),
                 D2D1::RectF(textLeft, slot.top - 1,
                             slot.right - c_MenuTextRight, slot.bottom - 1),
                 ink, DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (!item.shortcut.empty()) {
-        canvas.Text(item.shortcut, TheApp().fonts.caption.Get(),
+        canvas.Text(item.shortcut, Font().caption.Get(),
                     D2D1::RectF(textLeft, slot.top - 1,
                                 slot.right - c_ContextShortcutRight,
                                 slot.bottom - 1),
@@ -482,7 +508,7 @@ void DrawMenuRow(Canvas &canvas, int index) {
 
 void DrawConfirm(Canvas &canvas) {
     PopupState &state = State();
-    const Palette &colors = TheApp().colors;
+    const Palette &colors = Colors();
     D2D1_RECT_F panel = PanelRect();
     float left = panel.left + c_ConfirmPaddingLeft;
     float top = panel.top + c_ConfirmPaddingTop;
@@ -505,7 +531,7 @@ void DrawConfirm(Canvas &canvas) {
                      : state.buttonHovered ? colors.controlFillHover
                                            : colors.controlFill);
     }
-    canvas.Text(state.action, TheApp().fonts.body.Get(), button, text,
+    canvas.Text(state.action, Font().body.Get(), button, text,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     if (state.keyboard) {
@@ -544,7 +570,7 @@ void RenderPopup() {
 void StartReveal() {
     PopupState &state = State();
     WUC::Compositor compositor = UICompositor();
-    float scale = TheApp().Scale();
+    float scale = TheApp().window->Scale();
     float windowHeight = (state.height + 2 * c_ShadowMargin) * scale;
     WUC::ContainerVisual root = state.flyout.surface.Composition().Root();
     state.reveal.StopAnimation(L"TopInset");
@@ -784,7 +810,7 @@ bool BeginPopup(Kind kind, int anchorId) {
     }
     state.kind = kind;
     state.anchorId = anchorId;
-    state.keyboard = TheApp().focusVisible;
+    state.keyboard = TheApp().window->FocusVisible();
     state.hovered = -1;
     state.pressed = -1;
     state.buttonHovered = false;
@@ -797,7 +823,7 @@ bool BeginPopup(Kind kind, int anchorId) {
 // area, and shows the popup.
 void ShowPopupAt(float panelLeft, float panelTop) {
     PopupState &state = State();
-    float scale = TheApp().Scale();
+    float scale = TheApp().window->Scale();
     RECT work = WorkArea();
     panelLeft =
         std::clamp(panelLeft, static_cast<float>(work.left),
@@ -812,7 +838,7 @@ void ShowPopupAt(float panelLeft, float panelTop) {
     RenderPopup();
     StartReveal();
     ShowWindow(state.flyout.window, SW_SHOWNOACTIVATE);
-    Invalidate();
+    TheApp().window->Invalidate();
 }
 
 float WidestText(std::wstring PopupItem::*field, IDWriteTextFormat *format) {
@@ -876,9 +902,8 @@ D2D1_RECT_F SpinButtonRect(int index) {
 
 void RenderSpin() {
     SpinState &state = Spin();
-    App &app = TheApp();
     state.flyout.surface.Render([&](Canvas &canvas) {
-        const Palette &colors = app.colors;
+        const Palette &colors = Colors();
         D2D1_RECT_F rect = SpinPanel();
         if (!HighContrast()) {
             DrawShadow(canvas, D2D1_ROUNDED_RECT{rect, c_Radius, c_Radius},
@@ -901,8 +926,8 @@ void RenderSpin() {
                                         : s.buttonText;
             }
             SubtleFill(canvas, button, held, hot);
-            canvas.Glyph(i == 0 ? L'\xE70E' : L'\xE70D',
-                         app.fonts.glyph16.Get(), button, ink);
+            canvas.Glyph(i == 0 ? L'\xE70E' : L'\xE70D', Font().glyph16.Get(),
+                         button, ink);
         }
     });
 }
@@ -1039,7 +1064,7 @@ void OpenPopup(Widget *anchor, std::vector<PopupItem> items, int selected,
     if (!BeginPopup(alignSelected ? Kind::Combo : Kind::Menu, anchor->id)) {
         return;
     }
-    App &app = TheApp();
+    Window &owner = *TheApp().window;
     PopupState &state = State();
     state.items = std::move(items);
     state.selected = selected;
@@ -1048,9 +1073,9 @@ void OpenPopup(Widget *anchor, std::vector<PopupItem> items, int selected,
         state.hovered = Enabled(selected) ? selected : NextEnabled(-1, 1);
     }
 
-    float scale = app.Scale();
-    RECT anchorRect = app.ToScreenPixels(anchor, anchor->bounds);
-    float widest = WidestText(&PopupItem::text, app.fonts.body.Get());
+    float scale = owner.Scale();
+    RECT anchorRect = owner.ToScreenPixels(anchor, anchor->bounds);
+    float widest = WidestText(&PopupItem::text, Font().body.Get());
     if (state.kind == Kind::Combo) {
         float anchorWidth =
             static_cast<float>(anchorRect.right - anchorRect.left) / scale;
@@ -1100,7 +1125,7 @@ void OpenContextMenu(POINT screen, bool keyboard, std::vector<PopupItem> items,
     if (!BeginPopup(Kind::Context, 0)) {
         return;
     }
-    App &app = TheApp();
+    Window &owner = *TheApp().window;
     PopupState &state = State();
     state.items = std::move(items);
     state.selected = -1;
@@ -1109,15 +1134,15 @@ void OpenContextMenu(POINT screen, bool keyboard, std::vector<PopupItem> items,
     if (keyboard) {
         state.hovered = NextEnabled(-1, 1);
     }
-    float widest = WidestText(&PopupItem::text, app.fonts.body.Get());
-    float shortcuts = WidestText(&PopupItem::shortcut, app.fonts.caption.Get());
+    float widest = WidestText(&PopupItem::text, Font().body.Get());
+    float shortcuts = WidestText(&PopupItem::shortcut, Font().caption.Get());
     float right = shortcuts > 0 ? c_ContextShortcutGap + shortcuts +
                                       c_ContextShortcutRight
                                 : c_MenuTextRight;
     state.width = std::max(c_ContextMinWidth, MenuTextLeft() + widest + right);
     state.height = 2 * c_ContextPadding +
                    c_MenuRowPitch * static_cast<float>(state.items.size());
-    float scale = app.Scale();
+    float scale = owner.Scale();
     // The outline's corner sits at the point, one outside the panel.
     float panelLeft = static_cast<float>(screen.x) + scale;
     float panelTop =
@@ -1139,34 +1164,34 @@ void OpenConfirm(Widget *anchor, const std::wstring &question,
     if (!BeginPopup(Kind::Confirm, anchor->id)) {
         return;
     }
-    App &app = TheApp();
+    Window &owner = *TheApp().window;
     PopupState &state = State();
     state.items.clear();
     state.action = std::move(action);
     state.onConfirm = std::move(onConfirm);
     float buttonWidth =
         std::max(c_ConfirmButtonWidth,
-                 MeasureTextWidth(UIDevices().dwrite.Get(),
-                                  app.fonts.body.Get(), state.action) +
+                 MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(),
+                                  state.action) +
                      22);
     float content =
         std::min(c_ConfirmMaxWidth,
                  std::max({MeasureTextWidth(UIDevices().dwrite.Get(),
-                                            app.fonts.body.Get(), question),
+                                            Font().body.Get(), question),
                            MeasureTextWidth(UIDevices().dwrite.Get(),
-                                            app.fonts.caption.Get(), detail),
+                                            Font().caption.Get(), detail),
                            buttonWidth}));
     state.question = WrappedLayout(UIDevices().dwrite.Get(), question,
-                                   app.fonts.body.Get(), content);
+                                   Font().body.Get(), content);
     state.detail = WrappedLayout(UIDevices().dwrite.Get(), detail,
-                                 app.fonts.caption.Get(), content);
+                                 Font().caption.Get(), content);
     state.width = c_ConfirmPaddingLeft + content + c_ConfirmPaddingRight;
     state.height = c_ConfirmPaddingTop + LayoutHeight(state.question.Get()) +
                    c_ConfirmDetailGap + LayoutHeight(state.detail.Get()) +
                    c_ConfirmButtonGap + c_ConfirmButtonHeight +
                    c_ConfirmPaddingBottom;
-    float scale = app.Scale();
-    RECT anchorRect = app.ToScreenPixels(anchor, anchor->bounds);
+    float scale = owner.Scale();
+    RECT anchorRect = owner.ToScreenPixels(anchor, anchor->bounds);
     // Right-aligned outlines; the panel is one inside its outline.
     float panelLeft =
         static_cast<float>(anchorRect.right) - (state.width + 1) * scale;
@@ -1193,7 +1218,7 @@ void ClosePopup() {
     }
     ShowWindow(state.flyout.window, SW_HIDE);
     state.flyout.surface.Detach();
-    Invalidate();
+    TheApp().window->Invalidate();
 }
 
 bool PopupOpen() { return State().open; }
@@ -1293,9 +1318,9 @@ void PlaceSpin() {
         ShowWindow(state.flyout.window, SW_HIDE);
         return;
     }
-    App &app = TheApp();
-    float scale = app.Scale();
-    RECT box = app.ToScreenPixels(owner, owner->bounds);
+    Window &window = *TheApp().window;
+    float scale = window.Scale();
+    RECT box = window.ToScreenPixels(owner, owner->bounds);
     // The panel sits 1 inside its outline.
     float panelLeft = static_cast<float>(box.right) + (c_SpinLeft + 1) * scale;
     float panelTop = static_cast<float>(box.top) + (c_SpinTop + 1) * scale;
@@ -1330,17 +1355,17 @@ void ShowTooltip(Widget *target) {
     if (state.flyout.window == nullptr || text.empty()) {
         return;
     }
-    App &app = TheApp();
-    float scale = app.Scale();
-    float textWidth = std::min(MeasureTextWidth(UIDevices().dwrite.Get(),
-                                                app.fonts.caption.Get(), text),
-                               c_TooltipMaxWidth - 2 * c_TooltipPaddingX - 2);
+    Window &owner = *TheApp().window;
+    float scale = owner.Scale();
+    float textWidth = std::min(
+        MeasureTextWidth(UIDevices().dwrite.Get(), Font().caption.Get(), text),
+        c_TooltipMaxWidth - 2 * c_TooltipPaddingX - 2);
     state.layout = WrappedLayout(UIDevices().dwrite.Get(), text,
-                                 app.fonts.caption.Get(), textWidth + 0.5f);
+                                 Font().caption.Get(), textWidth + 0.5f);
     state.width = textWidth + 2 * c_TooltipPaddingX;
     state.height = LayoutHeight(state.layout.Get()) + c_TooltipPaddingTop +
                    c_TooltipPaddingBottom;
-    RECT anchor = app.ToScreenPixels(target, target->bounds);
+    RECT anchor = owner.ToScreenPixels(target, target->bounds);
     RECT work = WorkArea();
     float panelLeft = static_cast<float>(anchor.left + anchor.right) / 2 -
                       state.width * scale / 2;
@@ -1371,7 +1396,7 @@ void ShowTooltip(Widget *target) {
         canvas.Layout(state.layout.Get(),
                       D2D1::Point2F(panel.left + c_TooltipPaddingX,
                                     panel.top + c_TooltipPaddingTop),
-                      app.colors.textPrimary);
+                      Colors().textPrimary);
     });
     FadeIn(state.flyout.surface.Composition().Root(), c_TooltipFadeDuration);
     ShowWindow(state.flyout.window, SW_SHOWNOACTIVATE);
@@ -1386,6 +1411,36 @@ void HideTooltip() {
     state.open = false;
     ShowWindow(state.flyout.window, SW_HIDE);
     state.flyout.surface.Detach();
+}
+
+namespace {
+
+class SettingsPopupHost : public PopupHost {
+public:
+    bool IsOpen() const override { return PopupOpen(); }
+    void Close() override { ClosePopup(); }
+    bool Key(UINT key) override { return PopupKey(key); }
+    Widget *Anchor() const override { return PopupAnchor(); }
+    HWND Hwnd() const override { return PopupWindow(); }
+    void OwnerMoved() override { PlaceSpin(); }
+};
+
+class SettingsTooltipHost : public TooltipHost {
+public:
+    void Show(Widget *target) override { ShowTooltip(target); }
+    void Hide() override { HideTooltip(); }
+};
+
+} // namespace
+
+PopupHost &ThePopupHost() {
+    static SettingsPopupHost host;
+    return host;
+}
+
+TooltipHost &TheTooltipHost() {
+    static SettingsTooltipHost host;
+    return host;
 }
 
 } // namespace MacishType::Windows

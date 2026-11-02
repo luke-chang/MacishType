@@ -236,7 +236,7 @@ void AddEngine() {
     dialog->SetTitle(L"選擇引擎資料夾");
     ComPtr<IShellItem> item;
     PWSTR path = nullptr;
-    if (dialog->Show(TheApp().window) != S_OK ||
+    if (dialog->Show(TheApp().window->Hwnd()) != S_OK ||
         FAILED(dialog->GetResult(&item)) ||
         FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
         return;
@@ -443,17 +443,6 @@ std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
     title = L"一般";
     GeneralPage(*page);
     return page;
-}
-
-bool AnimationsStep(float milliseconds) {
-    App &app = TheApp();
-    bool running = StepIndicator(milliseconds);
-    if (app.root != nullptr) {
-        ForEachWidget(app.root.get(), [&](Widget *widget) {
-            running = widget->Animate(milliseconds) || running;
-        });
-    }
-    return running;
 }
 
 } // namespace MacishType::Windows

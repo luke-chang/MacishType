@@ -98,13 +98,13 @@ void ApplyHighContrast(Palette &p) {
 } // namespace
 
 void LoadTheme() {
-    App &app = TheApp();
-    const std::wstring &theme = TheHarness().theme;
-    app.dark = theme == L"dark" || (theme.empty() && !AppsUseLightTheme());
+    Theme &theme = TheTheme();
+    const std::wstring &forced = TheHarness().theme;
+    theme.dark = forced == L"dark" || (forced.empty() && !AppsUseLightTheme());
     winrt::Windows::UI::ViewManagement::UISettings settings;
     using winrt::Windows::UI::ViewManagement::UIColorType;
-    Palette &p = app.colors;
-    if (app.dark) {
+    Palette &p = theme.colors;
+    if (theme.dark) {
         p.textPrimary = Rgba(255, 255, 255, 1.0f);
         p.textSecondary = Rgba(255, 255, 255, 0.786f);
         p.textTertiary = Rgba(255, 255, 255, 0.545f);
@@ -188,23 +188,23 @@ void LoadTheme() {
     }
     p.accentSecondary = D2D1::ColorF(p.accent.r, p.accent.g, p.accent.b, 0.9f);
     p.accentTertiary = D2D1::ColorF(p.accent.r, p.accent.g, p.accent.b, 0.8f);
-    app.highContrast = HighContrastOn();
+    theme.highContrast = HighContrastOn();
     p.system = {
         SystemColor(COLOR_WINDOW),        SystemColor(COLOR_WINDOWTEXT),
         SystemColor(COLOR_HIGHLIGHT),     SystemColor(COLOR_HIGHLIGHTTEXT),
         SystemColor(COLOR_HOTLIGHT),      SystemColor(COLOR_GRAYTEXT),
         SystemColor(COLOR_BTNFACE),       SystemColor(COLOR_BTNTEXT),
         SystemColor(COLOR_ACTIVECAPTION), SystemColor(COLOR_INACTIVECAPTION)};
-    if (app.highContrast) {
+    if (theme.highContrast) {
         ApplyHighContrast(p);
     }
 }
 
-bool HighContrast() { return TheApp().highContrast; }
+bool HighContrast() { return TheTheme().highContrast; }
 
 ContrastLook ButtonContrastLook(bool accent, bool hovered, bool pressed,
                                 bool enabled) {
-    const SystemColors &s = TheApp().colors.system;
+    const SystemColors &s = Colors().system;
     if (!enabled) {
         return {s.buttonFace, s.grayText, s.grayText};
     }
@@ -226,24 +226,24 @@ ContrastLook ButtonContrastLook(bool accent, bool hovered, bool pressed,
 void ContrastFrame(Canvas &canvas, D2D1_RECT_F rect, float radius,
                    const ContrastLook &look) {
     canvas.FillRounded(rect, radius, look.fill);
-    canvas.StrokeRounded(rect, radius, look.stroke, TheApp().Scale());
+    canvas.StrokeRounded(rect, radius, look.stroke, TheApp().window->Scale());
 }
 
 void ControlFrame(Canvas &canvas, D2D1_RECT_F rect, D2D1_COLOR_F fill,
                   bool active) {
-    App &app = TheApp();
-    const Palette &colors = app.colors;
+    const Palette &colors = TheTheme().colors;
     canvas.FillRounded(rect, 4, active ? fill : colors.controlFillDisabled);
     canvas.StrokeRounded(rect, 4, colors.controlStroke);
     if (active) {
-        canvas.Fill(D2D1::RectF(rect.left + 3, rect.bottom - 1 / app.Scale(),
+        float pixel = 1 / TheApp().window->Scale();
+        canvas.Fill(D2D1::RectF(rect.left + 3, rect.bottom - pixel,
                                 rect.right - 3, rect.bottom),
                     colors.controlStrokeBottom);
     }
 }
 
 void SubtleFill(Canvas &canvas, D2D1_RECT_F rect, bool pressed, bool hovered) {
-    const Palette &colors = TheApp().colors;
+    const Palette &colors = Colors();
     if (pressed) {
         canvas.FillRounded(rect, 4, colors.subtlePressed);
     } else if (hovered) {
@@ -253,67 +253,81 @@ void SubtleFill(Canvas &canvas, D2D1_RECT_F rect, bool pressed, bool hovered) {
 
 void DrawFocusRing(Canvas &canvas, D2D1_RECT_F rect, float radius,
                    float innerRadius) {
-    App &app = TheApp();
-    float scale = app.Scale();
+    Theme &theme = TheTheme();
+    float scale = TheApp().window->Scale();
     canvas.StrokeRounded(D2D1::RectF(rect.left - 3, rect.top - 3,
                                      rect.right + 3, rect.bottom + 3),
-                         radius + 3, app.colors.focusOuter, 2 * scale);
+                         radius + 3, theme.colors.focusOuter, 2 * scale);
     canvas.StrokeRounded(D2D1::RectF(rect.left - 1, rect.top - 1,
                                      rect.right + 1, rect.bottom + 1),
-                         innerRadius, app.colors.focusInner, scale);
+                         innerRadius, theme.colors.focusInner, scale);
 }
 
-void CreateFonts() {
-    App &app = TheApp();
+void DrawFocusWithin(Canvas &canvas, const Widget *scope) {
+    Window *window = scope->OwnerWindow();
+    if (Widget *focused =
+            window != nullptr ? window->FocusRingTarget(scope) : nullptr) {
+        DrawFocusRing(canvas, focused->FocusBounds(), focused->FocusRadius());
+    }
+}
+
+void CreateFonts(UINT dpi) {
+    Theme &theme = TheTheme();
     auto make = [&](const wchar_t *family, DWRITE_FONT_WEIGHT weight,
                     float size, ComPtr<IDWriteTextFormat> &out) {
         MakeTextFormat(UIDevices().dwrite.Get(), family, weight, size, out);
     };
     make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 14,
-         app.fonts.body);
+         theme.fonts.body);
     make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14,
-         app.fonts.bodyStrong);
+         theme.fonts.bodyStrong);
     make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 12,
-         app.fonts.caption);
+         theme.fonts.caption);
     make(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 28,
-         app.fonts.title);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 8, app.fonts.glyph8);
+         theme.fonts.title);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 8,
+         theme.fonts.glyph8);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 10,
-         app.fonts.glyph10);
+         theme.fonts.glyph10);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 12,
-         app.fonts.glyph12);
+         theme.fonts.glyph12);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 14,
-         app.fonts.glyph14);
+         theme.fonts.glyph14);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 16,
-         app.fonts.glyph16);
+         theme.fonts.glyph16);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 20,
-         app.fonts.glyph20);
+         theme.fonts.glyph20);
     make(L"Microsoft JhengHei UI", DWRITE_FONT_WEIGHT_NORMAL, 17,
-         app.fonts.badge);
-    for (auto *format : {app.fonts.glyph8.Get(), app.fonts.glyph10.Get(),
-                         app.fonts.glyph12.Get(), app.fonts.glyph14.Get(),
-                         app.fonts.glyph16.Get(), app.fonts.glyph20.Get(),
-                         app.fonts.badge.Get()}) {
+         theme.fonts.badge);
+    for (auto *format : {theme.fonts.glyph8.Get(), theme.fonts.glyph10.Get(),
+                         theme.fonts.glyph12.Get(), theme.fonts.glyph14.Get(),
+                         theme.fonts.glyph16.Get(), theme.fonts.glyph20.Get(),
+                         theme.fonts.badge.Get()}) {
         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
-    for (auto *format : {app.fonts.body.Get(), app.fonts.bodyStrong.Get(),
-                         app.fonts.caption.Get(), app.fonts.title.Get()}) {
+    for (auto *format : {theme.fonts.body.Get(), theme.fonts.bodyStrong.Get(),
+                         theme.fonts.caption.Get(), theme.fonts.title.Get()}) {
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
-    StackLikeXaml(app.fonts.body.Get(), 20);
-    StackLikeXaml(app.fonts.bodyStrong.Get(), 20);
-    StackLikeXaml(app.fonts.caption.Get(), 16);
-    StackLikeXaml(app.fonts.title.Get(), 36);
+    StackLikeXaml(theme.fonts.body.Get(), 20);
+    StackLikeXaml(theme.fonts.bodyStrong.Get(), 20);
+    StackLikeXaml(theme.fonts.caption.Get(), 16);
+    StackLikeXaml(theme.fonts.title.Get(), 36);
 
-    if (app.editFont) {
-        DeleteObject(app.editFont);
+    if (theme.editFont) {
+        DeleteObject(theme.editFont);
     }
-    app.editFont = CreateFontW(
-        -MulDiv(14, static_cast<int>(app.dpi), 96), 0, 0, 0, FW_NORMAL, FALSE,
+    theme.editFont = CreateFontW(
+        -MulDiv(14, static_cast<int>(dpi), 96), 0, 0, 0, FW_NORMAL, FALSE,
         FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI Variable Text");
+}
+
+Theme &TheTheme() {
+    static Theme theme;
+    return theme;
 }
 
 } // namespace MacishType::Windows

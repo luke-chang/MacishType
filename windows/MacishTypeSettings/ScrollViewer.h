@@ -25,26 +25,31 @@ public:
         return bounds;
     }
     bool Animate(float milliseconds) override;
+    bool OnWheel(int delta) override;
+    // Page Up, Page Down, Home and End scroll the content.
+    bool OnDescendantKey(UINT key) override { return OnPageKey(key); }
+    // Scrolls the widget, with a margin, into view.
+    void BringIntoView(const Widget *widget) override;
+
+    // The viewer itself is its scrollbar, over the content.
+    Widget *HitChildren(D2D1_POINT_2F point) override;
+    bool HitTestable() const override { return true; }
+    bool HitSelf(D2D1_POINT_2F point) const override {
+        return InScrollbar(point);
+    }
+    bool Draggable() const override { return true; }
+    // Grabs the thumb, or pages toward the point off it.
+    void OnPress(D2D1_POINT_2F point) override;
+    void OnDrag(D2D1_POINT_2F point) override;
+    void OnRelease(bool inside) override;
 
     float MaxScroll() const;
     void SetScroll(float value, bool animate);
-    // Scrolls the widget, with a margin, into view.
-    void BringIntoView(const Widget *widget);
     void Wheel(int delta);
     // Page Up, Page Down, Home and End; false for other keys.
     bool OnPageKey(UINT key);
     // Tells the content it moved, and repaints.
     void Scrolled();
-
-    // The scrollbar, under points in the viewer's own space.
-    bool InScrollbar(D2D1_POINT_2F point) const;
-    // Grabs the thumb, or pages toward the point off it.
-    void PressScrollbar(D2D1_POINT_2F point);
-    void DragScrollbar(float y);
-    bool DraggingScrollbar() const { return _dragging; }
-    void EndScrollbarDrag() { _dragging = false; }
-    bool ScrollbarHovered() const { return _hovered; }
-    void SetScrollbarHovered(bool hovered) { _hovered = hovered; }
 
 private:
     // The track's length, the thumb's height, and where the thumb starts.
@@ -54,6 +59,8 @@ private:
         float top;
     };
     Thumb ThumbGeometry() const;
+    // The scrollbar, under points in the viewer's own space.
+    bool InScrollbar(D2D1_POINT_2F point) const;
     void DrawScrollbar(Canvas &canvas);
 
     float _scroll = 0;
@@ -61,7 +68,6 @@ private:
     float _contentHeight = 0;
     // Where in the thumb a drag holds it.
     float _grab = 0;
-    bool _hovered = false;
     bool _dragging = false;
 };
 

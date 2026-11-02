@@ -94,6 +94,15 @@ void ScrollViewer::BringIntoView(const Widget *widget) {
     }
 }
 
+bool ScrollViewer::OnWheel(int delta) {
+    if (Window *window = OwnerWindow()) {
+        window->ClosePopup();
+        window->CancelTooltip();
+    }
+    Wheel(delta);
+    return true;
+}
+
 void ScrollViewer::Wheel(int delta) {
     if (delta % WHEEL_DELTA == 0) {
         SetScroll(_target - static_cast<float>(delta / WHEEL_DELTA) * 100,
@@ -135,7 +144,11 @@ bool ScrollViewer::InScrollbar(D2D1_POINT_2F point) const {
            point.y >= bounds.top;
 }
 
-void ScrollViewer::PressScrollbar(D2D1_POINT_2F point) {
+Widget *ScrollViewer::HitChildren(D2D1_POINT_2F point) {
+    return InScrollbar(point) ? nullptr : Widget::HitChildren(point);
+}
+
+void ScrollViewer::OnPress(D2D1_POINT_2F point) {
     Thumb thumb = ThumbGeometry();
     if (point.y >= thumb.top && point.y < thumb.top + thumb.height) {
         _grab = point.y - thumb.top;
@@ -146,12 +159,17 @@ void ScrollViewer::PressScrollbar(D2D1_POINT_2F point) {
     }
 }
 
-void ScrollViewer::DragScrollbar(float y) {
+void ScrollViewer::OnDrag(D2D1_POINT_2F point) {
+    if (!_dragging) {
+        return;
+    }
     Thumb thumb = ThumbGeometry();
-    float ratio = (y - _grab - bounds.top - 4) /
+    float ratio = (point.y - _grab - bounds.top - 4) /
                   std::max(1.0f, thumb.track - thumb.height);
     SetScroll(ratio * MaxScroll(), false);
 }
+
+void ScrollViewer::OnRelease(bool) { _dragging = false; }
 
 ScrollViewer::Thumb ScrollViewer::ThumbGeometry() const {
     float maximum = MaxScroll();
@@ -166,23 +184,22 @@ void ScrollViewer::DrawScrollbar(Canvas &canvas) {
     if (MaxScroll() <= 0) {
         return;
     }
-    App &app = TheApp();
     Thumb thumb = ThumbGeometry();
-    bool wide = _hovered || _dragging;
+    bool wide = Hovered() || _dragging;
     float width = wide ? 6.0f : 2.0f;
     float right = bounds.right - 4;
     D2D1_RECT_F track =
         D2D1::RectF(right - 10, bounds.top + 2, right + 2, bounds.bottom - 2);
-    D2D1_COLOR_F ink = app.colors.scrollThumb;
+    D2D1_COLOR_F ink = Colors().scrollThumb;
     if (HighContrast()) {
-        const SystemColors &s = app.colors.system;
+        const SystemColors &s = Colors().system;
         if (wide) {
             ContrastFrame(canvas, track, 4,
                           {s.window, s.buttonText, s.buttonText});
         }
         ink = wide ? s.highlight : s.buttonText;
     } else if (wide) {
-        canvas.FillRounded(track, 4, app.colors.subtleHover);
+        canvas.FillRounded(track, 4, Colors().subtleHover);
     }
     canvas.FillRounded(
         D2D1::RectF(right - width, thumb.top, right, thumb.top + thumb.height),

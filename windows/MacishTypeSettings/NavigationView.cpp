@@ -26,14 +26,22 @@ NavigationView::NavigationView(std::unique_ptr<Widget> paneToggle,
     Add(std::make_unique<ScrollViewer>());
 }
 
-bool NavigationView::Arrange(float width, float height) {
+void NavigationView::Arrange(float width, float height) {
     bool narrow = width < c_NarrowWidth;
-    bool changed = narrow != _narrow;
-    if (changed) {
+    if (narrow != _narrow) {
         _narrow = narrow;
         _paneOpen = false;
         _paneDuration = 0;
         _paneShift = narrow ? -c_PaneWidth : 0;
+        // The focus leaves what the new layout hides.
+        Window *window = OwnerWindow();
+        Widget *focused = window != nullptr ? window->FocusedWidget() : nullptr;
+        if (narrow && focused != nullptr && IsWithin(focused, Pane())) {
+            window->SetFocusWidget(PaneToggle(), window->FocusVisible());
+        } else if (!narrow && focused == PaneToggle()) {
+            window->SetFocusWidget(nullptr, false);
+        }
+        RaiseStructureChanged(window);
     }
     bounds = D2D1::RectF(0, 0, width, height);
     PaneToggle()->bounds = c_ToggleRect;
@@ -43,11 +51,9 @@ bool NavigationView::Arrange(float width, float height) {
                                    c_TitleBarHeight + c_ViewportTop, width,
                                    height),
                        column.left, column.right - column.left);
-    return changed;
 }
 
 void NavigationView::Draw(Canvas &canvas) {
-    App &app = TheApp();
     if (!_narrow) {
         Pane()->Draw(canvas);
         if (HighContrast()) {
@@ -58,9 +64,9 @@ void NavigationView::Draw(Canvas &canvas) {
     D2D1_RECT_F column = ContentColumn();
     // WinUI's title sits 2 lower than its 20 margin and the font metrics give.
     float titleTop = c_TitleBarHeight + 22;
-    canvas.Text(_title, app.fonts.title.Get(),
+    canvas.Text(_title, Font().title.Get(),
                 D2D1::RectF(column.left, titleTop, column.right, titleTop + 40),
-                app.colors.textPrimary);
+                Colors().textPrimary);
     Scroller().Draw(canvas);
     if (_narrow && _paneShift > -c_PaneWidth) {
         DrawOverlay(canvas);
@@ -124,6 +130,58 @@ bool NavigationView::Animate(float) {
     return _paneDuration > 0;
 }
 
+bool NavigationView::OnWheel(int delta) {
+    return _paneOpen || Scroller().OnWheel(delta);
+}
+
+bool NavigationView::OnDescendantKey(UINT key) {
+    return !_paneOpen && Scroller().OnPageKey(key);
+}
+
+bool NavigationView::PressDismissesOverlay(D2D1_POINT_2F point,
+                                           bool primary) const {
+    return _paneOpen && !OverOverlay(point) && (primary || !OverToggle(point));
+}
+
+void NavigationView::OpenPane(bool keyboard) {
+    Window *window = OwnerWindow();
+    if (!_narrow || window == nullptr) {
+        return;
+    }
+    window->ClosePopup();
+    window->CancelTooltip();
+    SlidePane(true);
+    _paneKeyboard = keyboard;
+    window->SetFocusWidget(
+        FindFirst<Widget>(Pane(),
+                          [](Widget *widget) { return widget->IsSelected(); }),
+        keyboard);
+}
+
+bool NavigationView::ClosePane() {
+    if (!_paneOpen) {
+        return false;
+    }
+    SlidePane(false);
+    if (Window *window = OwnerWindow()) {
+        window->Unhover(Pane());
+        Widget *focused = window->FocusedWidget();
+        if (focused != nullptr && IsWithin(focused, Pane())) {
+            window->SetFocusWidget(PaneToggle(), _paneKeyboard);
+        }
+    }
+    Invalidate();
+    return true;
+}
+
+void NavigationView::TogglePane() {
+    if (_paneOpen) {
+        ClosePane();
+    } else if (Window *window = OwnerWindow()) {
+        OpenPane(window->FocusVisible());
+    }
+}
+
 void NavigationView::SetPane(std::unique_ptr<Widget> pane) {
     pane->parent = this;
     children[1] = std::move(pane);
@@ -142,7 +200,7 @@ void NavigationView::SlidePane(bool open) {
     _paneStart = std::chrono::steady_clock::now();
     _paneDuration = open ? c_PaneOpenMilliseconds : c_PaneCloseMilliseconds;
     StartAnimation();
-    RaiseStructureChanged();
+    RaiseStructureChanged(OwnerWindow());
 }
 
 float NavigationView::OverlayRight() const {
@@ -170,13 +228,12 @@ D2D1_RECT_F NavigationView::ContentColumn() const {
 // As on Settings it takes the window's whole height under the title bar's
 // content and casts no shadow.
 void NavigationView::DrawOverlay(Canvas &canvas) {
-    App &app = TheApp();
     float bottom = bounds.bottom;
     canvas.PushClip(D2D1::RectF(0, 0, bounds.right, bottom));
     canvas.PushOffset(_paneShift, 0);
     if (HighContrast()) {
         canvas.Fill(D2D1::RectF(0, 0, c_PaneWidth, bottom),
-                    app.colors.system.window);
+                    Colors().system.window);
         DrawContrastPaneBorder(canvas);
     } else {
         // SolidBackgroundFillColorBase, its right corners rounded; the left
@@ -184,7 +241,7 @@ void NavigationView::DrawOverlay(Canvas &canvas) {
         canvas.FillRounded(
             D2D1::RectF(-c_OverlayRadius, 1, c_PaneWidth, bottom),
             c_OverlayRadius,
-            app.dark ? D2D1::ColorF(0x202020) : D2D1::ColorF(0xF3F3F3));
+            TheTheme().dark ? D2D1::ColorF(0x202020) : D2D1::ColorF(0xF3F3F3));
     }
     Pane()->Draw(canvas);
     DrawFocusWithin(canvas, Pane());
@@ -196,7 +253,7 @@ void NavigationView::DrawOverlay(Canvas &canvas) {
 // pane's right edge, from just under the frame's top edge as on Settings.
 void NavigationView::DrawContrastPaneBorder(Canvas &canvas) {
     canvas.Fill(D2D1::RectF(c_PaneWidth - 1, 4, c_PaneWidth, bounds.bottom),
-                TheApp().colors.system.buttonText);
+                Colors().system.buttonText);
 }
 
 } // namespace MacishType::Windows

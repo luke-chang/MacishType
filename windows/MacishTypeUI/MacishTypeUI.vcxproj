@@ -110,6 +110,11 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Core\Application.cpp" />
+    <ClCompile Include="Core\Surface.cpp" />
+    <ClCompile Include="Core\Uia.cpp" />
+    <ClCompile Include="Core\Widget.cpp" />
+    <ClCompile Include="Core\Window.cpp" />
     <ClCompile Include="Platform\Canvas.cpp" />
     <ClCompile Include="Platform\Material.cpp" />
     <ClCompile Include="Platform\ResourceBitmap.cpp" />
@@ -118,6 +123,11 @@
     <ClCompile Include="Platform\UIEffects.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Core\Application.h" />
+    <ClInclude Include="Core\Surface.h" />
+    <ClInclude Include="Core\Uia.h" />
+    <ClInclude Include="Core\Widget.h" />
+    <ClInclude Include="Core\Window.h" />
     <ClInclude Include="Platform\Canvas.h" />
     <ClInclude Include="Platform\D2DDevices.h" />
     <ClInclude Include="Platform\D2DHelpers.h" />

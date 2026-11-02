@@ -4,6 +4,8 @@
 
 #include <optional>
 
+#include "NavigationView.h"
+
 #include "../MacishTypeUI/Platform/Easing.h"
 
 namespace MacishType::Windows {
@@ -28,6 +30,10 @@ public:
                pattern == UIA_InvokePatternId;
     }
     bool IsSelected() const override;
+    // The menu items take a single Tab stop, preferring the selected one;
+    // the footer item is a stop of its own.
+    const Widget *TabGroup() const override;
+    bool PreferredTabStop() const override { return IsSelected(); }
     // The ring lies inside the item's whole row, as NavigationViewItem's.
     D2D1_RECT_F FocusBounds() const override {
         return D2D1::RectF(bounds.left - 13, bounds.top + 1, bounds.right + 1,
@@ -38,6 +44,7 @@ public:
     std::wstring pageId;
 
 private:
+    std::wstring _text;
     wchar_t _glyph;
     std::wstring _badge;
     bool _dimmed;
@@ -65,6 +72,10 @@ public:
 class Pane : public Widget {
 public:
     float Layout(float left, float top, float width) override;
+    // The selection indicator's move.
+    bool Animate(float milliseconds) override {
+        return StepIndicator(milliseconds);
+    }
     CONTROLTYPEID ControlType() const override { return UIA_ListControlTypeId; }
     Widget *footer = nullptr;
 };
@@ -79,21 +90,29 @@ public:
 
 class SectionHeader : public Widget {
 public:
-    explicit SectionHeader(std::wstring text) { name = std::move(text); }
-    float Layout(float left, float top, float width) override;
-    void Draw(Canvas &canvas) override;
-    CONTROLTYPEID ControlType() const override { return UIA_TextControlTypeId; }
-};
-
-// A manifest section's description, under the section's fields.
-class SectionFooter : public Widget {
-public:
-    explicit SectionFooter(std::wstring text) { name = std::move(text); }
+    explicit SectionHeader(std::wstring text) : _text(std::move(text)) {
+        name = _text;
+    }
     float Layout(float left, float top, float width) override;
     void Draw(Canvas &canvas) override;
     CONTROLTYPEID ControlType() const override { return UIA_TextControlTypeId; }
 
 private:
+    std::wstring _text;
+};
+
+// A manifest section's description, under the section's fields.
+class SectionFooter : public Widget {
+public:
+    explicit SectionFooter(std::wstring text) : _text(std::move(text)) {
+        name = _text;
+    }
+    float Layout(float left, float top, float width) override;
+    void Draw(Canvas &canvas) override;
+    CONTROLTYPEID ControlType() const override { return UIA_TextControlTypeId; }
+
+private:
+    std::wstring _text;
     ComPtr<IDWriteTextLayout> _layout;
 };
 
@@ -219,6 +238,7 @@ public:
     }
 
 private:
+    std::wstring _text;
     bool _accent;
     std::function<void()> _onClick;
 };
@@ -258,6 +278,11 @@ class RowMenuButton : public GlyphButton {
 public:
     using GlyphButton::GlyphButton;
     bool OnKey(UINT key) override;
+    // The rows' buttons take a single Tab stop, as a ListView does,
+    // preferring the one Tab left last.
+    const Widget *TabGroup() const override;
+    bool PreferredTabStop() const override;
+    void OnTabbedAway() override;
 };
 
 // The TitleBar control's pane button. Its lines squeeze while it is held
@@ -268,6 +293,9 @@ public:
     using GlyphButton::GlyphButton;
     void OnPress(D2D1_POINT_2F point) override;
     void OnRelease(bool inside) override;
+    // WinUI's pane button loses its hover as the pane opens, until the
+    // pointer moves again.
+    bool KeepsHoverAfterRelease() const override;
     bool Animate(float milliseconds) override;
 
 protected:
@@ -303,16 +331,20 @@ public:
     void Toggle() override;
 
 private:
+    std::wstring _text;
     bool _checked;
 };
 
 class Label : public Widget {
 public:
-    explicit Label(std::wstring text) { name = std::move(text); }
+    explicit Label(std::wstring text) : _text(std::move(text)) { name = _text; }
     float DesiredWidth() override;
     float DesiredHeight() override { return 20; }
     void Draw(Canvas &canvas) override;
     CONTROLTYPEID ControlType() const override { return UIA_TextControlTypeId; }
+
+private:
+    std::wstring _text;
 };
 
 class Link : public Widget {
@@ -323,6 +355,7 @@ public:
     bool HitTestable() const override { return true; }
     bool Focusable() const override { return true; }
     void Activate() override;
+    LPCWSTR Cursor(D2D1_POINT_2F) const override { return IDC_HAND; }
     CONTROLTYPEID ControlType() const override {
         return UIA_HyperlinkControlTypeId;
     }
@@ -331,6 +364,7 @@ public:
     }
 
 private:
+    std::wstring _text;
     std::wstring _url;
 };
 
@@ -353,15 +387,19 @@ public:
     void OnRelease(bool inside) override;
     HWND FocusWindow() const override { return _edit; }
     void OnScrolled() override { PlaceWindow(); }
+    void OnChildCommand(WORD code) override;
+    // A key going to the edit; true when the box took it instead.
+    bool OnChildKey(UINT key) override;
+    void OnDpiChanged() override { ApplyFont(); }
+    void OnThemeChanged() override { ApplyColors(); }
     void ApplyColors();
     void ApplyFont();
     void Commit();
-    // The edit got or lost the keyboard focus.
-    void FocusChanged(bool focused);
-    void TextChanged();
-    // A key going to the edit; true when the box took it instead.
-    bool OnEditKey(UINT key);
     void Wheel(int delta);
+    void OnFocusLost() override { ApplyColors(); }
+    LPCWSTR Cursor(D2D1_POINT_2F point) const override;
+    // A number box with the focus takes the wheel over its buttons too.
+    bool OnWheel(int delta) override;
     // lParam is WM_CONTEXTMENU's.
     void ShowContextMenu(LPARAM lParam);
     // Whether the point, in the box's space, is on its clear button.
@@ -382,6 +420,9 @@ public:
 
 private:
     void PlaceWindow();
+    // The edit got or lost the keyboard focus.
+    void FocusChanged(bool focused);
+    void TextChanged();
     void Step(int steps);
     std::wstring Format(double value) const;
     static std::optional<double> Parse(const std::wstring &text);
@@ -411,7 +452,6 @@ private:
     // Whether the text was empty at its last change.
     bool _empty = true;
 };
-TextBox *TextBoxOf(HWND edit);
 
 // ---------------------------------------------------------------- expander
 

@@ -18,14 +18,24 @@ public:
     NavigationView(std::unique_ptr<Widget> paneToggle,
                    std::unique_ptr<Widget> pane);
 
-    // Lays the shell out over a client area of the size; true when the width
-    // took it into or out of the narrow layout.
-    bool Arrange(float width, float height);
+    void Arrange(float width, float height) override;
     void Draw(Canvas &canvas) override;
     bool ShowsChild(const Widget *child) const override;
     D2D1_POINT_2F ChildOffset(const Widget *child) const override;
     Widget *HitChildren(D2D1_POINT_2F point) override;
     bool Animate(float milliseconds) override;
+    // The wheel scrolls the page from anywhere but an open pane.
+    bool OnWheel(int delta) override;
+    // The page keys scroll the page while the pane is shut.
+    bool OnDescendantKey(UINT key) override;
+    // An open pane keeps the focus within it, as SplitView does.
+    Widget *FocusScope() override { return _paneOpen ? Pane() : this; }
+    // While the pane is open, a press anywhere off it only closes it; on the
+    // pane button too, which then shows no press, unless the press is
+    // another button's.
+    bool PressDismissesOverlay(D2D1_POINT_2F point,
+                               bool primary) const override;
+    bool DismissOverlay() override { return ClosePane(); }
 
     Widget *PaneToggle() const { return children[0].get(); }
     Widget *Pane() const { return children[1].get(); }
@@ -39,8 +49,13 @@ public:
     bool Narrow() const { return _narrow; }
     // Only ever while narrow.
     bool PaneOpen() const { return _paneOpen; }
-    // Slides the overlaid pane open or shut.
-    void SlidePane(bool open);
+    // Like SplitView, takes the focus into the pane, onto the selected item.
+    void OpenPane(bool keyboard);
+    // Hands the focus back to the pane button when it was in the pane; false
+    // when the pane was not open.
+    bool ClosePane();
+    // What the pane button does.
+    void TogglePane();
     // Where the overlaid pane stops covering the page; 0 when nothing covers
     // it.
     float OverlayRight() const;
@@ -54,6 +69,8 @@ public:
     std::function<void(Canvas &)> drawTitleBar;
 
 private:
+    // Slides the overlaid pane open or shut.
+    void SlidePane(bool open);
     D2D1_RECT_F ContentColumn() const;
     void DrawOverlay(Canvas &canvas);
     void DrawContrastPaneBorder(Canvas &canvas);
@@ -61,6 +78,9 @@ private:
     std::wstring _title;
     bool _narrow = false;
     bool _paneOpen = false;
+    // Whether the pane opened from the keyboard; the focus goes back to the
+    // pane button as it was then.
+    bool _paneKeyboard = false;
     // How far left of its docked place the pane is drawn.
     float _paneShift = 0;
     // The overlaid pane's slide; no slide runs while the duration is 0.

@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_map>
 
 #pragma comment(lib, "comctl32")
 
@@ -33,17 +32,12 @@ constexpr GUID c_AccStateProperty = {
     0x42d0,
     {0xa5, 0xc0, 0x51, 0x4e, 0x98, 0x4f, 0x45, 0x7b}};
 
-int g_nextId = 1;
-std::unordered_map<int, Widget *> g_registry;
-
-const Palette &Colors() { return TheApp().colors; }
-
-const Fonts &Font() { return TheApp().fonts; }
-
-float Pixel() { return 1.0f / TheApp().Scale(); }
+float Pixel() { return 1.0f / TheApp().window->Scale(); }
 
 // An outline's width in pixels: a hairline, or 1 epx in high contrast.
-float OutlineWidth() { return HighContrast() ? TheApp().Scale() : 1.0f; }
+float OutlineWidth() {
+    return HighContrast() ? TheApp().window->Scale() : 1.0f;
+}
 
 float Center(const D2D1_RECT_F &rect) { return (rect.top + rect.bottom) / 2; }
 
@@ -69,38 +63,6 @@ ContrastLook InputContrastLook(bool active, bool lit) {
             : lit   ? s.highlight
                     : s.buttonText,
             active ? s.buttonText : s.grayText};
-}
-
-// Moves the focus to the item before or after the current one for the up
-// and down arrows; true when the key is one of them.
-template <typename T>
-bool FocusNeighbor(const std::vector<T *> &items, const Widget *current,
-                   UINT key) {
-    if (key != VK_UP && key != VK_DOWN) {
-        return false;
-    }
-    auto at = std::find(items.begin(), items.end(), current);
-    if (at == items.end()) {
-        return false;
-    }
-    if (key == VK_UP && at != items.begin()) {
-        SetFocusWidget(*(at - 1), true);
-    } else if (key == VK_DOWN && at + 1 != items.end()) {
-        SetFocusWidget(*(at + 1), true);
-    }
-    return true;
-}
-
-// Stacks the children 4 apart and takes their extent as the bounds; returns
-// its height.
-float StackChildren(Widget &widget, float left, float top, float width) {
-    float y = top;
-    for (auto &child : widget.children) {
-        y += child->Layout(left, y, width) + 4;
-    }
-    float height = widget.children.empty() ? 0 : y - top - 4;
-    widget.bounds = D2D1::RectF(left, top, left + width, top + height);
-    return height;
 }
 
 } // namespace
@@ -174,16 +136,6 @@ bool IndicatorSpan(const std::wstring &pageId, float middle, float &top,
     return true;
 }
 
-// Moves value toward target by step; true while it has not arrived.
-bool Approach(float &value, float target, float step) {
-    if (value < target) {
-        value = std::min(target, value + step);
-    } else if (value > target) {
-        value = std::max(target, value - step);
-    }
-    return value != target;
-}
-
 LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
                                   LPARAM lParam, UINT_PTR, DWORD_PTR data) {
     auto *box = reinterpret_cast<TextBox *>(data);
@@ -194,7 +146,7 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
             SendMessageW(edit, EM_GETRECT, 0,
                          reinterpret_cast<LPARAM>(&format));
             HDC dc = GetDC(edit);
-            HGDIOBJ previous = SelectObject(dc, TheApp().editFont);
+            HGDIOBJ previous = SelectObject(dc, TheTheme().editFont);
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, box->IsEnabled() ? Colors().editPlaceholder
                                               : Colors().editTextDisabled);
@@ -208,7 +160,7 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
     if (!box->IsEnabled()) {
         switch (message) {
         case WM_SETFOCUS:
-            SetFocus(TheApp().window);
+            SetFocus(GetParent(edit));
             return 0;
         case WM_SETCURSOR:
             SetCursor(LoadCursorW(nullptr, IDC_ARROW));
@@ -254,182 +206,14 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
 
 } // namespace
 
-// ---------------------------------------------------------------- base
-
-Widget::Widget() : id(g_nextId++) { g_registry[id] = this; }
-
-Widget::~Widget() {
-    g_registry.erase(id);
-    App &app = TheApp();
-    if (app.hovered == this) {
-        app.hovered = nullptr;
-    }
-    if (app.pressed == this) {
-        app.pressed = nullptr;
-    }
-    if (app.focused == this) {
-        app.focused = nullptr;
-    }
-}
-
-float Widget::Layout(float left, float top, float width) {
-    float height = DesiredHeight();
-    bounds = D2D1::RectF(left, top, left + width, top + height);
-    return height;
-}
-
-void Widget::Draw(Canvas &canvas) { DrawChildren(canvas); }
-
-void Widget::DrawChildren(Canvas &canvas) {
-    if (!ChildrenVisible()) {
-        return;
-    }
-    for (auto &child : children) {
-        D2D1_POINT_2F offset = ChildOffset(child.get());
-        std::optional<D2D1_RECT_F> clip = ChildClip(child.get());
-        bool shifted = offset.x != 0 || offset.y != 0;
-        if (clip) {
-            canvas.PushClip(*clip);
-        }
-        if (shifted) {
-            canvas.PushOffset(offset.x, offset.y);
-        }
-        child->Draw(canvas);
-        if (shifted) {
-            canvas.PopOffset();
-        }
-        if (clip) {
-            canvas.PopClip();
-        }
-    }
-}
-
-Widget *Widget::HitChildren(D2D1_POINT_2F point) {
-    for (auto child = children.rbegin(); child != children.rend(); ++child) {
-        if (!ShowsChild(child->get())) {
-            continue;
-        }
-        std::optional<D2D1_RECT_F> clip = ChildClip(child->get());
-        if (clip && !Contains(*clip, point)) {
-            continue;
-        }
-        D2D1_POINT_2F offset = ChildOffset(child->get());
-        if (Widget *hit =
-                HitTest(child->get(), D2D1::Point2F(point.x - offset.x,
-                                                    point.y - offset.y))) {
-            return hit;
-        }
-    }
-    return nullptr;
-}
-
-bool Widget::Hovered() const {
-    const App &app = TheApp();
-    return app.hovered == this &&
-           (app.pressed == nullptr || app.pressed == this);
-}
-
-bool Widget::Pressed() const {
-    const App &app = TheApp();
-    return app.pressed == this && app.hovered == this;
-}
-
-bool Widget::Focused() const { return TheApp().focused == this; }
-
-bool Widget::IsEnabled() const {
-    for (const Widget *widget = this; widget; widget = widget->parent) {
-        if (!widget->enabled) {
-            return false;
-        }
-    }
-    return true;
-}
-
-Widget *FindWidget(int id) {
-    auto found = g_registry.find(id);
-    return found == g_registry.end() ? nullptr : found->second;
-}
-
-Widget *HitTest(Widget *root, D2D1_POINT_2F point) {
-    if (!root->enabled) {
-        return nullptr;
-    }
-    if (Widget *hit = root->HitChildren(point)) {
-        return hit;
-    }
-    if (root->HitTestable() && root->HitSelf(point)) {
-        return root;
-    }
-    return nullptr;
-}
-
-bool IsWithin(const Widget *widget, const Widget *ancestor) {
-    for (; widget != nullptr; widget = widget->parent) {
-        if (widget == ancestor) {
-            return true;
-        }
-    }
-    return false;
-}
-
-D2D1_POINT_2F OriginOf(const Widget *widget) {
-    D2D1_POINT_2F origin{};
-    for (; widget->parent != nullptr; widget = widget->parent) {
-        D2D1_POINT_2F offset = widget->parent->ChildOffset(widget);
-        origin.x += offset.x;
-        origin.y += offset.y;
-    }
-    return origin;
-}
-
-std::optional<D2D1_RECT_F> ClipOf(const Widget *widget) {
-    std::optional<D2D1_RECT_F> clip;
-    for (; widget->parent != nullptr; widget = widget->parent) {
-        std::optional<D2D1_RECT_F> own = widget->parent->ChildClip(widget);
-        if (!own) {
-            continue;
-        }
-        D2D1_POINT_2F origin = OriginOf(widget->parent);
-        D2D1_RECT_F mapped =
-            D2D1::RectF(own->left + origin.x, own->top + origin.y,
-                        own->right + origin.x, own->bottom + origin.y);
-        clip = clip ? D2D1::RectF(std::max(clip->left, mapped.left),
-                                  std::max(clip->top, mapped.top),
-                                  std::min(clip->right, mapped.right),
-                                  std::min(clip->bottom, mapped.bottom))
-                    : mapped;
-    }
-    return clip;
-}
-
-void CollectFocusable(Widget *root, std::vector<Widget *> &out) {
-    if (!root->enabled) {
-        return;
-    }
-    if (root->Focusable()) {
-        out.push_back(root);
-    }
-    for (auto &child : root->children) {
-        if (root->ShowsChild(child.get())) {
-            CollectFocusable(child.get(), out);
-        }
-    }
-}
-
-void ForEachWidget(Widget *root, const std::function<void(Widget *)> &visit) {
-    visit(root);
-    for (auto &child : root->children) {
-        ForEachWidget(child.get(), visit);
-    }
-}
-
 // ---------------------------------------------------------------- pane
 
 NavItem::NavItem(std::wstring page, wchar_t glyph, std::wstring badge,
                  std::wstring label, bool dimmed, bool failed)
     : pageId(std::move(page)), _glyph(glyph), _badge(std::move(badge)),
       _dimmed(dimmed), _failed(failed) {
-    name = std::move(label);
+    _text = std::move(label);
+    name = _text;
 }
 
 bool NavItem::IsSelected() const { return TheApp().pageId == pageId; }
@@ -473,7 +257,7 @@ void NavItem::Draw(Canvas &canvas) {
         canvas.Glyph(_glyph, Font().glyph16.Get(), icon, color);
     }
     float right = bounds.right - (_failed ? 44 : 12);
-    canvas.Text(name, Font().body.Get(),
+    canvas.Text(_text, Font().body.Get(),
                 D2D1::RectF(bounds.left + 44, bounds.top, right, bounds.bottom),
                 color, DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -488,6 +272,11 @@ void NavItem::Draw(Canvas &canvas) {
 }
 
 void NavItem::Activate() { ShowPage(pageId); }
+
+const Widget *NavItem::TabGroup() const {
+    auto *pane = dynamic_cast<const Pane *>(parent);
+    return pane != nullptr && pane->footer != this ? pane : nullptr;
+}
 
 bool NavItem::OnKey(UINT key) {
     return FocusNeighbor(FindAll<NavItem>(TheApp().Pane()), this, key);
@@ -533,18 +322,17 @@ float NavHeader::Layout(float left, float top, float width) {
 }
 
 void NavHeader::Draw(Canvas &canvas) {
-    App &app = TheApp();
     canvas.Bitmap(AppIcon(), D2D1::RectF(bounds.left + 16, bounds.top + 24,
                                          bounds.left + 76, bounds.top + 84));
     float textTop = bounds.top + 35.5f;
     canvas.Text(
         L"MacishType", Font().bodyStrong.Get(),
         D2D1::RectF(bounds.left + 90, textTop, bounds.right, textTop + 20),
-        app.colors.textPrimary);
+        Colors().textPrimary);
     canvas.Text(
         L"版本 0.3.0", Font().caption.Get(),
         D2D1::RectF(bounds.left + 90, textTop + 20, bounds.right, textTop + 36),
-        app.colors.textSecondary);
+        Colors().textSecondary);
 }
 
 float Separator::Layout(float left, float top, float width) {
@@ -566,10 +354,12 @@ float Pane::Layout(float left, float top, float width) {
             y += child->Layout(left, y, width);
         }
     }
+    Window *window = OwnerWindow();
+    float bottom = window != nullptr ? window->ClientHeight() : top;
     if (footer) {
-        footer->Layout(left, TheApp().ClientHeight() - 44, width);
+        footer->Layout(left, bottom - 44, width);
     }
-    bounds = D2D1::RectF(left, top, left + width, TheApp().ClientHeight());
+    bounds = D2D1::RectF(left, top, left + width, bottom);
     return bounds.bottom - top;
 }
 
@@ -577,7 +367,7 @@ float Pane::Layout(float left, float top, float width) {
 // structure
 
 float PageRoot::Layout(float left, float top, float width) {
-    return StackChildren(*this, left, top, width);
+    return StackChildren(*this, left, top, width, 4);
 }
 
 // The page's first header takes no margin above.
@@ -590,13 +380,13 @@ float SectionHeader::Layout(float left, float top, float width) {
 }
 
 void SectionHeader::Draw(Canvas &canvas) {
-    canvas.Text(name, Font().bodyStrong.Get(), bounds, Colors().textPrimary,
+    canvas.Text(_text, Font().bodyStrong.Get(), bounds, Colors().textPrimary,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
 float SectionFooter::Layout(float left, float top, float width) {
-    _layout = WrappedLayout(UIDevices().dwrite.Get(), name,
+    _layout = WrappedLayout(UIDevices().dwrite.Get(), _text,
                             Font().caption.Get(), width - 2);
     float height = LayoutHeight(_layout.Get());
     bounds = D2D1::RectF(left + 1, top + 4, left + width - 1, top + 4 + height);
@@ -900,12 +690,13 @@ void ComboBox::SetExpanded(bool expanded) {
 
 Button::Button(std::wstring text, bool accent, std::function<void()> onClick)
     : _accent(accent), _onClick(std::move(onClick)) {
-    name = std::move(text);
+    _text = std::move(text);
+    name = _text;
 }
 
 float Button::DesiredWidth() {
     return std::max(120.0f, MeasureTextWidth(UIDevices().dwrite.Get(),
-                                             Font().body.Get(), name) +
+                                             Font().body.Get(), _text) +
                                 22);
 }
 
@@ -938,7 +729,7 @@ void Button::Draw(Canvas &canvas) {
             text = colors.textSecondary;
         }
     }
-    canvas.Text(name, Font().body.Get(), bounds, text,
+    canvas.Text(_text, Font().body.Get(), bounds, text,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
@@ -1029,9 +820,10 @@ bool PaneToggle::Animate(float milliseconds) {
 
 D2D1_COLOR_F PaneToggle::GlyphColor() const {
     const Palette &colors = Colors();
-    return !TheApp().active ? colors.textTertiary
-           : Pressed()      ? colors.textSecondary
-                            : colors.textPrimary;
+    Window *window = OwnerWindow();
+    return window != nullptr && !window->Active() ? colors.textTertiary
+           : Pressed()                            ? colors.textSecondary
+                                                  : colors.textPrimary;
 }
 
 // The TitleBar control's button takes no outline, and as on Settings it does
@@ -1043,6 +835,11 @@ ContrastLook PaneToggle::HighContrastLook() const {
                      : ContrastLook{none, none, s.buttonText};
 }
 
+bool PaneToggle::KeepsHoverAfterRelease() const {
+    auto *navigation = dynamic_cast<const NavigationView *>(parent);
+    return navigation == nullptr || !navigation->PaneOpen();
+}
+
 void GlyphButton::Activate() {
     if (_onClick) {
         _onClick();
@@ -1050,12 +847,13 @@ void GlyphButton::Activate() {
 }
 
 CheckBox::CheckBox(std::wstring label, bool checked) : _checked(checked) {
-    name = std::move(label);
+    _text = std::move(label);
+    name = _text;
 }
 
 float CheckBox::DesiredWidth() {
     return 28 +
-           MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), name);
+           MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), _text);
 }
 
 void CheckBox::Draw(Canvas &canvas) {
@@ -1085,7 +883,7 @@ void CheckBox::Draw(Canvas &canvas) {
         if (_checked) {
             canvas.Glyph(L'\xE73E', Font().glyph12.Get(), box, look.text);
         }
-        canvas.Text(name, Font().body.Get(),
+        canvas.Text(_text, Font().body.Get(),
                     D2D1::RectF(bounds.left + 28, bounds.top, bounds.right,
                                 bounds.bottom),
                     active ? s.buttonText : s.grayText,
@@ -1109,7 +907,7 @@ void CheckBox::Draw(Canvas &canvas) {
         canvas.StrokeRounded(box, 4, colors.controlStrong);
     }
     canvas.Text(
-        name, Font().body.Get(),
+        _text, Font().body.Get(),
         D2D1::RectF(bounds.left + 28, bounds.top, bounds.right, bounds.bottom),
         active ? colors.textPrimary : colors.textDisabled,
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -1123,21 +921,23 @@ void CheckBox::Toggle() {
 }
 
 float Label::DesiredWidth() {
-    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), name);
+    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), _text);
 }
 
 void Label::Draw(Canvas &canvas) {
-    canvas.Text(name, Font().body.Get(), bounds, Colors().textSecondary,
+    canvas.Text(_text, Font().body.Get(), bounds, Colors().textSecondary,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
 Link::Link(std::wstring text, std::wstring url) : _url(std::move(url)) {
-    name = std::move(text);
+    _text = std::move(text);
+    name = _text;
 }
 
 float Link::DesiredWidth() {
-    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(), name) +
+    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(),
+                            _text) +
            22;
 }
 
@@ -1145,7 +945,7 @@ void Link::Draw(Canvas &canvas) {
     const Palette &colors = Colors();
     if (HighContrast()) {
         const SystemColors &s = colors.system;
-        canvas.Text(name, Font().body.Get(), bounds,
+        canvas.Text(_text, Font().body.Get(), bounds,
                     Pressed()   ? s.highlight
                     : Hovered() ? s.windowText
                                 : s.hotlight,
@@ -1154,7 +954,7 @@ void Link::Draw(Canvas &canvas) {
         return;
     }
     SubtleFill(canvas, bounds, Pressed(), Hovered());
-    canvas.Text(name, Font().body.Get(), bounds, colors.accentText,
+    canvas.Text(_text, Font().body.Get(), bounds, colors.accentText,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
@@ -1165,13 +965,6 @@ void Link::Activate() {
 }
 
 // ---------------------------------------------------------------- text box
-
-TextBox *TextBoxOf(HWND edit) {
-    DWORD_PTR box = 0;
-    return edit && GetWindowSubclass(edit, RichEditSubclass, 1, &box)
-               ? reinterpret_cast<TextBox *>(box)
-               : nullptr;
-}
 
 TextBox::TextBox(std::wstring text, std::wstring placeholder, float width,
                  bool number, double minimum, double maximum, double step)
@@ -1184,10 +977,12 @@ TextBox::TextBox(std::wstring text, std::wstring placeholder, float width,
     std::wstring fraction = wcschr(digits, L'.') + 1;
     fraction.erase(fraction.find_last_not_of(L'0') + 1);
     _decimals = static_cast<int>(fraction.size());
-    App &app = TheApp();
+    // The library registers the rich edit class.
+    [[maybe_unused]] static HMODULE richEdit = LoadLibraryW(L"msftedit.dll");
     _edit = CreateWindowExW(WS_EX_LAYERED, MSFTEDIT_CLASS, text.c_str(),
-                            WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, app.window,
-                            nullptr, GetModuleHandleW(nullptr), nullptr);
+                            WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10,
+                            TheApp().window->Hwnd(), nullptr,
+                            GetModuleHandleW(nullptr), nullptr);
     SetLayeredWindowAttributes(_edit, 0, 255, LWA_ALPHA);
     SendMessageW(_edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
                  MAKELPARAM(0, 0));
@@ -1231,7 +1026,7 @@ TextBox::~TextBox() {
 }
 
 void TextBox::ApplyFont() {
-    HFONT font = TheApp().editFont;
+    HFONT font = TheTheme().editFont;
     SendMessageW(_edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     HDC dc = GetDC(_edit);
     HGDIOBJ previous = SelectObject(dc, font);
@@ -1287,7 +1082,7 @@ float TextBox::Layout(float left, float top, float width) {
                                   CHILDID_SELF, c_AccStateProperty, state);
         }
         if (!active && GetFocus() == _edit) {
-            SetFocus(TheApp().window);
+            SetFocus(GetParent(_edit));
         }
         ApplyColors();
     }
@@ -1296,9 +1091,12 @@ float TextBox::Layout(float left, float top, float width) {
 }
 
 void TextBox::PlaceWindow() {
-    App &app = TheApp();
-    float scale = app.Scale();
-    D2D1_RECT_F rect = app.ToWindow(this, bounds);
+    Window *window = OwnerWindow();
+    if (window == nullptr) {
+        return;
+    }
+    float scale = window->Scale();
+    D2D1_RECT_F rect = window->ToWindow(this, bounds);
     // The text stops 6 short of the buttons drawn at the right end.
     float textRight = DeleteVisible() ? IndicatorWidth() + 46
                       : _number       ? IndicatorWidth() + 6
@@ -1314,8 +1112,8 @@ void TextBox::PlaceWindow() {
         ClipOf(this).value_or(D2D1::RectF(-1e6f, -1e6f, 1e6f, 1e6f));
     RECT placed{left, top, right, top + _editHeight};
     RECT visible{
-        std::max(left,
-                 static_cast<int>(std::lround(app.OverlayRight() * scale))),
+        std::max(left, static_cast<int>(
+                           std::lround(TheApp().OverlayRight() * scale))),
         std::max(top, static_cast<int>(std::lround(viewport.top * scale))),
         right,
         std::min(top + _editHeight,
@@ -1448,6 +1246,28 @@ void TextBox::OnRelease(bool inside) {
     Invalidate();
 }
 
+void TextBox::OnChildCommand(WORD code) {
+    switch (code) {
+    case EN_SETFOCUS:
+        if (Window *window = OwnerWindow()) {
+            window->ChildFocused(this);
+        }
+        ApplyColors();
+        FocusChanged(true);
+        Invalidate();
+        break;
+    case EN_KILLFOCUS:
+        Commit();
+        ApplyColors();
+        FocusChanged(false);
+        Invalidate();
+        break;
+    case EN_CHANGE:
+        TextChanged();
+        break;
+    }
+}
+
 void TextBox::FocusChanged(bool focused) {
     PlaceWindow();
     Invalidate();
@@ -1474,7 +1294,7 @@ void TextBox::TextChanged() {
     Invalidate();
 }
 
-bool TextBox::OnEditKey(UINT key) {
+bool TextBox::OnChildKey(UINT key) {
     if (!_number) {
         return false;
     }
@@ -1542,6 +1362,18 @@ void TextBox::ShowContextMenu(LPARAM lParam) {
                 SendMessageW(edit, command, 0, 0);
             }
         });
+}
+
+LPCWSTR TextBox::Cursor(D2D1_POINT_2F point) const {
+    return OnDeleteButton(point) ? IDC_ARROW : IDC_IBEAM;
+}
+
+bool TextBox::OnWheel(int delta) {
+    if (!_number || GetFocus() != _edit) {
+        return false;
+    }
+    Wheel(delta);
+    return true;
 }
 
 void TextBox::Wheel(int delta) {
@@ -1692,7 +1524,7 @@ void Expander::Draw(Canvas &canvas) {
     if (HighContrast()) {
         const SystemColors &s = colors.system;
         title = !active ? s.grayText : Hovered() ? s.highlight : s.buttonText;
-        canvas.StrokeRounded(header, 4, title, TheApp().Scale());
+        canvas.StrokeRounded(header, 4, title, TheApp().window->Scale());
     }
     if (_bitmap != nullptr) {
         canvas.Bitmap(_bitmap(), D2D1::RectF(bounds.left + 16, middle - 16,
@@ -1728,7 +1560,7 @@ void Expander::SetExpanded(bool expanded) {
     _progress = 0;
     StartAnimation();
     Relayout();
-    RaiseStructureChanged();
+    RaiseStructureChanged(OwnerWindow());
 }
 
 // WinUI's timing: 333ms in on cubic-bezier(0, 0, 0, 1), 167ms out on
@@ -1805,7 +1637,7 @@ void ExpanderItem::Draw(Canvas &canvas) {
 
 float OrderList::Layout(float left, float top, float width) {
     // WinUI's list leaves room under its last row.
-    return StackChildren(*this, left, top, width) + 3;
+    return StackChildren(*this, left, top, width, 4) + 3;
 }
 
 void OrderList::Draw(Canvas &canvas) {
@@ -1893,7 +1725,7 @@ void OrderList::EndDrag() {
                                 std::find(order.begin(), order.end(), b.id);
                      });
     RebuildPane();
-    RaiseStructureChanged();
+    RaiseStructureChanged(OwnerWindow());
     Invalidate();
 }
 
@@ -1925,9 +1757,10 @@ void OrderRow::OpenMenu() {
                   case 1:
                   case 2: {
                       // The focus follows the engine to its new place.
-                      bool keyboard = TheApp().focusVisible;
+                      Window &window = *TheApp().window;
+                      bool keyboard = window.FocusVisible();
                       MoveEngine(key, chosen == 1 ? index - 1 : index + 1);
-                      SetFocusWidget(EngineMenuButton(key), keyboard);
+                      window.SetFocusWidget(EngineMenuButton(key), keyboard);
                       break;
                   }
                   case 3:
@@ -1939,6 +1772,26 @@ void OrderRow::OpenMenu() {
                       break;
                   }
               });
+}
+
+namespace {
+
+// The engine whose row button Tab left last.
+std::wstring g_lastTabbedEngine;
+
+} // namespace
+
+const Widget *RowMenuButton::TabGroup() const {
+    return parent != nullptr ? parent->parent : nullptr;
+}
+
+bool RowMenuButton::PreferredTabStop() const {
+    return static_cast<const OrderRow *>(parent)->engineId ==
+           g_lastTabbedEngine;
+}
+
+void RowMenuButton::OnTabbedAway() {
+    g_lastTabbedEngine = static_cast<const OrderRow *>(parent)->engineId;
 }
 
 bool RowMenuButton::OnKey(UINT key) {
