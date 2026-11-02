@@ -1,4 +1,4 @@
-#include "Widgets.h"
+#include "App.h"
 
 #include <shobjidl.h>
 
@@ -7,8 +7,26 @@
 
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
+#include "../MacishTypeUI/Controls/Button.h"
+#include "../MacishTypeUI/Controls/CheckBox.h"
+#include "../MacishTypeUI/Controls/ComboBox.h"
+#include "../MacishTypeUI/Controls/ExpanderItem.h"
+#include "../MacishTypeUI/Controls/InfoBar.h"
+#include "../MacishTypeUI/Controls/Label.h"
+#include "../MacishTypeUI/Controls/Link.h"
+#include "../MacishTypeUI/Controls/NavItem.h"
+#include "../MacishTypeUI/Controls/NavigationPane.h"
+#include "../MacishTypeUI/Controls/SectionFooter.h"
+#include "../MacishTypeUI/Controls/SectionHeader.h"
+#include "../MacishTypeUI/Controls/Separator.h"
+#include "../MacishTypeUI/Controls/SettingsCard.h"
+#include "../MacishTypeUI/Controls/SettingsExpander.h"
+#include "../MacishTypeUI/Controls/StackPanel.h"
+#include "../MacishTypeUI/Controls/TextBox.h"
+#include "../MacishTypeUI/Controls/ToggleSwitch.h"
+#include "EngineOrderRow.h"
 #include "Harness.h"
-#include "NavigationView.h"
+#include "NavHeader.h"
 
 namespace MacishType::Windows {
 
@@ -205,7 +223,7 @@ void RemoveEngine(const std::wstring &engineId) {
 }
 
 std::unique_ptr<Widget> BuildPane() {
-    auto pane = std::make_unique<Pane>();
+    auto pane = std::make_unique<NavigationPane>();
     pane->name = L"設定類別";
     pane->Add(std::make_unique<NavHeader>());
     pane->Add(std::make_unique<NavItem>(L"general", L'\xE713', L"", L"一般",
@@ -218,6 +236,8 @@ std::unique_ptr<Widget> BuildPane() {
     }
     pane->footer = pane->Add(std::make_unique<NavItem>(L"about", L'\xE946', L"",
                                                        L"關於", false, false));
+    pane->Select(TheApp().pageId);
+    pane->onInvoke = [](const std::wstring &pageId) { ShowPage(pageId); };
     return pane;
 }
 
@@ -259,9 +279,9 @@ void AddEngine() {
 }
 
 std::unique_ptr<Widget> PredictionCard(bool on) {
-    return std::make_unique<Card>(L'\0', L"顯示預測候選",
-                                  L"選字之後列出常接在後面的字詞",
-                                  std::make_unique<ToggleSwitch>(on, nullptr));
+    return std::make_unique<SettingsCard>(
+        L'\0', L"顯示預測候選", L"選字之後列出常接在後面的字詞",
+        std::make_unique<ToggleSwitch>(on, nullptr));
 }
 
 std::unique_ptr<Widget> MakeFieldWidget(const Field &field) {
@@ -269,26 +289,27 @@ std::unique_ptr<Widget> MakeFieldWidget(const Field &field) {
     case FieldType::System:
         return PredictionCard(field.value != 0);
     case FieldType::Toggle:
-        return std::make_unique<Card>(
+        return std::make_unique<SettingsCard>(
             L'\0', field.label, field.description,
             std::make_unique<ToggleSwitch>(field.value != 0, nullptr));
     case FieldType::Picker:
-        return std::make_unique<Card>(
+        return std::make_unique<SettingsCard>(
             L'\0', field.label, field.description,
             std::make_unique<ComboBox>(field.options,
                                        static_cast<int>(field.value)));
     case FieldType::Number:
-        return std::make_unique<Card>(
+        return std::make_unique<SettingsCard>(
             L'\0', field.label, field.description,
-            std::make_unique<TextBox>(std::to_wstring(field.value), L"", 120.0f,
-                                      true, field.minimum, field.maximum,
-                                      field.step));
+            std::make_unique<TextBox>(
+                TheApp().window->Hwnd(), std::to_wstring(field.value), L"",
+                120.0f, true, field.minimum, field.maximum, field.step));
     case FieldType::Text:
-        return std::make_unique<Card>(
+        return std::make_unique<SettingsCard>(
             L'\0', field.label, field.description,
-            std::make_unique<TextBox>(L"", field.placeholder, 200.0f, false));
+            std::make_unique<TextBox>(TheApp().window->Hwnd(), L"",
+                                      field.placeholder, 200.0f, false));
     case FieldType::MultiSelect: {
-        auto expander = std::make_unique<Expander>(
+        auto expander = std::make_unique<SettingsExpander>(
             L'\0', nullptr, field.label, field.description, nullptr, false);
         for (size_t i = 0; i < field.options.size(); i++) {
             bool checked =
@@ -312,34 +333,48 @@ std::unique_ptr<Widget> FieldWidget(const Field &field) {
 
 void GeneralPage(Widget &page) {
     page.Add(std::make_unique<SectionHeader>(L"輸入法"));
-    page.Add(std::make_unique<Card>(
+    page.Add(std::make_unique<SettingsCard>(
         L'\xE8CB', L"輸入法引擎",
         L"切換面板與 Ctrl+Shift 依照這個順序輪換。拖曳或用「…」調整順序。",
         std::make_unique<Button>(L"新增引擎", true, AddEngine)));
-    auto list = std::make_unique<OrderList>();
+    auto list = std::make_unique<ReorderList>();
     list->name = L"輸入法引擎順序";
+    list->onReordered = [rows = list.get()] {
+        std::vector<std::wstring> order;
+        for (auto &row : rows->children) {
+            order.push_back(static_cast<EngineOrderRow *>(row.get())->engineId);
+        }
+        auto &engines = Engines();
+        std::stable_sort(engines.begin(), engines.end(),
+                         [&](const Engine &a, const Engine &b) {
+                             return std::find(order.begin(), order.end(),
+                                              a.id) <
+                                    std::find(order.begin(), order.end(), b.id);
+                         });
+        RebuildPane();
+    };
     for (const Engine &engine : Engines()) {
-        list->Add(std::make_unique<OrderRow>(engine));
+        list->Add(std::make_unique<EngineOrderRow>(engine));
     }
     page.Add(std::move(list));
     page.Add(std::make_unique<SectionHeader>(L"輸入"));
-    page.Add(
-        std::make_unique<Card>(L'\xE767', L"允許引擎播放提示音",
-                               L"引擎在輸入有誤時，可以發出系統的提示音",
-                               std::make_unique<ToggleSwitch>(true, nullptr)));
-    page.Add(std::make_unique<Card>(
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE767', L"允許引擎播放提示音",
+        L"引擎在輸入有誤時，可以發出系統的提示音",
+        std::make_unique<ToggleSwitch>(true, nullptr)));
+    page.Add(std::make_unique<SettingsCard>(
         L'\xE765', L"預測候選的選字鍵", L"預測候選出現時，用來選字的按鍵",
         std::make_unique<ComboBox>(std::vector<std::wstring>{L"跟隨引擎",
                                                              L"數字鍵",
                                                              L"Shift + 數字鍵"},
                                    0)));
     page.Add(std::make_unique<SectionHeader>(L"外觀"));
-    page.Add(std::make_unique<Card>(
+    page.Add(std::make_unique<SettingsCard>(
         L'\xE790', L"選擇您的模式", L"變更候選字視窗與選單的色彩",
         std::make_unique<ComboBox>(
             std::vector<std::wstring>{L"跟隨系統", L"淺色", L"深色"}, 0)));
     page.Add(std::make_unique<SectionHeader>(L"外部引擎"));
-    auto expander = std::make_unique<Expander>(
+    auto expander = std::make_unique<SettingsExpander>(
         L'\xE895', nullptr, L"檔案變動時",
         L"引擎資料夾裡的檔案被修改之後要做什麼", nullptr, true);
     expander->AddItem(std::make_unique<ExpanderItem>(
@@ -358,7 +393,7 @@ void EnginePage(Widget &page, Engine &engine) {
             std::make_unique<Button>(L"重新載入", false)));
     }
     std::wstring id = engine.id;
-    page.Add(std::make_unique<Card>(
+    page.Add(std::make_unique<SettingsCard>(
         L'\xE73E', L"啟用此輸入法",
         L"停用之後，不會出現在切換面板與 Ctrl+Shift 的輪換中",
         std::make_unique<ToggleSwitch>(engine.enabled, [id](bool on) {
@@ -368,7 +403,7 @@ void EnginePage(Widget &page, Engine &engine) {
             RebuildPane();
         })));
     page.Add(std::make_unique<SectionHeader>(L"候選字視窗"));
-    page.Add(std::make_unique<Card>(
+    page.Add(std::make_unique<SettingsCard>(
         L'\xE8D2', L"字級", L"",
         std::make_unique<ComboBox>(
             std::vector<std::wstring>{L"14", L"18", L"20"}, 0)));
@@ -398,7 +433,7 @@ void AboutPage(Widget &page) {
 #endif
     std::wstring stamp =
         plus == std::wstring::npos ? std::wstring() : full.substr(plus + 1);
-    auto expander = std::make_unique<Expander>(
+    auto expander = std::make_unique<SettingsExpander>(
         L'\0', &AppIcon, L"MacishType", L"© 2026 Luke Chang",
         std::make_unique<Label>(L"版本 " + version), true);
     expander->AddItem(std::make_unique<ExpanderItem>(
@@ -423,7 +458,7 @@ void AboutPage(Widget &page) {
 
 std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
                                   std::wstring &title) {
-    auto page = std::make_unique<PageRoot>();
+    auto page = std::make_unique<StackPanel>(4.0f);
     if (TheHarness().blank) {
         title = L"一般";
         return page;

@@ -1,0 +1,46 @@
+#pragma once
+
+#include <functional>
+
+#include "../Core/Popup.h"
+#include "../Look/FlyoutLook.h"
+#include "ControlLook.h"
+
+namespace MacishType::Windows {
+
+// A number box's spin buttons: a flyout beside the box while it has the
+// focus, its buttons repeating while held. Not its owner's popup: it stays
+// up through other popups and closes with the box's focus.
+class SpinFlyout : public Popup {
+public:
+    static SpinFlyout &Shared();
+
+    // `onStep` gets +1 or -1.
+    void Open(Widget *box, std::function<void(int)> onStep);
+    void Update(bool upEnabled, bool downEnabled);
+    // Follows the box after it moved.
+    void Follow();
+    // Closes it if it is the box's.
+    void CloseFor(const Widget *box);
+
+protected:
+    void Draw(Canvas &canvas) override;
+    PopupBacking Backing() const override { return Look::FlyoutBacking(); }
+    LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
+
+private:
+    SpinFlyout();
+    D2D1_RECT_F ButtonRect(int index) const;
+    int ButtonAt(LPARAM lParam) const;
+    void Step(int index);
+
+    int _boxId = 0;
+    bool _attached = false;
+    // 0 is the up button, 1 the down one.
+    bool _enabled[2] = {true, true};
+    int _hovered = -1;
+    int _pressed = -1;
+    std::function<void(int)> _onStep;
+};
+
+} // namespace MacishType::Windows

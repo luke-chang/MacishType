@@ -25,6 +25,7 @@
 
 namespace MacishType::Windows {
 
+class NavigationPane;
 class NavigationView;
 
 using Microsoft::WRL::ComPtr;
@@ -88,19 +89,11 @@ struct App {
     // The window's root, the navigation pane and the page shown; null
     // before there are any.
     NavigationView *Navigation() const;
-    Widget *Pane() const;
+    NavigationPane *Pane() const;
     Widget *Page() const;
-    // Where the overlaid pane stops covering the page; 0 when nothing
-    // covers it.
-    float OverlayRight() const;
 };
 
 App &TheApp();
-
-// Widgets.cpp
-// Draws the focus ring when the focused widget lies under `scope` and its
-// window draws its ring; the canvas is in the widget's space.
-void DrawFocusWithin(Canvas &canvas, const Widget *scope);
 
 // Main.cpp
 // Scrolls the page to its end at once.
@@ -117,21 +110,5 @@ void RefreshPage();
 std::unique_ptr<Widget> BuildPane();
 std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
                                   std::wstring &title);
-
-// A row of a combo box's list or a menu.
-struct PopupItem {
-    std::wstring text;
-    wchar_t glyph = 0;
-    bool enabled = true;
-    std::wstring shortcut;
-};
-
-// Accessibility.cpp
-class TextBox;
-// Answers UI Automation for a text box's edit window when the edit's own
-// answer would be wrong; false leaves the message to the edit.
-bool TextBoxGetObject(TextBox *box, WPARAM wParam, LPARAM lParam,
-                      LRESULT &result);
-void RaiseNumberChanged(TextBox *box, double before, double after);
 
 } // namespace MacishType::Windows

@@ -5,7 +5,12 @@
 #include <cstdio>
 #include <string_view>
 
-#include "Widgets.h"
+#include "../MacishTypeUI/Controls/ComboBox.h"
+#include "../MacishTypeUI/Controls/GlyphButton.h"
+#include "../MacishTypeUI/Controls/ReorderList.h"
+#include "../MacishTypeUI/Controls/TextBox.h"
+#include "../MacishTypeUI/Controls/ToggleSwitch.h"
+#include "App.h"
 
 namespace MacishType::Windows {
 
@@ -84,11 +89,11 @@ void RunDemo() {
     } else if (demo == L"text") {
         TheApp().window->SetFocusWidget(FindFirst<TextBox>(page), true);
     } else if (demo == L"drag-first" || demo == L"drag-last") {
-        auto *list = FindFirst<OrderList>(page);
+        auto *list = FindFirst<ReorderList>(page);
         if (list != nullptr && list->children.size() > 2) {
             bool toTop = demo == L"drag-first";
             auto *row =
-                static_cast<OrderRow *>(list->children[toTop ? 1 : 0].get());
+                static_cast<ReorderItem *>(list->children[toTop ? 1 : 0].get());
             D2D1_POINT_2F grab =
                 D2D1::Point2F(row->bounds.left + 100,
                               (row->bounds.top + row->bounds.bottom) / 2);
@@ -98,9 +103,9 @@ void RunDemo() {
             list->EndDrag();
         }
     } else if (demo == L"drag") {
-        auto *list = FindFirst<OrderList>(page);
+        auto *list = FindFirst<ReorderList>(page);
         if (list != nullptr && list->children.size() > 2) {
-            auto *row = static_cast<OrderRow *>(list->children[2].get());
+            auto *row = static_cast<ReorderItem *>(list->children[2].get());
             D2D1_POINT_2F grab =
                 D2D1::Point2F(row->bounds.left + 100,
                               (row->bounds.top + row->bounds.bottom) / 2);

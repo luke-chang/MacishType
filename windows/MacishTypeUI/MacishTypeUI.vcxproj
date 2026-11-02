@@ -110,6 +110,36 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Controls\Button.cpp" />
+    <ClCompile Include="Controls\CheckBox.cpp" />
+    <ClCompile Include="Controls\ComboBox.cpp" />
+    <ClCompile Include="Controls\ComboBoxDropdown.cpp" />
+    <ClCompile Include="Controls\ConfirmFlyout.cpp" />
+    <ClCompile Include="Controls\ControlLook.cpp" />
+    <ClCompile Include="Controls\ExpanderItem.cpp" />
+    <ClCompile Include="Controls\GlyphButton.cpp" />
+    <ClCompile Include="Controls\InfoBar.cpp" />
+    <ClCompile Include="Controls\Label.cpp" />
+    <ClCompile Include="Controls\Link.cpp" />
+    <ClCompile Include="Controls\ListFlyout.cpp" />
+    <ClCompile Include="Controls\MenuFlyout.cpp" />
+    <ClCompile Include="Controls\NavigationPane.cpp" />
+    <ClCompile Include="Controls\NavigationView.cpp" />
+    <ClCompile Include="Controls\NavItem.cpp" />
+    <ClCompile Include="Controls\PaneToggle.cpp" />
+    <ClCompile Include="Controls\ReorderList.cpp" />
+    <ClCompile Include="Controls\ScrollViewer.cpp" />
+    <ClCompile Include="Controls\SectionFooter.cpp" />
+    <ClCompile Include="Controls\SectionHeader.cpp" />
+    <ClCompile Include="Controls\Separator.cpp" />
+    <ClCompile Include="Controls\SettingsCard.cpp" />
+    <ClCompile Include="Controls\SettingsExpander.cpp" />
+    <ClCompile Include="Controls\SpinFlyout.cpp" />
+    <ClCompile Include="Controls\StackPanel.cpp" />
+    <ClCompile Include="Controls\TextBox.cpp" />
+    <ClCompile Include="Controls\TextBoxProvider.cpp" />
+    <ClCompile Include="Controls\ToggleSwitch.cpp" />
+    <ClCompile Include="Controls\ToolTip.cpp" />
     <ClCompile Include="Core\Application.cpp" />
     <ClCompile Include="Core\Popup.cpp" />
     <ClCompile Include="Core\Surface.cpp" />
@@ -131,6 +161,36 @@
     <ClCompile Include="Platform\UIEffects.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Controls\Button.h" />
+    <ClInclude Include="Controls\CheckBox.h" />
+    <ClInclude Include="Controls\ComboBox.h" />
+    <ClInclude Include="Controls\ComboBoxDropdown.h" />
+    <ClInclude Include="Controls\ConfirmFlyout.h" />
+    <ClInclude Include="Controls\ControlLook.h" />
+    <ClInclude Include="Controls\ExpanderItem.h" />
+    <ClInclude Include="Controls\GlyphButton.h" />
+    <ClInclude Include="Controls\InfoBar.h" />
+    <ClInclude Include="Controls\Label.h" />
+    <ClInclude Include="Controls\Link.h" />
+    <ClInclude Include="Controls\ListFlyout.h" />
+    <ClInclude Include="Controls\MenuFlyout.h" />
+    <ClInclude Include="Controls\NavigationPane.h" />
+    <ClInclude Include="Controls\NavigationView.h" />
+    <ClInclude Include="Controls\NavItem.h" />
+    <ClInclude Include="Controls\PaneToggle.h" />
+    <ClInclude Include="Controls\ReorderList.h" />
+    <ClInclude Include="Controls\ScrollViewer.h" />
+    <ClInclude Include="Controls\SectionFooter.h" />
+    <ClInclude Include="Controls\SectionHeader.h" />
+    <ClInclude Include="Controls\Separator.h" />
+    <ClInclude Include="Controls\SettingsCard.h" />
+    <ClInclude Include="Controls\SettingsExpander.h" />
+    <ClInclude Include="Controls\SpinFlyout.h" />
+    <ClInclude Include="Controls\StackPanel.h" />
+    <ClInclude Include="Controls\TextBox.h" />
+    <ClInclude Include="Controls\TextBoxProvider.h" />
+    <ClInclude Include="Controls\ToggleSwitch.h" />
+    <ClInclude Include="Controls\ToolTip.h" />
     <ClInclude Include="Core\Application.h" />
     <ClInclude Include="Core\Popup.h" />
     <ClInclude Include="Core\Surface.h" />

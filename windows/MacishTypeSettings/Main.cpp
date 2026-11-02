@@ -1,4 +1,4 @@
-#include "Widgets.h"
+#include "App.h"
 
 #include <shellapi.h>
 
@@ -8,14 +8,17 @@
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
 #include "../Common/VersionStamp.h"
+#include "../MacishTypeUI/Controls/NavItem.h"
+#include "../MacishTypeUI/Controls/NavigationPane.h"
+#include "../MacishTypeUI/Controls/NavigationView.h"
+#include "../MacishTypeUI/Controls/PaneToggle.h"
+#include "../MacishTypeUI/Controls/ToolTip.h"
 #include "../MacishTypeUI/Core/Application.h"
 #include "../MacishTypeUI/Look/Metrics.h"
 #include "../MacishTypeUI/Look/NavigationLook.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "Harness.h"
-#include "NavigationView.h"
 #include "Resource.h"
-#include "ToolTip.h"
 
 namespace MacishType::Windows {
 
@@ -171,17 +174,15 @@ NavigationView *App::Navigation() const {
                              : nullptr;
 }
 
-Widget *App::Pane() const {
-    return Navigation() != nullptr ? Navigation()->Pane() : nullptr;
+NavigationPane *App::Pane() const {
+    return Navigation() != nullptr
+               ? static_cast<NavigationPane *>(Navigation()->Pane())
+               : nullptr;
 }
 
 Widget *App::Page() const {
     return Navigation() != nullptr ? Navigation()->Scroller().Content()
                                    : nullptr;
-}
-
-float App::OverlayRight() const {
-    return Navigation() != nullptr ? Navigation()->OverlayRight() : 0;
 }
 
 void ScrollToEnd() {
@@ -209,7 +210,7 @@ void ShowPage(const std::wstring &pageId) {
     app.Navigation()->ClosePane();
     Widget *focused = window.FocusedWidget();
     bool focusInPage = focused != nullptr && IsWithin(focused, app.Page());
-    MoveIndicator(app.pageId, pageId);
+    app.Pane()->Select(pageId);
     app.pageId = pageId;
     std::wstring title;
     std::unique_ptr<Widget> page = BuildPage(pageId, title);
