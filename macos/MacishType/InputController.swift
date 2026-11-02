@@ -218,6 +218,7 @@ class InputController: IMKInputController {
             if let insertion, !insertion.isEmpty {
                 let output = engine?.transformCommittedText(insertion) ?? insertion
                 client.insertText(output, replacementRange: .notFound)
+                placement.textCommitted()
             } else {
                 setMarkedText("", client: client)
             }
@@ -225,6 +226,7 @@ class InputController: IMKInputController {
         if CandidateWindow.shared.candidateDelegate === self {
             hideCandidateWindow()
         }
+        resetCompositionTracking()
         engineContext.reset()
     }
 
@@ -317,6 +319,7 @@ class InputController: IMKInputController {
               let engine, let engineContext else { return false }
         var themeStale = false
         if CandidateWindow.shared.candidateDelegate !== self {
+            CandidateWindow.shared.dropConcealedShow()
             CandidateWindow.shared.candidateDelegate = self
             CandidateWindow.shared.bundleIdentifier = Self.resolvedBundleIdentifier(sender)
             CandidateWindow.shared.clientWindowLevel = client.windowLevel()
@@ -386,7 +389,15 @@ class InputController: IMKInputController {
             context: engineContext,
             keyEvent: keyEvent,
             candidateWindow: currentCandidateWindowState())
+        if Self.isLateCandidatePlacementEnabled, Self.startsMarkedText(result.actions) {
+            placement.compositionWillStart {
+                var caret = NSRect.zero
+                _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &caret)
+                return caret
+            }
+        }
         executeActions(result.actions, client: client)
+        if !result.isHandled { placement.keyPassedToClient() }
         return result.isHandled
     }
 
@@ -396,7 +407,10 @@ class InputController: IMKInputController {
         for action in actions {
             switch action {
             case .updateMarkedText(let text, let cursor, let emphasis, let staged):
-                setMarkedText(text, cursor: cursor, emphasis: emphasis, client: client)
+                if setMarkedText(text, cursor: cursor, emphasis: emphasis, client: client) {
+                    // `endComposition` does its own reset once the window is hidden.
+                    resetCompositionTracking(placingConcealedPanelIn: client)
+                }
                 let effective = staged < 0 ? text.count : Self.clampIndex(staged, to: text.count)
                 engineContext.stagedText = String(text.prefix(effective))
             case .updateCandidates(let candidates, let anchorAt, let initialHighlight, let configure):
@@ -466,11 +480,14 @@ class InputController: IMKInputController {
         min(max(index, 0), length)
     }
 
+    /// Returns whether the write ended a composition.
+    @discardableResult
     private func setMarkedText(
         _ text: String, cursor: Int? = nil, emphasis: Range<Int>? = nil, client: IMKTextInput
-    ) {
+    ) -> Bool {
         // Substitution is 1-for-1, so character-based cursor/emphasis stay valid.
         let display = Self.displayableMarkedText(text)
+        let endsComposition = placement.markedTextWritten(display)
         engineContext.markedText = display
         let length = display.count
         let charIndex = Self.clampIndex(cursor ?? length, to: length)
@@ -495,6 +512,7 @@ class InputController: IMKInputController {
             selectionRange: NSRange(location: cursorPosition, length: 0),
             replacementRange: .notFound
         )
+        return endsComposition
     }
 
     /// Substitute characters this Mac can't render with a placeholder: some
@@ -519,12 +537,19 @@ class InputController: IMKInputController {
 
     // MARK: - Candidate Window
 
-    /// Window geometry measured before a candidate update reaches the window:
-    /// applying it can run a selection hook that rewrites marked text.
+    /// Window geometry for a candidate update: `anchored` measures it before
+    /// the update, whose selection hook can rewrite marked text; `placeLate`
+    /// after the client has taken the write.
     private struct CandidateAnchor {
-        let nearRect: NSRect
+        var nearRect: NSRect
         let startX: CGFloat
         let font: NSFont?
+        /// The composition's start, answered by index 0 or standing in for it;
+        /// zero when unknown.
+        let startRect: NSRect
+        /// The end is `startX` plus the text's width, for a start the client
+        /// did not answer.
+        var endFromWidth = false
     }
 
     /// A zero `nearRect` (the client reported no position) still shows the
@@ -542,8 +567,8 @@ class InputController: IMKInputController {
             // Past the end: simulate by querying the last character's rect and
             // shifting x by its width. Avoids the cache poisoning caused by
             // querying utf16 index == length directly.
-            let lastUtf16 = text.prefix(length - 1).utf16.count
-            attrs = client.attributes(forCharacterIndex: lastUtf16, lineHeightRectangle: &lineHeightRect)
+            attrs = askAttributes(at: Self.lastCharacterOffset(in: text), client: client,
+                                  rect: &lineHeightRect)
             if lineHeightRect.origin != .zero {
                 let font = (attrs?[fontKey] as? NSFont)
                     ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -555,13 +580,13 @@ class InputController: IMKInputController {
             // session there is no cache to poison; clients answer with the
             // live insertion point.
             let utf16Idx = text.prefix(index).utf16.count
-            attrs = client.attributes(forCharacterIndex: utf16Idx, lineHeightRectangle: &lineHeightRect)
+            attrs = askAttributes(at: utf16Idx, client: client, rect: &lineHeightRect)
         }
 
         var startRect = NSRect.zero
         var startAttrs: [AnyHashable: Any]?
         if length > 0 {
-            startAttrs = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &startRect)
+            startAttrs = askAttributes(at: 0, client: client, rect: &startRect)
         }
         if lineHeightRect.origin == .zero {
             lineHeightRect = startRect
@@ -575,33 +600,35 @@ class InputController: IMKInputController {
         return CandidateAnchor(
             nearRect: lineHeightRect,
             startX: startRect.origin != .zero ? startRect.minX : lineHeightRect.minX,
-            font: attrs?[fontKey] as? NSFont
+            font: attrs?[fontKey] as? NSFont,
+            startRect: startRect
         )
     }
 
     private func applyCandidateAnchor(_ anchor: CandidateAnchor, client: IMKTextInput) {
         let startX = anchor.startX
         let font = anchor.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let endFromWidth = anchor.endFromWidth
         CandidateWindow.shared.compositionStartX = startX
+        placement.placedStart(anchor.startRect)
 
         // Lazy because each queried index freezes in the client's position
         // cache. Resolved at call time rather than captured — navigation
         // rewrites marked text without going through updateCandidates, so a
         // snapshot would query past the end of the live composition.
         CandidateWindow.shared.setCompositionEndXProvider { [weak self, weak client] in
-            guard let self, let client else { return startX }
+            guard let self else { return startX }
             let text = self.engineContext.markedText
-            guard !text.isEmpty else { return startX }
+            if endFromWidth { return startX + text.size(withAttributes: [.font: font]).width }
+            guard let client, !text.isEmpty else { return startX }
             guard text.utf16.count >= 2 else {
                 return startX + text.size(withAttributes: [.font: font]).width
             }
-            let lastCharStart = text.index(before: text.endIndex)
-            let lastIndex = text.utf16.distance(from: text.startIndex, to: lastCharStart)
             var lastRect = NSRect.zero
-            _ = client.attributes(forCharacterIndex: lastIndex, lineHeightRectangle: &lastRect)
+            _ = self.askAttributes(at: Self.lastCharacterOffset(in: text), client: client,
+                                   rect: &lastRect)
             guard lastRect.origin != .zero else { return startX }
-            let lastChar = String(text[lastCharStart...])
-            return lastRect.minX + lastChar.size(withAttributes: [.font: font]).width
+            return lastRect.minX + String(text.suffix(1)).size(withAttributes: [.font: font]).width
         }
 
         CandidateWindow.shared.show(near: anchor.nearRect)
@@ -642,14 +669,217 @@ class InputController: IMKInputController {
     /// Runs a window update between an anchor measurement and the reposition
     /// it feeds. Applying an update fires candidateSelectionChanged
     /// synchronously and that hook may rewrite marked text, while `anchorAt`
-    /// indexes the text as it is now. A hook that hides the window — ending
-    /// the composition does — must not see it shown again.
+    /// indexes the text as it is now. A client that answers with an offscreen
+    /// element is placed late instead.
     private func anchored(anchorAt: Int, client: IMKTextInput, _ update: () -> Void) {
-        let hides = CandidateWindow.shared.hideCount
+        guard Self.isLateCandidatePlacementEnabled else {
+            let anchor = measureCandidateAnchor(anchorAt: anchorAt, client: client)
+            guard applyKeepingWindow(update) != nil else { return }
+            discardLatePlacement()
+            applyCandidateAnchor(anchor, client: client)
+            return
+        }
+        let text = engineContext.markedText
+        let anchorIndex = Self.clampIndex(anchorAt, to: text.count)
+        if !text.isEmpty {
+            if case .substitute(let start) = placement.start {
+                // A stand-in start needs nothing more from the client.
+                let anchor = substituteAnchor(start, anchorIndex: anchorIndex, text: text)
+                guard applyKeepingWindow(update) != nil else { return }
+                discardLatePlacement()
+                applyCandidateAnchor(anchor, client: client)
+                return
+            }
+            if placement.defersPlacement(anchorIndex: anchorIndex) {
+                guard let hides = applyKeepingWindow(update) else { return }
+                scheduleLatePlacement(anchorText: String(text.prefix(anchorIndex)),
+                                      client: client, hides: hides)
+                return
+            }
+        }
         let anchor = measureCandidateAnchor(anchorAt: anchorAt, client: client)
+        if !text.isEmpty { placement.judgeFirstAnswer(anchor.startRect) }
+        guard let hides = applyKeepingWindow(update) else { return }
+        discardLatePlacement()
+        switch placement.start {
+        case .substitute(let start):
+            applyCandidateAnchor(substituteAnchor(start, anchorIndex: anchorIndex, text: text),
+                                 client: client)
+        case .unusable:
+            scheduleLatePlacement(anchorText: String(text.prefix(anchorIndex)),
+                                  client: client, hides: hides)
+        case .unasked, .asked:
+            applyCandidateAnchor(anchor, client: client)
+        }
+    }
+
+    /// Applies a window update and returns the hide count it left, or nil
+    /// when it hid the window: a hook that hides it, as ending the
+    /// composition does, must not see it shown again.
+    private func applyKeepingWindow(_ update: () -> Void) -> Int? {
+        let hides = CandidateWindow.shared.hideCount
         update()
-        if CandidateWindow.shared.hideCount != hides { return }
+        return CandidateWindow.shared.hideCount == hides ? hides : nil
+    }
+
+    // MARK: - Late Placement
+
+    private lazy var placement = CompositionPlacement(windows: ClientWindows { [weak self] in
+        self?.client()?.bundleIdentifier()
+    })
+    private var latePlacement: Task<Void, Never>?
+    private var latePlacementRequest: (anchorText: String, client: IMKTextInput, hides: Int)?
+
+    /// Defaults key for everything in this section; on unless set to false.
+    private static let lateCandidatePlacementKey = "lateCandidatePlacement"
+    private static var isLateCandidatePlacementEnabled: Bool {
+        UserDefaults.standard.object(forKey: lateCandidatePlacementKey) as? Bool ?? true
+    }
+    private static let lateAnchorDelay = Duration.milliseconds(50)
+
+    private static func startsMarkedText(_ actions: [EngineAction]) -> Bool {
+        actions.contains { action in
+            switch action {
+            case .updateMarkedText(let text, _, _, _): return !text.isEmpty
+            case .enterAssociatedMode(let heldText, let candidates):
+                return !heldText.isEmpty && !candidates.isEmpty
+            default: return false
+            }
+        }
+    }
+
+    /// Asks the client about one index of the live composition, noting it:
+    /// IMKit keeps the first answer for each index until the composition ends.
+    private func askAttributes(at offset: Int, client: IMKTextInput,
+                               rect: inout NSRect) -> [AnyHashable: Any]? {
+        placement.noteAsked(offset)
+        return client.attributes(forCharacterIndex: offset, lineHeightRectangle: &rect)
+    }
+
+    /// A composition's end. With `client`, a panel left concealed is placed
+    /// late at the live insertion point, unless the window is hidden first.
+    private func resetCompositionTracking(placingConcealedPanelIn client: IMKTextInput? = nil) {
+        placement.compositionEnded()
+        discardLatePlacement()
+        if let client, CandidateWindow.shared.isConcealed,
+           CandidateWindow.shared.candidateDelegate === self {
+            scheduleLatePlacement(anchorText: "", client: client,
+                                  hides: CandidateWindow.shared.hideCount)
+        }
+    }
+
+    /// Places the newest request 50 ms on. A window not yet up goes up
+    /// concealed so keys act on the new list, and keeps its first deadline
+    /// through a burst of keys; a window already seen waits for the burst to
+    /// end.
+    private func scheduleLatePlacement(anchorText: String, client: IMKTextInput, hides: Int) {
+        latePlacementRequest = (anchorText, client, hides)
+        if CandidateWindow.shared.isConcealed, latePlacement != nil { return }
+        CandidateWindow.shared.showConcealed()
+        latePlacement?.cancel()
+        latePlacement = Task { [weak self] in
+            try? await Task.sleep(for: Self.lateAnchorDelay)
+            guard !Task.isCancelled else { return }
+            guard let self else {
+                // A panel left concealed by a controller gone with its client
+                // would keep an unseen list up for keys.
+                if CandidateWindow.shared.candidateDelegate == nil {
+                    CandidateWindow.shared.dropConcealedShow()
+                }
+                return
+            }
+            self.runLatePlacement()
+        }
+    }
+
+    /// For a placement made at once, which supersedes any pending one.
+    private func discardLatePlacement() {
+        latePlacement?.cancel()
+        latePlacement = nil
+        latePlacementRequest = nil
+    }
+
+    /// A hide since the request cancels it, and so does another controller
+    /// taking the window over: the panel is no longer this client's.
+    private func runLatePlacement() {
+        latePlacement = nil
+        guard let request = latePlacementRequest else { return }
+        latePlacementRequest = nil
+        guard CandidateWindow.shared.hideCount == request.hides,
+              CandidateWindow.shared.candidateDelegate === self else { return }
+        placeLate(anchorText: request.anchorText, client: request.client)
+    }
+
+    /// `anchorText` is the text before the anchor when the update was made. A
+    /// selection hook that has rewritten the text since leaves the anchor
+    /// where the update put it: that text's width from the start.
+    private func placeLate(anchorText: String, client: IMKTextInput) {
+        let text = engineContext.markedText
+        guard !text.isEmpty else {
+            // A panel kept up past its composition goes to the live insertion
+            // point, unless that answers with no position or the element.
+            let anchor = measureCandidateAnchor(anchorAt: 0, client: client)
+            if anchor.nearRect.origin == .zero || placement.answersOffscreen(anchor.nearRect) {
+                CandidateWindow.shared.show(near: CandidateWindow.shared.lastShowNearRect)
+            } else {
+                applyCandidateAnchor(anchor, client: client)
+            }
+            return
+        }
+        let rewritten = !text.prefix(anchorText.count).utf16.elementsEqual(anchorText.utf16)
+        let anchorIndex = rewritten ? 0 : anchorText.count
+        placement.judgeAnswerAfterWrite {
+            var answer = NSRect.zero
+            _ = askAttributes(at: 0, client: client, rect: &answer)
+            return answer
+        }
+        // The caret has been weighed already; the last character is the one
+        // reading left.
+        placement.reckonStart(text: text) { offset in
+            var last = NSRect.zero
+            let attrs = askAttributes(at: offset, client: client, rect: &last)
+            let font = (attrs?[NSAttributedString.Key.font.rawValue] as? NSFont)
+                ?? Self.estimatedFont(lineHeight: last.height)
+            var start = last
+            start.origin.x -= String(text.dropLast()).size(withAttributes: [.font: font]).width
+            return (last, start)
+        }
+        var anchor: CandidateAnchor
+        switch placement.start {
+        case .substitute(let start):
+            anchor = substituteAnchor(start, anchorIndex: anchorIndex, text: text)
+        case .unusable:
+            // Index 0 would only repeat the offscreen answer.
+            anchor = placement.fallbackStart.map {
+                substituteAnchor($0, anchorIndex: anchorIndex, text: text)
+            } ?? measureCandidateAnchor(anchorAt: anchorIndex, client: client)
+        case .unasked, .asked:
+            anchor = measureCandidateAnchor(anchorAt: anchorIndex, client: client)
+        }
+        if rewritten {
+            let font = anchor.font ?? Self.estimatedFont(lineHeight: anchor.nearRect.height)
+            anchor.nearRect.origin.x = anchor.startX + anchorText.size(withAttributes: [.font: font]).width
+        }
         applyCandidateAnchor(anchor, client: client)
+    }
+
+    private func substituteAnchor(_ start: NSRect, anchorIndex: Int, text: String) -> CandidateAnchor {
+        let font = Self.estimatedFont(lineHeight: start.height)
+        var near = start
+        if anchorIndex > 0 {
+            near.origin.x += String(text.prefix(anchorIndex)).size(withAttributes: [.font: font]).width
+        }
+        return CandidateAnchor(nearRect: near, startX: start.minX, font: font, startRect: start,
+                               endFromWidth: true)
+    }
+
+    private static func estimatedFont(lineHeight: CGFloat) -> NSFont {
+        NSFont.systemFont(ofSize: max(lineHeight / 1.2, NSFont.smallSystemFontSize))
+    }
+
+    /// The UTF-16 offset where the last character starts.
+    private static func lastCharacterOffset(in text: String) -> Int {
+        text.prefix(text.count - 1).utf16.count
     }
 }
 

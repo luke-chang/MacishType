@@ -275,7 +275,7 @@ class CandidateWindow {
             updateCandidates(savedCandidates, initialHighlight: 0)
         }
         if wasVisible {
-            show(near: lastShowNearRect)
+            activeImpl.show(near: lastShowNearRect)
         }
         activeImpl.syncTheme()
     }
@@ -312,6 +312,24 @@ class CandidateWindow {
     /// callback dismissed the window between two of its own steps. A message's
     /// `duration` running out also hides, between events.
     private(set) var hideCount = 0
+
+    /// Up but fully transparent while its placement waits on the client:
+    /// shown for every check, seen only after `show(near:)`.
+    private(set) var isConcealed = false
+
+    /// Puts the panel up concealed unless it is up already, so keys and
+    /// engines act on the new list while its placement waits on the client.
+    func showConcealed() {
+        guard !activeImpl.isVisible else { return }
+        isConcealed = true
+        activeImpl.show(near: lastShowNearRect)
+    }
+
+    /// For a new delegate taking the window over: a concealed panel belongs
+    /// to a client that is no longer typing.
+    func dropConcealedShow() {
+        if isConcealed { hide() }
+    }
 
     private(set) var lastShowNearRect: NSRect = .zero
 
@@ -353,7 +371,7 @@ class CandidateWindow {
 
     // MARK: - Delegated Interface
 
-    /// The panel is on screen, whatever it is showing.
+    /// The panel is on screen, whatever it is showing, concealed or not.
     var isVisible: Bool { activeImpl.isVisible }
 
     /// A candidate window the engine can act on. A message rides the same
@@ -453,11 +471,13 @@ class CandidateWindow {
 
     func show(near rect: NSRect) {
         lastShowNearRect = rect
+        isConcealed = false
         activeImpl.show(near: rect)
     }
 
     func hide() {
         hideCount += 1
+        isConcealed = false
         compositionStartX = 0
         setCompositionEndXProvider(nil)
         messageText = nil
@@ -466,7 +486,8 @@ class CandidateWindow {
 
     // Window verbs are silent while hidden: a hidden impl still holds stale
     // candidates, and the contract has engines treat a missing window as
-    // nothing to act on. Gating here covers every impl and every window
+    // nothing to act on. A concealed panel waiting on its placement holds the
+    // current list and is up. Gating here covers every impl and every window
     // verb; in-panel mouse paths imply a visible panel.
 
     func handleNavigation(direction: NavigationDirection, wrapping: Bool = false) {
@@ -507,6 +528,7 @@ class CandidateWindowImpl {
     var clientWindowLevel: CGWindowLevel { owner?.clientWindowLevel ?? CGWindowLevel(CGWindowLevelForKey(.floatingWindow)) }
     var clientAppearance: NSAppearance? { owner?.clientAppearance }
     var lastShowNearRect: NSRect { owner?.lastShowNearRect ?? .zero }
+    var isConcealed: Bool { owner?.isConcealed ?? false }
     var compositionStartX: CGFloat { owner?.compositionStartX ?? 0 }
     var compositionEndX: CGFloat { owner?.compositionEndX ?? compositionStartX }
 
@@ -540,6 +562,7 @@ class CandidateWindowImpl {
     func apply(_ configuration: CandidateWindowConfiguration) {}
     func updateCandidates(_ candidates: [Candidate], initialHighlight: Int,
                           configuration: CandidateWindowConfiguration?) {}
+    /// Keeps the panel fully transparent while `isConcealed`.
     func show(near rect: NSRect) {}
     func hide() {}
 

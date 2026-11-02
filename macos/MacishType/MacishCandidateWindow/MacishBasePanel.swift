@@ -194,6 +194,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
 
     func show(near rect: NSRect) {
         self.level = NSWindow.Level(rawValue: Int(impl.clientWindowLevel) + 1)
+        let concealed = impl.isConcealed
         let (topLeft, placement) = topLeftPoint(forWindowSize: frame.size, near: rect)
         let newOrigin = NSPoint(x: topLeft.x, y: topLeft.y - frame.height)
         let dx = newOrigin.x - frame.origin.x
@@ -203,7 +204,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
         let placementChanged = previousPlacement != nil && placement != previousPlacement
 
         let shouldAnimate: Bool
-        if !isVisible {
+        if !isVisible || alphaValue == 0 || concealed {
             shouldAnimate = false
         } else if placementChanged {
             shouldAnimate = false
@@ -240,6 +241,8 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             previousTopLeft = finalTopLeft
             setFrameTopLeftPoint(finalTopLeft)
         }
+        // Fully transparent, a concealed panel lets clicks through.
+        alphaValue = concealed ? 0 : 1
         orderFrontRegardless()
     }
 
