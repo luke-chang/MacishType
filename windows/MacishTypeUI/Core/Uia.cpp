@@ -1,6 +1,7 @@
 #include "Uia.h"
 
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <string>
@@ -15,7 +16,11 @@ namespace MacishType::Windows {
 
 namespace {
 
+using Microsoft::WRL::ClassicCom;
 using Microsoft::WRL::ComPtr;
+using Microsoft::WRL::Make;
+using Microsoft::WRL::RuntimeClass;
+using Microsoft::WRL::RuntimeClassFlags;
 
 // Adds the widget, or in its place its exposed descendants.
 void AppendExposed(Widget *widget, std::vector<Widget *> &out) {
@@ -69,7 +74,8 @@ bool Offscreen(Widget *widget) {
            widget->bounds.top + origin.y >= clip->bottom;
 }
 
-IRawElementProviderFragment *ProviderFor(Widget *widget);
+class ElementProvider;
+ComPtr<ElementProvider> ProviderFor(Widget *widget);
 
 // The root of the widget's window as a fragment, with a reference; none
 // while the widget shows in no window.
@@ -82,55 +88,17 @@ template <typename T> T *RootOf(Widget *widget) {
     return root;
 }
 
-class ElementProvider : public IRawElementProviderSimple,
-                        public IRawElementProviderFragment,
-                        public IInvokeProvider,
-                        public IToggleProvider,
-                        public IExpandCollapseProvider,
-                        public ISelectionItemProvider,
-                        public IValueProvider {
+class ElementProvider
+    : public RuntimeClass<
+          RuntimeClassFlags<ClassicCom>, IRawElementProviderSimple,
+          IRawElementProviderFragment, IInvokeProvider, IToggleProvider,
+          IExpandCollapseProvider, ISelectionItemProvider, IValueProvider> {
 public:
     explicit ElementProvider(int id) : _id(id) {}
 
-    IFACEMETHODIMP_(ULONG) AddRef() override {
-        return InterlockedIncrement(&_references);
-    }
-    IFACEMETHODIMP_(ULONG) Release() override {
-        ULONG count = InterlockedDecrement(&_references);
-        if (count == 0) {
-            delete this;
-        }
-        return count;
-    }
-    IFACEMETHODIMP QueryInterface(REFIID iid, void **out) override {
-        if (iid == __uuidof(IUnknown) ||
-            iid == __uuidof(IRawElementProviderSimple)) {
-            *out = static_cast<IRawElementProviderSimple *>(this);
-        } else if (iid == __uuidof(IRawElementProviderFragment)) {
-            *out = static_cast<IRawElementProviderFragment *>(this);
-        } else if (iid == __uuidof(IInvokeProvider)) {
-            *out = static_cast<IInvokeProvider *>(this);
-        } else if (iid == __uuidof(IToggleProvider)) {
-            *out = static_cast<IToggleProvider *>(this);
-        } else if (iid == __uuidof(IExpandCollapseProvider)) {
-            *out = static_cast<IExpandCollapseProvider *>(this);
-        } else if (iid == __uuidof(ISelectionItemProvider)) {
-            *out = static_cast<ISelectionItemProvider *>(this);
-        } else if (iid == __uuidof(IValueProvider)) {
-            *out = static_cast<IValueProvider *>(this);
-        } else {
-            *out = nullptr;
-            return E_NOINTERFACE;
-        }
-        AddRef();
-        return S_OK;
-    }
-
     // IRawElementProviderSimple
     IFACEMETHODIMP get_ProviderOptions(ProviderOptions *options) override {
-        *options =
-            static_cast<ProviderOptions>(ProviderOptions_ServerSideProvider |
-                                         ProviderOptions_UseComThreading);
+        *options = c_ProviderOptions;
         return S_OK;
     }
     IFACEMETHODIMP GetPatternProvider(PATTERNID pattern,
@@ -147,50 +115,50 @@ public:
         return S_OK;
     }
     IFACEMETHODIMP GetPropertyValue(PROPERTYID property,
-                                    VARIANT *value) override {
-        value->vt = VT_EMPTY;
+                                    VARIANT *out) override {
+        out->vt = VT_EMPTY;
         Widget *widget = Resolve();
         if (widget == nullptr) {
             return UIA_E_ELEMENTNOTAVAILABLE;
         }
         switch (property) {
         case UIA_ControlTypePropertyId:
-            value->vt = VT_I4;
-            value->lVal = widget->ControlType();
+            out->vt = VT_I4;
+            out->lVal = widget->ControlType();
             break;
         case UIA_NamePropertyId:
-            value->vt = VT_BSTR;
-            value->bstrVal = SysAllocString(widget->name.c_str());
+            out->vt = VT_BSTR;
+            out->bstrVal = SysAllocString(widget->name.c_str());
             break;
         case UIA_IsKeyboardFocusablePropertyId:
-            value->vt = VT_BOOL;
-            value->boolVal = widget->Focusable() ? VARIANT_TRUE : VARIANT_FALSE;
+            out->vt = VT_BOOL;
+            out->boolVal = widget->Focusable() ? VARIANT_TRUE : VARIANT_FALSE;
             break;
         case UIA_HasKeyboardFocusPropertyId: {
             Window *window = widget->OwnerWindow();
-            value->vt = VT_BOOL;
-            value->boolVal = widget->Focused() && window != nullptr &&
-                                     GetFocus() == window->Hwnd()
-                                 ? VARIANT_TRUE
-                                 : VARIANT_FALSE;
+            out->vt = VT_BOOL;
+            out->boolVal = widget->Focused() && window != nullptr &&
+                                   GetFocus() == window->Hwnd()
+                               ? VARIANT_TRUE
+                               : VARIANT_FALSE;
             break;
         }
         case UIA_IsEnabledPropertyId:
-            value->vt = VT_BOOL;
-            value->boolVal = widget->IsEnabled() ? VARIANT_TRUE : VARIANT_FALSE;
+            out->vt = VT_BOOL;
+            out->boolVal = widget->IsEnabled() ? VARIANT_TRUE : VARIANT_FALSE;
             break;
         case UIA_IsOffscreenPropertyId:
-            value->vt = VT_BOOL;
-            value->boolVal = Offscreen(widget) ? VARIANT_TRUE : VARIANT_FALSE;
+            out->vt = VT_BOOL;
+            out->boolVal = Offscreen(widget) ? VARIANT_TRUE : VARIANT_FALSE;
             break;
         case UIA_AutomationIdPropertyId:
-            value->vt = VT_BSTR;
-            value->bstrVal =
+            out->vt = VT_BSTR;
+            out->bstrVal =
                 SysAllocString((L"w" + std::to_wstring(widget->id)).c_str());
             break;
         case UIA_FrameworkIdPropertyId:
-            value->vt = VT_BSTR;
-            value->bstrVal = SysAllocString(L"MacishTypeUI");
+            out->vt = VT_BSTR;
+            out->bstrVal = SysAllocString(L"MacishTypeUI");
             break;
         }
         return S_OK;
@@ -302,18 +270,16 @@ public:
         Widget *widget = Resolve();
         Widget *container = widget ? ExposedParent(widget) : nullptr;
         if (container) {
-            IRawElementProviderFragment *fragment = ProviderFor(container);
-            fragment->QueryInterface(IID_PPV_ARGS(out));
-            fragment->Release();
+            *out = ProviderFor(container).Detach();
         }
         return S_OK;
     }
 
     // IValueProvider
     IFACEMETHODIMP SetValue(LPCWSTR) override { return UIA_E_INVALIDOPERATION; }
-    IFACEMETHODIMP get_Value(BSTR *value) override {
+    IFACEMETHODIMP get_Value(BSTR *out) override {
         Widget *widget = Resolve();
-        *value = SysAllocString(widget ? widget->Value().c_str() : L"");
+        *out = SysAllocString(widget ? widget->Value().c_str() : L"");
         return widget ? S_OK : UIA_E_ELEMENTNOTAVAILABLE;
     }
     IFACEMETHODIMP get_IsReadOnly(BOOL *readOnly) override {
@@ -331,55 +297,28 @@ private:
         widget->SetExpanded(expanded);
         return S_OK;
     }
-    LONG _references = 1;
     int _id;
 };
 
-class RootProvider : public IRawElementProviderSimple,
-                     public IRawElementProviderFragment,
-                     public IRawElementProviderFragmentRoot {
+class RootProvider
+    : public RuntimeClass<
+          RuntimeClassFlags<ClassicCom>, IRawElementProviderSimple,
+          IRawElementProviderFragment, IRawElementProviderFragmentRoot> {
 public:
     explicit RootProvider(Window *window) : _window(window) {}
 
     void Detach() { _window = nullptr; }
 
-    IFACEMETHODIMP_(ULONG) AddRef() override {
-        return InterlockedIncrement(&_references);
-    }
-    IFACEMETHODIMP_(ULONG) Release() override {
-        ULONG count = InterlockedDecrement(&_references);
-        if (count == 0) {
-            delete this;
-        }
-        return count;
-    }
-    IFACEMETHODIMP QueryInterface(REFIID iid, void **out) override {
-        if (iid == __uuidof(IUnknown) ||
-            iid == __uuidof(IRawElementProviderSimple)) {
-            *out = static_cast<IRawElementProviderSimple *>(this);
-        } else if (iid == __uuidof(IRawElementProviderFragment)) {
-            *out = static_cast<IRawElementProviderFragment *>(this);
-        } else if (iid == __uuidof(IRawElementProviderFragmentRoot)) {
-            *out = static_cast<IRawElementProviderFragmentRoot *>(this);
-        } else {
-            *out = nullptr;
-            return E_NOINTERFACE;
-        }
-        AddRef();
-        return S_OK;
-    }
     IFACEMETHODIMP get_ProviderOptions(ProviderOptions *options) override {
-        *options =
-            static_cast<ProviderOptions>(ProviderOptions_ServerSideProvider |
-                                         ProviderOptions_UseComThreading);
+        *options = c_ProviderOptions;
         return S_OK;
     }
     IFACEMETHODIMP GetPatternProvider(PATTERNID, IUnknown **out) override {
         *out = nullptr;
         return S_OK;
     }
-    IFACEMETHODIMP GetPropertyValue(PROPERTYID, VARIANT *value) override {
-        value->vt = VT_EMPTY;
+    IFACEMETHODIMP GetPropertyValue(PROPERTYID, VARIANT *out) override {
+        out->vt = VT_EMPTY;
         return S_OK;
     }
     IFACEMETHODIMP
@@ -399,7 +338,8 @@ public:
             if (!children.empty()) {
                 *out = ProviderFor(direction == NavigateDirection_FirstChild
                                        ? children.front()
-                                       : children.back());
+                                       : children.back())
+                           .Detach();
             }
         }
         return S_OK;
@@ -437,7 +377,7 @@ public:
             hit = hit->parent;
         }
         if (hit) {
-            *out = ProviderFor(hit);
+            *out = ProviderFor(hit).Detach();
         }
         return S_OK;
     }
@@ -446,18 +386,17 @@ public:
         Widget *focused =
             _window != nullptr ? _window->FocusedWidget() : nullptr;
         if (focused && focused->ControlType() != 0 && !focused->FocusWindow()) {
-            *out = ProviderFor(focused);
+            *out = ProviderFor(focused).Detach();
         }
         return S_OK;
     }
 
 private:
-    LONG _references = 1;
     Window *_window;
 };
 
-IRawElementProviderFragment *ProviderFor(Widget *widget) {
-    return new ElementProvider(widget->id);
+ComPtr<ElementProvider> ProviderFor(Widget *widget) {
+    return Make<ElementProvider>(widget->id);
 }
 
 IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
@@ -470,7 +409,7 @@ IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
     Widget *parent = ExposedParent(widget);
     switch (direction) {
     case NavigateDirection_Parent:
-        *out = parent ? ProviderFor(parent)
+        *out = parent ? ProviderFor(parent).Detach()
                       : RootOf<IRawElementProviderFragment>(widget);
         break;
     case NavigateDirection_NextSibling:
@@ -483,10 +422,10 @@ IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
         }
         if (direction == NavigateDirection_NextSibling &&
             at + 1 != siblings.end()) {
-            *out = ProviderFor(*(at + 1));
+            *out = ProviderFor(*(at + 1)).Detach();
         } else if (direction == NavigateDirection_PreviousSibling &&
                    at != siblings.begin()) {
-            *out = ProviderFor(*(at - 1));
+            *out = ProviderFor(*(at - 1)).Detach();
         }
         break;
     }
@@ -496,7 +435,8 @@ IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
         if (!children.empty()) {
             *out = ProviderFor(direction == NavigateDirection_FirstChild
                                    ? children.front()
-                                   : children.back());
+                                   : children.back())
+                       .Detach();
         }
         break;
     }
@@ -507,7 +447,7 @@ IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
 } // namespace
 
 IRawElementProviderSimple *CreateRootProvider(Window *window) {
-    return new RootProvider(window);
+    return Make<RootProvider>(window).Detach();
 }
 
 void DetachRootProvider(IRawElementProviderSimple *root) {
@@ -519,11 +459,8 @@ void RaiseFocusChanged(Widget *widget) {
         !UiaClientsAreListening()) {
         return;
     }
-    IRawElementProviderFragment *provider = ProviderFor(widget);
-    ComPtr<IRawElementProviderSimple> simple;
-    provider->QueryInterface(IID_PPV_ARGS(&simple));
-    UiaRaiseAutomationEvent(simple.Get(), UIA_AutomationFocusChangedEventId);
-    provider->Release();
+    UiaRaiseAutomationEvent(ProviderFor(widget).Get(),
+                            UIA_AutomationFocusChangedEventId);
 }
 
 void RaiseToggleChanged(Widget *widget) {
@@ -533,18 +470,15 @@ void RaiseToggleChanged(Widget *widget) {
     ToggleState after = widget->GetToggleState();
     ToggleState before =
         after == ToggleState_On ? ToggleState_Off : ToggleState_On;
-    IRawElementProviderFragment *provider = ProviderFor(widget);
-    ComPtr<IRawElementProviderSimple> simple;
-    provider->QueryInterface(IID_PPV_ARGS(&simple));
     VARIANT oldValue{};
     oldValue.vt = VT_I4;
     oldValue.lVal = before;
     VARIANT newValue{};
     newValue.vt = VT_I4;
     newValue.lVal = after;
-    UiaRaiseAutomationPropertyChangedEvent(
-        simple.Get(), UIA_ToggleToggleStatePropertyId, oldValue, newValue);
-    provider->Release();
+    UiaRaiseAutomationPropertyChangedEvent(ProviderFor(widget).Get(),
+                                           UIA_ToggleToggleStatePropertyId,
+                                           oldValue, newValue);
 }
 
 void RaiseStructureChanged(Window *window) {

@@ -11,6 +11,12 @@ namespace MacishType::Windows {
 class Widget;
 class Window;
 
+// The providers here: in the process, and called through COM on the UI
+// thread, so they must not be agile.
+inline constexpr ProviderOptions c_ProviderOptions =
+    static_cast<ProviderOptions>(ProviderOptions_ServerSideProvider |
+                                 ProviderOptions_UseComThreading);
+
 // A window's UI Automation root, over the exposed widgets of its tree, with
 // a reference for the caller. UI Automation may hold it past the window, so
 // the window detaches it as it goes; it then answers as gone.
