@@ -4,9 +4,10 @@ import Testing
 /// Array's feedback for input that leads nowhere: the alert sound, and a
 /// cleared code when a selection key selects nothing.
 ///
-/// The test bundle stages no code tables, so every lookup misses — which is
-/// the "nothing to select" state these paths report. Cases that need a miss
-/// also use a code the main table has no entry for.
+/// The engine loads an empty main table (and the test bundle stages no other
+/// code tables), so every lookup misses — which is the "nothing to select"
+/// state these paths report. Cases that need a miss also use a code the main
+/// table has no entry for.
 @MainActor
 struct ArrayEngineErrorFeedbackTests {
     /// Sends one keystroke, identified by its W3C physical position and the
@@ -17,7 +18,7 @@ struct ArrayEngineErrorFeedbackTests {
         _ webCode: String, _ characters: String, composing code: String
     ) -> (result: EngineHandleResult, context: ArrayEngineContext) {
         let engine = ArrayEngine()
-        engine.load()
+        engine.load(ArrayDictionary(locale: "zh-Hant", scope: .full, mainTableBytes: []))
         defer { engine.unload() }
         let context = engine.createContext() as! ArrayEngineContext
         context.code = code

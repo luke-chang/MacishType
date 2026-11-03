@@ -60,8 +60,11 @@ final class ArrayEngine: InputEngine {
 
     override func load() {
         if dictionary == nil {
-            dictionary = ArrayDictionary(
-                locale: intendedLanguage ?? "zh-Hant", scope: characterSetScope)
+            // Missing main table (already logged by the dictionary): stay
+            // unloaded so the next activate retries.
+            guard let loaded = ArrayDictionary(
+                locale: intendedLanguage ?? "zh-Hant", scope: characterSetScope) else { return }
+            dictionary = loaded
         }
         if coverageObserver == nil {
             coverageObserver = NotificationCenter.default.addObserver(
@@ -69,6 +72,12 @@ final class ArrayEngine: InputEngine {
             ) { [weak self] _ in self?.coverageDirty = true }
         }
         super.load()
+    }
+
+    /// Loads with `dictionary` in place of the bundled tables.
+    func load(_ dictionary: ArrayDictionary) {
+        self.dictionary = dictionary
+        load()
     }
 
     override func unload() {
@@ -91,11 +100,10 @@ final class ArrayEngine: InputEngine {
             load()
             loadedForLookup = isLoaded
         }
-        guard let dictionary else {
+        guard let dictionary, dictionary.prepareReverseIndex() else {
             reverseLookupFailed = true
             return false
         }
-        dictionary.prepareReverseIndex()
         return true
     }
 

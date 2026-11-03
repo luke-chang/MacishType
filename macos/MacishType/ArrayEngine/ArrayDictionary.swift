@@ -81,24 +81,34 @@ final class ArrayDictionary {
     private let frequency: WordFrequencyDictionary.Handle?
     private let symbolNames: SymbolNameDictionary.Handle?
 
-    init(locale: String, scope: InputEngine.CharacterSetScope) {
+    /// The bundled tables. Nil when the main table can't be read; the others
+    /// load empty when missing.
+    convenience init?(locale: String, scope: InputEngine.CharacterSetScope) {
+        guard let main = Self.bundledTableBytes("Array30") else { return nil }
+        self.init(locale: locale, scope: scope, mainTableBytes: main)
+    }
+
+    /// `bytes` as the main table, the others from the bundle.
+    init(locale: String, scope: InputEngine.CharacterSetScope, mainTableBytes bytes: [UInt8]) {
         frequency = WordFrequencyDictionary.isAvailable(for: locale)
             ? WordFrequencyDictionary.acquire(for: locale) : nil
         symbolNames = SymbolNameDictionary.isAvailable(for: locale)
             ? SymbolNameDictionary.acquire(for: locale) : nil
         self.scope = scope
-        mainTable = Self.filteredTable("Array30", scope: scope)
-        phraseTable = ArrayByteTable(bytes: Self.bundledTableBytes("ArrayPhrase"))
+        mainTable = Self.filteredTable(bytes, scope: scope)
+        phraseTable = ArrayByteTable(bytes: Self.bundledTableBytes("ArrayPhrase") ?? [])
         symbolTable = Self.loadSymbolTable("ArraySymbol", scope: scope)
         shortTable = Self.loadShortCode()
     }
 
     /// Rebuild the scope-filtered tables (main + symbols). `force` re-filters
     /// even when the scope is unchanged — used when font coverage changed.
+    /// A main table that can't be read keeps the current ones, and the next
+    /// call retries.
     func reloadTables(scope newScope: InputEngine.CharacterSetScope, force: Bool = false) {
-        guard force || newScope != scope else { return }
+        guard force || newScope != scope, let bytes = Self.bundledTableBytes("Array30") else { return }
         scope = newScope
-        mainTable = Self.filteredTable("Array30", scope: newScope)
+        mainTable = Self.filteredTable(bytes, scope: newScope)
         symbolTable = Self.loadSymbolTable("ArraySymbol", scope: newScope)
     }
 
@@ -113,28 +123,27 @@ final class ArrayDictionary {
         return url
     }
 
-    /// Read a bundled `Array/<base>.txt` as raw UTF-8 bytes for `ArrayByteTable`,
-    /// faulting if it can't be read.
-    private static func bundledTableBytes(_ base: String) -> [UInt8] {
-        guard let url = bundledTableURL(base) else { return [] }
+    /// Read a bundled `Array/<base>.txt` as raw UTF-8 bytes for `ArrayByteTable`;
+    /// nil, faulting, if it can't be read.
+    private static func bundledTableBytes(_ base: String) -> [UInt8]? {
+        guard let url = bundledTableURL(base) else { return nil }
         do {
             return try [UInt8](contentsOf: url)
         } catch {
             Logger.inputEngine.fault(
                 "Array/\(base, privacy: .public).txt could not be read: \(String(describing: error), privacy: .public)")
-            return []
+            return nil
         }
     }
 
-    private static func filteredTable(_ base: String, scope: InputEngine.CharacterSetScope) -> ArrayByteTable {
-        let bytes = bundledTableBytes(base)
+    private static func filteredTable(_ bytes: [UInt8], scope: InputEngine.CharacterSetScope) -> ArrayByteTable {
         guard scope != .full else { return ArrayByteTable(bytes: bytes) }
         return ArrayByteTable(bytes: bytes, keeping: { scope.accepts(FontCoverage.shared.classify($0)) })
     }
 
     private static func loadSymbolTable(_ base: String, scope: InputEngine.CharacterSetScope) -> [String: [String]] {
         var table: [String: [String]] = [:]
-        ArrayByteTable.forEachRow(in: bundledTableBytes(base)) { code, value in
+        ArrayByteTable.forEachRow(in: bundledTableBytes(base) ?? []) { code, value in
             guard scope == .full || scope.accepts(FontCoverage.shared.classify(value)) else { return }
             table[code, default: []].append(value)
         }
@@ -145,7 +154,7 @@ final class ArrayDictionary {
     /// label, each candidate's fixed selection key.
     private static func loadShortCode() -> [String: [ShortCodeEntry]] {
         var table: [String: [ShortCodeEntry]] = [:]
-        ArrayByteTable.forEachRow(in: bundledTableBytes("ArrayShortCode")) { code, value in
+        ArrayByteTable.forEachRow(in: bundledTableBytes("ArrayShortCode") ?? []) { code, value in
             guard code.count >= 2, let label = code.last else { return }
             table[String(code.dropLast()), default: []].append((label, value))
         }
@@ -180,13 +189,18 @@ final class ArrayDictionary {
 
     /// Build the char → codes indexes: the main table ordered by value, the
     /// short-code table inverted. Idempotent. Lookups take one character, so
-    /// only single-character values are ever found.
-    func prepareReverseIndex() {
-        guard reverseIndex == nil else { return }
+    /// only single-character values are ever found. False when the unfiltered
+    /// main table can't be read.
+    func prepareReverseIndex() -> Bool {
+        guard reverseIndex == nil else { return true }
         // With the .full scope, mainTable already is the unfiltered table.
-        let fullTable = scope == .full
-            ? mainTable
-            : ArrayByteTable(bytes: Self.bundledTableBytes("Array30"))
+        let fullTable: ArrayByteTable
+        if scope == .full {
+            fullTable = mainTable
+        } else {
+            guard let bytes = Self.bundledTableBytes("Array30") else { return false }
+            fullTable = ArrayByteTable(bytes: bytes)
+        }
         reverseIndex = ArrayByteTable.ValueIndex(fullTable)
 
         var shortIndex: [ExactString: [(code: String, label: Character)]] = [:]
@@ -196,6 +210,7 @@ final class ArrayDictionary {
             }
         }
         reverseShortIndex = shortIndex
+        return true
     }
 
     func releaseReverseIndex() {
