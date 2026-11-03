@@ -32,34 +32,51 @@ nonisolated struct ArrayByteTable: Sendable {
 
     init(bytes: [UInt8]) {
         buf = bytes
-        var entries: [Entry] = []
-        entries.reserveCapacity(bytes.count / 8)
-        bytes.withUnsafeBufferPointer { buffer in
+        entries = bytes.withUnsafeBufferPointer { buffer in
+            var entries: [Entry] = []
+            entries.reserveCapacity(Self.lineCount(buffer))
             Self.forEachRowRange(buffer) { code, value in
                 entries.append(Entry(code: code, value: value))
             }
+            return entries
         }
-        self.entries = entries.trimmed()
     }
 
     /// Keep only the rows whose value passes `keeping`, copied into a buffer of
     /// their own so the rows left out cost no memory.
     init(bytes: [UInt8], keeping: (String) -> Bool) {
-        var kept: [UInt8] = []
         var entries: [Entry] = []
-        kept.reserveCapacity(bytes.count)
-        entries.reserveCapacity(bytes.count / 8)
+        var kept: [UInt8] = []
         bytes.withUnsafeBufferPointer { buffer in
+            entries.reserveCapacity(Self.lineCount(buffer))
+            var keptCount = 0
             Self.forEachRowRange(buffer) { code, value in
                 guard keeping(String(decoding: buffer[value], as: UTF8.self)) else { return }
-                let codeStart = kept.count
-                kept.append(contentsOf: buffer[code])
-                let valStart = kept.count
-                kept.append(contentsOf: buffer[value])
-                entries.append(Entry(code: codeStart ..< valStart, value: valStart ..< kept.count))
+                entries.append(Entry(code: code, value: value))
+                keptCount += code.count + value.count
+            }
+            // Copied by memcpy: appending byte slices is slow under -Onone,
+            // and this runs on the main thread when the engine loads.
+            kept = [UInt8](unsafeUninitializedCapacity: keptCount) { target, initialized in
+                guard let source = buffer.baseAddress, let start = target.baseAddress else { return }
+                entries.withUnsafeMutableBufferPointer { rows in
+                    var i = 0
+                    while i < rows.count {
+                        let code = rows[i].code, value = rows[i].value
+                        let codeStart = initialized
+                        memcpy(start + initialized, source + code.lowerBound, code.count)
+                        initialized += code.count
+                        let valStart = initialized
+                        memcpy(start + initialized, source + value.lowerBound, value.count)
+                        initialized += value.count
+                        rows[i] = Entry(code: codeStart ..< valStart, value: valStart ..< initialized)
+                        i += 1
+                    }
+                }
             }
         }
-        buf = kept.trimmed()
+        buf = kept
+        // Reserved for every line; the filter may keep few.
         self.entries = entries.trimmed()
     }
 
@@ -74,6 +91,21 @@ nonisolated struct ArrayByteTable: Sendable {
     }
 
     // MARK: - Row scan
+
+    /// An upper bound on the rows, one per line, to reserve the entries from:
+    /// they run to megabytes, and storage outgrown and copied leaves its pages
+    /// in the footprint.
+    private static func lineCount(_ buffer: UnsafeBufferPointer<UInt8>) -> Int {
+        guard let base = buffer.baseAddress else { return 0 }
+        var lines = 1
+        var cursor = UnsafeRawPointer(base)
+        let end = cursor + buffer.count
+        while cursor < end, let hit = memchr(cursor, Int32(newline), end - cursor) {
+            lines += 1
+            cursor = UnsafeRawPointer(hit) + 1
+        }
+        return lines
+    }
 
     /// Byte ranges of each row's code and value: blank and `#` lines are
     /// skipped, a trailing CR is dropped, the value ends at the next TAB, and a
