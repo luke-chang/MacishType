@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../Platform/Canvas.h"
@@ -161,6 +162,10 @@ public:
     bool Focused() const;
     // False on the widget or any ancestor.
     bool IsEnabled() const;
+    // The language of the text the widget is given: its own, else its
+    // nearest ancestor's, else empty for the UI's. Text a control brings
+    // itself, such as a switch's On and Off, stays in the UI's.
+    std::wstring_view Language() const;
 
     Widget *parent = nullptr;
     std::vector<std::unique_ptr<Widget>> children;
@@ -170,6 +175,9 @@ public:
     bool enabled = true;
     // The name UI Automation gives the widget.
     std::wstring name;
+    // A locale name, such as an engine's for the text it provides; empty
+    // takes the parent's. It picks the font fallback's CJK glyphs.
+    std::wstring language;
     // Unique in the process, and never reused.
     int id = 0;
 

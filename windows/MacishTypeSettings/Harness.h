@@ -25,10 +25,12 @@ struct Harness {
     std::wstring timingPath;
     // --demo=NAME: an action run on the page shortly after the start.
     std::wstring demo;
+    // --uilang=LOCALE: the string tables' language instead of the user's.
+    std::wstring uiLanguage;
 };
 
 Harness &TheHarness();
-// Reads the switches from the command line.
+// Reads the switches from the command line, before any string is loaded.
 void ReadHarness();
 // Writes the first painted frame's time to --timing's file, once.
 void NoteFramePainted(double milliseconds);

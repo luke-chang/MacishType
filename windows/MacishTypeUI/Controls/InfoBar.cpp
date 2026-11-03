@@ -6,13 +6,14 @@
 #include "../Look/CardLook.h"
 #include "../Platform/D2DDevices.h"
 #include "../Platform/DWriteHelpers.h"
+#include "../UIStrings.h"
 
 namespace MacishType::Windows {
 
 InfoBar::InfoBar(std::wstring title, std::wstring message,
                  std::unique_ptr<Widget> action)
     : _title(std::move(title)), _message(std::move(message)) {
-    name = _title + L"：" + _message;
+    name = _title + LoadResourceString(IDS_UI_NAME_SEPARATOR) + _message;
     _action = Add(std::move(action));
 }
 
@@ -21,7 +22,7 @@ float InfoBar::Layout(float left, float top, float width) {
     float textWidth = std::max(left + width - 16 - textLeft, 40.0f);
     std::wstring text = _title + L"  " + _message;
     _layout = MakeLayout(UIDevices().dwrite.Get(), text,
-                         Look::Font().body.Get(), textWidth);
+                         Look::Font(Language()).body.Get(), textWidth);
     _layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     _layout->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD,
                            {0, static_cast<UINT32>(_title.size())});

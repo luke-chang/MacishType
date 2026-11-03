@@ -12,12 +12,14 @@ void DrawToggleSwitch(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
 // Wide enough for either label.
 float ToggleSwitchWidth(std::wstring_view onLabel, std::wstring_view offLabel);
 
+// `language` is the label's, as a widget's Language() gives it.
 void DrawCheckBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
-                  bool checked, const ControlVisual &visual);
-float CheckBoxWidth(std::wstring_view label);
+                  std::wstring_view language, bool checked,
+                  const ControlVisual &visual);
+float CheckBoxWidth(std::wstring_view label, std::wstring_view language);
 
 void DrawComboBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
-                  const ControlVisual &visual);
+                  std::wstring_view language, const ControlVisual &visual);
 // Wide enough for the widest of its texts.
 float ComboBoxWidth(float widestText);
 

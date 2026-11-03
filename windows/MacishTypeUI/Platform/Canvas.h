@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "DWriteHelpers.h"
+
 namespace MacishType::Windows {
 
 // A drawing pass in DIPs on a device context set to `dpi`. Offsets,
@@ -25,11 +27,12 @@ public:
     void Fill(D2D1_RECT_F rect, D2D1_COLOR_F color);
     void FillEllipse(D2D1_POINT_2F center, float radiusX, float radiusY,
                      D2D1_COLOR_F color);
-    void Text(std::wstring_view text, IDWriteTextFormat *format,
-              D2D1_RECT_F rect, D2D1_COLOR_F color,
-              DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING,
-              DWRITE_PARAGRAPH_ALIGNMENT paragraph =
-                  DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    void
+    Text(std::wstring_view text, IDWriteTextFormat *format, D2D1_RECT_F rect,
+         D2D1_COLOR_F color,
+         DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_LEADING,
+         DWRITE_PARAGRAPH_ALIGNMENT paragraph = DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+         const LanguageRun &run = {});
     void Layout(IDWriteTextLayout *layout, D2D1_POINT_2F origin,
                 D2D1_COLOR_F color);
     void Glyph(wchar_t glyph, IDWriteTextFormat *format, D2D1_RECT_F rect,

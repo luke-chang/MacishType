@@ -35,7 +35,8 @@ void ReadHarness() {
         std::wstring size;
         if (take(L"--timing=", harness.timingPath) ||
             take(L"--theme=", harness.theme) ||
-            take(L"--demo=", harness.demo)) {
+            take(L"--demo=", harness.demo) ||
+            take(L"--uilang=", harness.uiLanguage)) {
             continue;
         }
         if (take(L"--size=", size)) {
@@ -55,6 +56,13 @@ void ReadHarness() {
         }
     }
     LocalFree(arguments);
+    if (!harness.uiLanguage.empty()) {
+        // A list of one, ending in an empty name.
+        std::wstring languages = harness.uiLanguage + L'\0';
+        ULONG set = 0;
+        SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, languages.c_str(),
+                                      &set);
+    }
 }
 
 void NoteFramePainted(double milliseconds) {

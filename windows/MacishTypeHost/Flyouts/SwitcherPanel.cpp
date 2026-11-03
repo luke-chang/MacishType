@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "../../Common/HostLocale.h"
 #include "../HostStrings.h"
 #include "FlyoutDrawing.h"
 #include "FlyoutStrings.h"
@@ -53,7 +54,7 @@ bool SwitcherPanel::OnWindowCreated() {
 bool SwitcherPanel::CreateFormats() {
     auto make = [&](float size, ComPtr<IDWriteTextFormat> &format) {
         return MakeTextFormat(DWrite(), L"Segoe UI", DWRITE_FONT_WEIGHT_NORMAL,
-                              size * Scale(), format);
+                              size * Scale(), c_HostLocale, format);
     };
     if (!make(M::c_HeaderSize, _headerFormat) ||
         !make(M::c_FooterSize, _footerFormat) ||

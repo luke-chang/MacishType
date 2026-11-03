@@ -7,6 +7,7 @@
 #include "../Look/Motion.h"
 #include "../Platform/D2DDevices.h"
 #include "../Platform/DWriteHelpers.h"
+#include "../UIStrings.h"
 
 namespace MacishType::Windows {
 
@@ -47,6 +48,7 @@ ConfirmFlyout::ConfirmFlyout()
             Look::c_FlyoutRadius) {}
 
 void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
+                         const LanguageRun &questionRun,
                          const std::wstring &detail, std::wstring action,
                          std::function<void()> onConfirm) {
     Window *owner = anchor->OwnerWindow();
@@ -67,11 +69,13 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     IDWriteFactory *dwrite = UIDevices().dwrite.Get();
     float content = std::min(
         c_MaxWidth,
-        std::max({MeasureTextWidth(dwrite, Look::Font().body.Get(), question),
+        std::max({MeasureTextWidth(dwrite, Look::Font().body.Get(), question,
+                                   questionRun),
                   MeasureTextWidth(dwrite, Look::Font().caption.Get(), detail),
                   ButtonWidth(_action)}));
     _question =
         WrappedLayout(dwrite, question, Look::Font().body.Get(), content);
+    ApplyRun(_question.Get(), questionRun);
     _detail =
         WrappedLayout(dwrite, detail, Look::Font().caption.Get(), content);
     D2D1_SIZE_F panel =
@@ -139,7 +143,7 @@ void ConfirmFlyout::Draw(Canvas &canvas) {
     canvas.Layout(_detail.Get(), D2D1::Point2F(left, top),
                   colors.textSecondary);
     D2D1_RECT_F button = ButtonRect();
-    Look::DrawButton(canvas, button, _action, false,
+    Look::DrawButton(canvas, button, _action, UILanguage(), false,
                      {_buttonHovered, _buttonPressed && _buttonHovered, true});
     if (_keyboard) {
         Look::DrawFocusRing(canvas, button, 4);

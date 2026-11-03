@@ -39,11 +39,10 @@ void ToolTip::Show(Widget *target) {
     }
     float scale = Scale();
     IDWriteFactory *dwrite = UIDevices().dwrite.Get();
-    float textWidth =
-        std::min(MeasureTextWidth(dwrite, Look::Font().caption.Get(), text),
-                 c_MaxWidth - 2 * c_PaddingX - 2);
-    _layout = WrappedLayout(dwrite, text, Look::Font().caption.Get(),
-                            textWidth + 0.5f);
+    IDWriteTextFormat *format = Look::Font(target->Language()).caption.Get();
+    float textWidth = std::min(MeasureTextWidth(dwrite, format, text),
+                               c_MaxWidth - 2 * c_PaddingX - 2);
+    _layout = WrappedLayout(dwrite, text, format, textWidth + 0.5f);
     D2D1_SIZE_F panel = D2D1::SizeF(textWidth + 2 * c_PaddingX,
                                     LayoutHeight(_layout.Get()) + c_PaddingTop +
                                         c_PaddingBottom);

@@ -31,6 +31,8 @@ void DrawFlyoutFrame(Canvas &canvas, D2D1_RECT_F panel, float radius,
 // A row of a list or menu.
 struct ListRowVisual {
     std::wstring_view text;
+    // A combo box's, for its options; a menu's commands are in the UI's.
+    std::wstring_view language;
     wchar_t glyph = 0;
     std::wstring_view shortcut;
     bool enabled = true;

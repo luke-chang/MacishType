@@ -73,7 +73,7 @@ void DrawComboRow(Canvas &canvas, D2D1_RECT_F row, float textLeft,
             ink);
         textLeft += 28;
     }
-    canvas.Text(visual.text, Font().body.Get(),
+    canvas.Text(visual.text, Font(visual.language).body.Get(),
                 D2D1::RectF(textLeft, row.top, row.right - 11, row.bottom), ink,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);

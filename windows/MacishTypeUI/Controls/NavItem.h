@@ -41,6 +41,9 @@ public:
     float FocusRadius() const override { return 2; }
 
     std::wstring pageId;
+    // Part of the label in a language of its own, such as an engine's name;
+    // the badge follows it.
+    LanguageRun labelRun;
 
 private:
     NavigationPane *Pane() const;

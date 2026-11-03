@@ -11,4 +11,141 @@ IDI_APPICON ICON "..\\Resources\\AppIcon.ico"
 #define MACISHTYPE_FILE_DESCRIPTION "MacishType Settings"
 #define MACISHTYPE_FILETYPE VFT_APP
 #include "..\Common\VersionInfo.rc2"
+
+// The string tables come last: their LANGUAGE statements carry over to
+// whatever follows. One block per shipped language; zh-Hant (0x7C04) covers
+// every Traditional Chinese locale on the user's fallback chain, and
+// everything else lands on en-US.
+
+// 0x7C04 = zh-Hant (primary 0x04, sublang 0x1F; no symbolic name).
+LANGUAGE 0x04, 0x1F
+STRINGTABLE
+BEGIN
+    IDS_TITLE "MacishType 設定"
+    IDS_TOGGLE_NAVIGATION "切換導覽"
+    IDS_CATEGORIES "設定類別"
+    IDS_GENERAL "一般"
+    IDS_ABOUT "關於"
+    IDS_DISABLED_ENGINE "%1（已停用）"
+
+    IDS_INPUT_METHODS "輸入法"
+    IDS_ENGINES "輸入法引擎"
+    IDS_ENGINES_DESCRIPTION "切換面板與 Ctrl+Shift 依照這個順序輪換。拖曳或用「…」調整順序。"
+    IDS_ADD_ENGINE "新增引擎"
+    IDS_ENGINE_ORDER "輸入法引擎順序"
+    IDS_CHOOSE_ENGINE_FOLDER "選擇引擎資料夾"
+    IDS_INPUT "輸入"
+    IDS_ALERT_SOUND "允許引擎發出提示音"
+    IDS_ALERT_SOUND_DESCRIPTION "由引擎決定何時發聲。是否真的聽得到取決於系統的「聲音」設定。"
+    IDS_SELECTION_KEYS "選字鍵"
+    IDS_SELECTION_KEYS_DESCRIPTION "依引擎設定採用引擎宣告的選字鍵，未宣告時使用數字鍵。"
+    IDS_FOLLOW_ENGINE "依引擎設定"
+    IDS_NUMBER_KEYS "數字鍵"
+    IDS_SHIFT_NUMBER_KEYS "Shift + 數字鍵"
+    IDS_APPEARANCE "外觀"
+    IDS_MODE "選擇您的模式"
+    IDS_MODE_DESCRIPTION "變更候選字視窗與選單的色彩"
+    IDS_MODE_SYSTEM "跟隨系統"
+    IDS_MODE_LIGHT "淺色"
+    IDS_MODE_DARK "深色"
+    IDS_EXTERNAL_ENGINES "外部引擎"
+    IDS_FILES_CHANGED "檔案變動時"
+    IDS_FILES_CHANGED_DESCRIPTION "引擎資料夾裡的檔案被修改之後要做什麼"
+    IDS_RELOAD_AUTOMATICALLY "自動重新載入"
+    IDS_NOTIFY "發出通知"
+    IDS_NOTIFY_DESCRIPTION "重新載入成功或失敗時通知"
+
+    IDS_LOAD_FAILED "引擎載入失敗"
+    IDS_RELOAD "重新載入"
+    IDS_ENABLE_ENGINE "啟用此輸入法"
+    IDS_ENABLE_ENGINE_DESCRIPTION "停用之後，不會出現在切換面板與 Ctrl+Shift 的輪換中"
+    IDS_CANDIDATE_WINDOW "候選字視窗"
+    IDS_FONT_SIZE "字級"
+    IDS_TYPING "輸入行為"
+    IDS_PREDICTIONS "顯示關聯字"
+    IDS_PREDICTIVE_COMPLETIONS "關聯字"
+
+    IDS_BUILT_IN "內建"
+    IDS_JAVASCRIPT_ENGINE "JavaScript 引擎"
+    IDS_MORE_OPTIONS "更多選項"
+    IDS_MORE_OPTIONS_FOR "%1 的更多選項"
+    IDS_ENGINE_SETTINGS "選項"
+    IDS_MOVE_UP "上移"
+    IDS_MOVE_DOWN "下移"
+    IDS_REMOVE "移除"
+    IDS_REMOVE_QUESTION "要移除「%1」嗎？"
+    IDS_REMOVE_DETAIL "引擎儲存的資料會一起移到資源回收筒。"
+    IDS_REMOVE_CONFIRM "是"
+
+    IDS_VERSION "版本 %1"
+    IDS_BUILD "建置號"
+    IDS_AUTHOR "作者"
+END
+
+// 0x0409 = en-US.
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    IDS_TITLE "MacishType Settings"
+    IDS_TOGGLE_NAVIGATION "Toggle navigation"
+    IDS_CATEGORIES "Settings categories"
+    IDS_GENERAL "General"
+    IDS_ABOUT "About"
+    IDS_DISABLED_ENGINE "%1 (Off)"
+
+    IDS_INPUT_METHODS "Input methods"
+    IDS_ENGINES "Input method engines"
+    IDS_ENGINES_DESCRIPTION "The switcher and Ctrl+Shift go through them in this order. Drag them, or use “…”, to reorder."
+    IDS_ADD_ENGINE "Add engine"
+    IDS_ENGINE_ORDER "Input method engine order"
+    IDS_CHOOSE_ENGINE_FOLDER "Choose engine folder"
+    IDS_INPUT "Input"
+    IDS_ALERT_SOUND "Allow engines to play the alert sound"
+    IDS_ALERT_SOUND_DESCRIPTION "Engines decide when to play it. Whether it is heard depends on Sound settings."
+    IDS_SELECTION_KEYS "Selection keys"
+    IDS_SELECTION_KEYS_DESCRIPTION "Follow engine uses the engine's declared selection keys — number keys when it declares none."
+    IDS_FOLLOW_ENGINE "Follow engine"
+    IDS_NUMBER_KEYS "Number keys"
+    IDS_SHIFT_NUMBER_KEYS "Shift + number keys"
+    IDS_APPEARANCE "Appearance"
+    IDS_MODE "Choose your mode"
+    IDS_MODE_DESCRIPTION "Change the colors of the candidate window and menus"
+    IDS_MODE_SYSTEM "Follow system"
+    IDS_MODE_LIGHT "Light"
+    IDS_MODE_DARK "Dark"
+    IDS_EXTERNAL_ENGINES "External engines"
+    IDS_FILES_CHANGED "When files change"
+    IDS_FILES_CHANGED_DESCRIPTION "What to do after files in an engine's folder are modified"
+    IDS_RELOAD_AUTOMATICALLY "Reload automatically"
+    IDS_NOTIFY "Notify"
+    IDS_NOTIFY_DESCRIPTION "Send a notification when a reload succeeds or fails"
+
+    IDS_LOAD_FAILED "Engine load failed"
+    IDS_RELOAD "Reload"
+    IDS_ENABLE_ENGINE "Enable this input method"
+    IDS_ENABLE_ENGINE_DESCRIPTION "When off, it is left out of the switcher and the Ctrl+Shift rotation"
+    IDS_CANDIDATE_WINDOW "Candidate window"
+    IDS_FONT_SIZE "Font size"
+    IDS_TYPING "Typing"
+    IDS_PREDICTIONS "Show predictive completions"
+    IDS_PREDICTIVE_COMPLETIONS "Predictive completions"
+
+    IDS_BUILT_IN "Built-in"
+    IDS_JAVASCRIPT_ENGINE "JavaScript engine"
+    IDS_MORE_OPTIONS "More options"
+    IDS_MORE_OPTIONS_FOR "More options for %1"
+    IDS_ENGINE_SETTINGS "Options"
+    IDS_MOVE_UP "Move up"
+    IDS_MOVE_DOWN "Move down"
+    IDS_REMOVE "Remove"
+    IDS_REMOVE_QUESTION "Remove “%1”?"
+    IDS_REMOVE_DETAIL "The data the engine saved goes to the Recycle Bin with it."
+    IDS_REMOVE_CONFIRM "Yes"
+
+    IDS_VERSION "Version %1"
+    IDS_BUILD "Build"
+    IDS_AUTHOR "Author"
+END
+
+#include "..\MacishTypeUI\UIStrings.rc2"
 #endif

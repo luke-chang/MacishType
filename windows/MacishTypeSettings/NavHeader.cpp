@@ -16,7 +16,7 @@ void NavHeader::Draw(Canvas &canvas) {
         D2D1::RectF(bounds.left + 90, textTop, bounds.right, textTop + 20),
         Look::Colors().textPrimary);
     canvas.Text(
-        L"版本 0.3.0", Look::Font().caption.Get(),
+        _version, Look::Font().caption.Get(),
         D2D1::RectF(bounds.left + 90, textTop + 20, bounds.right, textTop + 36),
         Look::Colors().textSecondary);
 }

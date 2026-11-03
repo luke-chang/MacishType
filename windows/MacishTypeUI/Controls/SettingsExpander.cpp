@@ -47,7 +47,7 @@ float SettingsExpander::Layout(float left, float top, float width) {
     float textRight =
         chevronLeft - 8 - (_headerControl ? controlWidth + 16 : 0);
     float textWidth = std::max(textRight - textLeft, 40.0f);
-    _text.Layout(_header, _description, textWidth);
+    _text.Layout(_header, _description, Language(), textWidth);
     _headerHeight = std::max(68.0f, _text.Height() + 32);
     if (_headerControl) {
         float controlHeight = _headerControl->DesiredHeight();

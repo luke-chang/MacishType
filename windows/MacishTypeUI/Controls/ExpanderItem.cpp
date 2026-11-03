@@ -28,7 +28,7 @@ float ExpanderItem::Layout(float left, float top, float width) {
         float textRight =
             left + width - 44 - (_control ? controlWidth + 16 : 0);
         float textWidth = std::max(textRight - textLeft, 40.0f);
-        _text.Layout(_header, _description, textWidth);
+        _text.Layout(_header, _description, Language(), textWidth);
         height = std::max(52.0f, _text.Height() + 16);
         if (_control) {
             float controlHeight = _control->DesiredHeight();

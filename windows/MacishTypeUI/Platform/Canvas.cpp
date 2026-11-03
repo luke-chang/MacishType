@@ -1,5 +1,9 @@
 #include "Canvas.h"
 
+#include <algorithm>
+
+#include "ThreadGraphics.h"
+
 namespace MacishType::Windows {
 
 ID2D1SolidColorBrush *Canvas::Brush(D2D1_COLOR_F color) {
@@ -40,7 +44,25 @@ void Canvas::FillEllipse(D2D1_POINT_2F center, float radiusX, float radiusY,
 void Canvas::Text(std::wstring_view text, IDWriteTextFormat *format,
                   D2D1_RECT_F rect, D2D1_COLOR_F color,
                   DWRITE_TEXT_ALIGNMENT alignment,
-                  DWRITE_PARAGRAPH_ALIGNMENT paragraph) {
+                  DWRITE_PARAGRAPH_ALIGNMENT paragraph,
+                  const LanguageRun &run) {
+    if (run.range.length > 0) {
+        // DrawText's own layout, with the run's language set on it.
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+        if (FAILED(UIDevices().dwrite->CreateTextLayout(
+                text.data(), static_cast<UINT32>(text.size()), format,
+                std::max(rect.right - rect.left, 0.0f),
+                std::max(rect.bottom - rect.top, 0.0f), &layout))) {
+            return;
+        }
+        layout->SetTextAlignment(alignment);
+        layout->SetParagraphAlignment(paragraph);
+        ApplyRun(layout.Get(), run);
+        _context->DrawTextLayout(D2D1::Point2F(rect.left, rect.top),
+                                 layout.Get(), Brush(color),
+                                 D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        return;
+    }
     format->SetTextAlignment(alignment);
     format->SetParagraphAlignment(paragraph);
     _context->DrawText(text.data(), static_cast<UINT32>(text.size()), format,

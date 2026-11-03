@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "../../Common/HostLocale.h"
 #include "FlyoutDrawing.h"
 #include "SwitcherMetrics.h"
 
@@ -36,9 +37,10 @@ void SwitcherList::SetEntries(std::vector<SwitcherEntry> entries,
 bool SwitcherList::PrepareFormats(IDWriteFactory *dwrite, float scale) {
     _scale = scale;
     if (!MakeTextFormat(dwrite, L"Segoe UI", DWRITE_FONT_WEIGHT_NORMAL,
-                        M::c_TitleSize * scale, _titleFormat) ||
+                        M::c_TitleSize * scale, c_HostLocale, _titleFormat) ||
         !MakeTextFormat(dwrite, L"Segoe UI", DWRITE_FONT_WEIGHT_NORMAL,
-                        M::c_SubtitleSize * scale, _subtitleFormat)) {
+                        M::c_SubtitleSize * scale, c_HostLocale,
+                        _subtitleFormat)) {
         return false;
     }
     _badges.clear();
@@ -67,8 +69,8 @@ bool SwitcherList::MakeBadge(IDWriteFactory *dwrite, const std::wstring &glyph,
     auto make = [&](float size) {
         return MakeTextFormat(
             dwrite, cjk ? L"Microsoft JhengHei UI" : L"Segoe UI",
-            cjk ? DWRITE_FONT_WEIGHT_LIGHT : DWRITE_FONT_WEIGHT_SEMI_LIGHT, size,
-            badge->format);
+            cjk ? DWRITE_FONT_WEIGHT_LIGHT : DWRITE_FONT_WEIGHT_SEMI_LIGHT,
+            size, c_HostLocale, badge->format);
     };
     if (!make(box) || !InkBox(dwrite, badge->format.Get(), glyph, &badge->ink)) {
         return false;

@@ -5,11 +5,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <unordered_map>
 
 #include "../Platform/D2DDevices.h"
 #include "../Platform/DWriteHelpers.h"
 #include "../Platform/SystemTheme.h"
+#include "../UIStrings.h"
 
 namespace MacishType::Windows::Look {
 
@@ -21,7 +23,8 @@ struct Theme {
     bool dark = false;
     bool highContrast = false;
     Palette colors{};
-    Fonts fonts;
+    // By language, made as text first asks for them.
+    std::map<std::wstring, Fonts, std::less<>> fonts;
     std::unordered_map<UINT, HFONT> editFonts;
 };
 
@@ -111,6 +114,52 @@ void ApplyHighContrast(Palette &p) {
         ToColorRef(s.buttonFace);
     p.editPlaceholder = ToColorRef(s.windowText);
     p.editTextDisabled = ToColorRef(s.grayText);
+}
+
+// None when DirectWrite turns the language down.
+std::optional<Fonts> MakeFonts(const std::wstring &language) {
+    Fonts fonts;
+    bool made = true;
+    auto make = [&](const wchar_t *family, DWRITE_FONT_WEIGHT weight,
+                    float size, ComPtr<IDWriteTextFormat> &out) {
+        made = MakeTextFormat(UIDevices().dwrite.Get(), family, weight, size,
+                              language.c_str(), out) &&
+               made;
+    };
+    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 14, fonts.body);
+    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14,
+         fonts.bodyStrong);
+    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 12,
+         fonts.caption);
+    make(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 28,
+         fonts.title);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 8, fonts.glyph8);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 10, fonts.glyph10);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 12, fonts.glyph12);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 14, fonts.glyph14);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 16, fonts.glyph16);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 20, fonts.glyph20);
+    make(L"Microsoft JhengHei UI", DWRITE_FONT_WEIGHT_NORMAL, 17, fonts.badge);
+    if (!made) {
+        return std::nullopt;
+    }
+    for (auto *format :
+         {fonts.glyph8.Get(), fonts.glyph10.Get(), fonts.glyph12.Get(),
+          fonts.glyph14.Get(), fonts.glyph16.Get(), fonts.glyph20.Get(),
+          fonts.badge.Get()}) {
+        format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    }
+    for (auto *format : {fonts.body.Get(), fonts.bodyStrong.Get(),
+                         fonts.caption.Get(), fonts.title.Get()}) {
+        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    }
+    StackLikeXaml(fonts.body.Get(), 20);
+    StackLikeXaml(fonts.bodyStrong.Get(), 20);
+    StackLikeXaml(fonts.caption.Get(), 16);
+    StackLikeXaml(fonts.title.Get(), 36);
+    return fonts;
 }
 
 } // namespace
@@ -219,59 +268,30 @@ void Refresh(std::optional<bool> dark) {
     }
 }
 
-void CreateFonts() {
-    Theme &theme = TheTheme();
-    auto make = [&](const wchar_t *family, DWRITE_FONT_WEIGHT weight,
-                    float size, ComPtr<IDWriteTextFormat> &out) {
-        MakeTextFormat(UIDevices().dwrite.Get(), family, weight, size, out);
-    };
-    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 14,
-         theme.fonts.body);
-    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14,
-         theme.fonts.bodyStrong);
-    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 12,
-         theme.fonts.caption);
-    make(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 28,
-         theme.fonts.title);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 8,
-         theme.fonts.glyph8);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 10,
-         theme.fonts.glyph10);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 12,
-         theme.fonts.glyph12);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 14,
-         theme.fonts.glyph14);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 16,
-         theme.fonts.glyph16);
-    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 20,
-         theme.fonts.glyph20);
-    make(L"Microsoft JhengHei UI", DWRITE_FONT_WEIGHT_NORMAL, 17,
-         theme.fonts.badge);
-    for (auto *format : {theme.fonts.glyph8.Get(), theme.fonts.glyph10.Get(),
-                         theme.fonts.glyph12.Get(), theme.fonts.glyph14.Get(),
-                         theme.fonts.glyph16.Get(), theme.fonts.glyph20.Get(),
-                         theme.fonts.badge.Get()}) {
-        format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    }
-    for (auto *format : {theme.fonts.body.Get(), theme.fonts.bodyStrong.Get(),
-                         theme.fonts.caption.Get(), theme.fonts.title.Get()}) {
-        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    }
-    StackLikeXaml(theme.fonts.body.Get(), 20);
-    StackLikeXaml(theme.fonts.bodyStrong.Get(), 20);
-    StackLikeXaml(theme.fonts.caption.Get(), 16);
-    StackLikeXaml(theme.fonts.title.Get(), 36);
-}
-
 bool Dark() { return TheTheme().dark; }
 
 bool HighContrast() { return TheTheme().highContrast; }
 
 const Palette &Colors() { return TheTheme().colors; }
 
-const Fonts &Font() { return TheTheme().fonts; }
+const Fonts &Font(std::wstring_view language) {
+    if (language.empty()) {
+        language = UILanguage();
+    }
+    auto &fonts = TheTheme().fonts;
+    auto found = fonts.find(language);
+    if (found == fonts.end()) {
+        std::wstring name(language);
+        std::optional<Fonts> made = MakeFonts(name);
+        if (!made && name != UILanguage()) {
+            // Text in a language DirectWrite turns down is drawn as the
+            // UI's.
+            made = Font();
+        }
+        found = fonts.emplace(name, made.value_or(Fonts{})).first;
+    }
+    return found->second;
+}
 
 HFONT EditFont(UINT dpi) {
     HFONT &font = TheTheme().editFonts[dpi];

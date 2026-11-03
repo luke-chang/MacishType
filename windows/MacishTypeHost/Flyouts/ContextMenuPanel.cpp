@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <string>
 
+#include "../../Common/HostLocale.h"
 #include "ContextMenuMetrics.h"
 #include "FlyoutDrawing.h"
 
@@ -44,12 +45,13 @@ bool ContextMenuPanel::OnWindowCreated() {
 bool ContextMenuPanel::CreateFormats() {
     float scale = Scale();
     if (!MakeTextFormat(DWrite(), L"Segoe UI", DWRITE_FONT_WEIGHT_NORMAL,
-                        M::c_TitleSize * scale, _titleFormat) ||
+                        M::c_TitleSize * scale, c_HostLocale, _titleFormat) ||
         !MakeTextFormat(DWrite(), L"Segoe UI", DWRITE_FONT_WEIGHT_NORMAL,
-                        M::c_AcceleratorSize * scale, _acceleratorFormat) ||
+                        M::c_AcceleratorSize * scale, c_HostLocale,
+                        _acceleratorFormat) ||
         !MakeTextFormat(DWrite(), L"Segoe Fluent Icons",
                         DWRITE_FONT_WEIGHT_NORMAL, M::c_CheckSize * scale,
-                        _checkFormat) ||
+                        c_HostLocale, _checkFormat) ||
         !InkBox(DWrite(), _checkFormat.Get(), std::wstring(1, c_CheckGlyph),
                 &_checkInk)) {
         return false;

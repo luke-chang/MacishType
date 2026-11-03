@@ -6,6 +6,7 @@
 #include <filesystem>
 
 #include "../Common/StringConvert.h"
+#include "../Common/Version.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Controls/Button.h"
 #include "../MacishTypeUI/Controls/CheckBox.h"
@@ -13,7 +14,6 @@
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
 #include "../MacishTypeUI/Controls/InfoBar.h"
 #include "../MacishTypeUI/Controls/Label.h"
-#include "../MacishTypeUI/Controls/Link.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
 #include "../MacishTypeUI/Controls/SectionFooter.h"
@@ -182,8 +182,33 @@ std::vector<Engine> &Engines() {
     return engines;
 }
 
-std::wstring DisplayName(const Engine &engine) {
-    return engine.enabled ? engine.name : engine.name + L"（已停用）";
+EngineText WithEngineName(unsigned int format, const std::wstring &name,
+                          const std::wstring &language) {
+    size_t at = 0;
+    EngineText text{FormatString(LoadResourceString(format), name, &at)};
+    if (at != std::wstring::npos) {
+        text.nameRun = {
+            {static_cast<UINT32>(at), static_cast<UINT32>(name.size())},
+            language};
+    }
+    return text;
+}
+
+EngineText DisplayName(const Engine &engine) {
+    if (!engine.enabled) {
+        return WithEngineName(IDS_DISABLED_ENGINE, engine.name,
+                              engine.language);
+    }
+    return {engine.name,
+            {{0, static_cast<UINT32>(engine.name.size())}, engine.language}};
+}
+
+std::wstring VersionText() {
+    std::wstring version = Widen(MACISHTYPE_VERSION);
+#ifdef _DEBUG
+    version += L'd';
+#endif
+    return FormatString(LoadResourceString(IDS_VERSION), version);
 }
 
 int EngineIndex(const std::wstring &engineId) {
@@ -224,18 +249,21 @@ void RemoveEngine(const std::wstring &engineId) {
 
 std::unique_ptr<Widget> BuildPane() {
     auto pane = std::make_unique<NavigationPane>();
-    pane->name = L"設定類別";
+    pane->name = LoadResourceString(IDS_CATEGORIES);
     pane->Add(std::make_unique<NavHeader>());
-    pane->Add(std::make_unique<NavItem>(L"general", L'\xE713', L"", L"一般",
-                                        false, false));
+    pane->Add(std::make_unique<NavItem>(L"general", L'\xE713', L"",
+                                        LoadResourceString(IDS_GENERAL), false,
+                                        false));
     pane->Add(std::make_unique<Separator>());
     for (const Engine &engine : Engines()) {
-        pane->Add(std::make_unique<NavItem>(
-            engine.id, L'\0', engine.badge, DisplayName(engine),
+        EngineText label = DisplayName(engine);
+        NavItem *item = pane->Add(std::make_unique<NavItem>(
+            engine.id, L'\0', engine.badge, std::move(label.text),
             !engine.enabled, engine.state == EngineState::Failed));
+        item->labelRun = std::move(label.nameRun);
     }
-    pane->footer = pane->Add(std::make_unique<NavItem>(L"about", L'\xE946', L"",
-                                                       L"關於", false, false));
+    pane->footer = pane->Add(std::make_unique<NavItem>(
+        L"about", L'\xE946', L"", LoadResourceString(IDS_ABOUT), false, false));
     pane->Select(TheApp().pageId);
     pane->onInvoke = [](const std::wstring &pageId) { ShowPage(pageId); };
     return pane;
@@ -253,7 +281,7 @@ void AddEngine() {
     FILEOPENDIALOGOPTIONS options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    dialog->SetTitle(L"選擇引擎資料夾");
+    dialog->SetTitle(LoadResourceString(IDS_CHOOSE_ENGINE_FOLDER).c_str());
     ComPtr<IShellItem> item;
     PWSTR path = nullptr;
     if (dialog->Show(TheApp().window->Hwnd()) != S_OK ||
@@ -280,7 +308,7 @@ void AddEngine() {
 
 std::unique_ptr<Widget> PredictionCard(bool on) {
     return std::make_unique<SettingsCard>(
-        L'\0', L"顯示預測候選", L"選字之後列出常接在後面的字詞",
+        L'\0', LoadResourceString(IDS_PREDICTIONS), L"",
         std::make_unique<ToggleSwitch>(on, nullptr));
 }
 
@@ -325,20 +353,28 @@ std::unique_ptr<Widget> MakeFieldWidget(const Field &field) {
     return nullptr;
 }
 
-std::unique_ptr<Widget> FieldWidget(const Field &field) {
+// A system field is the host's, in the UI's language; the rest carry the
+// engine's text.
+std::unique_ptr<Widget> FieldWidget(const Field &field,
+                                    const std::wstring &language) {
     std::unique_ptr<Widget> widget = MakeFieldWidget(field);
     widget->enabled = !field.disabled;
+    if (field.type != FieldType::System) {
+        widget->language = language;
+    }
     return widget;
 }
 
 void GeneralPage(Widget &page) {
-    page.Add(std::make_unique<SectionHeader>(L"輸入法"));
+    page.Add(
+        std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE8CB', L"輸入法引擎",
-        L"切換面板與 Ctrl+Shift 依照這個順序輪換。拖曳或用「…」調整順序。",
-        std::make_unique<Button>(L"新增引擎", true, AddEngine)));
+        L'\xE8CB', LoadResourceString(IDS_ENGINES),
+        LoadResourceString(IDS_ENGINES_DESCRIPTION),
+        std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE), true,
+                                 AddEngine)));
     auto list = std::make_unique<ReorderList>();
-    list->name = L"輸入法引擎順序";
+    list->name = LoadResourceString(IDS_ENGINE_ORDER);
     list->onReordered = [rows = list.get()] {
         std::vector<std::wstring> order;
         for (auto &row : rows->children) {
@@ -357,31 +393,43 @@ void GeneralPage(Widget &page) {
         list->Add(std::make_unique<EngineOrderRow>(engine));
     }
     page.Add(std::move(list));
-    page.Add(std::make_unique<SectionHeader>(L"輸入"));
+    page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE767', L"允許引擎播放提示音",
-        L"引擎在輸入有誤時，可以發出系統的提示音",
+        L'\xE767', LoadResourceString(IDS_ALERT_SOUND),
+        LoadResourceString(IDS_ALERT_SOUND_DESCRIPTION),
         std::make_unique<ToggleSwitch>(true, nullptr)));
+    page.Add(std::make_unique<SectionHeader>(
+        LoadResourceString(IDS_PREDICTIVE_COMPLETIONS)));
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE765', L"預測候選的選字鍵", L"預測候選出現時，用來選字的按鍵",
-        std::make_unique<ComboBox>(std::vector<std::wstring>{L"跟隨引擎",
-                                                             L"數字鍵",
-                                                             L"Shift + 數字鍵"},
-                                   0)));
-    page.Add(std::make_unique<SectionHeader>(L"外觀"));
-    page.Add(std::make_unique<SettingsCard>(
-        L'\xE790', L"選擇您的模式", L"變更候選字視窗與選單的色彩",
+        L'\xE765', LoadResourceString(IDS_SELECTION_KEYS),
+        LoadResourceString(IDS_SELECTION_KEYS_DESCRIPTION),
         std::make_unique<ComboBox>(
-            std::vector<std::wstring>{L"跟隨系統", L"淺色", L"深色"}, 0)));
-    page.Add(std::make_unique<SectionHeader>(L"外部引擎"));
+            std::vector<std::wstring>{
+                LoadResourceString(IDS_FOLLOW_ENGINE),
+                LoadResourceString(IDS_NUMBER_KEYS),
+                LoadResourceString(IDS_SHIFT_NUMBER_KEYS)},
+            0)));
+    page.Add(
+        std::make_unique<SectionHeader>(LoadResourceString(IDS_APPEARANCE)));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE790', LoadResourceString(IDS_MODE),
+        LoadResourceString(IDS_MODE_DESCRIPTION),
+        std::make_unique<ComboBox>(
+            std::vector<std::wstring>{LoadResourceString(IDS_MODE_SYSTEM),
+                                      LoadResourceString(IDS_MODE_LIGHT),
+                                      LoadResourceString(IDS_MODE_DARK)},
+            0)));
+    page.Add(std::make_unique<SectionHeader>(
+        LoadResourceString(IDS_EXTERNAL_ENGINES)));
     auto expander = std::make_unique<SettingsExpander>(
-        L'\xE895', nullptr, L"檔案變動時",
-        L"引擎資料夾裡的檔案被修改之後要做什麼", nullptr, true);
+        L'\xE895', nullptr, LoadResourceString(IDS_FILES_CHANGED),
+        LoadResourceString(IDS_FILES_CHANGED_DESCRIPTION), nullptr, true);
     expander->AddItem(std::make_unique<ExpanderItem>(
-        L"自動重新載入", L"", std::make_unique<ToggleSwitch>(true, nullptr),
-        false));
+        LoadResourceString(IDS_RELOAD_AUTOMATICALLY), L"",
+        std::make_unique<ToggleSwitch>(true, nullptr), false));
     expander->AddItem(std::make_unique<ExpanderItem>(
-        L"發出通知", L"重新載入成功或失敗時通知",
+        LoadResourceString(IDS_NOTIFY),
+        LoadResourceString(IDS_NOTIFY_DESCRIPTION),
         std::make_unique<ToggleSwitch>(false, nullptr), false));
     page.Add(std::move(expander));
 }
@@ -389,94 +437,84 @@ void GeneralPage(Widget &page) {
 void EnginePage(Widget &page, Engine &engine) {
     if (engine.state == EngineState::Failed) {
         page.Add(std::make_unique<InfoBar>(
-            L"引擎載入失敗", engine.error,
-            std::make_unique<Button>(L"重新載入", false)));
+            LoadResourceString(IDS_LOAD_FAILED), engine.error,
+            std::make_unique<Button>(LoadResourceString(IDS_RELOAD), false)));
     }
     std::wstring id = engine.id;
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE73E', L"啟用此輸入法",
-        L"停用之後，不會出現在切換面板與 Ctrl+Shift 的輪換中",
+        L'\xE73E', LoadResourceString(IDS_ENABLE_ENGINE),
+        LoadResourceString(IDS_ENABLE_ENGINE_DESCRIPTION),
         std::make_unique<ToggleSwitch>(engine.enabled, [id](bool on) {
             if (int index = EngineIndex(id); index >= 0) {
                 Engines()[static_cast<size_t>(index)].enabled = on;
             }
             RebuildPane();
         })));
-    page.Add(std::make_unique<SectionHeader>(L"候選字視窗"));
+    page.Add(std::make_unique<SectionHeader>(
+        LoadResourceString(IDS_CANDIDATE_WINDOW)));
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE8D2', L"字級", L"",
+        L'\xE8D2', LoadResourceString(IDS_FONT_SIZE), L"",
         std::make_unique<ComboBox>(
             std::vector<std::wstring>{L"14", L"18", L"20"}, 0)));
     if (engine.native) {
-        page.Add(std::make_unique<SectionHeader>(L"輸入行為"));
+        page.Add(
+            std::make_unique<SectionHeader>(LoadResourceString(IDS_TYPING)));
         page.Add(PredictionCard(true));
     }
     for (const Section &section : engine.sections) {
-        page.Add(std::make_unique<SectionHeader>(section.title));
+        page.Add(std::make_unique<SectionHeader>(section.title))->language =
+            engine.language;
         for (const Field &field : section.fields) {
-            page.Add(FieldWidget(field));
+            page.Add(FieldWidget(field, engine.language));
         }
         if (!section.description.empty()) {
-            page.Add(std::make_unique<SectionFooter>(section.description));
+            page.Add(std::make_unique<SectionFooter>(section.description))
+                ->language = engine.language;
         }
     }
 }
 
 void AboutPage(Widget &page) {
-    // The product version before the '+', a debug build's marked "d", and
-    // the build stamp after it.
+    // The build stamp follows the version's '+'.
     std::wstring full = Widen(VersionFull());
     size_t plus = full.find(L'+');
-    std::wstring version = full.substr(0, plus);
-#ifdef _DEBUG
-    version += L'd';
-#endif
     std::wstring stamp =
         plus == std::wstring::npos ? std::wstring() : full.substr(plus + 1);
     auto expander = std::make_unique<SettingsExpander>(
         L'\0', &AppIcon, L"MacishType", L"© 2026 Luke Chang",
-        std::make_unique<Label>(L"版本 " + version), true);
+        std::make_unique<Label>(VersionText()), true);
+    expander->AddItem(
+        std::make_unique<ExpanderItem>(LoadResourceString(IDS_BUILD), L"",
+                                       std::make_unique<Label>(stamp), false));
     expander->AddItem(std::make_unique<ExpanderItem>(
-        L"建置號", L"", std::make_unique<Label>(stamp), false));
-    expander->AddItem(std::make_unique<ExpanderItem>(
-        L"作者", L"", std::make_unique<Label>(L"Luke Chang"), false));
-    expander->AddItem(std::make_unique<ExpanderItem>(
-        L"原始碼", L"",
-        std::make_unique<Link>(L"github.com/luke-chang/MacishType",
-                               L"https://github.com/luke-chang/MacishType"),
-        false));
-    expander->AddItem(std::make_unique<ExpanderItem>(
-        L"回報問題或建議", L"",
-        std::make_unique<Link>(
-            L"GitHub Issues",
-            L"https://github.com/luke-chang/MacishType/issues"),
-        false));
+        LoadResourceString(IDS_AUTHOR), L"",
+        std::make_unique<Label>(L"Luke Chang"), false));
     page.Add(std::move(expander));
 }
 
 } // namespace
 
-std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
-                                  std::wstring &title) {
-    auto page = std::make_unique<StackPanel>(4.0f);
+PageContent BuildPage(const std::wstring &pageId) {
+    PageContent page{std::make_unique<StackPanel>(4.0f)};
     if (TheHarness().blank) {
-        title = L"一般";
+        page.title = LoadResourceString(IDS_GENERAL);
         return page;
     }
     if (pageId == L"about") {
-        title = L"關於";
-        AboutPage(*page);
+        page.title = LoadResourceString(IDS_ABOUT);
+        AboutPage(*page.root);
         return page;
     }
     for (Engine &engine : Engines()) {
         if (engine.id == pageId) {
-            title = engine.name;
-            EnginePage(*page, engine);
+            page.title = engine.name;
+            page.titleLanguage = engine.language;
+            EnginePage(*page.root, engine);
             return page;
         }
     }
-    title = L"一般";
-    GeneralPage(*page);
+    page.title = LoadResourceString(IDS_GENERAL);
+    GeneralPage(*page.root);
     return page;
 }
 

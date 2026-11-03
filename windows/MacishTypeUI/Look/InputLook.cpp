@@ -83,16 +83,16 @@ void DrawToggleSwitch(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
 
 float ToggleSwitchWidth(std::wstring_view onLabel, std::wstring_view offLabel) {
     IDWriteFactory *dwrite = UIDevices().dwrite.Get();
-    return std::max(MeasureTextWidth(dwrite, Font().body.Get(),
-                                     std::wstring(onLabel)),
-                    MeasureTextWidth(dwrite, Font().body.Get(),
-                                     std::wstring(offLabel))) +
+    return std::max(MeasureTextWidth(dwrite, Font().body.Get(), onLabel),
+                    MeasureTextWidth(dwrite, Font().body.Get(), offLabel)) +
            12 + 40;
 }
 
 void DrawCheckBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
-                  bool checked, const ControlVisual &visual) {
+                  std::wstring_view language, bool checked,
+                  const ControlVisual &visual) {
     const Palette &colors = Colors();
+    IDWriteTextFormat *format = Font(language).body.Get();
     float middle = Center(rect);
     D2D1_RECT_F box =
         D2D1::RectF(rect.left, middle - 10, rect.left + 20, middle + 10);
@@ -119,9 +119,9 @@ void DrawCheckBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
         if (checked) {
             canvas.Glyph(L'\xE73E', Font().glyph12.Get(), box, look.text);
         }
-        canvas.Text(
-            label, Font().body.Get(), text, active ? s.buttonText : s.grayText,
-            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        canvas.Text(label, format, text, active ? s.buttonText : s.grayText,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                    DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         return;
     }
     if (checked && !active) {
@@ -140,19 +140,18 @@ void DrawCheckBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
                                           : colors.controlAlt);
         canvas.StrokeRounded(box, 4, colors.controlStrong);
     }
-    canvas.Text(label, Font().body.Get(), text,
-                active ? colors.textPrimary : colors.textDisabled,
-                DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    canvas.Text(
+        label, format, text, active ? colors.textPrimary : colors.textDisabled,
+        DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
-float CheckBoxWidth(std::wstring_view label) {
-    return 28 + MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(),
-                                 std::wstring(label));
+float CheckBoxWidth(std::wstring_view label, std::wstring_view language) {
+    return 28 + MeasureTextWidth(UIDevices().dwrite.Get(),
+                                 Font(language).body.Get(), label);
 }
 
 void DrawComboBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
-                  const ControlVisual &visual) {
+                  std::wstring_view language, const ControlVisual &visual) {
     const Palette &colors = Colors();
     D2D1_COLOR_F fill = visual.pressed   ? colors.controlFillPressed
                         : visual.hovered ? colors.controlFillHover
@@ -170,7 +169,7 @@ void DrawComboBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
         ControlFrame(canvas, rect, fill, active);
     }
     canvas.Text(
-        text, Font().body.Get(),
+        text, Font(language).body.Get(),
         D2D1::RectF(rect.left + 11, rect.top, rect.right - 40, rect.bottom),
         ink, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     float middle = Center(rect);

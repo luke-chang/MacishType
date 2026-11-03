@@ -45,8 +45,9 @@ public:
         return *static_cast<ScrollViewer *>(children[2].get());
     }
     void SetPane(std::unique_ptr<Widget> pane);
+    // The title is in `titleLanguage`, the UI's when empty.
     void SetPage(std::unique_ptr<Widget> page, std::wstring title,
-                 bool keepScroll);
+                 std::wstring titleLanguage, bool keepScroll);
 
     bool Narrow() const { return _narrow; }
     // Only ever while narrow.
@@ -77,6 +78,7 @@ private:
     void DrawOverlay(Canvas &canvas);
 
     std::wstring _title;
+    std::wstring _titleLanguage;
     bool _narrow = false;
     bool _paneOpen = false;
     // Whether the pane opened from the keyboard; the focus goes back to the

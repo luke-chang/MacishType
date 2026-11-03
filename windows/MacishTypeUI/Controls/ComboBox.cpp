@@ -16,17 +16,17 @@ ComboBox::ComboBox(std::vector<std::wstring> options, int index,
       _onChange(std::move(onChange)) {}
 
 float ComboBox::DesiredWidth() {
+    IDWriteTextFormat *format = Look::Font(Language()).body.Get();
     float widest = 0;
     for (const auto &option : _options) {
-        widest =
-            std::max(widest, MeasureTextWidth(UIDevices().dwrite.Get(),
-                                              Look::Font().body.Get(), option));
+        widest = std::max(
+            widest, MeasureTextWidth(UIDevices().dwrite.Get(), format, option));
     }
     return Look::ComboBoxWidth(widest);
 }
 
 void ComboBox::Draw(Canvas &canvas) {
-    Look::DrawComboBox(canvas, bounds, Value(), VisualOf(*this));
+    Look::DrawComboBox(canvas, bounds, Value(), Language(), VisualOf(*this));
 }
 
 void ComboBox::Activate() { SetExpanded(true); }

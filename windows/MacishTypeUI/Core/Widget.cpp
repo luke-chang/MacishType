@@ -126,6 +126,15 @@ bool Widget::IsEnabled() const {
     return true;
 }
 
+std::wstring_view Widget::Language() const {
+    for (const Widget *widget = this; widget; widget = widget->parent) {
+        if (!widget->language.empty()) {
+            return widget->language;
+        }
+    }
+    return {};
+}
+
 Widget *FindWidget(int id) {
     auto found = g_registry.find(id);
     return found == g_registry.end() ? nullptr : found->second;

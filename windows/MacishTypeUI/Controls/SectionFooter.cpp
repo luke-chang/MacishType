@@ -7,7 +7,7 @@ namespace MacishType::Windows {
 
 float SectionFooter::Layout(float left, float top, float width) {
     _layout = WrappedLayout(UIDevices().dwrite.Get(), _text,
-                            Look::Font().caption.Get(), width - 2);
+                            Look::Font(Language()).caption.Get(), width - 2);
     float height = LayoutHeight(_layout.Get());
     bounds = D2D1::RectF(left + 1, top + 4, left + width - 1, top + 4 + height);
     return 4 + height;

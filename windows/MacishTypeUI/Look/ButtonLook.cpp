@@ -25,7 +25,8 @@ void DrawGlyph(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,
 } // namespace
 
 void DrawButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
-                bool accent, const ControlVisual &visual) {
+                std::wstring_view language, bool accent,
+                const ControlVisual &visual) {
     const Palette &colors = Colors();
     D2D1_COLOR_F ink = colors.textPrimary;
     if (HighContrast()) {
@@ -52,16 +53,15 @@ void DrawButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
             ink = colors.textSecondary;
         }
     }
-    canvas.Text(text, Font().body.Get(), rect, ink,
+    canvas.Text(text, Font(language).body.Get(), rect, ink,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
-float ButtonWidth(std::wstring_view text) {
-    return std::max(120.0f,
-                    MeasureTextWidth(UIDevices().dwrite.Get(),
-                                     Font().body.Get(), std::wstring(text)) +
-                        22);
+float ButtonWidth(std::wstring_view text, std::wstring_view language) {
+    return std::max(120.0f, MeasureTextWidth(UIDevices().dwrite.Get(),
+                                             Font(language).body.Get(), text) +
+                                22);
 }
 
 void DrawGlyphButton(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,
@@ -99,11 +99,12 @@ void DrawPaneToggle(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,
 }
 
 void DrawLink(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
-              const ControlVisual &visual) {
+              std::wstring_view language, const ControlVisual &visual) {
     const Palette &colors = Colors();
+    IDWriteTextFormat *format = Font(language).body.Get();
     if (HighContrast()) {
         const SystemColors &s = colors.system;
-        canvas.Text(text, Font().body.Get(), rect,
+        canvas.Text(text, format, rect,
                     visual.pressed   ? s.highlight
                     : visual.hovered ? s.windowText
                                      : s.hotlight,
@@ -112,14 +113,14 @@ void DrawLink(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
         return;
     }
     SubtleFill(canvas, rect, visual.pressed, visual.hovered);
-    canvas.Text(text, Font().body.Get(), rect, colors.accentText,
+    canvas.Text(text, format, rect, colors.accentText,
                 DWRITE_TEXT_ALIGNMENT_CENTER,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
-float LinkWidth(std::wstring_view text) {
-    return MeasureTextWidth(UIDevices().dwrite.Get(), Font().body.Get(),
-                            std::wstring(text)) +
+float LinkWidth(std::wstring_view text, std::wstring_view language) {
+    return MeasureTextWidth(UIDevices().dwrite.Get(), Font(language).body.Get(),
+                            text) +
            22;
 }
 

@@ -26,7 +26,6 @@ namespace {
 
 constexpr wchar_t c_WindowClass[] = L"MacishTypeSettings";
 constexpr wchar_t c_InstanceMutex[] = L"Local\\MacishTypeSettings";
-constexpr wchar_t c_Title[] = L"MacishType 設定";
 // In epx.
 constexpr SIZE c_WindowSize{1100, 760};
 constexpr UINT_PTR c_DemoTimer = 2;
@@ -59,6 +58,11 @@ void ParseOptions() {
     LocalFree(arguments);
 }
 
+const std::wstring &Title() {
+    static const std::wstring title = LoadResourceString(IDS_TITLE);
+    return title;
+}
+
 // The look, in the app mode --theme names if it names one.
 void RefreshLook() {
     const std::wstring &forced = TheHarness().theme;
@@ -73,7 +77,7 @@ public:
     void DrawTitleBar(Canvas &canvas) const {
         bool narrow = TheApp().Navigation()->Narrow();
         Look::TitleBarVisual visual;
-        visual.title = c_Title;
+        visual.title = Title();
         visual.titleLeft = narrow ? 14 + c_ToggleTitleShift : 14;
         visual.titleRight = visual.titleLeft - 14 + Look::c_PaneWidth;
         visual.active = Active();
@@ -212,9 +216,9 @@ void ShowPage(const std::wstring &pageId) {
     bool focusInPage = focused != nullptr && IsWithin(focused, app.Page());
     app.Pane()->Select(pageId);
     app.pageId = pageId;
-    std::wstring title;
-    std::unique_ptr<Widget> page = BuildPage(pageId, title);
-    app.Navigation()->SetPage(std::move(page), std::move(title), false);
+    PageContent page = BuildPage(pageId);
+    app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
+                              std::move(page.titleLanguage), false);
     if (focusInPage) {
         SetFocus(window.Hwnd());
     }
@@ -247,9 +251,9 @@ void RebuildPane() {
 void RefreshPage() {
     App &app = TheApp();
     Window &window = *app.window;
-    std::wstring title;
-    std::unique_ptr<Widget> page = BuildPage(app.pageId, title);
-    app.Navigation()->SetPage(std::move(page), std::move(title), true);
+    PageContent page = BuildPage(app.pageId);
+    app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
+                              std::move(page.titleLanguage), true);
     if (window.FocusedWidget() == nullptr && GetFocus() != window.Hwnd()) {
         SetFocus(window.Hwnd());
     }
@@ -280,34 +284,36 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     Application application;
     if (!application.Start()) {
-        MessageBoxW(nullptr, L"device setup failed", c_Title, MB_ICONERROR);
+        MessageBoxW(nullptr, L"device setup failed", Title().c_str(),
+                    MB_ICONERROR);
         return 1;
     }
     RefreshLook();
-    Look::CreateFonts();
 
     SettingsWindow window;
     app.window = &window;
-    if (!window.Create(c_WindowClass, c_Title,
+    if (!window.Create(c_WindowClass, Title().c_str(),
                        LoadAppIcon(instance, SM_CXICON, SM_CYICON),
                        LoadAppIcon(instance, SM_CXSMICON, SM_CYSMICON))) {
-        MessageBoxW(nullptr, L"window setup failed", c_Title, MB_ICONERROR);
+        MessageBoxW(nullptr, L"window setup failed", Title().c_str(),
+                    MB_ICONERROR);
         return 1;
     }
     window.SetSize(TheHarness().size.value_or(c_WindowSize));
 
     app.pageId = app.options.page;
+    std::wstring toggleName = LoadResourceString(IDS_TOGGLE_NAVIGATION);
     auto toggle = std::make_unique<PaneToggle>(
-        L'\xE700', L"切換導覽", [] { TheApp().Navigation()->TogglePane(); },
-        L"切換導覽");
+        L'\xE700', toggleName, [] { TheApp().Navigation()->TogglePane(); },
+        toggleName);
     auto root =
         std::make_unique<NavigationView>(std::move(toggle), BuildPane());
     root->drawTitleBar = [&window](Canvas &canvas) {
         window.DrawTitleBar(canvas);
     };
-    std::wstring title;
-    std::unique_ptr<Widget> page = BuildPage(app.pageId, title);
-    root->SetPage(std::move(page), std::move(title), false);
+    PageContent page = BuildPage(app.pageId);
+    root->SetPage(std::move(page.root), std::move(page.title),
+                  std::move(page.titleLanguage), false);
     window.SetRoot(std::move(root));
     if (TheHarness().topmost) {
         SetWindowPos(window.Hwnd(), HWND_TOPMOST, 0, 0, 0, 0,

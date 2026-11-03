@@ -37,13 +37,15 @@ void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
                owner->FocusVisible(), std::move(onChoose))) {
         return;
     }
+    _language = anchor->Language();
     float scale = Scale();
     RECT anchorRect = owner->ToScreenPixels(anchor, anchor->bounds);
     float anchorWidth =
         static_cast<float>(anchorRect.right - anchorRect.left) / scale;
-    float natural = WidestText(&PopupItem::text, Look::Font().body.Get()) +
-                    (HasGlyphs() ? 28.0f : 0.0f) + Look::c_ComboRowTextLeft +
-                    11 + c_RowSide;
+    float natural =
+        WidestText(&PopupItem::text, Look::Font(_language).body.Get()) +
+        (HasGlyphs() ? 28.0f : 0.0f) + Look::c_ComboRowTextLeft + 11 +
+        c_RowSide;
     D2D1_SIZE_F panel = D2D1::SizeF(
         std::max(anchorWidth - 2 * c_ControlInset, natural),
         2 * c_PanelPadding + c_RowPitch * static_cast<float>(_items.size()));
@@ -82,6 +84,7 @@ void ComboBoxDropdown::DrawRow(Canvas &canvas, int index) {
     const PopupItem &item = _items[static_cast<size_t>(index)];
     Look::ListRowVisual visual;
     visual.text = item.text;
+    visual.language = _language;
     visual.glyph = item.glyph;
     visual.enabled = item.enabled;
     visual.hovered = index == _hovered;

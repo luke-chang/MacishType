@@ -12,7 +12,7 @@ float SectionHeader::Layout(float left, float top, float width) {
 }
 
 void SectionHeader::Draw(Canvas &canvas) {
-    canvas.Text(_text, Look::Font().bodyStrong.Get(), bounds,
+    canvas.Text(_text, Look::Font(Language()).bodyStrong.Get(), bounds,
                 Look::Colors().textPrimary, DWRITE_TEXT_ALIGNMENT_LEADING,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }

@@ -20,6 +20,8 @@ protected:
     void Reveal() override;
 
 private:
+    // The combo box's, which its options are in.
+    std::wstring _language;
     ComboBoxDropdown();
 };
 

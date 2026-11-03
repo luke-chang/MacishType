@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <optional>
+#include <string_view>
 
 namespace MacishType::Windows::Look {
 
@@ -93,13 +94,13 @@ struct Fonts {
 // takes the mode given instead of the user's. UI thread only, as every
 // window of the process shares the look.
 void Refresh(std::optional<bool> dark = std::nullopt);
-// Makes the text formats, once the thread has its DirectWrite factory.
-void CreateFonts();
 
 bool Dark();
 bool HighContrast();
 const Palette &Colors();
-const Fonts &Font();
+// The text formats for text in `language`, a locale name; empty is the
+// UI's.
+const Fonts &Font(std::wstring_view language = {});
 // The text boxes' GDI font at a DPI, kept for the process.
 HFONT EditFont(UINT dpi);
 

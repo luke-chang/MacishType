@@ -7,25 +7,29 @@ namespace MacishType::Windows {
 
 EngineOrderRow::EngineOrderRow(const Engine &engine)
     : engineId(engine.id), _title(DisplayName(engine)),
-      _kind(engine.native ? L"內建" : L"JavaScript 引擎"), _name(engine.name),
-      _native(engine.native), _dimmed(!engine.enabled) {
-    name = _title;
+      _kind(LoadResourceString(engine.native ? IDS_BUILT_IN
+                                             : IDS_JAVASCRIPT_ENGINE)),
+      _name(engine.name), _language(engine.language), _native(engine.native),
+      _dimmed(!engine.enabled) {
+    name = _title.text;
     Add(std::make_unique<RowMenuButton>(
-        L'\xE712', _name + L" 的更多選項", [this] { OpenMenu(); },
-        L"更多選項"));
+        L'\xE712',
+        FormatString(LoadResourceString(IDS_MORE_OPTIONS_FOR), _name),
+        [this] { OpenMenu(); }, LoadResourceString(IDS_MORE_OPTIONS)));
 }
 
 void EngineOrderRow::OpenMenu() {
     int index = EngineIndex(engineId);
     int last = static_cast<int>(Engines().size()) - 1;
-    std::vector<PopupItem> items = {{L"選項", L'\xE713'},
-                                    {L"上移", L'\xE74A', index > 0},
-                                    {L"下移", L'\xE74B', index < last},
-                                    {L"移除", L'\xE74D', !_native}};
+    std::vector<PopupItem> items = {
+        {LoadResourceString(IDS_ENGINE_SETTINGS), L'\xE713'},
+        {LoadResourceString(IDS_MOVE_UP), L'\xE74A', index > 0},
+        {LoadResourceString(IDS_MOVE_DOWN), L'\xE74B', index < last},
+        {LoadResourceString(IDS_REMOVE), L'\xE74D', !_native}};
     // Copies, since a choice can rebuild the page and the row with it.
     MenuFlyout::Shared().Open(
         MenuButton(), std::move(items),
-        [key = engineId, title = _name, index,
+        [key = engineId, title = _name, language = _language, index,
          anchorId = MenuButton()->id](int chosen) {
             switch (chosen) {
             case 0:
@@ -42,9 +46,12 @@ void EngineOrderRow::OpenMenu() {
             }
             case 3:
                 if (Widget *button = FindWidget(anchorId)) {
+                    EngineText question =
+                        WithEngineName(IDS_REMOVE_QUESTION, title, language);
                     ConfirmFlyout::Shared().Open(
-                        button, L"要移除「" + title + L"」嗎？",
-                        L"引擎儲存的資料會一起移到資源回收筒。", L"是",
+                        button, question.text, question.nameRun,
+                        LoadResourceString(IDS_REMOVE_DETAIL),
+                        LoadResourceString(IDS_REMOVE_CONFIRM),
                         [key]() { RemoveEngine(key); });
                 }
                 break;
@@ -61,10 +68,12 @@ float EngineOrderRow::Layout(float left, float top, float width) {
 void EngineOrderRow::DrawContent(Canvas &canvas) {
     const Look::Palette &colors = Look::Colors();
     float middle = Center(bounds);
-    canvas.Text(_title, Look::Font().body.Get(),
+    canvas.Text(_title.text, Look::Font().body.Get(),
                 D2D1::RectF(bounds.left + 58, middle - 18, bounds.right - 64,
                             middle + 2),
-                _dimmed ? colors.textDisabled : colors.textPrimary);
+                _dimmed ? colors.textDisabled : colors.textPrimary,
+                DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+                _title.nameRun);
     canvas.Text(_kind, Look::Font().caption.Get(),
                 D2D1::RectF(bounds.left + 58, middle + 2, bounds.right - 64,
                             middle + 18),

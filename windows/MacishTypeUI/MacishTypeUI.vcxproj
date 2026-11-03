@@ -214,11 +214,16 @@
     <ClInclude Include="Platform\Material.h" />
     <ClInclude Include="Platform\MonitorDpi.h" />
     <ClInclude Include="Platform\ResourceBitmap.h" />
+    <ClInclude Include="Platform\ResourceStrings.h" />
     <ClInclude Include="Platform\SystemTheme.h" />
     <ClInclude Include="Platform\ThreadGraphics.h" />
     <ClInclude Include="Platform\UICompositor.h" />
     <ClInclude Include="Platform\UIEffects.h" />
     <ClInclude Include="Platform\WindowComposition.h" />
+    <ClInclude Include="UIStrings.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="UIStrings.rc2" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

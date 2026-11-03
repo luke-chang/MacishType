@@ -9,10 +9,13 @@ CheckBox::CheckBox(std::wstring label, bool checked) : _checked(checked) {
     name = _text;
 }
 
-float CheckBox::DesiredWidth() { return Look::CheckBoxWidth(_text); }
+float CheckBox::DesiredWidth() {
+    return Look::CheckBoxWidth(_text, Language());
+}
 
 void CheckBox::Draw(Canvas &canvas) {
-    Look::DrawCheckBox(canvas, bounds, _text, _checked, VisualOf(*this));
+    Look::DrawCheckBox(canvas, bounds, _text, Language(), _checked,
+                       VisualOf(*this));
 }
 
 void CheckBox::Toggle() {

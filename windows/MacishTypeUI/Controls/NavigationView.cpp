@@ -61,7 +61,7 @@ void NavigationView::Draw(Canvas &canvas) {
     D2D1_RECT_F column = ContentColumn();
     // WinUI's title sits 2 lower than its 20 margin and the font metrics give.
     float titleTop = Look::c_TitleBarHeight + 22;
-    canvas.Text(_title, Look::Font().title.Get(),
+    canvas.Text(_title, Look::Font(_titleLanguage).title.Get(),
                 D2D1::RectF(column.left, titleTop, column.right, titleTop + 40),
                 Look::Colors().textPrimary);
     Scroller().Draw(canvas);
@@ -193,8 +193,9 @@ void NavigationView::SetPane(std::unique_ptr<Widget> pane) {
 }
 
 void NavigationView::SetPage(std::unique_ptr<Widget> page, std::wstring title,
-                             bool keepScroll) {
+                             std::wstring titleLanguage, bool keepScroll) {
     _title = std::move(title);
+    _titleLanguage = std::move(titleLanguage);
     Scroller().SetContent(std::move(page), keepScroll);
 }
 

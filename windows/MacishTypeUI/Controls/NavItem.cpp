@@ -31,6 +31,8 @@ void NavItem::Draw(Canvas &canvas) {
     visual.glyph = _glyph;
     visual.badge = _badge;
     visual.text = _text;
+    visual.language = Language();
+    visual.run = labelRun;
     visual.hovered = Hovered();
     visual.pressed = Pressed();
     visual.selected = IsSelected();

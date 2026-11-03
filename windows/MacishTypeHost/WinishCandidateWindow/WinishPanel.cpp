@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "../../Common/HostLocale.h"
 #include "../../MacishTypeUI/Platform/D2DHelpers.h"
 #include "../../MacishTypeUI/Platform/DWriteHelpers.h"
 #include "../../MacishTypeUI/Platform/MonitorDpi.h"
@@ -182,7 +183,7 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
     auto make = [&](const wchar_t *family, float size,
                     ComPtr<IDWriteTextFormat> &format) {
         return MakeTextFormat(DWrite(), family, DWRITE_FONT_WEIGHT_NORMAL,
-                              size * scale, format);
+                              size * scale, c_HostLocale, format);
     };
     if (!make(L"Segoe UI", static_cast<float>(fontSize),
               _candidateFormat) ||

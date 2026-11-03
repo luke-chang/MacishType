@@ -6,9 +6,11 @@
 
 namespace MacishType::Windows::Look {
 
+// `language` is the text's, as a widget's Language() gives it.
 void DrawButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
-                bool accent, const ControlVisual &visual);
-float ButtonWidth(std::wstring_view text);
+                std::wstring_view language, bool accent,
+                const ControlVisual &visual);
+float ButtonWidth(std::wstring_view text, std::wstring_view language);
 
 // WinUI's subtle button showing a glyph, which high contrast outlines.
 void DrawGlyphButton(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,
@@ -21,7 +23,7 @@ void DrawPaneToggle(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,
                     float squeeze);
 
 void DrawLink(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
-              const ControlVisual &visual);
-float LinkWidth(std::wstring_view text);
+              std::wstring_view language, const ControlVisual &visual);
+float LinkWidth(std::wstring_view text, std::wstring_view language);
 
 } // namespace MacishType::Windows::Look

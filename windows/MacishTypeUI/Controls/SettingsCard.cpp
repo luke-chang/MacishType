@@ -28,7 +28,7 @@ float SettingsCard::Layout(float left, float top, float width) {
     float textRight = left + width - Look::c_CardPadding -
                       (_control ? controlWidth + Look::c_CardPadding : 0);
     float textWidth = std::max(textRight - textLeft, 40.0f);
-    _text.Layout(_header, _description, textWidth);
+    _text.Layout(_header, _description, Language(), textWidth);
     float textHeight = _text.Height();
     float height = std::max(68.0f, textHeight + 32);
     _textTop = top + (height - textHeight) / 2;

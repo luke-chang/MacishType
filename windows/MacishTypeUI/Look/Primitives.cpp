@@ -86,11 +86,13 @@ void DrawSeparator(Canvas &canvas, D2D1_RECT_F rect) {
 }
 
 void TextPair::Layout(const std::wstring &header,
-                      const std::wstring &description, float width) {
-    _header = WrappedLayout(UIDevices().dwrite.Get(), header, Font().body.Get(),
+                      const std::wstring &description,
+                      std::wstring_view language, float width) {
+    const Fonts &fonts = Font(language);
+    _header = WrappedLayout(UIDevices().dwrite.Get(), header, fonts.body.Get(),
                             width);
     _description = WrappedLayout(UIDevices().dwrite.Get(), description,
-                                 Font().caption.Get(), width);
+                                 fonts.caption.Get(), width);
 }
 
 float TextPair::Height() const {

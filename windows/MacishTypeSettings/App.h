@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "../Common/HostLocale.h"
 #include "../MacishTypeUI/Core/Uia.h"
 #include "../MacishTypeUI/Core/Widget.h"
 #include "../MacishTypeUI/Core/Window.h"
@@ -22,6 +23,8 @@
 #include "../MacishTypeUI/Platform/Canvas.h"
 #include "../MacishTypeUI/Platform/D2DDevices.h"
 #include "../MacishTypeUI/Platform/DWriteHelpers.h"
+#include "../MacishTypeUI/Platform/ResourceStrings.h"
+#include "Resource.h"
 
 namespace MacishType::Windows {
 
@@ -66,10 +69,22 @@ struct Engine {
     EngineState state = EngineState::Loaded;
     std::wstring error;
     std::vector<Section> sections;
+    // The locale the engine's text is drawn in: the host takes engines in
+    // its own language only.
+    std::wstring language = c_HostLocale;
 };
 
 std::vector<Engine> &Engines();
-std::wstring DisplayName(const Engine &engine);
+// Text with an engine's name in it, the name in the engine's language.
+struct EngineText {
+    std::wstring text;
+    LanguageRun nameRun;
+};
+// The UI's string `format` with an engine's name for its "%1".
+EngineText WithEngineName(unsigned int format, const std::wstring &name,
+                          const std::wstring &language);
+// The engine's name, marked when it is turned off.
+EngineText DisplayName(const Engine &engine);
 // The engine's place in Engines(), or -1.
 int EngineIndex(const std::wstring &engineId);
 
@@ -108,7 +123,14 @@ void MoveEngine(const std::wstring &engineId, int to);
 void RemoveEngine(const std::wstring &engineId);
 void RefreshPage();
 std::unique_ptr<Widget> BuildPane();
-std::unique_ptr<Widget> BuildPage(const std::wstring &pageId,
-                                  std::wstring &title);
+struct PageContent {
+    std::unique_ptr<Widget> root;
+    std::wstring title;
+    // An engine's on its page; empty for the UI's.
+    std::wstring titleLanguage;
+};
+PageContent BuildPage(const std::wstring &pageId);
+// The version line the app shows, a debug build's marked "d".
+std::wstring VersionText();
 
 } // namespace MacishType::Windows

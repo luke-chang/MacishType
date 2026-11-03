@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "../Platform/Canvas.h"
 #include "Theme.h"
@@ -56,7 +57,7 @@ void DrawSeparator(Canvas &canvas, D2D1_RECT_F rect);
 class TextPair {
 public:
     void Layout(const std::wstring &header, const std::wstring &description,
-                float width);
+                std::wstring_view language, float width);
     float Height() const;
     void Draw(Canvas &canvas, D2D1_POINT_2F origin, D2D1_COLOR_F headerColor,
               D2D1_COLOR_F descriptionColor) const;

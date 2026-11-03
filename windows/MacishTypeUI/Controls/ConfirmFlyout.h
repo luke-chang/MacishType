@@ -14,9 +14,10 @@ class ConfirmFlyout : public Popup {
 public:
     static ConfirmFlyout &Shared();
 
+    // The text is the UI's, but for the question's run.
     void Open(Widget *anchor, const std::wstring &question,
-              const std::wstring &detail, std::wstring action,
-              std::function<void()> onConfirm);
+              const LanguageRun &questionRun, const std::wstring &detail,
+              std::wstring action, std::function<void()> onConfirm);
     void Close() override;
     bool OnKey(UINT key) override;
     Widget *Anchor() const override { return FindWidget(_anchorId); }

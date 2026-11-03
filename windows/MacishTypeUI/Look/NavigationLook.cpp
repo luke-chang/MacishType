@@ -68,15 +68,18 @@ void DrawNavItem(Canvas &canvas, D2D1_RECT_F rect,
     D2D1_RECT_F icon =
         D2D1::RectF(rect.left + 8, middle - 12, rect.left + 32, middle + 12);
     if (!visual.badge.empty()) {
-        canvas.Glyph(visual.badge[0], Font().badge.Get(), icon, color);
+        std::wstring_view badgeLanguage =
+            visual.run.range.length > 0 ? visual.run.language : visual.language;
+        canvas.Glyph(visual.badge[0], Font(badgeLanguage).badge.Get(), icon,
+                     color);
     } else {
         canvas.Glyph(visual.glyph, Font().glyph16.Get(), icon, color);
     }
     float right = rect.right - (visual.failed ? 44 : 12);
-    canvas.Text(visual.text, Font().body.Get(),
+    canvas.Text(visual.text, Font(visual.language).body.Get(),
                 D2D1::RectF(rect.left + 44, rect.top, right, rect.bottom),
                 color, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER, visual.run);
     if (visual.failed) {
         const SystemColors &s = colors.system;
         DrawErrorBadge(canvas, D2D1::Point2F(rect.right - 20, middle),

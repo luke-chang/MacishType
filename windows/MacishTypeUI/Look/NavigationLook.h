@@ -20,6 +20,10 @@ struct NavItemVisual {
     wchar_t glyph = 0;
     std::wstring_view badge;
     std::wstring_view text;
+    // The text's, but for the run's part of it, such as an engine's name,
+    // whose language the badge takes.
+    std::wstring_view language;
+    LanguageRun run;
     bool hovered = false;
     bool pressed = false;
     bool selected = false;

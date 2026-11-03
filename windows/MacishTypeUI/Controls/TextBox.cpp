@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../Look/InputLook.h"
+#include "../UIStrings.h"
 #include "MenuFlyout.h"
 #include "SpinFlyout.h"
 #include "TextBoxProvider.h"
@@ -422,17 +423,21 @@ void TextBox::ShowContextMenu(LPARAM lParam) {
     std::vector<PopupItem> items;
     std::vector<UINT> commands;
     if (range.cpMin != range.cpMax) {
-        items.push_back({L"剪下", L'\xE8C6', true, L"Ctrl+X"});
+        items.push_back({LoadResourceString(IDS_UI_CUT), L'\xE8C6', true,
+                         LoadResourceString(IDS_UI_CUT_KEYS)});
         commands.push_back(WM_CUT);
-        items.push_back({L"複製", L'\xE8C8', true, L"Ctrl+C"});
+        items.push_back({LoadResourceString(IDS_UI_COPY), L'\xE8C8', true,
+                         LoadResourceString(IDS_UI_COPY_KEYS)});
         commands.push_back(WM_COPY);
     }
     if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
-        items.push_back({L"貼上", L'\xE77F', true, L"Ctrl+V"});
+        items.push_back({LoadResourceString(IDS_UI_PASTE), L'\xE77F', true,
+                         LoadResourceString(IDS_UI_PASTE_KEYS)});
         commands.push_back(WM_PASTE);
     }
     if (GetWindowTextLengthW(_edit) > 0) {
-        items.push_back({L"全選", 0, true, L"Ctrl+A"});
+        items.push_back({LoadResourceString(IDS_UI_SELECT_ALL), 0, true,
+                         LoadResourceString(IDS_UI_SELECT_ALL_KEYS)});
         commands.push_back(EM_SETSEL);
     }
     if (items.empty()) {
