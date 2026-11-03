@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 /// Parsed CIN table: keyname (display roots), chardef (code → candidates),
 /// and the directives a generic table-based engine needs (selkey, endkey,
@@ -85,8 +86,14 @@ nonisolated final class CINTable: Sendable {
     private let entries: [Entry]
 
     init?(contentsOf url: URL) {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        var buf = [UInt8](data)
+        var buf: [UInt8]
+        do {
+            buf = try [UInt8](contentsOf: url)
+        } catch {
+            Logger.inputEngine.error(
+                "CIN table \(url.lastPathComponent, privacy: .public) could not be read: \(String(describing: error), privacy: .public)")
+            return nil
+        }
 
         enum Section { case none, keyname, chardef }
         var section = Section.none
@@ -98,7 +105,7 @@ nonisolated final class CINTable: Sendable {
         var keepCase = false
         var keyToRoot: [Character: String] = [:]
         var entries: [Entry] = []
-        entries.reserveCapacity(buf.count / 8)
+        entries.reserveCapacity(buf.lineCount)
         var maxLength = 0
         var codeKeyBytes = Set<UInt8>()
         var leadingCodeKeyBytes = Set<UInt8>()
@@ -231,7 +238,7 @@ nonisolated final class CINTable: Sendable {
         self.codeKeys = Set(codeKeyBytes.map { Character(Unicode.Scalar($0)) })
         self.leadingCodeKeys = Set(leadingCodeKeyBytes.map { Character(Unicode.Scalar($0)) })
         self.buf = buf
-        self.entries = entries.trimmed()
+        self.entries = entries
         self.maxCodeLength = max(maxLength, 1)
         self.indexLabels = validLabels
         self.pageSize = validLabels.count

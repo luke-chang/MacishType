@@ -114,35 +114,16 @@ final class ArrayDictionary {
     }
 
     /// Read a bundled `Array/<base>.txt` as raw UTF-8 bytes for `ArrayByteTable`,
-    /// straight into the array so the file's bytes are held once.
+    /// faulting if it can't be read.
     private static func bundledTableBytes(_ base: String) -> [UInt8] {
         guard let url = bundledTableURL(base) else { return [] }
-        func unreadable(_ reason: String) -> [UInt8] {
+        do {
+            return try [UInt8](contentsOf: url)
+        } catch {
             Logger.inputEngine.fault(
-                "Array/\(base, privacy: .public).txt could not be read: \(reason, privacy: .public)")
+                "Array/\(base, privacy: .public).txt could not be read: \(String(describing: error), privacy: .public)")
             return []
         }
-        let descriptor = open(url.path, O_RDONLY)
-        guard descriptor >= 0 else { return unreadable(String(cString: strerror(errno))) }
-        defer { close(descriptor) }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0 else { return unreadable(String(cString: strerror(errno))) }
-        let size = Int(info.st_size)
-        var failure = "end of file"
-        let bytes = [UInt8](unsafeUninitializedCapacity: size) { buffer, count in
-            guard let start = buffer.baseAddress else { return }
-            while count < size {
-                let bytesRead = read(descriptor, start + count, size - count)
-                if bytesRead < 0, errno == EINTR { continue }
-                guard bytesRead > 0 else {
-                    if bytesRead < 0 { failure = String(cString: strerror(errno)) }
-                    break
-                }
-                count += bytesRead
-            }
-        }
-        guard bytes.count == size else { return unreadable("\(failure) after \(bytes.count) of \(size) bytes") }
-        return bytes
     }
 
     private static func filteredTable(_ base: String, scope: InputEngine.CharacterSetScope) -> ArrayByteTable {

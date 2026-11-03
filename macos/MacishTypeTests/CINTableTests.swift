@@ -131,6 +131,11 @@ struct CINTableTests {
         #expect(CINTable(contentsOf: url) == nil)
     }
 
+    @Test func missingFileFailsInit() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cin-test-\(UUID().uuidString).cin")
+        #expect(CINTable(contentsOf: url) == nil)
+    }
+
     // MARK: Line endings
 
     @Test func crlfParsesIdenticallyToLF() throws {

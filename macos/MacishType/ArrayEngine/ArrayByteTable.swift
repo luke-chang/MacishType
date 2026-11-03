@@ -34,7 +34,7 @@ nonisolated struct ArrayByteTable: Sendable {
         buf = bytes
         entries = bytes.withUnsafeBufferPointer { buffer in
             var entries: [Entry] = []
-            entries.reserveCapacity(Self.lineCount(buffer))
+            entries.reserveCapacity(bytes.lineCount)
             Self.forEachRowRange(buffer) { code, value in
                 entries.append(Entry(code: code, value: value))
             }
@@ -48,7 +48,7 @@ nonisolated struct ArrayByteTable: Sendable {
         var entries: [Entry] = []
         var kept: [UInt8] = []
         bytes.withUnsafeBufferPointer { buffer in
-            entries.reserveCapacity(Self.lineCount(buffer))
+            entries.reserveCapacity(bytes.lineCount)
             var keptCount = 0
             Self.forEachRowRange(buffer) { code, value in
                 guard keeping(String(decoding: buffer[value], as: UTF8.self)) else { return }
@@ -91,21 +91,6 @@ nonisolated struct ArrayByteTable: Sendable {
     }
 
     // MARK: - Row scan
-
-    /// An upper bound on the rows, one per line, to reserve the entries from:
-    /// they run to megabytes, and storage outgrown and copied leaves its pages
-    /// in the footprint.
-    private static func lineCount(_ buffer: UnsafeBufferPointer<UInt8>) -> Int {
-        guard let base = buffer.baseAddress else { return 0 }
-        var lines = 1
-        var cursor = UnsafeRawPointer(base)
-        let end = cursor + buffer.count
-        while cursor < end, let hit = memchr(cursor, Int32(newline), end - cursor) {
-            lines += 1
-            cursor = UnsafeRawPointer(hit) + 1
-        }
-        return lines
-    }
 
     /// Byte ranges of each row's code and value: blank and `#` lines are
     /// skipped, a trailing CR is dropped, the value ends at the next TAB, and a
