@@ -191,11 +191,9 @@ void RaiseNumberChanged(TextBox *box, double before, double after) {
     newNumber.dblVal = after;
     UiaRaiseAutomationPropertyChangedEvent(
         provider, UIA_RangeValueValuePropertyId, oldNumber, newNumber);
-    wchar_t previous[64];
-    swprintf_s(previous, L"%g", before);
     VARIANT oldText{};
     oldText.vt = VT_BSTR;
-    oldText.bstrVal = SysAllocString(previous);
+    oldText.bstrVal = SysAllocString(box->Format(before).c_str());
     VARIANT newText{};
     newText.vt = VT_BSTR;
     newText.bstrVal = SysAllocString(box->Text().c_str());

@@ -20,7 +20,6 @@ public:
               std::wstring action, std::function<void()> onConfirm);
     void Close() override;
     bool OnKey(UINT key) override;
-    Widget *Anchor() const override { return FindWidget(_anchorId); }
 
 protected:
     void Draw(Canvas &canvas) override;
@@ -32,10 +31,10 @@ private:
     D2D1_RECT_F ButtonRect() const;
     void Confirm();
 
-    int _anchorId = 0;
     ComPtr<IDWriteTextLayout> _question;
     ComPtr<IDWriteTextLayout> _detail;
     std::wstring _action;
+    float _buttonWidth = 0;
     std::function<void()> _onConfirm;
     // Opened from the keyboard, or Tab since: the button shows the ring.
     bool _keyboard = false;

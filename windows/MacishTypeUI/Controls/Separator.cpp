@@ -2,18 +2,9 @@
 
 namespace MacishType::Windows {
 
-namespace {
-
-float Pixel(const Widget &widget) {
-    Window *window = widget.OwnerWindow();
-    return window != nullptr ? 1.0f / window->Scale() : 1.0f;
-}
-
-} // namespace
-
+// The line is the painter's, along the top of the bounds.
 float Separator::Layout(float left, float top, float width) {
-    bounds = D2D1::RectF(left + 16, top + 3, left + width - 4,
-                         top + 3 + Pixel(*this));
+    bounds = D2D1::RectF(left + 16, top + 3, left + width - 4, top + 3);
     return 7;
 }
 

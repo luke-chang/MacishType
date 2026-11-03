@@ -114,16 +114,8 @@ float MenuFlyout::TextLeft() const {
     return _context ? c_ContextTextLeft : c_TextLeft;
 }
 
-D2D1_RECT_F MenuFlyout::SlotRect(int index) const {
-    D2D1_RECT_F panel = Panel();
-    float top = panel.top + Padding() + c_RowPitch * static_cast<float>(index);
-    return D2D1::RectF(panel.left, top, panel.right, top + c_RowPitch);
-}
-
-D2D1_RECT_F MenuFlyout::RowRect(int index) const {
-    D2D1_RECT_F slot = SlotRect(index);
-    return D2D1::RectF(slot.left + c_RowSide, slot.top + c_RowInset,
-                       slot.right - c_RowSide, slot.bottom - c_RowInset);
+ListFlyout::RowMetrics MenuFlyout::Rows() const {
+    return {c_RowPitch, Padding(), c_RowSide, c_RowInset};
 }
 
 void MenuFlyout::DrawRow(Canvas &canvas, int index) {

@@ -10,8 +10,6 @@ namespace MacishType::Windows::Look {
 
 namespace {
 
-float Center(const D2D1_RECT_F &rect) { return (rect.top + rect.bottom) / 2; }
-
 // A high contrast input box: outlined in the selection color while lit.
 ContrastLook InputContrastLook(bool active, bool lit) {
     const SystemColors &s = Colors().system;
@@ -76,8 +74,7 @@ void DrawToggleSwitch(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
     float x = track.left + 10 + (track.right - track.left - 20) * position;
     float radius = hover ? 7.0f : 6.0f;
     float halfWidth = visual.pressed ? 8.5f : radius;
-    canvas.FillRounded(D2D1::RectF(x - halfWidth, middle - radius,
-                                   x + halfWidth, middle + radius),
+    canvas.FillRounded(RectAround(D2D1::Point2F(x, middle), halfWidth, radius),
                        radius, ink);
 }
 

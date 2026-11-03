@@ -18,7 +18,8 @@ IRawElementProviderSimple *CreateRootProvider(Window *window);
 void DetachRootProvider(IRawElementProviderSimple *root);
 
 void RaiseFocusChanged(Widget *widget);
-void RaiseToggleChanged(Widget *widget, ToggleState before, ToggleState after);
+// After the widget flipped between on and off.
+void RaiseToggleChanged(Widget *widget);
 // The window's tree of exposed widgets changed.
 void RaiseStructureChanged(Window *window);
 

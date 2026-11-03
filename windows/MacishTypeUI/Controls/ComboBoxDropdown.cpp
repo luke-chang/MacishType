@@ -44,40 +44,24 @@ void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
         static_cast<float>(anchorRect.right - anchorRect.left) / scale;
     float natural =
         WidestText(&PopupItem::text, Look::Font(_language).body.Get()) +
-        (HasGlyphs() ? 28.0f : 0.0f) + Look::c_ComboRowTextLeft + 11 +
-        c_RowSide;
+        Look::c_ComboRowTextLeft + 11 + c_RowSide;
     D2D1_SIZE_F panel = D2D1::SizeF(
         std::max(anchorWidth - 2 * c_ControlInset, natural),
         2 * c_PanelPadding + c_RowPitch * static_cast<float>(_items.size()));
-    float panelLeft;
-    float panelTop;
-    if (selected >= 0) {
-        panelLeft =
-            static_cast<float>(anchorRect.left) + c_ControlInset * scale;
-        float anchorMiddle =
-            static_cast<float>(anchorRect.top + anchorRect.bottom) / 2;
-        panelTop = anchorMiddle -
-                   (c_PanelPadding +
-                    c_RowPitch * (static_cast<float>(selected) + 0.5f)) *
-                       scale;
-    } else {
-        panelLeft = static_cast<float>(anchorRect.right) - panel.width * scale;
-        panelTop = static_cast<float>(anchorRect.bottom) + 4 * scale;
-    }
+    // The selected row sits over the box.
+    float panelLeft =
+        static_cast<float>(anchorRect.left) + c_ControlInset * scale;
+    float anchorMiddle =
+        static_cast<float>(anchorRect.top + anchorRect.bottom) / 2;
+    float panelTop =
+        anchorMiddle -
+        (c_PanelPadding + c_RowPitch * (static_cast<float>(selected) + 0.5f)) *
+            scale;
     ShowAt(panelLeft, panelTop, panel);
 }
 
-D2D1_RECT_F ComboBoxDropdown::SlotRect(int index) const {
-    D2D1_RECT_F panel = Panel();
-    float top =
-        panel.top + c_PanelPadding + c_RowPitch * static_cast<float>(index);
-    return D2D1::RectF(panel.left, top, panel.right, top + c_RowPitch);
-}
-
-D2D1_RECT_F ComboBoxDropdown::RowRect(int index) const {
-    D2D1_RECT_F slot = SlotRect(index);
-    return D2D1::RectF(slot.left + c_RowSide, slot.top + c_RowInset,
-                       slot.right - c_RowSide, slot.bottom - c_RowInset);
+ListFlyout::RowMetrics ComboBoxDropdown::Rows() const {
+    return {c_RowPitch, c_PanelPadding, c_RowSide, c_RowInset};
 }
 
 void ComboBoxDropdown::DrawRow(Canvas &canvas, int index) {
@@ -85,8 +69,6 @@ void ComboBoxDropdown::DrawRow(Canvas &canvas, int index) {
     Look::ListRowVisual visual;
     visual.text = item.text;
     visual.language = _language;
-    visual.glyph = item.glyph;
-    visual.enabled = item.enabled;
     visual.hovered = index == _hovered;
     visual.pressed = index == _pressed;
     visual.selected = index == _selected;
@@ -95,20 +77,13 @@ void ComboBoxDropdown::DrawRow(Canvas &canvas, int index) {
                        Panel().left + Look::c_ComboRowTextLeft, visual);
 }
 
-// Splits open from the chosen row, or drops from the top without one.
+// Splits open from the selected row.
 void ComboBoxDropdown::Reveal() {
     winrt::Windows::UI::Composition::Compositor compositor = UICompositor();
     float scale = Scale();
-    float windowHeight = Extent().height * scale;
-    float topInset = 0;
-    float bottomInset = 0;
-    if (_selected >= 0) {
-        D2D1_RECT_F row = RowRect(_selected);
-        topInset = row.top * scale;
-        bottomInset = windowHeight - row.bottom * scale;
-    } else {
-        bottomInset = windowHeight - Look::c_MenuShadowMargin * scale;
-    }
+    D2D1_RECT_F row = RowRect(_selected);
+    float topInset = row.top * scale;
+    float bottomInset = Extent().height * scale - row.bottom * scale;
     auto easing =
         compositor.CreateCubicBezierEasingFunction({0.0f, 0.0f}, {0.0f, 1.0f});
     auto animate = [&](const wchar_t *property, float from) {

@@ -23,7 +23,6 @@ class ListFlyout : public Popup {
 public:
     void Close() override;
     bool OnKey(UINT key) override;
-    Widget *Anchor() const override { return FindWidget(_anchorId); }
 
 protected:
     explicit ListFlyout(const wchar_t *className);
@@ -36,11 +35,20 @@ protected:
     // area, and shows it.
     void ShowAt(float panelLeft, float panelTop, D2D1_SIZE_F panel);
 
+    // In epx: rows `pitch` apart from `padding` below the panel's top, each
+    // fill `side` in from the panel's sides and `inset` from its slot's ends.
+    struct RowMetrics {
+        float pitch;
+        float padding;
+        float side;
+        float inset;
+    };
+    virtual RowMetrics Rows() const = 0;
     // The row's whole share of the panel: the pointer's target and, on
     // menus, the focus ring's.
-    virtual D2D1_RECT_F SlotRect(int index) const = 0;
+    D2D1_RECT_F SlotRect(int index) const;
     // The row's fill.
-    virtual D2D1_RECT_F RowRect(int index) const = 0;
+    D2D1_RECT_F RowRect(int index) const;
     virtual void DrawRow(Canvas &canvas, int index) = 0;
     // Starts the list's way in, from the clip at rest.
     virtual void Reveal() = 0;
@@ -72,7 +80,6 @@ private:
     // The next enabled row from `from` in `step` direction, wrapping around.
     int NextEnabled(int from, int step) const;
 
-    int _anchorId = 0;
     std::function<void(int)> _onChoose;
 };
 

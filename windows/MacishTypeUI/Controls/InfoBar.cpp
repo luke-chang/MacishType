@@ -21,9 +21,8 @@ float InfoBar::Layout(float left, float top, float width) {
     float textLeft = left + 16 + 16 + 12;
     float textWidth = std::max(left + width - 16 - textLeft, 40.0f);
     std::wstring text = _title + L"  " + _message;
-    _layout = MakeLayout(UIDevices().dwrite.Get(), text,
-                         Look::Font(Language()).body.Get(), textWidth);
-    _layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    _layout = WrappedLayout(UIDevices().dwrite.Get(), text,
+                            Look::Font(Language()).body.Get(), textWidth);
     _layout->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD,
                            {0, static_cast<UINT32>(_title.size())});
     float textHeight = LayoutHeight(_layout.Get());

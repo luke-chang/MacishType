@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "../Look/Metrics.h"
 #include "ControlLook.h"
 
 namespace MacishType::Windows {
@@ -40,7 +41,9 @@ public:
 
 private:
     float IconSpace() const {
-        return _bitmap != nullptr ? 48.0f : _icon ? 42.0f : 0.0f;
+        return _bitmap != nullptr ? 48.0f
+               : _icon            ? Look::c_CardIconSpace
+                                  : 0.0f;
     }
     wchar_t _icon;
     ID2D1Bitmap *(*_bitmap)();

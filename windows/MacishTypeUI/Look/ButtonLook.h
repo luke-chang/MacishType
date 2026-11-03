@@ -10,7 +10,8 @@ namespace MacishType::Windows::Look {
 void DrawButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
                 std::wstring_view language, bool accent,
                 const ControlVisual &visual);
-float ButtonWidth(std::wstring_view text, std::wstring_view language);
+float ButtonWidth(std::wstring_view text, std::wstring_view language,
+                  float minimum = 120);
 
 // WinUI's subtle button showing a glyph, which high contrast outlines.
 void DrawGlyphButton(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,

@@ -72,6 +72,11 @@ void RefreshLook() {
 
 class SettingsWindow : public Window {
 public:
+    SettingsWindow() {
+        titleBarHeight = Look::c_TitleBarHeight;
+        captionButtonWidth = Look::c_CaptionButtonWidth;
+    }
+
     // Drawn by the NavigationView over an overlaid pane that reaches the
     // top.
     void DrawTitleBar(Canvas &canvas) const {

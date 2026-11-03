@@ -44,7 +44,7 @@ public:
     // A key while it is its owner's popup; true when taken.
     virtual bool OnKey(UINT) { return false; }
     // The widget it opened from, if any; it draws that widget's focus.
-    virtual Widget *Anchor() const { return nullptr; }
+    Widget *Anchor() const;
 
 protected:
     // `margin` is the room around the panel and `radius` its corners', in
@@ -54,6 +54,8 @@ protected:
     // Makes the window over `owner` unless it has one there that is fit to
     // show; false when it has none.
     bool Prepare(Window &owner);
+    // The widget it opens from, by id; 0 for none.
+    void SetAnchor(int widgetId) { _anchorId = widgetId; }
     // The window was made.
     virtual void OnCreated() {}
     Window *Owner() const { return _owner; }
@@ -73,6 +75,10 @@ protected:
     // Lays the backing under the panel.
     void PlaceBacking();
     void Render();
+    // Places the panel at the screen pixel, moved onto the work area (only
+    // across with `acrossOnly`), then lays its backing and draws it.
+    void PlaceOnWorkArea(float panelLeft, float panelTop, D2D1_SIZE_F panel,
+                         bool acrossOnly = false);
     // Shows it as its owner's popup, closing the one open before.
     void Open();
     winrt::Windows::UI::Composition::ContainerVisual Root() const;
@@ -98,6 +104,7 @@ private:
     float _margin;
     float _radius;
     Window *_owner = nullptr;
+    int _anchorId = 0;
     HWND _hwnd = nullptr;
     Surface _surface;
     winrt::Windows::UI::Composition::SpriteVisual _material{nullptr};

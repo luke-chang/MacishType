@@ -14,15 +14,15 @@ public:
               std::function<void(int)> onChoose);
 
 protected:
-    D2D1_RECT_F SlotRect(int index) const override;
-    D2D1_RECT_F RowRect(int index) const override;
+    RowMetrics Rows() const override;
     void DrawRow(Canvas &canvas, int index) override;
     void Reveal() override;
 
 private:
+    ComboBoxDropdown();
+
     // The combo box's, which its options are in.
     std::wstring _language;
-    ComboBoxDropdown();
 };
 
 } // namespace MacishType::Windows

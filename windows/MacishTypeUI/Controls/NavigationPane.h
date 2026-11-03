@@ -40,8 +40,8 @@ private:
     // clips its own copy, so the stretch shows as a short grow in the old
     // item and the shrink as a short one in the new.
     struct IndicatorMove {
+        // To the selected item.
         std::wstring from;
-        std::wstring to;
         float fromCenter = 0;
         float toCenter = 0;
         float elapsed = 0;

@@ -1,7 +1,6 @@
 #include "ToggleSwitch.h"
 
 #include "../Look/InputLook.h"
-#include "../Look/Metrics.h"
 #include "../Look/Motion.h"
 #include "../UIStrings.h"
 
@@ -31,14 +30,13 @@ void ToggleSwitch::Draw(Canvas &canvas) {
 }
 
 void ToggleSwitch::Toggle() {
-    ToggleState before = GetToggleState();
     _on = !_on;
     StartAnimation();
     Invalidate();
     if (_onChange) {
         _onChange(_on);
     }
-    RaiseToggleChanged(this, before, GetToggleState());
+    RaiseToggleChanged(this);
 }
 
 bool ToggleSwitch::Animate(float milliseconds) {

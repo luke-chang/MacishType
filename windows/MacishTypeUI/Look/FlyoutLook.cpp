@@ -61,17 +61,10 @@ void DrawComboRow(Canvas &canvas, D2D1_RECT_F row, float textLeft,
     SubtleFill(canvas, row, visual.pressed && visual.hovered, lit);
     // High contrast marks the selection by its fill alone.
     if (visual.selected && !contrast) {
-        float middle = (row.top + row.bottom) / 2;
+        float middle = Center(row);
         canvas.FillRounded(D2D1::RectF(row.left + 1.5f, middle - 8,
                                        row.left + 4.5f, middle + 8),
                            1.5f, colors.accent);
-    }
-    if (visual.glyph) {
-        canvas.Glyph(
-            visual.glyph, Font().glyph16.Get(),
-            D2D1::RectF(textLeft, row.top + 4, textLeft + 16, row.bottom - 4),
-            ink);
-        textLeft += 28;
     }
     canvas.Text(visual.text, Font(visual.language).body.Get(),
                 D2D1::RectF(textLeft, row.top, row.right - 11, row.bottom), ink,
@@ -107,7 +100,7 @@ void DrawMenuRow(Canvas &canvas, D2D1_RECT_F slot, D2D1_RECT_F row,
     }
     SubtleFill(canvas, row, held, lit);
     if (visual.glyph) {
-        float middle = (slot.top + slot.bottom) / 2 - 0.5f;
+        float middle = Center(slot) - 0.5f;
         float iconLeft = slot.left + c_MenuIconLeft;
         canvas.Glyph(
             visual.glyph, Font().glyph16.Get(),

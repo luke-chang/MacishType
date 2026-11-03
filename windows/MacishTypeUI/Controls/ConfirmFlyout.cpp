@@ -29,13 +29,6 @@ constexpr float c_ButtonHeight = 32;
 constexpr float c_Gap = 4;
 constexpr float c_Slide = 10;
 
-float ButtonWidth(const std::wstring &action) {
-    return std::max(c_ButtonWidth,
-                    MeasureTextWidth(UIDevices().dwrite.Get(),
-                                     Look::Font().body.Get(), action) +
-                        22);
-}
-
 } // namespace
 
 ConfirmFlyout &ConfirmFlyout::Shared() {
@@ -60,11 +53,12 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     if (!Prepare(*owner)) {
         return;
     }
-    _anchorId = anchor->id;
+    SetAnchor(anchor->id);
     _keyboard = owner->FocusVisible();
     _buttonHovered = false;
     _buttonPressed = false;
     _action = std::move(action);
+    _buttonWidth = Look::ButtonWidth(_action, UILanguage(), c_ButtonWidth);
     _onConfirm = std::move(onConfirm);
     IDWriteFactory *dwrite = UIDevices().dwrite.Get();
     float content = std::min(
@@ -72,7 +66,7 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
         std::max({MeasureTextWidth(dwrite, Look::Font().body.Get(), question,
                                    questionRun),
                   MeasureTextWidth(dwrite, Look::Font().caption.Get(), detail),
-                  ButtonWidth(_action)}));
+                  _buttonWidth}));
     _question =
         WrappedLayout(dwrite, question, Look::Font().body.Get(), content);
     ApplyRun(_question.Get(), questionRun);
@@ -95,15 +89,7 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     float panelTop = _above ? static_cast<float>(anchorRect.top) -
                                   (c_Gap + 1 + panel.height) * scale
                             : belowTop;
-    panelLeft =
-        std::clamp(panelLeft, static_cast<float>(work.left),
-                   static_cast<float>(work.right) - panel.width * scale);
-    panelTop =
-        std::clamp(panelTop, static_cast<float>(work.top),
-                   static_cast<float>(work.bottom) - panel.height * scale);
-    Place(panelLeft, panelTop, panel, SWP_NOACTIVATE);
-    PlaceBacking();
-    Render();
+    PlaceOnWorkArea(panelLeft, panelTop, panel);
     StopReveal();
     FadeIn(Look::c_FlyoutFade);
     SlideIn(c_Slide * scale * (_above ? 1.0f : -1.0f), Look::c_ConfirmSlide);
@@ -206,8 +192,8 @@ D2D1_RECT_F ConfirmFlyout::ButtonRect() const {
     D2D1_RECT_F panel = Panel();
     float right = panel.right - c_PaddingRight;
     float bottom = panel.bottom - c_PaddingBottom;
-    return D2D1::RectF(right - ButtonWidth(_action), bottom - c_ButtonHeight,
-                       right, bottom);
+    return D2D1::RectF(right - _buttonWidth, bottom - c_ButtonHeight, right,
+                       bottom);
 }
 
 void ConfirmFlyout::Confirm() {

@@ -11,11 +11,6 @@ namespace MacishType::Windows {
 
 using Microsoft::WRL::ComPtr;
 
-// The rect's vertical middle.
-inline float Center(const D2D1_RECT_F &rect) {
-    return (rect.top + rect.bottom) / 2;
-}
-
 // What a control shows of the pointer and whether it takes input, for its
 // painter.
 Look::ControlVisual VisualOf(const Widget &widget);

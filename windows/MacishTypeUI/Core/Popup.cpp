@@ -6,6 +6,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Foundation.Numerics.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "../Platform/UICompositor.h"
@@ -125,6 +126,10 @@ D2D1_SIZE_F Popup::Extent() const {
     return D2D1::SizeF(_panel.width + 2 * _margin, _panel.height + 2 * _margin);
 }
 
+Widget *Popup::Anchor() const {
+    return _anchorId != 0 ? FindWidget(_anchorId) : nullptr;
+}
+
 RECT Popup::WorkArea() const {
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(
@@ -145,6 +150,23 @@ void Popup::Place(float panelLeft, float panelTop, D2D1_SIZE_F panel,
         static_cast<int>(std::lround((panel.width + 2 * _margin) * scale)),
         static_cast<int>(std::lround((panel.height + 2 * _margin) * scale)),
         flags);
+}
+
+void Popup::PlaceOnWorkArea(float panelLeft, float panelTop, D2D1_SIZE_F panel,
+                            bool acrossOnly) {
+    float scale = Scale();
+    RECT work = WorkArea();
+    panelLeft =
+        std::clamp(panelLeft, static_cast<float>(work.left),
+                   static_cast<float>(work.right) - panel.width * scale);
+    if (!acrossOnly) {
+        panelTop =
+            std::clamp(panelTop, static_cast<float>(work.top),
+                       static_cast<float>(work.bottom) - panel.height * scale);
+    }
+    Place(panelLeft, panelTop, panel, SWP_NOACTIVATE);
+    PlaceBacking();
+    Render();
 }
 
 void Popup::PlaceBacking() {

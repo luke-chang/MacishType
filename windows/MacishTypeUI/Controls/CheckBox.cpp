@@ -19,10 +19,9 @@ void CheckBox::Draw(Canvas &canvas) {
 }
 
 void CheckBox::Toggle() {
-    ToggleState before = GetToggleState();
     _checked = !_checked;
     Invalidate();
-    RaiseToggleChanged(this, before, GetToggleState());
+    RaiseToggleChanged(this);
 }
 
 } // namespace MacishType::Windows

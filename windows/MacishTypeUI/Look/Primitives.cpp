@@ -73,10 +73,8 @@ void DrawFocusRing(Canvas &canvas, D2D1_RECT_F rect, float radius,
 void DrawErrorBadge(Canvas &canvas, D2D1_POINT_2F center, D2D1_COLOR_F fill,
                     D2D1_COLOR_F cross) {
     canvas.FillEllipse(center, 8, 8, fill);
-    canvas.Glyph(
-        L'\xE711', Font().glyph8.Get(),
-        D2D1::RectF(center.x - 8, center.y - 8, center.x + 8, center.y + 8),
-        cross);
+    canvas.Glyph(L'\xE711', Font().glyph8.Get(), RectAround(center, 8, 8),
+                 cross);
 }
 
 void DrawSeparator(Canvas &canvas, D2D1_RECT_F rect) {

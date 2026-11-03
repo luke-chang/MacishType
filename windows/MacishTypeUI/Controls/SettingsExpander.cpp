@@ -3,7 +3,6 @@
 #include <algorithm>
 
 #include "../Look/CardLook.h"
-#include "../Look/Metrics.h"
 #include "../Look/Motion.h"
 
 namespace MacishType::Windows {
@@ -42,10 +41,10 @@ Widget *SettingsExpander::AddItem(std::unique_ptr<Widget> item) {
 
 float SettingsExpander::Layout(float left, float top, float width) {
     float controlWidth = _headerControl ? _headerControl->DesiredWidth() : 0;
-    float textLeft = left + 16 + IconSpace();
-    float chevronLeft = left + width - 25 - 16;
-    float textRight =
-        chevronLeft - 8 - (_headerControl ? controlWidth + 16 : 0);
+    float textLeft = left + Look::c_CardPadding + IconSpace();
+    float chevronLeft = left + width - 25 - Look::c_CardPadding;
+    float textRight = chevronLeft - 8 -
+                      (_headerControl ? controlWidth + Look::c_CardPadding : 0);
     float textWidth = std::max(textRight - textLeft, 40.0f);
     _text.Layout(_header, _description, Language(), textWidth);
     _headerHeight = std::max(68.0f, _text.Height() + 32);
@@ -55,12 +54,8 @@ float SettingsExpander::Layout(float left, float top, float width) {
                                top + (_headerHeight - controlHeight) / 2,
                                controlWidth);
     }
-    float y = top + _headerHeight;
-    for (auto &item : _content->children) {
-        y += item->Layout(left, y, width);
-    }
-    _itemsHeight = y - top - _headerHeight;
-    _content->bounds = D2D1::RectF(left, top + _headerHeight, left + width, y);
+    _itemsHeight =
+        StackChildren(*_content, left, top + _headerHeight, width, 0);
     float height = _headerHeight + (ItemsVisible() ? _itemsHeight : 0.0f);
     bounds = D2D1::RectF(left, top, left + width, top + height);
     return height;
@@ -79,7 +74,7 @@ void SettingsExpander::Draw(Canvas &canvas) {
     visual.bitmap = _bitmap != nullptr ? _bitmap() : nullptr;
     visual.icon = _icon;
     visual.text = &_text;
-    visual.textLeft = bounds.left + 16 + IconSpace();
+    visual.textLeft = bounds.left + Look::c_CardPadding + IconSpace();
     visual.headerHeight = _headerHeight;
     visual.shown = Look::ExpanderShown(_progress, _expanded);
     Look::DrawExpander(canvas, bounds, visual, [&] {

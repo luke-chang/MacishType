@@ -57,6 +57,8 @@ public:
     std::wstring Text() const;
     // Replaces the text and, in a number box, takes it as the value.
     void SetText(const std::wstring &text);
+    // A value as the number box shows it.
+    std::wstring Format(double value) const;
     const std::wstring &Placeholder() const { return _placeholder; }
 
 private:
@@ -65,7 +67,6 @@ private:
     void FocusChanged(bool focused);
     void TextChanged();
     void Step(int steps);
-    std::wstring Format(double value) const;
     static std::optional<double> Parse(const std::wstring &text);
     bool DeleteVisible() const;
     D2D1_RECT_F DeleteRect() const;

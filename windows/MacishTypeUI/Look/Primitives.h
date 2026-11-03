@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "../Platform/Canvas.h"
+#include "../Platform/D2DHelpers.h"
 #include "Theme.h"
 
 namespace MacishType::Windows::Look {

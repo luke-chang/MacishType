@@ -39,41 +39,32 @@ void ReorderList::Drag(D2D1_POINT_2F point) {
     float desiredTop =
         std::clamp(point.y - _grab, bounds.top, bounds.bottom - rowHeight);
     float desiredCenter = desiredTop + rowHeight / 2;
-    auto indexOf = [&]() {
-        for (size_t i = 0; i < children.size(); i++) {
-            if (children[i].get() == row) {
-                return i;
-            }
-        }
-        return size_t{0};
+    // Trades places with a neighbor, which stays where it is drawn and
+    // slides on from there.
+    auto swapWith = [&](size_t index, size_t neighbor) {
+        auto *other = static_cast<ReorderItem *>(children[neighbor].get());
+        float before = other->bounds.top + other->offset;
+        std::swap(children[neighbor], children[index]);
+        Layout(bounds.left, bounds.top, bounds.right - bounds.left);
+        other->offset = before - other->bounds.top;
     };
     for (bool moved = true; moved;) {
-        moved = false;
-        size_t index = indexOf();
-        if (index > 0) {
-            auto *previous =
-                static_cast<ReorderItem *>(children[index - 1].get());
-            // The drag is clamped to the list, so at the very top the row's
-            // center can only reach the first row's center: equality has to
-            // count, or the first slot is unreachable.
-            if (desiredCenter <= Center(previous->bounds)) {
-                float before = previous->bounds.top + previous->offset;
-                std::swap(children[index - 1], children[index]);
-                Layout(bounds.left, bounds.top, bounds.right - bounds.left);
-                previous->offset = before - previous->bounds.top;
-                moved = true;
-                continue;
-            }
-        }
-        if (index + 1 < children.size()) {
-            auto *next = static_cast<ReorderItem *>(children[index + 1].get());
-            if (desiredCenter >= Center(next->bounds)) {
-                float before = next->bounds.top + next->offset;
-                std::swap(children[index + 1], children[index]);
-                Layout(bounds.left, bounds.top, bounds.right - bounds.left);
-                next->offset = before - next->bounds.top;
-                moved = true;
-            }
+        size_t index = static_cast<size_t>(
+            std::ranges::find_if(children,
+                                 [&](const std::unique_ptr<Widget> &child) {
+                                     return child.get() == row;
+                                 }) -
+            children.begin());
+        // The drag is clamped to the list, so at the very top the row's
+        // center can only reach the first row's center: equality has to
+        // count, or the first slot is unreachable.
+        if (index > 0 && desiredCenter <= Center(children[index - 1]->bounds)) {
+            swapWith(index, index - 1);
+        } else if (index + 1 < children.size() &&
+                   desiredCenter >= Center(children[index + 1]->bounds)) {
+            swapWith(index, index + 1);
+        } else {
+            moved = false;
         }
     }
     row->offset = desiredTop - row->bounds.top;

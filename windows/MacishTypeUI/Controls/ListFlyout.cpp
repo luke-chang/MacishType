@@ -57,7 +57,7 @@ bool ListFlyout::Begin(Window &owner, int anchorId,
     if (!Prepare(owner)) {
         return false;
     }
-    _anchorId = anchorId;
+    SetAnchor(anchorId);
     _items = std::move(items);
     _selected = selected;
     _onChoose = std::move(onChoose);
@@ -70,17 +70,7 @@ bool ListFlyout::Begin(Window &owner, int anchorId,
 }
 
 void ListFlyout::ShowAt(float panelLeft, float panelTop, D2D1_SIZE_F panel) {
-    float scale = Scale();
-    RECT work = WorkArea();
-    panelLeft =
-        std::clamp(panelLeft, static_cast<float>(work.left),
-                   static_cast<float>(work.right) - panel.width * scale);
-    panelTop =
-        std::clamp(panelTop, static_cast<float>(work.top),
-                   static_cast<float>(work.bottom) - panel.height * scale);
-    Place(panelLeft, panelTop, panel, SWP_NOACTIVATE);
-    PlaceBacking();
-    Render();
+    PlaceOnWorkArea(panelLeft, panelTop, panel);
     _reveal.StopAnimation(L"TopInset");
     _reveal.StopAnimation(L"BottomInset");
     _reveal.TopInset(0);
@@ -178,13 +168,29 @@ float ListFlyout::WidestText(std::wstring PopupItem::*field,
     return widest;
 }
 
+D2D1_RECT_F ListFlyout::SlotRect(int index) const {
+    RowMetrics rows = Rows();
+    D2D1_RECT_F panel = Panel();
+    float top =
+        panel.top + rows.padding + rows.pitch * static_cast<float>(index);
+    return D2D1::RectF(panel.left, top, panel.right, top + rows.pitch);
+}
+
+D2D1_RECT_F ListFlyout::RowRect(int index) const {
+    RowMetrics rows = Rows();
+    D2D1_RECT_F slot = SlotRect(index);
+    return D2D1::RectF(slot.left + rows.side, slot.top + rows.inset,
+                       slot.right - rows.side, slot.bottom - rows.inset);
+}
+
 int ListFlyout::ItemAt(LPARAM lParam) const {
     D2D1_POINT_2F point = ToEpx(lParam);
     for (int i = 0; i < static_cast<int>(_items.size()); i++) {
         D2D1_RECT_F row = RowRect(i);
         D2D1_RECT_F slot = SlotRect(i);
-        if (point.x >= row.left && point.x < row.right && point.y >= slot.top &&
-            point.y < slot.bottom) {
+        // The fill's width across the slot's height.
+        if (Contains(D2D1::RectF(row.left, slot.top, row.right, slot.bottom),
+                     point)) {
             return Enabled(i) ? i : -1;
         }
     }

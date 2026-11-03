@@ -8,8 +8,6 @@ namespace {
 
 constexpr float c_OverlayRadius = 8;
 
-float Center(const D2D1_RECT_F &rect) { return (rect.top + rect.bottom) / 2; }
-
 // The caption buttons as the high contrast theme draws them on the Settings
 // window: lit with the selection colors while hovered or held, and not
 // dimmed while the window is inactive.

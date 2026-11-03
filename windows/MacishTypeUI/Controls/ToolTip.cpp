@@ -55,12 +55,7 @@ void ToolTip::Show(Widget *target) {
     if (panelTop < static_cast<float>(work.top)) {
         panelTop = static_cast<float>(anchor.bottom) + (c_Gap + 1) * scale;
     }
-    panelLeft =
-        std::clamp(panelLeft, static_cast<float>(work.left),
-                   static_cast<float>(work.right) - panel.width * scale);
-    Place(panelLeft, panelTop, panel, SWP_NOACTIVATE);
-    PlaceBacking();
-    Render();
+    PlaceOnWorkArea(panelLeft, panelTop, panel, true);
     FadeIn(Look::c_ToolTipFade);
     ShowWindow(Hwnd(), SW_SHOWNOACTIVATE);
     _shown = true;

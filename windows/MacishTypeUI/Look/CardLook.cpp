@@ -7,8 +7,6 @@ namespace MacishType::Windows::Look {
 
 namespace {
 
-float Center(const D2D1_RECT_F &rect) { return (rect.top + rect.bottom) / 2; }
-
 void DrawIcon(Canvas &canvas, D2D1_RECT_F rect, wchar_t icon,
               D2D1_COLOR_F color) {
     float middle = Center(rect);
@@ -85,8 +83,7 @@ void DrawExpander(Canvas &canvas, D2D1_RECT_F rect,
     // Measured on the WinUI expander: the chevron's center 25 from the card's
     // right edge, the glyph at 14.
     D2D1_POINT_2F pivot = D2D1::Point2F(rect.right - 25, middle + 0.75f);
-    D2D1_RECT_F chevron =
-        D2D1::RectF(pivot.x - 16, pivot.y - 16, pivot.x + 16, pivot.y + 16);
+    D2D1_RECT_F chevron = RectAround(pivot, 16, 16);
     canvas.PushTransform(
         D2D1::Matrix3x2F::Rotation(180.0f * visual.shown, pivot));
     canvas.Glyph(L'\xE70D', Font().glyph14.Get(), chevron, title);

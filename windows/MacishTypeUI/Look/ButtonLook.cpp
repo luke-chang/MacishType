@@ -58,10 +58,11 @@ void DrawButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 }
 
-float ButtonWidth(std::wstring_view text, std::wstring_view language) {
-    return std::max(120.0f, MeasureTextWidth(UIDevices().dwrite.Get(),
-                                             Font(language).body.Get(), text) +
-                                22);
+float ButtonWidth(std::wstring_view text, std::wstring_view language,
+                  float minimum) {
+    return std::max(minimum, MeasureTextWidth(UIDevices().dwrite.Get(),
+                                              Font(language).body.Get(), text) +
+                                 22);
 }
 
 void DrawGlyphButton(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,

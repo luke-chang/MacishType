@@ -56,7 +56,6 @@ void NavigationPane::Select(const std::wstring &pageId) {
         return;
     }
     _move.from = from;
-    _move.to = pageId;
     _move.fromCenter = Center(fromItem->bounds);
     _move.toCenter = Center(toItem->bounds);
     _move.elapsed = 0;
@@ -73,7 +72,7 @@ NavigationPane::IndicatorFor(const std::wstring &pageId, float middle) const {
                                    middle + c_IndicatorHalf, 1};
     }
     bool outgoing = pageId == _move.from;
-    if (!outgoing && pageId != _move.to) {
+    if (!outgoing && pageId != _selected) {
         return std::nullopt;
     }
     float progress =

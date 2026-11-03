@@ -526,10 +526,13 @@ void RaiseFocusChanged(Widget *widget) {
     provider->Release();
 }
 
-void RaiseToggleChanged(Widget *widget, ToggleState before, ToggleState after) {
+void RaiseToggleChanged(Widget *widget) {
     if (!UiaClientsAreListening()) {
         return;
     }
+    ToggleState after = widget->GetToggleState();
+    ToggleState before =
+        after == ToggleState_On ? ToggleState_Off : ToggleState_On;
     IRawElementProviderFragment *provider = ProviderFor(widget);
     ComPtr<IRawElementProviderSimple> simple;
     provider->QueryInterface(IID_PPV_ARGS(&simple));

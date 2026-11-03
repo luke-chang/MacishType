@@ -276,8 +276,8 @@ void TextBox::PlaceWindow() {
                                              visible.bottom - top),
                          TRUE);
         }
+        OnWindowMoved();
     }
-    OnWindowMoved();
 }
 
 void TextBox::OnWindowMoved() {

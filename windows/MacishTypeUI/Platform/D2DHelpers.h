@@ -8,6 +8,11 @@
 
 namespace MacishType::Windows {
 
+// The rect's vertical middle.
+inline float Center(const D2D1_RECT_F &rect) {
+    return (rect.top + rect.bottom) / 2;
+}
+
 inline D2D1_RECT_F RectAround(D2D1_POINT_2F center, float halfWidth,
                               float halfHeight) {
     return D2D1::RectF(center.x - halfWidth, center.y - halfHeight,
