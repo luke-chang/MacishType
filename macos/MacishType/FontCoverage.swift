@@ -31,7 +31,7 @@ final class FontCoverage {
         case supplementary  // all scalars renderable, at least one beyond the BMP
     }
 
-    private static let baseFontName = "PingFang TC"
+    private nonisolated static let baseFontName = "PingFang TC"
 
     private var renderableSet: CharacterSet
     private var bitmap: Data
@@ -116,35 +116,42 @@ final class FontCoverage {
     // MARK: Union build
 
     /// Merge every available font's character set (system + user + admin
-    /// installed; LastResort excluded) into one. Parallelized across cores —
-    /// the per-font `CTFont` realization dominates and scales well; each chunk
-    /// accumulates into its own `NSMutableCharacterSet` (formUnion isn't
-    /// thread-safe) and the partials are merged serially.
-    private static func buildUnion() -> CharacterSet {
+    /// installed; LastResort excluded) into one.
+    private nonisolated static func buildUnion() -> CharacterSet {
         let collection = CTFontCollectionCreateFromAvailableFonts(nil)
         let descriptors = (CTFontCollectionCreateMatchingFontDescriptors(collection) as? [CTFontDescriptor]) ?? []
 
-        let chunks = max(1, ProcessInfo.processInfo.activeProcessorCount)
-        let partials = (0..<chunks).map { _ in NSMutableCharacterSet() }
-        let count = descriptors.count
-        DispatchQueue.concurrentPerform(iterations: chunks) { chunk in
-            let lower = chunk * count / chunks
-            let upper = (chunk + 1) * count / chunks
-            let local = partials[chunk]   // distinct object per index: single writer
-            for index in lower..<upper {
-                let font = CTFontCreateWithFontDescriptor(descriptors[index], 16, nil)
-                if (CTFontCopyPostScriptName(font) as String).contains("LastResort") { continue }
-                local.formUnion(with: CTFontCopyCharacterSet(font) as CharacterSet)
+        let union = NSMutableCharacterSet()
+        union.formUnion(with: CTFontCopyCharacterSet(CTFontCreateWithName(baseFontName as CFString, 16, nil)) as CharacterSet)
+        if let systemUIFont = CTFontCreateUIFontForLanguage(.system, 16, nil) {
+            union.formUnion(with: CTFontCopyCharacterSet(systemUIFont) as CharacterSet)
+        }
+        for descriptor in descriptors {
+            // Drained per font, so one font's temporaries are alive at a time:
+            // the pages they free stay in the footprint.
+            autoreleasepool {
+                if postScriptName(of: descriptor).contains("LastResort") { return }
+                union.formUnion(with: characterSet(of: descriptor))
             }
         }
+        return union as CharacterSet
+    }
 
-        let merged = NSMutableCharacterSet()
-        merged.formUnion(with: CTFontCopyCharacterSet(CTFontCreateWithName(baseFontName as CFString, 16, nil)) as CharacterSet)
-        if let systemUIFont = CTFontCreateUIFontForLanguage(.system, 16, nil) {
-            merged.formUnion(with: CTFontCopyCharacterSet(systemUIFont) as CharacterSet)
+    // Descriptor attributes, so no font is realized just to be asked; one
+    // without the attribute is answered by the font.
+
+    private nonisolated static func postScriptName(of descriptor: CTFontDescriptor) -> String {
+        if let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String {
+            return name
         }
-        for partial in partials { merged.formUnion(with: partial as CharacterSet) }
-        return merged as CharacterSet
+        return CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor(descriptor, 16, nil)) as String
+    }
+
+    private nonisolated static func characterSet(of descriptor: CTFontDescriptor) -> CharacterSet {
+        if let set = CTFontDescriptorCopyAttribute(descriptor, kCTFontCharacterSetAttribute) as? CharacterSet {
+            return set
+        }
+        return CTFontCopyCharacterSet(CTFontCreateWithFontDescriptor(descriptor, 16, nil)) as CharacterSet
     }
 
     // MARK: Font-change tracking
