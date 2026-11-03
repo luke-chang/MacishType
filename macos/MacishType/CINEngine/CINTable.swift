@@ -288,25 +288,11 @@ nonisolated final class CINTable: Sendable {
         codeKeys.contains(keepKeyCase ? char : Character(char.lowercased()))
     }
 
-    /// Enumerate each unique code with its candidates in file order. Lets an
-    /// engine build a derived (e.g. coverage-filtered) candidate table without
-    /// holding a second materialized copy of the whole table — values are
-    /// decoded only as the closure consumes them.
-    func enumerateCandidates(_ body: (_ code: String, _ values: [String]) -> Void) {
+    /// Every chardef candidate, decoded one at a time as the closure consumes it.
+    func forEachValue(_ body: (String) -> Void) {
         buf.withUnsafeBufferPointer { p in
-            var i = 0
-            while i < entries.count {
-                let base = entries[i]
-                let code = String(decoding: p[Int(base.codeStart) ..< Int(base.codeEnd)], as: UTF8.self)
-                var values = [String]()
-                var j = i
-                while j < entries.count, Self.sameCode(p, entries[j], base) {
-                    let entry = entries[j]
-                    values.append(String(decoding: p[Int(entry.valStart) ..< Int(entry.valEnd)], as: UTF8.self))
-                    j += 1
-                }
-                body(code, values)
-                i = j
+            for entry in entries {
+                body(String(decoding: p[Int(entry.valStart) ..< Int(entry.valEnd)], as: UTF8.self))
             }
         }
     }
@@ -434,6 +420,90 @@ nonisolated final class CINTable: Sendable {
                 i = j
             }
             return true
+        }
+    }
+}
+
+// MARK: - Value lookup
+
+extension CINTable {
+    /// `value → codes` over a table: its rows ordered by value bytes, ties in
+    /// code order, searched by bisection. Four bytes a row on top of the table
+    /// it keeps. Values match by their exact bytes.
+    nonisolated struct ValueIndex: Sendable {
+        private let table: CINTable
+        private let rows: [Int32]
+
+        init(_ table: CINTable) {
+            self.table = table
+            let entries = table.entries
+            rows = table.buf.withUnsafeBufferPointer { p in
+                // Each value's first eight bytes as one integer, so most
+                // comparisons in the sort touch no buffer.
+                var prefixes = [UInt64](repeating: 0, count: entries.count)
+                var row = 0
+                while row < entries.count {
+                    let start = Int(entries[row].valStart), end = Int(entries[row].valEnd)
+                    var prefix: UInt64 = 0
+                    var offset = 0
+                    while offset < 8 {
+                        prefix <<= 8
+                        if start + offset < end { prefix |= UInt64(p[start + offset]) }
+                        offset += 1
+                    }
+                    prefixes[row] = prefix
+                    row += 1
+                }
+                var rows = Array(0 ..< Int32(entries.count))
+                rows.sort { lhs, rhs in
+                    let left = prefixes[Int(lhs)], right = prefixes[Int(rhs)]
+                    if left != right { return left < right }
+                    let other = entries[Int(rhs)]
+                    let order = Self.compareValue(
+                        p, entries[Int(lhs)], p.baseAddress! + Int(other.valStart), Int(other.valEnd - other.valStart))
+                    return order != 0 ? order < 0 : lhs < rhs
+                }
+                return rows
+            }
+        }
+
+        /// Codes whose value is exactly `value`, in code order.
+        func codes(for value: String) -> [String] {
+            let key = Array(value.utf8)
+            guard !key.isEmpty else { return [] }
+            let entries = table.entries
+            return table.buf.withUnsafeBufferPointer { p in
+                key.withUnsafeBufferPointer { key in
+                    let keyStart = key.baseAddress!
+                    var lo = 0, hi = rows.count
+                    while lo < hi {
+                        let mid = (lo + hi) / 2
+                        if Self.compareValue(p, entries[Int(rows[mid])], keyStart, key.count) < 0 {
+                            lo = mid + 1
+                        } else {
+                            hi = mid
+                        }
+                    }
+                    var codes = [String]()
+                    while lo < rows.count {
+                        let entry = entries[Int(rows[lo])]
+                        guard Self.compareValue(p, entry, keyStart, key.count) == 0 else { break }
+                        codes.append(String(decoding: p[Int(entry.codeStart) ..< Int(entry.codeEnd)], as: UTF8.self))
+                        lo += 1
+                    }
+                    return codes
+                }
+            }
+        }
+
+        /// Lexicographic comparison of an entry's value bytes against
+        /// `count` bytes at `other`.
+        private static func compareValue(
+            _ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ other: UnsafePointer<UInt8>, _ count: Int
+        ) -> Int {
+            let length = Int(entry.valEnd - entry.valStart)
+            let order = memcmp(p.baseAddress! + Int(entry.valStart), other, min(length, count))
+            return order != 0 ? Int(order) : length - count
         }
     }
 }

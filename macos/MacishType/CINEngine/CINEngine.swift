@@ -65,14 +65,12 @@ class CINEngine: InputEngine {
         guard let table else { return .standardOnly }
         var hasSupplementary = false
         var hasUndisplayable = false
-        table.enumerateCandidates { _, values in
+        table.forEachValue { value in
             guard !(hasSupplementary && hasUndisplayable) else { return }
-            for value in values {
-                switch FontCoverage.shared.classify(value) {
-                case .supplementary: hasSupplementary = true
-                case .none: hasUndisplayable = true
-                case .basic: break
-                }
+            switch FontCoverage.shared.classify(value) {
+            case .supplementary: hasSupplementary = true
+            case .none: hasUndisplayable = true
+            case .basic: break
             }
         }
         return InputEngine.ScopeAvailability(displayable: hasSupplementary, full: hasUndisplayable)
@@ -94,7 +92,6 @@ class CINEngine: InputEngine {
     }
 
     override func unload() {
-        reverseIndex = nil
         replaceTable(nil)
         super.unload()
     }
@@ -111,6 +108,8 @@ class CINEngine: InputEngine {
     /// the loaded table's name — and must call `super`.
     func replaceTable(_ newTable: CINTable?) {
         table = newTable
+        // Rebuilt from the new table by the lookup window's next prepare.
+        reverseIndex = nil
         invalidateScopeAvailability()
     }
 
@@ -122,10 +121,10 @@ class CINEngine: InputEngine {
 
     // MARK: - Reverse Lookup
 
-    /// `character → raw codes` inverted from the table, built on demand for
-    /// the code lookup window. Single-character values only; scope-unfiltered
-    /// (the forward path filters at lookup time, not at table build).
-    private var reverseIndex: [ExactString: [String]]?
+    /// `character → raw codes` over the table, built on demand for the code
+    /// lookup window; scope-unfiltered (the forward path filters at lookup
+    /// time, not at table build).
+    private var reverseIndex: CINTable.ValueIndex?
 
     override var supportsReverseLookup: Bool { cinTableURL != nil }
 
@@ -142,15 +141,7 @@ class CINEngine: InputEngine {
             reverseLookupFailed = true
             return false
         }
-        if reverseIndex == nil {
-            var index: [ExactString: [String]] = [:]
-            table.enumerateCandidates { code, values in
-                for value in values where value.count == 1 {
-                    index[ExactString(value), default: []].append(code)
-                }
-            }
-            reverseIndex = index
-        }
+        if reverseIndex == nil { reverseIndex = CINTable.ValueIndex(table) }
         return true
     }
 
@@ -160,7 +151,7 @@ class CINEngine: InputEngine {
     }
 
     override func reverseLookup(_ character: Character) -> [ReverseCode] {
-        guard let table, let codes = reverseIndex?[ExactString(character)] else { return [] }
+        guard let table, let codes = reverseIndex?.codes(for: String(character)) else { return [] }
         return codes.map { ReverseCode(table.rootDisplay($0)) }
     }
 
