@@ -22,6 +22,8 @@ public:
     void Activate() override { SetExpanded(!_expanded); }
     bool Animate(float milliseconds) override;
     bool ItemsVisible() const { return _expanded || _collapsing; }
+    // The items show below the header, so nothing of them while collapsed.
+    std::optional<D2D1_RECT_F> ChildClip(const Widget *child) const override;
     D2D1_RECT_F FocusBounds() const override {
         return D2D1::RectF(bounds.left, bounds.top, bounds.right,
                            bounds.top + _headerHeight);

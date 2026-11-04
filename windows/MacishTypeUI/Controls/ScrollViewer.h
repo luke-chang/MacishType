@@ -48,8 +48,6 @@ public:
     void Wheel(int delta);
     // Page Up, Page Down, Home and End; false for other keys.
     bool OnPageKey(UINT key);
-    // Tells the content it moved, and repaints.
-    void Scrolled();
 
 private:
     // The track's length, the thumb's height, and where the thumb starts.

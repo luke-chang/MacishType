@@ -138,6 +138,8 @@ private:
                                  LPARAM lParam);
     LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
     void ApplyFrame();
+    // Has the widgets put their child windows and popups where they show.
+    void PlaceChildWindows();
     void RenderNow();
     void Tick();
     LRESULT HitTestFrame(LPARAM lParam);

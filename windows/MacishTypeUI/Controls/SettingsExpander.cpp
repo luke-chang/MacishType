@@ -61,6 +61,15 @@ float SettingsExpander::Layout(float left, float top, float width) {
     return height;
 }
 
+std::optional<D2D1_RECT_F>
+SettingsExpander::ChildClip(const Widget *child) const {
+    if (child != _content) {
+        return std::nullopt;
+    }
+    return D2D1::RectF(bounds.left, bounds.top + _headerHeight, bounds.right,
+                       bounds.bottom);
+}
+
 bool SettingsExpander::HitSelf(D2D1_POINT_2F point) const {
     return Contains(D2D1::RectF(bounds.left, bounds.top, bounds.right,
                                 bounds.top + _headerHeight),

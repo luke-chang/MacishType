@@ -74,12 +74,22 @@ void SpinFlyout::Follow() {
         ShowWindow(Hwnd(), SW_HIDE);
         return;
     }
-    float scale = Scale();
     RECT rect = owner->ToScreenPixels(box, box->bounds);
+    if (EqualRect(&rect, &_followed) && IsWindowVisible(Hwnd())) {
+        return;
+    }
+    _followed = rect;
+    float scale = Scale();
     // The panel sits 1 inside its outline.
     Place(static_cast<float>(rect.right) + (c_Left + 1) * scale,
           static_cast<float>(rect.top) + (c_Top + 1) * scale,
           D2D1::SizeF(c_Width, c_Height), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void SpinFlyout::FollowFor(const Widget *box) {
+    if (_attached && box->id == _boxId) {
+        Follow();
+    }
 }
 
 void SpinFlyout::CloseFor(const Widget *box) {

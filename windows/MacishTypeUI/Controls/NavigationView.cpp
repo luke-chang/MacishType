@@ -138,8 +138,6 @@ bool NavigationView::Animate(float) {
         _paneShift = _paneTo;
         _paneDuration = 0;
     }
-    // The text boxes keep out from under the pane.
-    Scroller().Scrolled();
     return _paneDuration > 0;
 }
 

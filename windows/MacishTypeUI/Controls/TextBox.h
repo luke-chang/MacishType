@@ -9,17 +9,16 @@ struct IAccPropServices;
 
 namespace MacishType::Windows {
 
-// A rich edit child window inside a self-drawn frame, clipped to the
-// viewport with a window region while the page scrolls.
+// A rich edit child window inside a self-drawn frame, made once the box is
+// first placed in a window, and clipped to the viewport with a window
+// region while the page scrolls.
 class TextBox : public Widget {
 public:
-    // `parent` is the window the edit goes in.
-    TextBox(HWND parent, std::wstring text, std::wstring placeholder,
-            float width, bool number, double minimum = 0, double maximum = 0,
+    TextBox(std::wstring text, std::wstring placeholder, float width,
+            bool number, double minimum = 0, double maximum = 0,
             double step = 1);
     ~TextBox() override;
     float DesiredWidth() override { return _width; }
-    float Layout(float left, float top, float width) override;
     void Draw(Canvas &canvas) override;
     bool HitTestable() const override { return true; }
     bool Focusable() const override { return true; }
@@ -28,13 +27,12 @@ public:
     void OnPress(D2D1_POINT_2F point) override;
     void OnRelease(bool inside) override;
     HWND FocusWindow() const override { return _edit; }
-    void OnScrolled() override { PlaceWindow(); }
+    void OnPlaced() override;
     void OnChildCommand(WORD code) override;
     // A key going to the edit; true when the box took it instead.
     bool OnChildKey(UINT key) override;
     void OnDpiChanged() override { ApplyFont(); }
     void OnThemeChanged() override { ApplyColors(); }
-    void OnWindowMoved() override;
     void ApplyColors();
     void ApplyFont();
     void Commit();
@@ -64,6 +62,10 @@ public:
     const std::wstring &Placeholder() const { return _placeholder; }
 
 private:
+    // False while the box is in no window, or when the edit could not be
+    // made.
+    bool MakeEdit();
+    void SetEditText(const std::wstring &text);
     void PlaceWindow();
     // The edit got or lost the keyboard focus.
     void FocusChanged(bool focused);
@@ -75,6 +77,9 @@ private:
     // A number box keeps its spin indicator at the right end.
     float IndicatorWidth() const { return _number ? 20.0f : 0.0f; }
     HWND _edit = nullptr;
+    // The text until the edit is made.
+    std::wstring _pendingText;
+    bool _editFailed = false;
     // Names the edit window and marks it unavailable for accessibility.
     ComPtr<IAccPropServices> _accessibility;
     std::wstring _placeholder;

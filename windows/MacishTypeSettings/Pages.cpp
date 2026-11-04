@@ -328,14 +328,13 @@ std::unique_ptr<Widget> MakeFieldWidget(const Field &field) {
     case FieldType::Number:
         return std::make_unique<SettingsCard>(
             L'\0', field.label, field.description,
-            std::make_unique<TextBox>(
-                TheApp().window->Hwnd(), std::to_wstring(field.value), L"",
-                120.0f, true, field.minimum, field.maximum, field.step));
+            std::make_unique<TextBox>(std::to_wstring(field.value), L"", 120.0f,
+                                      true, field.minimum, field.maximum,
+                                      field.step));
     case FieldType::Text:
         return std::make_unique<SettingsCard>(
             L'\0', field.label, field.description,
-            std::make_unique<TextBox>(TheApp().window->Hwnd(), L"",
-                                      field.placeholder, 200.0f, false));
+            std::make_unique<TextBox>(L"", field.placeholder, 200.0f, false));
     case FieldType::MultiSelect: {
         auto expander = std::make_unique<SettingsExpander>(
             L'\0', nullptr, field.label, field.description, nullptr, false);

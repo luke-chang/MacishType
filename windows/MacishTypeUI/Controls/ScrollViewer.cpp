@@ -32,9 +32,6 @@ void ScrollViewer::Arrange(D2D1_RECT_F viewport, float columnLeft,
     float maximum = MaxScroll();
     _scroll = std::clamp(_scroll, 0.0f, maximum);
     _target = std::clamp(_target, 0.0f, maximum);
-    if (Widget *content = Content()) {
-        ForEachWidget(content, [](Widget *widget) { widget->OnScrolled(); });
-    }
 }
 
 void ScrollViewer::Draw(Canvas &canvas) {
@@ -58,7 +55,6 @@ bool ScrollViewer::Animate(float milliseconds) {
     if (std::fabs(_target - _scroll) < 0.5f) {
         _scroll = _target;
     }
-    Scrolled();
     return _scroll != _target;
 }
 
@@ -73,7 +69,7 @@ void ScrollViewer::SetScroll(float value, bool animate) {
         StartAnimation();
     } else {
         _scroll = value;
-        Scrolled();
+        Invalidate();
     }
 }
 
@@ -132,13 +128,6 @@ bool ScrollViewer::OnPageKey(UINT key) {
         return true;
     }
     return false;
-}
-
-void ScrollViewer::Scrolled() {
-    if (Widget *content = Content()) {
-        ForEachWidget(content, [](Widget *widget) { widget->OnScrolled(); });
-    }
-    Invalidate();
 }
 
 bool ScrollViewer::InScrollbar(D2D1_POINT_2F point) const {

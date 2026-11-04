@@ -427,9 +427,10 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         break;
     case WM_SETFOCUS:
         // As a dialog does: however the frame came by the focus, such as on
-        // activation or a restore, a focused widget's own window takes it.
+        // activation or a restore, a focused widget's own window takes it
+        // while it shows; a hidden one would scroll the page back to it.
         if (_focused != nullptr && _focused->IsEnabled() &&
-            _focused->FocusWindow() != nullptr) {
+            IsWindowVisible(_focused->FocusWindow())) {
             ::SetFocus(_focused->FocusWindow());
             return 0;
         }
@@ -445,9 +446,9 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         break;
     case WM_MOVE:
         ClosePopup();
-        if (_root != nullptr) {
-            ForEachWidget(_root.get(),
-                          [](Widget *widget) { widget->OnWindowMoved(); });
+        // A pending layout places them as it draws.
+        if (!IsIconic(_hwnd) && !_layoutDirty) {
+            PlaceChildWindows();
         }
         break;
     case WM_MOUSEMOVE:
@@ -577,6 +578,7 @@ void Window::RenderNow() {
             _root->Arrange(ClientWidth(), ClientHeight());
         }
     }
+    PlaceChildWindows();
     _surface.Render(_dpi, [this](Canvas &canvas) {
         DrawBackground(canvas);
         if (_root != nullptr) {
@@ -584,6 +586,12 @@ void Window::RenderNow() {
         }
     });
     OnFramePainted();
+}
+
+void Window::PlaceChildWindows() {
+    if (_root != nullptr) {
+        ForEachWidget(_root.get(), [](Widget *widget) { widget->OnPlaced(); });
+    }
 }
 
 void Window::Tick() {

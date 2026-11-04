@@ -101,10 +101,10 @@ public:
     virtual bool OnChildKey(UINT) { return false; }
     virtual void OnDpiChanged() {}
     virtual void OnThemeChanged() {}
-    // The window moved on the screen; what the widget shows outside it
-    // follows.
-    virtual void OnWindowMoved() {}
-    virtual void OnScrolled() {}
+    // Before each frame is drawn, after the layout and the animations, and
+    // when the window moves: a widget showing a child window or a popup of
+    // its own puts it where the widget now shows.
+    virtual void OnPlaced() {}
     // Advances the widget's own animation; true while it still runs.
     virtual bool Animate(float) { return false; }
 

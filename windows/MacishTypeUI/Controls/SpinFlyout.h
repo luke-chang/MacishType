@@ -18,8 +18,8 @@ public:
     // `onStep` gets +1 or -1.
     void Open(Widget *box, std::function<void(int)> onStep);
     void Update(bool upEnabled, bool downEnabled);
-    // Follows the box after it moved.
-    void Follow();
+    // Follows the box after it moved, if it is the box's.
+    void FollowFor(const Widget *box);
     // Closes it if it is the box's.
     void CloseFor(const Widget *box);
 
@@ -30,12 +30,15 @@ protected:
 
 private:
     SpinFlyout();
+    void Follow();
     D2D1_RECT_F ButtonRect(int index) const;
     int ButtonAt(LPARAM lParam) const;
     void Step(int index);
 
     int _boxId = 0;
     bool _attached = false;
+    // Where its box was on the screen when it last followed.
+    RECT _followed{};
     // 0 is the up button, 1 the down one.
     bool _enabled[2] = {true, true};
     int _hovered = -1;

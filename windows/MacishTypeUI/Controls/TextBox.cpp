@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "../../Common/Log.h"
 #include "../Look/InputLook.h"
 #include "../UIStrings.h"
 #include "MenuFlyout.h"
@@ -111,9 +112,8 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
 
 } // namespace
 
-TextBox::TextBox(HWND parent, std::wstring text, std::wstring placeholder,
-                 float width, bool number, double minimum, double maximum,
-                 double step)
+TextBox::TextBox(std::wstring text, std::wstring placeholder, float width,
+                 bool number, double minimum, double maximum, double step)
     : _placeholder(std::move(placeholder)), _width(width), _number(number),
       _minimum(minimum), _maximum(maximum), _step(step) {
     // A whole step shows whole numbers; a fractional one as many decimals as
@@ -123,11 +123,32 @@ TextBox::TextBox(HWND parent, std::wstring text, std::wstring placeholder,
     std::wstring fraction = wcschr(digits, L'.') + 1;
     fraction.erase(fraction.find_last_not_of(L'0') + 1);
     _decimals = static_cast<int>(fraction.size());
+    if (_number) {
+        _value = std::clamp(Parse(text).value_or(_minimum), _minimum, _maximum);
+        text = Format(_value);
+    }
+    _pendingText = std::move(text);
+}
+
+bool TextBox::MakeEdit() {
+    Window *window = OwnerWindow();
+    if (window == nullptr || _editFailed) {
+        return false;
+    }
     // The library registers the rich edit class.
     [[maybe_unused]] static HMODULE richEdit = LoadLibraryW(L"msftedit.dll");
-    _edit = CreateWindowExW(WS_EX_LAYERED, MSFTEDIT_CLASS, text.c_str(),
-                            WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, parent,
-                            nullptr, GetModuleHandleW(nullptr), nullptr);
+    _edit =
+        CreateWindowExW(WS_EX_LAYERED, MSFTEDIT_CLASS, _pendingText.c_str(),
+                        WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, window->Hwnd(),
+                        nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (_edit == nullptr) {
+        _editFailed = true;
+        MACISHTYPE_ERROR() << "text box edit unavailable error="
+                           << GetLastError();
+        return false;
+    }
+    _empty = _pendingText.empty();
+    _pendingText.clear();
     SetLayeredWindowAttributes(_edit, 0, 255, LWA_ALPHA);
     SendMessageW(_edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
                  MAKELPARAM(0, 0));
@@ -139,15 +160,23 @@ TextBox::TextBox(HWND parent, std::wstring text, std::wstring placeholder,
                       reinterpret_cast<DWORD_PTR>(this));
     CoCreateInstance(c_AccPropServices, nullptr, CLSCTX_INPROC_SERVER,
                      IID_PPV_ARGS(&_accessibility));
-    if (_number) {
-        _value = std::clamp(Parse(text).value_or(_minimum), _minimum, _maximum);
-        SetWindowTextW(_edit, Format(_value).c_str());
+    if (_accessibility && !name.empty()) {
+        _accessibility->SetHwndPropStr(_edit, static_cast<DWORD>(OBJID_CLIENT),
+                                       CHILDID_SELF, c_AccNameProperty,
+                                       name.c_str());
     }
     ApplyFont();
-    _empty = GetWindowTextLengthW(_edit) == 0;
+    // The box took the focus before it had the edit.
+    if (Focused() && GetFocus() == window->Hwnd()) {
+        SetFocus(_edit);
+    }
+    return true;
 }
 
 TextBox::~TextBox() {
+    if (_edit == nullptr) {
+        return;
+    }
     if (_accessibility) {
         MSAAPROPID properties[] = {c_AccNameProperty, c_AccStateProperty};
         _accessibility->ClearHwndProps(_edit, static_cast<DWORD>(OBJID_CLIENT),
@@ -179,6 +208,9 @@ std::optional<double> TextBox::Parse(const std::wstring &text) {
 }
 
 void TextBox::ApplyFont() {
+    if (_edit == nullptr) {
+        return;
+    }
     HFONT font = Look::EditFont(GetDpiForWindow(_edit));
     SendMessageW(_edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
     HDC dc = GetDC(_edit);
@@ -192,6 +224,9 @@ void TextBox::ApplyFont() {
 }
 
 void TextBox::ApplyColors() {
+    if (_edit == nullptr) {
+        return;
+    }
     Look::EditColors colors = Look::EditLook(Focused(), IsEnabled());
     SendMessageW(_edit, EM_SETBKGNDCOLOR, 0, colors.background);
     CHARFORMAT2W format{};
@@ -205,12 +240,9 @@ void TextBox::ApplyColors() {
     InvalidateRect(_edit, nullptr, TRUE);
 }
 
-float TextBox::Layout(float left, float top, float width) {
-    bounds = D2D1::RectF(left, top, left + width, top + 32);
-    if (_accessibility && !name.empty()) {
-        _accessibility->SetHwndPropStr(_edit, static_cast<DWORD>(OBJID_CLIENT),
-                                       CHILDID_SELF, c_AccNameProperty,
-                                       name.c_str());
+void TextBox::OnPlaced() {
+    if (_edit == nullptr && !MakeEdit()) {
+        return;
     }
     // A disabled edit window would paint the system's gray, so a disabled box
     // keeps it enabled but read-only, and the subclass turns input away.
@@ -232,7 +264,9 @@ float TextBox::Layout(float left, float top, float width) {
         ApplyColors();
     }
     PlaceWindow();
-    return 32;
+    if (_number) {
+        SpinFlyout::Shared().FollowFor(this);
+    }
 }
 
 void TextBox::PlaceWindow() {
@@ -281,13 +315,6 @@ void TextBox::PlaceWindow() {
                                              visible.bottom - top),
                          TRUE);
         }
-        OnWindowMoved();
-    }
-}
-
-void TextBox::OnWindowMoved() {
-    if (_number && GetFocus() == _edit) {
-        SpinFlyout::Shared().Follow();
     }
 }
 
@@ -306,7 +333,7 @@ void TextBox::Draw(Canvas &canvas) {
 
 // The clear button shows while the box has the focus and some text.
 bool TextBox::DeleteVisible() const {
-    return IsEnabled() && GetFocus() == _edit &&
+    return IsEnabled() && _edit != nullptr && GetFocus() == _edit &&
            GetWindowTextLengthW(_edit) > 0;
 }
 
@@ -316,7 +343,11 @@ D2D1_RECT_F TextBox::DeleteRect() const {
                        bounds.bottom - 4);
 }
 
-void TextBox::Activate() { SetFocus(_edit); }
+void TextBox::Activate() {
+    if (_edit != nullptr) {
+        SetFocus(_edit);
+    }
+}
 
 bool TextBox::OnDeleteButton(D2D1_POINT_2F point) const {
     return DeleteVisible() && Contains(DeleteRect(), point);
@@ -370,7 +401,6 @@ void TextBox::OnChildCommand(WORD code) {
 }
 
 void TextBox::FocusChanged(bool focused) {
-    PlaceWindow();
     Invalidate();
     if (!_number) {
         return;
@@ -392,7 +422,6 @@ void TextBox::TextChanged() {
     }
     _empty = empty;
     InvalidateRect(_edit, nullptr, TRUE);
-    PlaceWindow();
     Invalidate();
 }
 
@@ -480,7 +509,7 @@ LPCWSTR TextBox::Cursor(D2D1_POINT_2F point) const {
 }
 
 bool TextBox::OnWheel(int delta) {
-    if (!_number || GetFocus() != _edit) {
+    if (!_number || _edit == nullptr || GetFocus() != _edit) {
         return false;
     }
     Wheel(delta);
@@ -498,6 +527,9 @@ void TextBox::Wheel(int delta) {
 }
 
 std::wstring TextBox::Text() const {
+    if (_edit == nullptr) {
+        return _pendingText;
+    }
     std::wstring text(static_cast<size_t>(GetWindowTextLengthW(_edit)) + 1,
                       L'\0');
     text.resize(static_cast<size_t>(
@@ -508,8 +540,16 @@ std::wstring TextBox::Text() const {
 double TextBox::Number() const { return Parse(Text()).value_or(_value); }
 
 void TextBox::SetText(const std::wstring &text) {
-    SetWindowTextW(_edit, text.c_str());
+    SetEditText(text);
     Commit();
+}
+
+void TextBox::SetEditText(const std::wstring &text) {
+    if (_edit == nullptr) {
+        _pendingText = text;
+    } else {
+        SetWindowTextW(_edit, text.c_str());
+    }
 }
 
 void TextBox::Step(int steps) { SetNumber(Number() + steps * _step); }
@@ -520,14 +560,16 @@ void TextBox::SetNumber(double value) {
     _value = std::round(std::clamp(value, _minimum, _maximum) * scale) / scale;
     std::wstring text = Format(_value);
     if (text != Text()) {
-        SetWindowTextW(_edit, text.c_str());
+        SetEditText(text);
     }
-    SendMessageW(_edit, EM_SETSEL, text.size(), text.size());
-    if (GetFocus() == _edit) {
-        SpinFlyout::Shared().Update(_value < _maximum, _minimum < _value);
-    }
-    if (_value != before) {
-        RaiseNumberChanged(this, before, _value);
+    if (_edit != nullptr) {
+        SendMessageW(_edit, EM_SETSEL, text.size(), text.size());
+        if (GetFocus() == _edit) {
+            SpinFlyout::Shared().Update(_value < _maximum, _minimum < _value);
+        }
+        if (_value != before) {
+            RaiseNumberChanged(this, before, _value);
+        }
     }
     Invalidate();
 }
