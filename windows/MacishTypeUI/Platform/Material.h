@@ -19,6 +19,19 @@ struct MaterialRecipe {
     float saturation;
 };
 
+// The WinUI menu flyout's surface, measured: the material over the host
+// backdrop, the flat 0xRRGGBB panel without it, and the outline's black
+// wash. The host's context menu and the settings app's flyouts draw it.
+struct MenuSurface {
+    MaterialRecipe material;
+    UINT32 panel;
+    float borderAlpha;
+};
+inline constexpr MenuSurface c_LightMenuSurface{
+    {0.976f, 0.855f, 0.85f}, 0xF9F9F9, 15.0f / 255.0f};
+inline constexpr MenuSurface c_DarkMenuSurface{
+    {0.175f, 0.961f, 0.36f}, 0x2C2C2C, 51.0f / 255.0f};
+
 winrt::Windows::UI::Composition::CompositionBrush
 MakeMaterial(const winrt::Windows::UI::Composition::Compositor &compositor,
              const MaterialRecipe &recipe);

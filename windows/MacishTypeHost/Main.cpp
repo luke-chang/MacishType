@@ -26,6 +26,7 @@
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Platform/MonitorDpi.h"
+#include "../MacishTypeUI/Platform/ResourceStrings.h"
 #include "AlertSound.h"
 #include "CandidateWindow.h"
 #include "DataTablePath.h"
@@ -37,7 +38,6 @@
 #include "Flyouts/ContextMenuFlyout.h"
 #include "Flyouts/FlyoutStrings.h"
 #include "Flyouts/SwitcherFlyout.h"
-#include "HostStrings.h"
 #include "IcuProbe.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
@@ -952,14 +952,15 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     }
     using Kind = ContextMenuItemKind;
     std::vector<ContextMenuItem> items = {
-        {Kind::Toggle, "fullwidthInput", LoadHostString(IDS_MENU_FULLWIDTH)},
+        {Kind::Toggle, "fullwidthInput",
+         LoadResourceString(IDS_MENU_FULLWIDTH)},
         {Kind::Toggle, "outputToSimplified",
-         LoadHostString(IDS_MENU_SIMPLIFIED)},
+         LoadResourceString(IDS_MENU_SIMPLIFIED)},
         {Kind::Action, "reverseLookup",
-         LoadHostString(IDS_MENU_FIND_INPUT_CODE)},
+         LoadResourceString(IDS_MENU_FIND_INPUT_CODE)},
         {Kind::Separator},
-        {Kind::Action, "settings", LoadHostString(IDS_MENU_SETTINGS)},
-        {Kind::Action, "about", LoadHostString(IDS_MENU_ABOUT)},
+        {Kind::Action, "settings", LoadResourceString(IDS_MENU_SETTINGS)},
+        {Kind::Action, "about", LoadResourceString(IDS_MENU_ABOUT)},
     };
     // Centered on the button it came from, along whichever way the taskbar
     // runs. The tray reports the button with its origin in pixels but its

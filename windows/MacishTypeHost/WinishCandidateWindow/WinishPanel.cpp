@@ -10,9 +10,9 @@
 #include "../../MacishTypeUI/Platform/D2DHelpers.h"
 #include "../../MacishTypeUI/Platform/DWriteHelpers.h"
 #include "../../MacishTypeUI/Platform/MonitorDpi.h"
+#include "../../MacishTypeUI/Platform/ResourceStrings.h"
 #include "../../MacishTypeUI/Platform/SystemTheme.h"
 #include "../../MacishTypeUI/Platform/UICompositor.h"
-#include "../HostStrings.h"
 #include "WinishBand.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
@@ -1488,13 +1488,13 @@ std::wstring WinishPanel::HoverTooltipText(PanelCell cell,
     }
     switch (button) {
     case 0:
-        return LoadHostString(IDS_TOOLTIP_PREVIOUS_PAGE);
+        return LoadResourceString(IDS_TOOLTIP_PREVIOUS_PAGE);
     case 1:
-        return LoadHostString(IDS_TOOLTIP_NEXT_PAGE);
+        return LoadResourceString(IDS_TOOLTIP_NEXT_PAGE);
     case 2:
-        return LoadHostString(_snapshot.expanded
-                                   ? IDS_TOOLTIP_CLOSE_EXPANDED
-                                   : IDS_TOOLTIP_OPEN_EXPANDED);
+        return LoadResourceString(_snapshot.expanded
+                                      ? IDS_TOOLTIP_CLOSE_EXPANDED
+                                      : IDS_TOOLTIP_OPEN_EXPANDED);
     default:
         return {};
     }

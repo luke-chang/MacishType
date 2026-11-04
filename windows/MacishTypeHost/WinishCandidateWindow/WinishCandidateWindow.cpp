@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "../../Common/StringConvert.h"
-#include "../HostStrings.h"
+#include "../../MacishTypeUI/Platform/ResourceStrings.h"
 #include "WinishPanel.h"
 #include "WinishStrings.h"
 
@@ -45,7 +45,7 @@ std::wstring PromptFor(const CandidateWindowConfiguration &config) {
         return Widen(config.prompt);
     }
     return config.ShiftGatesDigitLabels()
-               ? LoadHostString(IDS_PROMPT_SHIFT_DIGITS)
+               ? LoadResourceString(IDS_PROMPT_SHIFT_DIGITS)
                : std::wstring();
 }
 

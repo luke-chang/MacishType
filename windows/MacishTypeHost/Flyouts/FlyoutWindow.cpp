@@ -403,15 +403,7 @@ void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
                       FlyoutMetrics::c_ShadowBlur * _scale,
                       D2D1::ColorF(0, FlyoutMetrics::c_ShadowOpacity),
                       D2D1::Point2F(0, FlyoutMetrics::c_ShadowOffsetY * _scale));
-    // The panel body is translucent, so a shadow left underneath it shows
-    // through as a veil over the material. Erase the silhouette.
-    ComPtr<ID2D1SolidColorBrush> eraser;
-    if (SUCCEEDED(Context()->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f),
-                                                          &eraser))) {
-        Context()->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-        Context()->FillRoundedRectangle(panel, eraser.Get());
-        Context()->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-    }
+    EraseRounded(Context(), panel);
 }
 
 // The border sits wholly outside the panel, so the interior keeps its

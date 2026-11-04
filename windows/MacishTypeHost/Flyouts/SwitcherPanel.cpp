@@ -5,7 +5,7 @@
 #include <algorithm>
 
 #include "../../Common/HostLocale.h"
-#include "../HostStrings.h"
+#include "../../MacishTypeUI/Platform/ResourceStrings.h"
 #include "FlyoutDrawing.h"
 #include "FlyoutStrings.h"
 #include "SwitcherMetrics.h"
@@ -46,8 +46,8 @@ bool SwitcherPanel::OnWindowCreated() {
     if (!CreateFormats()) {
         return false;
     }
-    _title = LoadHostString(IDS_SWITCHER_TITLE);
-    _settingsLabel = LoadHostString(IDS_SWITCHER_SETTINGS);
+    _title = LoadResourceString(IDS_SWITCHER_TITLE);
+    _settingsLabel = LoadResourceString(IDS_SWITCHER_SETTINGS);
     return true;
 }
 

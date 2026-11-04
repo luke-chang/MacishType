@@ -125,29 +125,27 @@ FlyoutTheme BuildHighContrastTheme() {
 // of the fallback either way.
 constexpr FlyoutTheme c_MenuLightTheme = [] {
     FlyoutTheme theme = c_LightTheme;
-    theme.panel = 0xF9F9F9;
-    theme.border = {0x000000, 15.0f / 255.0f};
+    theme.panel = c_LightMenuSurface.panel;
+    theme.border = {0x000000, c_LightMenuSurface.borderAlpha};
     theme.divider = {0x000000, 15.0f / 255.0f};
     // TextFillColorDisabled, about 36% of primary in both themes.
     theme.textDisabled = {0x000000, 92.0f / 255.0f};
     // Two steps off the documented FocusStrokeColorInner in both themes:
     // these are the measured pixels rather than the token.
     theme.focusInner = {0xFDFDFD, 1.0f};
-    theme.material = {
-        .toneLevel = 0.976f, .toneAlpha = 0.855f, .saturation = 0.85f};
+    theme.material = c_LightMenuSurface.material;
     return theme;
 }();
 
 constexpr FlyoutTheme c_MenuDarkTheme = [] {
     FlyoutTheme theme = c_DarkTheme;
-    theme.panel = 0x2C2C2C;
-    theme.border = {0x000000, 51.0f / 255.0f};
+    theme.panel = c_DarkMenuSurface.panel;
+    theme.border = {0x000000, c_DarkMenuSurface.borderAlpha};
     theme.divider = {0xFFFFFF, 21.0f / 255.0f};
     theme.textDisabled = {0xFFFFFF, 93.0f / 255.0f};
     theme.focusInner = {0x0D0D0D, 1.0f};
     theme.tintOpacity = 0.0f;
-    theme.material = {
-        .toneLevel = 0.175f, .toneAlpha = 0.961f, .saturation = 0.36f};
+    theme.material = c_DarkMenuSurface.material;
     return theme;
 }();
 

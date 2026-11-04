@@ -19,6 +19,20 @@ inline D2D1_RECT_F RectAround(D2D1_POINT_2F center, float halfWidth,
                        center.x + halfWidth, center.y + halfHeight);
 }
 
+// Clears the rounded rect to transparent: a translucent panel would show
+// the shadow drawn under it through as a veil.
+inline void EraseRounded(ID2D1DeviceContext *context,
+                         const D2D1_ROUNDED_RECT &rounded) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> eraser;
+    if (FAILED(
+            context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f), &eraser))) {
+        return;
+    }
+    context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+    context->FillRoundedRectangle(rounded, eraser.Get());
+    context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+}
+
 // `silhouette` and `maskSize` are in the mask's own coordinates; `offset`
 // places the mask's origin on the target.
 inline void DrawRoundedShadow(ID2D1DeviceContext *context,
