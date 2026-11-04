@@ -80,6 +80,7 @@ bool Window::Create(const wchar_t *className, const wchar_t *title, HICON icon,
     windowClass.hIconSm = smallIcon;
     windowClass.lpszClassName = className;
     RegisterClassExW(&windowClass);
+    _title = title != nullptr ? title : L"";
     CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, className, title,
                     WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
                     CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr,

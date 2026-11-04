@@ -8,14 +8,11 @@
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
 #include "../Common/VersionStamp.h"
+#include "../MacishTypeUI/Controls/FluentWindow.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
 #include "../MacishTypeUI/Controls/NavigationView.h"
-#include "../MacishTypeUI/Controls/PaneToggle.h"
-#include "../MacishTypeUI/Controls/ToolTip.h"
 #include "../MacishTypeUI/Core/Application.h"
-#include "../MacishTypeUI/Look/Metrics.h"
-#include "../MacishTypeUI/Look/NavigationLook.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "Harness.h"
 #include "Resource.h"
@@ -30,8 +27,6 @@ constexpr wchar_t c_InstanceMutex[] = L"Local\\MacishTypeSettings";
 constexpr SIZE c_WindowSize{1100, 760};
 constexpr UINT_PTR c_DemoTimer = 2;
 constexpr ULONG_PTR c_CopyDataShowPage = 1;
-// How far the title bar's pane button pushes the title.
-constexpr float c_ToggleTitleShift = 32;
 
 FILETIME g_creation{};
 
@@ -58,7 +53,7 @@ void ParseOptions() {
     LocalFree(arguments);
 }
 
-const std::wstring &Title() {
+const std::wstring &AppTitle() {
     static const std::wstring title = LoadResourceString(IDS_TITLE);
     return title;
 }
@@ -70,29 +65,7 @@ void RefreshLook() {
                                  : std::optional<bool>(forced == L"dark"));
 }
 
-class SettingsWindow : public Window {
-public:
-    SettingsWindow() {
-        titleBarHeight = Look::c_TitleBarHeight;
-        captionButtonWidth = Look::c_CaptionButtonWidth;
-    }
-
-    // Drawn by the NavigationView over an overlaid pane that reaches the
-    // top.
-    void DrawTitleBar(Canvas &canvas) const {
-        bool narrow = TheApp().Navigation()->Narrow();
-        Look::TitleBarVisual visual;
-        visual.title = Title();
-        visual.titleLeft = narrow ? 14 + c_ToggleTitleShift : 14;
-        visual.titleRight = visual.titleLeft - 14 + Look::c_PaneWidth;
-        visual.active = Active();
-        visual.zoomed = IsZoomed(Hwnd()) != FALSE;
-        visual.width = ClientWidth();
-        visual.captionHot = CaptionHot();
-        visual.captionHeld = CaptionHeld();
-        Look::DrawTitleBar(canvas, visual);
-    }
-
+class SettingsWindow : public FluentWindow {
 protected:
     bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam,
                    LRESULT &result) override {
@@ -119,27 +92,14 @@ protected:
         }
         return false;
     }
-    void DrawBackground(Canvas &canvas) override {
-        Look::DrawWindowBackground(
-            canvas, D2D1::RectF(0, 0, ClientWidth(), ClientHeight()),
-            !TheHarness().noMica);
-    }
-    bool DarkFrame() const override { return Look::Dark(); }
     DWM_SYSTEMBACKDROP_TYPE Backdrop() const override {
         return TheHarness().noMica ? DWMSBT_NONE : DWMSBT_MAINWINDOW;
-    }
-    bool DrawsCaptionButtons() const override {
-        return Look::DrawsCaptionButtons();
     }
     void OnThemeChanged() override { RefreshLook(); }
     void OnFramePainted() override {
         NoteFramePainted(MillisecondsSinceCreation());
     }
     void OnDestroyed() override { PostQuitMessage(0); }
-    void ShowTooltip(Widget *target) override {
-        ToolTip::Shared().Show(target);
-    }
-    void HideTooltip() override { ToolTip::Shared().Hide(); }
 };
 
 bool ForwardToRunningInstance() {
@@ -289,7 +249,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     Application application;
     if (!application.Start()) {
-        MessageBoxW(nullptr, L"device setup failed", Title().c_str(),
+        MessageBoxW(nullptr, L"device setup failed", AppTitle().c_str(),
                     MB_ICONERROR);
         return 1;
     }
@@ -297,25 +257,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     SettingsWindow window;
     app.window = &window;
-    if (!window.Create(c_WindowClass, Title().c_str(),
+    if (!window.Create(c_WindowClass, AppTitle().c_str(),
                        LoadAppIcon(instance, SM_CXICON, SM_CYICON),
                        LoadAppIcon(instance, SM_CXSMICON, SM_CYSMICON))) {
-        MessageBoxW(nullptr, L"window setup failed", Title().c_str(),
+        MessageBoxW(nullptr, L"window setup failed", AppTitle().c_str(),
                     MB_ICONERROR);
         return 1;
     }
     window.SetSize(TheHarness().size.value_or(c_WindowSize));
 
     app.pageId = app.options.page;
-    std::wstring toggleName = LoadResourceString(IDS_TOGGLE_NAVIGATION);
-    auto toggle = std::make_unique<PaneToggle>(
-        L'\xE700', toggleName, [] { TheApp().Navigation()->TogglePane(); },
-        toggleName);
-    auto root =
-        std::make_unique<NavigationView>(std::move(toggle), BuildPane());
-    root->drawTitleBar = [&window](Canvas &canvas) {
-        window.DrawTitleBar(canvas);
-    };
+    auto root = std::make_unique<NavigationView>(BuildPane());
     PageContent page = BuildPage(app.pageId);
     root->SetPage(std::move(page.root), std::move(page.title),
                   std::move(page.titleLanguage), false);

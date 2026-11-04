@@ -22,7 +22,6 @@ LANGUAGE 0x04, 0x1F
 STRINGTABLE
 BEGIN
     IDS_TITLE "MacishType 設定"
-    IDS_TOGGLE_NAVIGATION "切換導覽"
     IDS_CATEGORIES "設定類別"
     IDS_GENERAL "一般"
     IDS_ABOUT "關於"
@@ -87,7 +86,6 @@ LANGUAGE 0x09, 0x01
 STRINGTABLE
 BEGIN
     IDS_TITLE "MacishType Settings"
-    IDS_TOGGLE_NAVIGATION "Toggle navigation"
     IDS_CATEGORIES "Settings categories"
     IDS_GENERAL "General"
     IDS_ABOUT "About"

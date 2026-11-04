@@ -5,6 +5,8 @@
 #include "../Look/Metrics.h"
 #include "../Look/Motion.h"
 #include "../Look/NavigationLook.h"
+#include "../UIStrings.h"
+#include "PaneToggle.h"
 
 namespace MacishType::Windows {
 
@@ -13,14 +15,17 @@ namespace {
 constexpr float c_ViewportTop = 72;
 // NavigationView keeps its pane docked from this window width up.
 constexpr float c_NarrowWidth = 800;
-// The TitleBar control's pane button.
+// The TitleBar control's pane button, and how far it pushes the title.
 constexpr D2D1_RECT_F c_ToggleRect{2, 1, 42, 29};
+constexpr float c_ToggleTitleShift = 32;
 
 } // namespace
 
-NavigationView::NavigationView(std::unique_ptr<Widget> paneToggle,
-                               std::unique_ptr<Widget> pane) {
-    Add(std::move(paneToggle));
+NavigationView::NavigationView(std::unique_ptr<Widget> pane) {
+    // Qualified, as PaneToggle() is the member that hands the button out.
+    std::wstring toggleName = LoadResourceString(IDS_UI_TOGGLE_NAVIGATION);
+    Add(std::make_unique<Windows::PaneToggle>(
+        L'\xE700', toggleName, [this] { TogglePane(); }, toggleName));
     Add(std::move(pane));
     Add(std::make_unique<ScrollViewer>());
 }
@@ -68,8 +73,11 @@ void NavigationView::Draw(Canvas &canvas) {
     if (_narrow && _paneShift > -Look::c_PaneWidth) {
         DrawOverlay(canvas);
     }
-    if (drawTitleBar) {
-        drawTitleBar(canvas);
+    // The window's title bar, over an overlaid pane that reaches the top and
+    // under the pane button, the title moved past the button while it shows.
+    if (Window *window = OwnerWindow()) {
+        float shift = _narrow ? c_ToggleTitleShift : 0;
+        window->DrawTitleBar(canvas, 14 + shift, Look::c_PaneWidth + shift);
     }
     if (_narrow) {
         PaneToggle()->Draw(canvas);

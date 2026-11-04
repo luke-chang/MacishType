@@ -11,6 +11,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "Surface.h"
@@ -40,6 +41,7 @@ public:
     // Shows the window with a frame drawn.
     void Show(int command);
     HWND Hwnd() const { return _hwnd; }
+    const std::wstring &Title() const { return _title; }
     UINT Dpi() const { return _dpi; }
     float Scale() const { return static_cast<float>(_dpi) / 96.0f; }
     float ClientWidth() const;
@@ -88,6 +90,9 @@ public:
     void ClosePopup();
     void CancelTooltip();
 
+    // The title bar's content, the title between `titleLeft` and `titleRight`
+    // in epx, which the root draws at its place among the content.
+    virtual void DrawTitleBar(Canvas &, float, float) const {}
     // The caption button hovered or held while the window draws them, as a
     // hit-test code.
     LRESULT CaptionHot() const { return _captionHot; }
@@ -108,9 +113,7 @@ protected:
     virtual bool OnMessage(UINT, WPARAM, LPARAM, LRESULT &) { return false; }
     virtual void DrawBackground(Canvas &) {}
     virtual bool DarkFrame() const { return false; }
-    virtual DWM_SYSTEMBACKDROP_TYPE Backdrop() const {
-        return DWMSBT_MAINWINDOW;
-    }
+    virtual DWM_SYSTEMBACKDROP_TYPE Backdrop() const { return DWMSBT_AUTO; }
     // Whether the window draws its caption buttons itself, as under high
     // contrast; it then hit-tests them over its title bar's right end.
     virtual bool DrawsCaptionButtons() const { return false; }
@@ -155,6 +158,7 @@ private:
     int ResizeBorder() const;
 
     HWND _hwnd = nullptr;
+    std::wstring _title;
     UINT _dpi = 96;
     bool _active = true;
     std::unique_ptr<Widget> _root;

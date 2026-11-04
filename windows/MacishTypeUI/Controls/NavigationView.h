@@ -1,7 +1,6 @@
 #pragma once
 
 #include <chrono>
-#include <functional>
 #include <string>
 
 #include "ControlLook.h"
@@ -15,8 +14,7 @@ namespace MacishType::Windows {
 // Its children, in Tab order, are the pane button, the pane and the viewer.
 class NavigationView : public Widget {
 public:
-    NavigationView(std::unique_ptr<Widget> paneToggle,
-                   std::unique_ptr<Widget> pane);
+    explicit NavigationView(std::unique_ptr<Widget> pane);
 
     void Arrange(float width, float height) override;
     void Draw(Canvas &canvas) override;
@@ -49,7 +47,6 @@ public:
     void SetPage(std::unique_ptr<Widget> page, std::wstring title,
                  std::wstring titleLanguage, bool keepScroll);
 
-    bool Narrow() const { return _narrow; }
     // Only ever while narrow.
     bool PaneOpen() const { return _paneOpen; }
     // Like SplitView, takes the focus into the pane, onto the selected item.
@@ -66,10 +63,6 @@ public:
     // title bar.
     bool OverOverlay(D2D1_POINT_2F point) const;
     bool OverToggle(D2D1_POINT_2F point) const;
-
-    // The window's own title bar content, drawn over an overlaid pane that
-    // reaches the top and under the pane button.
-    std::function<void(Canvas &)> drawTitleBar;
 
 private:
     // Slides the overlaid pane open or shut.
