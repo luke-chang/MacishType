@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "../Core/Application.h"
 #include "../Look/Metrics.h"
 #include "../Look/Motion.h"
 #include "../Platform/UICompositor.h"
@@ -22,7 +23,8 @@ constexpr float c_ControlInset = 5;
 } // namespace
 
 ComboBoxDropdown &ComboBoxDropdown::Shared() {
-    static ComboBoxDropdown dropdown;
+    static ComboBoxDropdown &dropdown = Application::Keep(
+        std::unique_ptr<ComboBoxDropdown>(new ComboBoxDropdown()));
     return dropdown;
 }
 
@@ -58,6 +60,15 @@ void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
         (c_PanelPadding + c_RowPitch * (static_cast<float>(selected) + 0.5f)) *
             scale;
     ShowAt(panelLeft, panelTop, panel);
+}
+
+// Alt with an arrow takes the highlighted row and closes, as WinUI's list
+// does.
+bool ComboBoxDropdown::OnKey(UINT key) {
+    if (GetKeyState(VK_MENU) < 0 && (key == VK_UP || key == VK_DOWN)) {
+        return ListFlyout::OnKey(VK_RETURN);
+    }
+    return ListFlyout::OnKey(key);
 }
 
 ListFlyout::RowMetrics ComboBoxDropdown::Rows() const {

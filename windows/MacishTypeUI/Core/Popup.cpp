@@ -105,7 +105,11 @@ bool Popup::Prepare(Window &owner) {
     return true;
 }
 
-float Popup::Scale() const { return _owner != nullptr ? _owner->Scale() : 1; }
+UINT Popup::Dpi() const {
+    return _owner != nullptr ? _owner->Dpi() : USER_DEFAULT_SCREEN_DPI;
+}
+
+float Popup::Scale() const { return static_cast<float>(Dpi()) / 96.0f; }
 
 D2D1_POINT_2F Popup::ToEpx(POINT point) const {
     float scale = Scale();
@@ -182,7 +186,10 @@ void Popup::PlaceBacking() {
 }
 
 void Popup::Render() {
-    _surface.Render([this](Canvas &canvas) { Draw(canvas); });
+    if (_hwnd == nullptr) {
+        return;
+    }
+    _surface.Render(Dpi(), [this](Canvas &canvas) { Draw(canvas); });
 }
 
 void Popup::Open() {

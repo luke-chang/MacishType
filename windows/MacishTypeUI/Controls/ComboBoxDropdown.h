@@ -12,6 +12,7 @@ public:
 
     void Open(Widget *anchor, std::vector<PopupItem> items, int selected,
               std::function<void(int)> onChoose);
+    bool OnKey(UINT key) override;
 
 protected:
     RowMetrics Rows() const override;

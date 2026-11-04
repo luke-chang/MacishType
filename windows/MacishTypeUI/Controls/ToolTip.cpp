@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "../Core/Application.h"
 #include "../Look/Motion.h"
 #include "../Platform/D2DDevices.h"
 #include "../Platform/DWriteHelpers.h"
@@ -24,7 +25,8 @@ constexpr float c_Margin = 16;
 } // namespace
 
 ToolTip &ToolTip::Shared() {
-    static ToolTip tooltip;
+    static ToolTip &tooltip =
+        Application::Keep(std::unique_ptr<ToolTip>(new ToolTip()));
     return tooltip;
 }
 

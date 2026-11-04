@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "../Core/Application.h"
 #include "../Look/Metrics.h"
 #include "../Look/Motion.h"
 
@@ -37,7 +38,8 @@ constexpr float c_ContextOffsetY = 2;
 } // namespace
 
 MenuFlyout &MenuFlyout::Shared() {
-    static MenuFlyout menu;
+    static MenuFlyout &menu =
+        Application::Keep(std::unique_ptr<MenuFlyout>(new MenuFlyout()));
     return menu;
 }
 

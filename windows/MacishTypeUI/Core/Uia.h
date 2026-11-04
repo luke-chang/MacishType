@@ -11,6 +11,10 @@ namespace MacishType::Windows {
 class Widget;
 class Window;
 
+// Whether a provider may act on its widget, or the error UI Automation
+// expects: gone, or disabled.
+HRESULT ActionStatus(const Widget *widget);
+
 // The providers here: in the process, and called through COM on the UI
 // thread, so they must not be agile.
 inline constexpr ProviderOptions c_ProviderOptions =

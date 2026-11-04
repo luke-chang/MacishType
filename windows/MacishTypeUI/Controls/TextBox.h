@@ -5,6 +5,8 @@
 
 #include "ControlLook.h"
 
+struct IAccPropServices;
+
 namespace MacishType::Windows {
 
 // A rich edit child window inside a self-drawn frame, clipped to the
@@ -73,6 +75,8 @@ private:
     // A number box keeps its spin indicator at the right end.
     float IndicatorWidth() const { return _number ? 20.0f : 0.0f; }
     HWND _edit = nullptr;
+    // Names the edit window and marks it unavailable for accessibility.
+    ComPtr<IAccPropServices> _accessibility;
     std::wstring _placeholder;
     float _width;
     bool _number;

@@ -386,6 +386,11 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_SIZE:
         ClosePopup();
+        // RenderNow's IsIconic misses the minimize's own WM_SIZE, which would
+        // lay the tree out at 0x0.
+        if (wParam == SIZE_MINIMIZED) {
+            return 0;
+        }
         _layoutDirty = true;
         RenderNow();
         return 0;
@@ -416,16 +421,24 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         if (!_active) {
             ClosePopup();
             CancelTooltip();
-        } else if (_focused != nullptr && _focused->FocusWindow() != nullptr) {
-            ::SetFocus(_focused->FocusWindow());
         }
         Invalidate();
         break;
+    case WM_SETFOCUS:
+        // As a dialog does: however the frame came by the focus, such as on
+        // activation or a restore, a focused widget's own window takes it.
+        if (_focused != nullptr && _focused->IsEnabled() &&
+            _focused->FocusWindow() != nullptr) {
+            ::SetFocus(_focused->FocusWindow());
+            return 0;
+        }
+        break;
     case WM_SYSCOMMAND:
         // Alt or F10 alone would enter menu mode, which has no menu bar to
-        // show and holds the mouse until the next click; Alt+Space still
-        // opens the system menu.
-        if ((wParam & 0xFFF0) == SC_KEYMENU && lParam == 0) {
+        // show and holds the mouse until the next click, and Alt with a
+        // letter would look for one and beep; Alt+Space still opens the
+        // system menu.
+        if ((wParam & 0xFFF0) == SC_KEYMENU && lParam != L' ') {
             return 0;
         }
         break;
@@ -552,13 +565,18 @@ void Window::ApplyFrame() {
 
 void Window::RenderNow() {
     _renderQueued = false;
+    // Minimized, the client is empty: the layout and the frame wait for the
+    // restore.
+    if (IsIconic(_hwnd)) {
+        return;
+    }
     if (_layoutDirty) {
         _layoutDirty = false;
         if (_root != nullptr) {
             _root->Arrange(ClientWidth(), ClientHeight());
         }
     }
-    _surface.Render([this](Canvas &canvas) {
+    _surface.Render(_dpi, [this](Canvas &canvas) {
         DrawBackground(canvas);
         if (_root != nullptr) {
             _root->Draw(canvas);
@@ -787,6 +805,23 @@ bool Window::HandleKey(const MSG &message) {
         }
     }
     UINT key = static_cast<UINT>(message.wParam);
+    // With Alt held only the arrow keys are the widgets', for a combo box's
+    // list; the keypad's, not extended, type Alt codes. The rest, such as
+    // Alt+F4 and Alt+Space, is the system's, and closes a popup first.
+    WORD flags = HIWORD(message.lParam);
+    bool alt = message.message == WM_SYSKEYDOWN && (flags & KF_ALTDOWN) != 0;
+    bool arrow = (key == VK_UP || key == VK_DOWN) && (flags & KF_EXTENDED) != 0;
+    if (alt && !arrow) {
+        ClosePopup();
+        return false;
+    }
+    // A held Enter or Space acts once, or its repeats would confirm what the
+    // first press opened; an edit takes them as typing.
+    bool repeat = (flags & KF_REPEAT) != 0;
+    if (repeat && (key == VK_RETURN || key == VK_SPACE) &&
+        (_popup != nullptr || child == nullptr)) {
+        return true;
+    }
     CancelTooltip();
     if (_popup != nullptr && _popup->OnKey(key)) {
         return true;
@@ -801,7 +836,7 @@ bool Window::HandleKey(const MSG &message) {
     if (child != nullptr) {
         return child->OnChildKey(key);
     }
-    if (_focused != nullptr) {
+    if (_focused != nullptr && _focused->IsEnabled()) {
         if (_focused->OnKey(key)) {
             _focusVisible = true;
             Invalidate();

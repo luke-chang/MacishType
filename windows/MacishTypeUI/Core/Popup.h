@@ -59,6 +59,9 @@ protected:
     // The window was made.
     virtual void OnCreated() {}
     Window *Owner() const { return _owner; }
+    // The owner's, which the popup is sized, laid out and drawn at, even on a
+    // monitor of another.
+    UINT Dpi() const;
     float Scale() const;
     // A client point of the popup's in epx.
     D2D1_POINT_2F ToEpx(POINT point) const;

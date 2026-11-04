@@ -74,8 +74,8 @@ public:
     // IRangeValueProvider
     IFACEMETHODIMP SetValue(double number) override {
         TextBox *box = Resolve();
-        if (box == nullptr) {
-            return UIA_E_ELEMENTNOTAVAILABLE;
+        if (HRESULT result = ActionStatus(box); FAILED(result)) {
+            return result;
         }
         // Clamped into the range, as a WinUI NumberBox does.
         box->SetNumber(number);
@@ -116,8 +116,8 @@ public:
     // IValueProvider
     IFACEMETHODIMP SetValue(LPCWSTR text) override {
         TextBox *box = Resolve();
-        if (box == nullptr) {
-            return UIA_E_ELEMENTNOTAVAILABLE;
+        if (HRESULT result = ActionStatus(box); FAILED(result)) {
+            return result;
         }
         box->SetText(text);
         return S_OK;

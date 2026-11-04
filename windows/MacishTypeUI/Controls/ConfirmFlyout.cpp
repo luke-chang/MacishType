@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "../Core/Application.h"
 #include "../Look/ButtonLook.h"
 #include "../Look/Metrics.h"
 #include "../Look/Motion.h"
@@ -32,7 +33,8 @@ constexpr float c_Slide = 10;
 } // namespace
 
 ConfirmFlyout &ConfirmFlyout::Shared() {
-    static ConfirmFlyout flyout;
+    static ConfirmFlyout &flyout =
+        Application::Keep(std::unique_ptr<ConfirmFlyout>(new ConfirmFlyout()));
     return flyout;
 }
 

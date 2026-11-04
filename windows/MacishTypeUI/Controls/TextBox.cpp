@@ -137,6 +137,8 @@ TextBox::TextBox(HWND parent, std::wstring text, std::wstring placeholder,
     SendMessageW(_edit, EM_SETEVENTMASK, 0, ENM_CHANGE);
     SetWindowSubclass(_edit, RichEditSubclass, 1,
                       reinterpret_cast<DWORD_PTR>(this));
+    CoCreateInstance(c_AccPropServices, nullptr, CLSCTX_INPROC_SERVER,
+                     IID_PPV_ARGS(&_accessibility));
     if (_number) {
         _value = std::clamp(Parse(text).value_or(_minimum), _minimum, _maximum);
         SetWindowTextW(_edit, Format(_value).c_str());
@@ -146,6 +148,12 @@ TextBox::TextBox(HWND parent, std::wstring text, std::wstring placeholder,
 }
 
 TextBox::~TextBox() {
+    if (_accessibility) {
+        MSAAPROPID properties[] = {c_AccNameProperty, c_AccStateProperty};
+        _accessibility->ClearHwndProps(_edit, static_cast<DWORD>(OBJID_CLIENT),
+                                       CHILDID_SELF, properties,
+                                       ARRAYSIZE(properties));
+    }
     RemoveWindowSubclass(_edit, RichEditSubclass, 1);
     SpinFlyout::Shared().CloseFor(this);
     DestroyWindow(_edit);
@@ -199,14 +207,10 @@ void TextBox::ApplyColors() {
 
 float TextBox::Layout(float left, float top, float width) {
     bounds = D2D1::RectF(left, top, left + width, top + 32);
-    static ComPtr<IAccPropServices> services;
-    if (services == nullptr) {
-        CoCreateInstance(c_AccPropServices, nullptr, CLSCTX_INPROC_SERVER,
-                         IID_PPV_ARGS(&services));
-    }
-    if (services && !name.empty()) {
-        services->SetHwndPropStr(_edit, static_cast<DWORD>(OBJID_CLIENT),
-                                 CHILDID_SELF, c_AccNameProperty, name.c_str());
+    if (_accessibility && !name.empty()) {
+        _accessibility->SetHwndPropStr(_edit, static_cast<DWORD>(OBJID_CLIENT),
+                                       CHILDID_SELF, c_AccNameProperty,
+                                       name.c_str());
     }
     // A disabled edit window would paint the system's gray, so a disabled box
     // keeps it enabled but read-only, and the subclass turns input away.
@@ -214,12 +218,13 @@ float TextBox::Layout(float left, float top, float width) {
     if (active != _appliedEnabled) {
         _appliedEnabled = active;
         SendMessageW(_edit, EM_SETREADONLY, !active, 0);
-        if (services) {
+        if (_accessibility) {
             VARIANT state{};
             state.vt = VT_I4;
             state.lVal = active ? 0 : STATE_SYSTEM_UNAVAILABLE;
-            services->SetHwndProp(_edit, static_cast<DWORD>(OBJID_CLIENT),
-                                  CHILDID_SELF, c_AccStateProperty, state);
+            _accessibility->SetHwndProp(_edit, static_cast<DWORD>(OBJID_CLIENT),
+                                        CHILDID_SELF, c_AccStateProperty,
+                                        state);
         }
         if (!active && GetFocus() == _edit) {
             SetFocus(GetParent(_edit));

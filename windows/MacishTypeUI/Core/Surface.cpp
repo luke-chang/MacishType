@@ -17,7 +17,7 @@ bool Surface::Create(HWND window, bool topmost) {
     return true;
 }
 
-void Surface::Render(const std::function<void(Canvas &)> &draw) {
+void Surface::Render(UINT dpi, const std::function<void(Canvas &)> &draw) {
     // A frame change before Create already sends WM_SIZE.
     if (_composition == nullptr) {
         return;
@@ -27,15 +27,15 @@ void Surface::Render(const std::function<void(Canvas &)> &draw) {
     SIZE size{std::max<LONG>(client.right, 1),
               std::max<LONG>(client.bottom, 1)};
     D2DDevices &devices = UIDevices();
-    float dpi = static_cast<float>(GetDpiForWindow(_window));
     if (!devices.Create() ||
         !_composition->EnsureSwapChain(devices.d3d.Get(), size) ||
-        !_composition->BeginDraw(devices.context.Get(), dpi)) {
+        !_composition->BeginDraw(devices.context.Get(),
+                                 static_cast<float>(dpi))) {
         _composition->Detach();
         devices.ReleaseIfLost();
         return;
     }
-    Canvas canvas(devices.context.Get(), dpi);
+    Canvas canvas(devices.context.Get(), static_cast<float>(dpi));
     draw(canvas);
     if (FAILED(_composition->EndDraw(devices.context.Get()))) {
         _composition->Detach();

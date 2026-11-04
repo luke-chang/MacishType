@@ -40,6 +40,7 @@ public:
     // Shows the window with a frame drawn.
     void Show(int command);
     HWND Hwnd() const { return _hwnd; }
+    UINT Dpi() const { return _dpi; }
     float Scale() const { return static_cast<float>(_dpi) / 96.0f; }
     float ClientWidth() const;
     float ClientHeight() const;

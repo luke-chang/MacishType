@@ -132,7 +132,9 @@ public:
             break;
         case UIA_IsKeyboardFocusablePropertyId:
             out->vt = VT_BOOL;
-            out->boolVal = widget->Focusable() ? VARIANT_TRUE : VARIANT_FALSE;
+            out->boolVal = widget->Focusable() && widget->IsEnabled()
+                               ? VARIANT_TRUE
+                               : VARIANT_FALSE;
             break;
         case UIA_HasKeyboardFocusPropertyId: {
             Window *window = widget->OwnerWindow();
@@ -202,8 +204,10 @@ public:
     }
     IFACEMETHODIMP SetFocus() override {
         Widget *widget = Resolve();
-        Window *window = widget != nullptr ? widget->OwnerWindow() : nullptr;
-        if (window != nullptr) {
+        if (HRESULT result = ActionStatus(widget); FAILED(result)) {
+            return result;
+        }
+        if (Window *window = widget->OwnerWindow()) {
             window->SetFocusWidget(widget, true);
         }
         return S_OK;
@@ -220,8 +224,8 @@ public:
     // IInvokeProvider
     IFACEMETHODIMP Invoke() override {
         Widget *widget = Resolve();
-        if (widget == nullptr) {
-            return UIA_E_ELEMENTNOTAVAILABLE;
+        if (HRESULT result = ActionStatus(widget); FAILED(result)) {
+            return result;
         }
         widget->Activate();
         return S_OK;
@@ -230,8 +234,8 @@ public:
     // IToggleProvider
     IFACEMETHODIMP Toggle() override {
         Widget *widget = Resolve();
-        if (widget == nullptr) {
-            return UIA_E_ELEMENTNOTAVAILABLE;
+        if (HRESULT result = ActionStatus(widget); FAILED(result)) {
+            return result;
         }
         widget->Toggle();
         return S_OK;
@@ -289,10 +293,15 @@ public:
 
 private:
     Widget *Resolve() const { return FindWidget(_id); }
+    // Closing takes no enabled widget: a list stays closable after its box
+    // is disabled.
     HRESULT SetExpanded(bool expanded) {
         Widget *widget = Resolve();
         if (widget == nullptr) {
             return UIA_E_ELEMENTNOTAVAILABLE;
+        }
+        if (expanded && !widget->IsEnabled()) {
+            return UIA_E_ELEMENTNOTENABLED;
         }
         widget->SetExpanded(expanded);
         return S_OK;
@@ -445,6 +454,13 @@ IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
 }
 
 } // namespace
+
+HRESULT ActionStatus(const Widget *widget) {
+    if (widget == nullptr) {
+        return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    return widget->IsEnabled() ? S_OK : UIA_E_ELEMENTNOTENABLED;
+}
 
 IRawElementProviderSimple *CreateRootProvider(Window *window) {
     return Make<RootProvider>(window).Detach();

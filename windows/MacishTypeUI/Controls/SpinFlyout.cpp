@@ -1,5 +1,6 @@
 #include "SpinFlyout.h"
 
+#include "../Core/Application.h"
 #include "../Look/Metrics.h"
 
 namespace MacishType::Windows {
@@ -25,7 +26,8 @@ constexpr UINT c_RepeatInterval = 250;
 } // namespace
 
 SpinFlyout &SpinFlyout::Shared() {
-    static SpinFlyout spin;
+    static SpinFlyout &spin =
+        Application::Keep(std::unique_ptr<SpinFlyout>(new SpinFlyout()));
     return spin;
 }
 
