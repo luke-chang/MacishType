@@ -58,8 +58,7 @@ void Popup::Close() {
 }
 
 bool Popup::Prepare(Window &owner) {
-    if (_hwnd != nullptr && _owner == &owner &&
-        (_bornLive || !_effects.BackdropReady())) {
+    if (_hwnd != nullptr && _owner == &owner && !_effects.NeedsNewWindow()) {
         return true;
     }
     HINSTANCE instance = GetModuleHandleW(nullptr);
@@ -104,7 +103,7 @@ bool Popup::Prepare(Window &owner) {
     _surface.Composition().Root().Children().InsertAtBottom(_material);
     _effects.Release();
     _effects.Watch(hwnd, c_EffectsMessage);
-    _bornLive = _effects.BackdropReady();
+    _effects.NoteHostBackdrop();
     OnCreated();
     return true;
 }
@@ -370,7 +369,7 @@ void Popup::ResetPointer() {
 void Popup::ApplyBacking() {
     WUC::Compositor compositor = UICompositor();
     MaterialBacking backing = Backing();
-    if (_bornLive && _effects.BackdropReady()) {
+    if (_effects.MaterialLive()) {
         _material.Brush(MakeMaterial(compositor, backing.material));
         return;
     }

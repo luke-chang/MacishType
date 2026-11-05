@@ -154,7 +154,6 @@ private:
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
     bool Create();
-    bool NeedsNewWindow() const;
     void ReleaseWindow();
     void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
@@ -193,7 +192,6 @@ private:
     ThemeMode _themeMode = ThemeMode::Auto;
     ResolvedFlyoutTheme _theme = {};
     bool _acrylic = false;
-    bool _bornWithBackdrop = false;
     bool _creationFailed = false;
     // Moving the window can bring a DPI change straight back into Reposition.
     bool _repositioning = false;

@@ -47,6 +47,7 @@ void EffectsWatch::Watch(HWND window, UINT message) {
 }
 
 void EffectsWatch::Release() {
+    _bornReady = false;
     try {
         if (_settings != nullptr) {
             _settings.ColorValuesChanged(_colorsToken);

@@ -150,7 +150,8 @@ bool FlyoutWindow::EnsureWindow() {
         // Only ever under a hidden window, so nothing on screen or in flight
         // goes with the old one. A rebuild that fails keeps it, working
         // without the material, and the next show tries again.
-        if (!NeedsNewWindow() || IsWindowVisible(_window) || !Create()) {
+        if (!_effects.NeedsNewWindow() || IsWindowVisible(_window) ||
+            !Create()) {
             return true;
         }
     } else if (!Create()) {
@@ -204,21 +205,13 @@ bool FlyoutWindow::Create() {
     _dpi = GetDpiForWindow(_window);
     _scale = static_cast<float>(_dpi) / 96.0f;
     _effects.Watch(_window, c_ThemeMessage);
-    _bornWithBackdrop = _effects.BackdropReady();
+    _effects.NoteHostBackdrop();
     return true;
-}
-
-// DWM settles whether a window may have a live host backdrop when it
-// composes it and never revisits that, so one composed before the backdrop
-// was ready keeps a dead material, and only a new window brings it back.
-bool FlyoutWindow::NeedsNewWindow() const {
-    return !_bornWithBackdrop && _effects.BackdropReady();
 }
 
 void FlyoutWindow::ReleaseWindow() {
     _effects.Release();
     _composition = {};
-    _bornWithBackdrop = false;
     if (_window != nullptr) {
         HWND window = _window;
         _window = nullptr;
@@ -256,9 +249,7 @@ bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
 void FlyoutWindow::RefreshMaterial(ThemeMode mode) {
     _themeMode = mode;
     _theme = ThemeFor(mode);
-    // A window with a dead backdrop stays flat until it is rebuilt, and every
-    // window does while DWM's blur is not back.
-    _acrylic = _bornWithBackdrop && _effects.BackdropReady();
+    _acrylic = _effects.MaterialLive();
     if (_composition.backdrop == nullptr) {
         return;
     }

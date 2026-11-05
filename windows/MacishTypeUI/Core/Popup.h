@@ -136,8 +136,6 @@ private:
     winrt::Windows::UI::Composition::CompositionRoundedRectangleGeometry _shape{
         nullptr};
     EffectsWatch _effects;
-    // A window made while the backdrop was not ready keeps a dead one.
-    bool _bornLive = false;
     D2D1_SIZE_F _panel{};
     int _hoveredPart = -1;
     int _pressedPart = -1;
