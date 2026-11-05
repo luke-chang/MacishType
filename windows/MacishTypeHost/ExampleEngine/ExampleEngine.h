@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../InputEngine.h"
+#include "ExampleEngineInfo.h"
 
 namespace MacishType::Windows {
 
@@ -9,11 +10,11 @@ namespace MacishType::Windows {
 // composing eats stray input, idle passes it through.
 class ExampleEngine : public InputEngine {
 public:
-    std::string Id() const override { return "example"; }
+    std::string Id() const override { return c_ExampleEngineId; }
 
-    std::string Label() const override { return "例"; }
+    std::string Label() const override { return c_ExampleEngineLabel; }
 
-    std::string Name() const override { return "Example"; }
+    std::string Name() const override { return c_ExampleEngineName; }
 
     EngineHandleResult HandleKey(const EngineContext &context,
                                  EngineState &state, const WebKeyEvent &event,
@@ -28,7 +29,7 @@ private:
     std::vector<Candidate> LookupCandidates(const std::string &marked) const;
     std::vector<EngineAction> ComposingActions(std::string marked) const;
 
-    bool _associatedModeEnabled = true;
+    bool _associatedModeEnabled = c_ExampleEngineAssociatedModeDefault;
 };
 
 } // namespace MacishType::Windows

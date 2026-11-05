@@ -4,11 +4,11 @@
 #include <optional>
 
 #include "../Common/Log.h"
-#include "../Common/RegistryKey.h"
 #include "../Common/StringConvert.h"
+#include "EngineOrder.h"
 #include "JavaScriptEngine/JavaScriptEngine.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
-#include "JavaScriptEngine/JsHostServices.h"
+#include "JavaScriptEngine/PreferredLanguages.h"
 #include "SettingsStore.h"
 
 namespace MacishType::Windows {
@@ -55,9 +55,7 @@ EngineCatalog::~EngineCatalog() = default;
 void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
     _jsEngines.clear();
     for (JsEngineInfo &info : DiscoverJsEngines(_languages)) {
-        if (auto engine = Admit(std::move(info), settings)) {
-            _jsEngines.push_back(std::move(engine));
-        }
+        _jsEngines.push_back(Admit(std::move(info), settings));
     }
     Relist(settings);
     _statusChanged();
@@ -83,9 +81,6 @@ bool EngineCatalog::RefreshJsEngine(std::wstring_view folder, bool loadTried,
         }
         std::unique_ptr<JavaScriptEngine> engine =
             Admit(std::move(*content.info), settings);
-        if (!engine) {
-            return false;
-        }
         MACISHTYPE_INFO() << engine->Id() << ": engine taken in";
         _jsEngines.push_back(std::move(engine));
     } else {
@@ -222,14 +217,7 @@ EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
     auto engine = std::make_unique<JavaScriptEngine>(
         std::move(info), _jsHostLoop, _intl, _languages, _statusChanged,
         std::move(recovered));
-    std::wstring id = Widen(engine->Id());
-    if (id.size() > RegistryKey::c_MaxKeyNameLength) {
-        MACISHTYPE_NOTICE() << "engine " << engine->Id()
-                            << " skipped: its id is too long to name its "
-                               "settings key";
-        return nullptr;
-    }
-    engine->ApplyUserSettings(settings.Engine(id));
+    engine->ApplyUserSettings(settings.Engine(Widen(engine->Id())));
     return engine;
 }
 
@@ -255,30 +243,16 @@ void EngineCatalog::Relist(const SettingsSnapshot &settings) {
 }
 
 void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
-    const std::vector<std::wstring> &order = settings.engineOrder;
-    std::vector<std::pair<size_t, InputEngine *>> ranked;
-    for (InputEngine *engine : _engines) {
-        std::wstring id = Widen(engine->Id());
-        if (!settings.Engine(id).enabled) {
-            continue;
-        }
-        // Where the order first names it, or past the end.
-        auto found = std::find_if(order.begin(), order.end(),
-                                  [&id](const std::wstring &entry) {
-                                      return SameIgnoringCase(entry, id);
-                                  });
-        ranked.emplace_back(static_cast<size_t>(found - order.begin()),
-                            engine);
-    }
-    // Stable, so the engines the order leaves out keep discovery order.
-    std::stable_sort(ranked.begin(), ranked.end(),
-                     [](const auto &first, const auto &second) {
-                         return first.first < second.first;
-                     });
     _rotation.clear();
-    for (const auto &entry : ranked) {
-        _rotation.push_back(entry.second);
+    for (InputEngine *engine : _engines) {
+        if (settings.Engine(Widen(engine->Id())).enabled) {
+            _rotation.push_back(engine);
+        }
     }
+    ArrangeByEngineOrder(_rotation, settings.engineOrder,
+                         [](const InputEngine *engine) {
+                             return Widen(engine->Id());
+                         });
 }
 
 } // namespace MacishType::Windows

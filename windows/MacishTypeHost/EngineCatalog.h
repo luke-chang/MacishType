@@ -95,8 +95,7 @@ public:
 
 private:
     JavaScriptEngine *JsEngine(const InputEngine &engine) const;
-    // The engine `info` describes, set up with `settings`; null when this
-    // host does not take it.
+    // The engine `info` describes, set up with `settings`.
     std::unique_ptr<JavaScriptEngine> Admit(JsEngineInfo info,
                                             const SettingsSnapshot &settings);
     // Puts the JS engines in discovery order and lists every engine and the

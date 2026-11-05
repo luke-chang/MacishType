@@ -1,7 +1,6 @@
 #include "JavaScriptEngine.h"
 
 #include <any>
-#include <cctype>
 #include <cmath>
 #include <optional>
 #include <type_traits>
@@ -107,37 +106,6 @@ EngineAction ToEngineAction(MacishType::DecodedAction decoded) {
         std::move(decoded));
 }
 
-// The badge vocabulary from a display name: the first CJK glyph, or the
-// first two Latin letters (one when a CJK glyph follows).
-std::string DeriveLabel(const std::string &name) {
-    std::string label;
-    for (size_t i = 0; i < name.size();) {
-        unsigned char lead = static_cast<unsigned char>(name[i]);
-        size_t length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
-        if (i + length > name.size()) {
-            break;
-        }
-        std::string glyph = name.substr(i, length);
-        i += length;
-        bool latin = length == 1 && std::isalpha(lead) != 0;
-        if (!latin && length == 1) {
-            continue;
-        }
-        if (label.empty()) {
-            label = glyph;
-            if (!latin) {
-                return label;
-            }
-            continue;
-        }
-        if (latin) {
-            label += glyph;
-        }
-        return label;
-    }
-    return label;
-}
-
 MacishType::CandidateWindowConfig
 ToJsConfig(const CandidateWindowConfiguration &config) {
     MacishType::CandidateWindowConfig result;
@@ -177,7 +145,7 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    std::vector<std::string> languages,
                                    std::function<void()> statusChanged,
                                    FetchRecoveryHook fetchRecovered)
-    : _id(c_JsEngineIdPrefix + info.folder), _intl(intl),
+    : _id(JsEngineId(info)), _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
       _statusChanged(std::move(statusChanged)),
       _fetchRecovered(std::move(fetchRecovered)) {
@@ -188,21 +156,9 @@ JavaScriptEngine::~JavaScriptEngine() = default;
 
 std::string JavaScriptEngine::Id() const { return _id; }
 
-std::string JavaScriptEngine::Label() const {
-    if (!_info.manifest.label.empty()) {
-        return _info.manifest.label;
-    }
-    std::string label = DeriveLabel(_info.manifest.displayName);
-    if (label.empty()) {
-        label = DeriveLabel(_info.folder);
-    }
-    return label.empty() ? std::string("JS") : label;
-}
+std::string JavaScriptEngine::Label() const { return JsEngineLabel(_info); }
 
-std::string JavaScriptEngine::Name() const {
-    return !_info.manifest.displayName.empty() ? _info.manifest.displayName
-                                               : _info.folder;
-}
+std::string JavaScriptEngine::Name() const { return JsEngineName(_info); }
 
 std::string JavaScriptEngine::IntendedLanguage() const {
     return _info.manifest.intendedLanguage;

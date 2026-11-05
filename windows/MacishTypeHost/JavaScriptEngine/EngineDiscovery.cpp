@@ -4,9 +4,11 @@
 
 #include <shlobj.h>
 
+#include <cctype>
 #include <system_error>
 
 #include "../../Common/Log.h"
+#include "../../Common/RegistryKey.h"
 #include "../../Common/StringConvert.h"
 
 namespace MacishType::Windows {
@@ -16,6 +18,9 @@ namespace {
 // The one language this host has a profile for.
 constexpr char c_HostLanguage[] = "zh-Hant";
 constexpr char c_DefaultLanguageCode[] = "zh_TW";
+// A longer name makes an id too long to name the engine's settings key.
+constexpr size_t c_MaxFolderNameLength =
+    RegistryKey::c_MaxKeyNameLength - (std::size(c_JsEngineIdPrefix) - 1);
 
 std::filesystem::path KnownFolder(const KNOWNFOLDERID &id) {
     PWSTR path = nullptr;
@@ -120,10 +125,42 @@ EngineFolderContent ReadFolder(const std::filesystem::path &folder,
     return content;
 }
 
+// The badge vocabulary from a display name: the first CJK glyph, or the
+// first two Latin letters (one when a CJK glyph follows).
+std::string DeriveLabel(const std::string &name) {
+    std::string label;
+    for (size_t i = 0; i < name.size();) {
+        unsigned char lead = static_cast<unsigned char>(name[i]);
+        size_t length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        if (i + length > name.size()) {
+            break;
+        }
+        std::string glyph = name.substr(i, length);
+        i += length;
+        bool latin = length == 1 && std::isalpha(lead) != 0;
+        if (!latin && length == 1) {
+            continue;
+        }
+        if (label.empty()) {
+            label = glyph;
+            if (!latin) {
+                return label;
+            }
+            continue;
+        }
+        if (latin) {
+            label += glyph;
+        }
+        return label;
+    }
+    return label;
+}
+
 } // namespace
 
 bool IsEngineFolderName(std::wstring_view name) {
-    return MacishType::isValidEngineId(Narrow(name));
+    return name.size() <= c_MaxFolderNameLength &&
+           MacishType::isValidEngineId(Narrow(name));
 }
 
 std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id) {
@@ -133,6 +170,26 @@ std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id) {
         return std::nullopt;
     }
     return id.substr(prefix.size());
+}
+
+std::string JsEngineId(const JsEngineInfo &info) {
+    return c_JsEngineIdPrefix + info.folder;
+}
+
+std::string JsEngineName(const JsEngineInfo &info) {
+    return !info.manifest.displayName.empty() ? info.manifest.displayName
+                                              : info.folder;
+}
+
+std::string JsEngineLabel(const JsEngineInfo &info) {
+    if (!info.manifest.label.empty()) {
+        return info.manifest.label;
+    }
+    std::string label = DeriveLabel(info.manifest.displayName);
+    if (label.empty()) {
+        label = DeriveLabel(info.folder);
+    }
+    return label.empty() ? std::string("JS") : label;
 }
 
 std::filesystem::path EnginesDirectory() {
@@ -251,8 +308,9 @@ void LogSkippedEngineFolder(std::wstring_view name,
         break;
     case Kind::BadName:
         MACISHTYPE_NOTICE() << "skipping engine folder with invalid name "
-                               "(want [A-Za-z0-9_-]): "
-                            << Narrow(name);
+                               "(want [A-Za-z0-9_-], at most "
+                            << c_MaxFolderNameLength
+                            << " characters): " << Narrow(name);
         break;
     case Kind::BadManifest:
         MACISHTYPE_NOTICE()

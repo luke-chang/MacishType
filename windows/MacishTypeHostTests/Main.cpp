@@ -8,6 +8,7 @@
 int main() {
     MacishType::Windows::Checks checks;
 
+    MacishType::Windows::TestEngineOrder(checks);
     MacishType::Windows::TestReloadPolicy(checks);
 
     if (checks.failures != 0) {

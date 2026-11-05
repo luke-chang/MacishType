@@ -12,7 +12,7 @@
 namespace MacishType::Windows {
 
 struct JsEngineInfo {
-    // The directory name, which doubles as the engine id.
+    // The directory name, which the engine id is made from.
     std::string folder;
     std::filesystem::path root;
     // The form jshost uses for its own paths; `root` when it cannot be
@@ -50,11 +50,21 @@ inline constexpr wchar_t c_ManifestFileName[] = L"manifest.json";
 // The engine's own data, in its folder.
 inline constexpr wchar_t c_StorageFolderName[] = L"_storage";
 
-// Whether `name` can be an engine folder's, and so an engine id's.
+// Whether `name` can be an engine folder's: the characters an engine id
+// allows, and short enough for the id to name the engine's settings key.
 bool IsEngineFolderName(std::wstring_view name);
 
 // The folder name JS engine id `id` names; nullopt for any other id.
 std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id);
+
+std::string JsEngineId(const JsEngineInfo &info);
+
+// What the engine is called: the manifest's name, else its folder's.
+std::string JsEngineName(const JsEngineInfo &info);
+
+// The engine's badge: the manifest label, else one derived from the
+// manifest name, else from the folder name; "JS" when neither gives one.
+std::string JsEngineLabel(const JsEngineInfo &info);
 
 // %LOCALAPPDATA%\MacishType\engines, one engine per subfolder. Empty when
 // the known folder cannot be resolved.

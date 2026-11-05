@@ -56,7 +56,8 @@ std::string Lowered(std::string text) {
 } // namespace
 
 void ExampleEngine::ApplyUserSettings(const EngineUserSettings &settings) {
-    _associatedModeEnabled = settings.enableAssociatedMode.value_or(true);
+    _associatedModeEnabled = settings.enableAssociatedMode.value_or(
+        c_ExampleEngineAssociatedModeDefault);
 }
 
 std::vector<Candidate>
