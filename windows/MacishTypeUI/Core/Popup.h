@@ -35,7 +35,7 @@ public:
     // Hides it. Kinds that hold more let it go first.
     virtual void Close();
     // A key while it is its owner's popup; true when taken.
-    virtual bool OnKey(UINT) { return false; }
+    virtual bool OnKey(UINT, bool /*alt*/) { return false; }
     // The widget it opened from, if any; it draws that widget's focus.
     Widget *Anchor() const;
 

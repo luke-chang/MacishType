@@ -101,15 +101,6 @@ void RowMenuButton::OnTabbedAway() {
     g_lastTabbedEngine = static_cast<const EngineOrderRow *>(parent)->engineId;
 }
 
-bool RowMenuButton::OnKey(UINT key) {
-    std::vector<Widget *> buttons;
-    for (auto &row : parent->parent->children) {
-        buttons.push_back(
-            static_cast<EngineOrderRow *>(row.get())->MenuButton());
-    }
-    return FocusNeighbor(buttons, this, key);
-}
-
 Widget *EngineMenuButton(const std::wstring &engineId) {
     Widget *page = TheApp().Page();
     EngineOrderRow *row = page ? FindFirst<EngineOrderRow>(

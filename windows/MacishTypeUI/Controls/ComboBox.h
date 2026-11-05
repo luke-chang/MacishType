@@ -17,7 +17,7 @@ public:
     bool HitTestable() const override { return true; }
     bool Focusable() const override { return true; }
     void Activate() override;
-    bool OnKey(UINT key) override;
+    bool OnKey(UINT key, bool alt) override;
     CONTROLTYPEID ControlType() const override {
         return UIA_ComboBoxControlTypeId;
     }

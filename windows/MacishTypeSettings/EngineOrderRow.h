@@ -6,12 +6,10 @@
 
 namespace MacishType::Windows {
 
-// An engine row's "..." button. The rows share a single Tab stop, and the
-// arrow keys move between their buttons.
+// An engine row's "..." button; the arrow keys move between the rows'.
 class RowMenuButton : public GlyphButton {
 public:
     using GlyphButton::GlyphButton;
-    bool OnKey(UINT key) override;
     // The rows' buttons take a single Tab stop, as a ListView does,
     // preferring the one Tab left last.
     const Widget *TabGroup() const override;

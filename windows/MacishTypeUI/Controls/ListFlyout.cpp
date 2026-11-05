@@ -20,7 +20,7 @@ void ListFlyout::Close() {
     FlyoutBase::Close();
 }
 
-bool ListFlyout::OnKey(UINT key) {
+bool ListFlyout::OnKey(UINT key, bool) {
     int current = HoveredPart() >= 0 ? HoveredPart() : _selected;
     switch (key) {
     case VK_ESCAPE:

@@ -132,9 +132,10 @@ public:
             break;
         case UIA_IsKeyboardFocusablePropertyId:
             out->vt = VT_BOOL;
-            out->boolVal = widget->Focusable() && widget->IsEnabled()
-                               ? VARIANT_TRUE
-                               : VARIANT_FALSE;
+            out->boolVal =
+                widget->Focusable() && widget->IsEnabled() && IsShown(widget)
+                    ? VARIANT_TRUE
+                    : VARIANT_FALSE;
             break;
         case UIA_HasKeyboardFocusPropertyId: {
             Window *window = widget->OwnerWindow();
@@ -297,7 +298,7 @@ private:
     // is disabled.
     HRESULT SetExpanded(bool expanded) {
         Widget *widget = Resolve();
-        if (widget == nullptr) {
+        if (widget == nullptr || !IsShown(widget)) {
             return UIA_E_ELEMENTNOTAVAILABLE;
         }
         if (expanded && !widget->IsEnabled()) {
@@ -456,7 +457,7 @@ IFACEMETHODIMP ElementProvider::Navigate(NavigateDirection direction,
 } // namespace
 
 HRESULT ActionStatus(const Widget *widget) {
-    if (widget == nullptr) {
+    if (widget == nullptr || !IsShown(widget)) {
         return UIA_E_ELEMENTNOTAVAILABLE;
     }
     return widget->IsEnabled() ? S_OK : UIA_E_ELEMENTNOTENABLED;

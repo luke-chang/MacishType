@@ -64,7 +64,9 @@ public:
     virtual bool HitTestable() const { return false; }
     virtual bool Focusable() const { return false; }
     virtual void Activate() {}
-    virtual bool OnKey(UINT) { return false; }
+    // A key while the widget has the focus, and whether Alt is held; true
+    // when taken.
+    virtual bool OnKey(UINT, bool /*alt*/) { return false; }
     // A key the focused widget left, offered to its ancestors in turn.
     virtual bool OnDescendantKey(UINT) { return false; }
     virtual void OnPress(D2D1_POINT_2F) {}
@@ -91,8 +93,12 @@ public:
     virtual bool OnWheel(int) { return false; }
     // The tab group the widget is a stop of, or none. A group takes a single
     // Tab stop: its focused widget, or else the one preferred, or else its
-    // first; the arrow keys move within it.
+    // first.
     virtual const Widget *TabGroup() const { return nullptr; }
+    // The group the up and down arrows move within, among the focusable
+    // widgets naming the same one, when the focused widget leaves them; by
+    // default its tab group.
+    virtual const Widget *ArrowGroup() const { return TabGroup(); }
     virtual bool PreferredTabStop() const { return false; }
     // Tab leaves the widget, a stop of a tab group.
     virtual void OnTabbedAway() {}
@@ -204,6 +210,8 @@ D2D1_POINT_2F OriginOf(const Widget *widget);
 // What its ancestors' clips leave of the window to the widget; none when
 // nothing clips it.
 std::optional<D2D1_RECT_F> ClipOf(const Widget *widget);
+// Whether each ancestor shows the branch the widget is on.
+bool IsShown(const Widget *widget);
 void CollectFocusable(Widget *root, std::vector<Widget *> &out);
 // Stacks the widget's children `gap` apart and takes their extent as its
 // bounds; returns its height.

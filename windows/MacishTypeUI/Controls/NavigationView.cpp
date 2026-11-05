@@ -37,13 +37,12 @@ void NavigationView::Arrange(float width, float height) {
         _paneOpen = false;
         _paneDuration = 0;
         _paneShift = narrow ? -Look::c_PaneWidth : 0;
-        // The focus leaves what the new layout hides.
+        // The pane folds into its button, which takes its focus, as on
+        // ClosePane.
         Window *window = OwnerWindow();
         Widget *focused = window != nullptr ? window->FocusedWidget() : nullptr;
         if (narrow && focused != nullptr && IsWithin(focused, Pane())) {
             window->SetFocusWidget(PaneToggle(), window->FocusVisible());
-        } else if (!narrow && focused == PaneToggle()) {
-            window->SetFocusWidget(nullptr, false);
         }
         RaiseStructureChanged(window);
     }

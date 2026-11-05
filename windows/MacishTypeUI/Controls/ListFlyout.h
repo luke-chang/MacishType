@@ -21,7 +21,7 @@ struct PopupItem {
 class ListFlyout : public FlyoutBase {
 public:
     void Close() override;
-    bool OnKey(UINT key) override;
+    bool OnKey(UINT key, bool alt) override;
 
 protected:
     explicit ListFlyout(const wchar_t *className);

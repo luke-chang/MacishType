@@ -258,9 +258,6 @@ void TextBox::OnPlaced() {
                                         CHILDID_SELF, c_AccStateProperty,
                                         state);
         }
-        if (!active && GetFocus() == _edit) {
-            SetFocus(GetParent(_edit));
-        }
         ApplyColors();
     }
     PlaceWindow();

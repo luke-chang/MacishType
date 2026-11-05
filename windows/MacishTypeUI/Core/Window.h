@@ -7,12 +7,10 @@
 #include <UIAutomation.h>
 #include <dwmapi.h>
 
-#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "Surface.h"
 #include "Widget.h"
@@ -56,6 +54,7 @@ public:
     Widget *FocusedWidget() const { return _focused; }
     // Whether the focus shows its ring: it last moved by keyboard.
     bool FocusVisible() const { return _focusVisible; }
+    // Not to a widget disabled or hidden.
     void SetFocusWidget(Widget *widget, bool keyboard);
     // The child window of the widget took the keyboard focus.
     void ChildFocused(Widget *widget);
@@ -139,6 +138,17 @@ private:
     // Has the widgets put their child windows and popups where they show.
     void PlaceChildWindows();
     void RenderNow();
+    // The stop Tab goes to from the focus, or from where the focus was if
+    // its widget can no longer take it; none when there are none.
+    Widget *NextStop(int direction) const;
+    // Keeps the focus where it can be: a focused widget disabled or hidden
+    // hands it to the next stop, as WinUI's does, which is when it returns
+    // true; a keyboard focus lost with a widget's own window goes back to
+    // the window.
+    bool KeepFocusAvailable();
+    // The up and down arrows move among the focus's arrow group, stopping
+    // at its ends; true when it took the key.
+    bool MoveInArrowGroup(UINT key);
     // The focused widget's ring, when the focus moved by keyboard and neither
     // its own child window nor an open popup shows it, clipped to what its
     // ancestors show of it.
@@ -187,26 +197,5 @@ private:
     Popup *_popup = nullptr;
     IRawElementProviderSimple *_automationRoot = nullptr;
 };
-
-// Moves the focus to the item before or after the current one for the up
-// and down arrows; true when the key is one of them.
-template <typename T>
-bool FocusNeighbor(const std::vector<T *> &items, const Widget *current,
-                   UINT key) {
-    if (key != VK_UP && key != VK_DOWN) {
-        return false;
-    }
-    auto at = std::find(items.begin(), items.end(), current);
-    Window *window = current->OwnerWindow();
-    if (at == items.end() || window == nullptr) {
-        return false;
-    }
-    if (key == VK_UP && at != items.begin()) {
-        window->SetFocusWidget(*(at - 1), true);
-    } else if (key == VK_DOWN && at + 1 != items.end()) {
-        window->SetFocusWidget(*(at + 1), true);
-    }
-    return true;
-}
 
 } // namespace MacishType::Windows

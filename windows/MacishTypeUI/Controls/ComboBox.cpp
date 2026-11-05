@@ -43,8 +43,8 @@ void ComboBox::Choose(int index) {
     }
 }
 
-bool ComboBox::OnKey(UINT key) {
-    if (GetKeyState(VK_MENU) < 0) {
+bool ComboBox::OnKey(UINT key, bool alt) {
+    if (alt) {
         // Alt+Down opens the list; Alt+Up has nothing to close.
         if (key == VK_DOWN) {
             Activate();

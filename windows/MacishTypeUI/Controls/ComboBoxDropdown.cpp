@@ -64,11 +64,11 @@ void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
 
 // Alt with an arrow takes the highlighted row and closes, as WinUI's list
 // does.
-bool ComboBoxDropdown::OnKey(UINT key) {
-    if (GetKeyState(VK_MENU) < 0 && (key == VK_UP || key == VK_DOWN)) {
-        return ListFlyout::OnKey(VK_RETURN);
+bool ComboBoxDropdown::OnKey(UINT key, bool alt) {
+    if (alt && (key == VK_UP || key == VK_DOWN)) {
+        return ListFlyout::OnKey(VK_RETURN, false);
     }
-    return ListFlyout::OnKey(key);
+    return ListFlyout::OnKey(key, alt);
 }
 
 ListFlyout::RowMetrics ComboBoxDropdown::Rows() const {

@@ -177,16 +177,11 @@ void ShowPage(const std::wstring &pageId) {
     window.CancelTooltip();
     // NavigationView's minimal pane closes on a selection.
     app.Navigation()->ClosePane();
-    Widget *focused = window.FocusedWidget();
-    bool focusInPage = focused != nullptr && IsWithin(focused, app.Page());
     app.Pane()->Select(pageId);
     app.pageId = pageId;
     PageContent page = BuildPage(pageId);
     app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
                               std::move(page.titleLanguage), false);
-    if (focusInPage) {
-        SetFocus(window.Hwnd());
-    }
     window.Relayout();
     window.StartAnimation();
     RaiseStructureChanged(&window);
@@ -219,9 +214,6 @@ void RefreshPage() {
     PageContent page = BuildPage(app.pageId);
     app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
                               std::move(page.titleLanguage), true);
-    if (window.FocusedWidget() == nullptr && GetFocus() != window.Hwnd()) {
-        SetFocus(window.Hwnd());
-    }
     window.Relayout();
     RaiseStructureChanged(&window);
 }

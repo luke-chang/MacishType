@@ -57,9 +57,6 @@ const Widget *NavItem::TabGroup() const {
     return pane != nullptr && pane->footer != this ? pane : nullptr;
 }
 
-bool NavItem::OnKey(UINT key) {
-    NavigationPane *pane = Pane();
-    return pane != nullptr && FocusNeighbor(FindAll<NavItem>(pane), this, key);
-}
+const Widget *NavItem::ArrowGroup() const { return Pane(); }
 
 } // namespace MacishType::Windows

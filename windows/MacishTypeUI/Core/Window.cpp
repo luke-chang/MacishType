@@ -31,23 +31,26 @@ std::vector<Window *> g_windows;
 
 // Leaves each tab group a single stop: the widget of it focused, or else
 // the one preferred, or else the first.
-void KeepOneStopPerGroup(std::vector<Widget *> &order, Widget *focused) {
+void KeepOneStopPerGroup(std::vector<Widget *> &order, const Widget *focused) {
     std::unordered_map<const Widget *, Widget *> stops;
     for (Widget *widget : order) {
         if (const Widget *group = widget->TabGroup()) {
             Widget *&stop = stops[group];
-            if (stop == nullptr || widget->PreferredTabStop()) {
+            if (stop == nullptr || widget == focused ||
+                (stop != focused && widget->PreferredTabStop())) {
                 stop = widget;
             }
         }
-    }
-    if (focused != nullptr && focused->TabGroup() != nullptr) {
-        stops[focused->TabGroup()] = focused;
     }
     std::erase_if(order, [&](Widget *widget) {
         const Widget *group = widget->TabGroup();
         return group != nullptr && stops[group] != widget;
     });
+}
+
+// Whether the widget can take the focus.
+bool Available(const Widget *widget) {
+    return widget->IsEnabled() && IsShown(widget);
 }
 
 bool IsCaptionButton(WPARAM code) {
@@ -128,13 +131,19 @@ void Window::SetRoot(std::unique_ptr<Widget> root) {
 }
 
 void Window::SetFocusWidget(Widget *widget, bool keyboard) {
+    if (widget != nullptr && !Available(widget)) {
+        return;
+    }
     Widget *previous = _focused;
     _focused = widget;
     _focusVisible = keyboard && widget != nullptr;
-    if (widget != nullptr && widget->FocusWindow() != nullptr) {
-        ::SetFocus(widget->FocusWindow());
-    } else if (GetFocus() != _hwnd) {
-        ::SetFocus(_hwnd);
+    // An inactive window keeps it for its activation to hand on.
+    if (GetActiveWindow() == _hwnd) {
+        if (widget != nullptr && widget->FocusWindow() != nullptr) {
+            ::SetFocus(widget->FocusWindow());
+        } else if (GetFocus() != _hwnd) {
+            ::SetFocus(_hwnd);
+        }
     }
     if (previous != nullptr && previous != widget) {
         previous->OnFocusLost();
@@ -167,18 +176,71 @@ void Window::MoveFocus(int direction) {
     if (_focused != nullptr && _focused->TabGroup() != nullptr) {
         _focused->OnTabbedAway();
     }
+    if (Widget *next = NextStop(direction)) {
+        SetFocusWidget(next, true);
+    }
+}
+
+Widget *Window::NextStop(int direction) const {
+    Widget *scope = _root->FocusScope();
     std::vector<Widget *> order;
-    CollectFocusable(_root->FocusScope(), order);
+    CollectFocusable(scope, order);
     KeepOneStopPerGroup(order, _focused);
     if (order.empty()) {
-        return;
+        return nullptr;
     }
-    auto at = std::find(order.begin(), order.end(), _focused);
-    int index = at == order.end() ? (direction > 0 ? -1 : 0)
-                                  : static_cast<int>(at - order.begin());
+    // The stops before the focus in the tree's order, which `order` keeps.
+    size_t before = 0;
+    bool reached = false;
+    ForEachWidget(scope, [&](Widget *widget) {
+        reached = reached || widget == _focused;
+        if (!reached && before < order.size() && order[before] == widget) {
+            before++;
+        }
+    });
+    bool held = before < order.size() && order[before] == _focused;
     int count = static_cast<int>(order.size());
-    SetFocusWidget(
-        order[static_cast<size_t>((index + direction + count) % count)], true);
+    int index = static_cast<int>(before) - (!held && direction > 0 ? 1 : 0);
+    return order[static_cast<size_t>((index + direction + count) % count)];
+}
+
+bool Window::KeepFocusAvailable() {
+    if (_focused == nullptr) {
+        if (GetActiveWindow() == _hwnd && GetFocus() == nullptr) {
+            ::SetFocus(_hwnd);
+        }
+        return false;
+    }
+    if (Available(_focused)) {
+        return false;
+    }
+    SetFocusWidget(NextStop(1), _focusVisible);
+    return true;
+}
+
+bool Window::MoveInArrowGroup(UINT key) {
+    if (key != VK_UP && key != VK_DOWN) {
+        return false;
+    }
+    const Widget *group = _focused->ArrowGroup();
+    if (group == nullptr) {
+        return false;
+    }
+    std::vector<Widget *> order;
+    CollectFocusable(_root->FocusScope(), order);
+    std::erase_if(order, [&](const Widget *widget) {
+        return widget->ArrowGroup() != group;
+    });
+    auto at = std::ranges::find(order, _focused);
+    if (at == order.end()) {
+        return false;
+    }
+    if (key == VK_UP && at != order.begin()) {
+        SetFocusWidget(*(at - 1), true);
+    } else if (key == VK_DOWN && at + 1 != order.end()) {
+        SetFocusWidget(*(at + 1), true);
+    }
+    return true;
 }
 
 void Window::ScrollIntoView(Widget *widget) {
@@ -307,6 +369,9 @@ void Window::Forget(const Widget *widget) {
         }
         if (window->_focused == widget) {
             window->_focused = nullptr;
+            // Its own window may have taken the keyboard focus along; the
+            // next frame, past the teardown, gives it back to the window.
+            window->Invalidate();
         }
         if (window->_unhovered == widget) {
             window->_unhovered = nullptr;
@@ -420,8 +485,8 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         // As a dialog does: however the frame came by the focus, such as on
         // activation or a restore, a focused widget's own window takes it
         // while it shows; a hidden one would scroll the page back to it.
-        if (_focused != nullptr && _focused->IsEnabled() &&
-            IsWindowVisible(_focused->FocusWindow())) {
+        KeepFocusAvailable();
+        if (_focused != nullptr && IsWindowVisible(_focused->FocusWindow())) {
             ::SetFocus(_focused->FocusWindow());
             return 0;
         }
@@ -569,6 +634,7 @@ void Window::RenderNow() {
             _root->Arrange(ClientWidth(), ClientHeight());
         }
     }
+    KeepFocusAvailable();
     PlaceChildWindows();
     _surface.Render(_dpi, [this](Canvas &canvas) {
         DrawBackground(canvas);
@@ -828,6 +894,8 @@ bool Window::HandleKey(const MSG &message) {
     // Alt+F4 and Alt+Space, is the system's, and closes a popup first.
     WORD flags = HIWORD(message.lParam);
     bool alt = message.message == WM_SYSKEYDOWN && (flags & KF_ALTDOWN) != 0;
+    // What the widgets see, AltGr and Ctrl+Alt too.
+    bool altHeld = GetKeyState(VK_MENU) < 0;
     bool arrow = (key == VK_UP || key == VK_DOWN) && (flags & KF_EXTENDED) != 0;
     if (alt && !arrow) {
         ClosePopup();
@@ -841,7 +909,7 @@ bool Window::HandleKey(const MSG &message) {
         return true;
     }
     CancelTooltip();
-    if (_popup != nullptr && _popup->OnKey(key)) {
+    if (_popup != nullptr && _popup->OnKey(key, altHeld)) {
         return true;
     }
     if (key == VK_ESCAPE && _root != nullptr && _root->DismissOverlay()) {
@@ -854,8 +922,12 @@ bool Window::HandleKey(const MSG &message) {
     if (child != nullptr) {
         return child->OnChildKey(key);
     }
-    if (_focused != nullptr && _focused->IsEnabled()) {
-        if (_focused->OnKey(key)) {
+    // A key that finds the focus gone only moves it on.
+    if (KeepFocusAvailable()) {
+        return true;
+    }
+    if (_focused != nullptr) {
+        if (_focused->OnKey(key, altHeld) || MoveInArrowGroup(key)) {
             _focusVisible = true;
             Invalidate();
             return true;

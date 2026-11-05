@@ -104,7 +104,7 @@ void ConfirmFlyout::Close() {
     FlyoutBase::Close();
 }
 
-bool ConfirmFlyout::OnKey(UINT key) {
+bool ConfirmFlyout::OnKey(UINT key, bool) {
     if (key == VK_ESCAPE) {
         Close();
     } else if (key == VK_RETURN || key == VK_SPACE) {

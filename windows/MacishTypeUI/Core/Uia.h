@@ -12,7 +12,7 @@ class Widget;
 class Window;
 
 // Whether a provider may act on its widget, or the error UI Automation
-// expects: gone, or disabled.
+// expects: gone or hidden, or disabled.
 HRESULT ActionStatus(const Widget *widget);
 
 // The providers here: in the process, and called through COM on the UI

@@ -18,7 +18,7 @@ public:
               const LanguageRun &questionRun, const std::wstring &detail,
               std::wstring action, std::function<void()> onConfirm);
     void Close() override;
-    bool OnKey(UINT key) override;
+    bool OnKey(UINT key, bool alt) override;
 
 protected:
     void DrawContent(Canvas &canvas) override;

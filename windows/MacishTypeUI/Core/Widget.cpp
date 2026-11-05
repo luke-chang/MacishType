@@ -204,6 +204,15 @@ std::optional<D2D1_RECT_F> ClipOf(const Widget *widget) {
     return clip;
 }
 
+bool IsShown(const Widget *widget) {
+    for (; widget->parent != nullptr; widget = widget->parent) {
+        if (!widget->parent->ShowsChild(widget)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void CollectFocusable(Widget *root, std::vector<Widget *> &out) {
     if (!root->enabled) {
         return;

@@ -20,7 +20,6 @@ public:
     bool HitTestable() const override { return true; }
     bool Focusable() const override { return true; }
     void Activate() override;
-    bool OnKey(UINT key) override;
     CONTROLTYPEID ControlType() const override {
         return UIA_ListItemControlTypeId;
     }
@@ -33,6 +32,8 @@ public:
     // the footer item is a stop of its own.
     const Widget *TabGroup() const override;
     bool PreferredTabStop() const override { return IsSelected(); }
+    // The arrows move among all the items, the footer's too.
+    const Widget *ArrowGroup() const override;
     // The ring lies inside the item's whole row, as NavigationViewItem's.
     D2D1_RECT_F FocusBounds() const override {
         return D2D1::RectF(bounds.left - 13, bounds.top + 1, bounds.right + 1,
