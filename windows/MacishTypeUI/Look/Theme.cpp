@@ -93,7 +93,8 @@ void ApplyHighContrast(Palette &p) {
     p.cardStroke = s.windowText;
     p.controlFill = p.controlFillHover = p.controlFillPressed = s.buttonFace;
     p.controlStroke = p.controlStrokeBottom = p.controlStrong = s.buttonText;
-    p.controlAlt = p.controlAltHover = p.inputActive = s.buttonFace;
+    p.controlAlt = p.controlAltHover = p.controlAltPressed = p.inputActive =
+        s.buttonFace;
     p.subtleHover = p.subtlePressed = s.highlight;
     p.divider = s.windowText;
     p.solidBackground = s.window;
@@ -187,6 +188,7 @@ void Refresh(std::optional<bool> dark) {
         p.controlStrong = Rgba(255, 255, 255, 0.545f);
         p.controlAlt = Rgba(0, 0, 0, 0.1f);
         p.controlAltHover = Rgba(255, 255, 255, 0.0419f);
+        p.controlAltPressed = Rgba(255, 255, 255, 0.0698f);
         p.inputActive = Rgba(30, 30, 30, 0.7f);
         p.subtleHover = Rgba(255, 255, 255, 0.0605f);
         p.subtlePressed = Rgba(255, 255, 255, 0.0419f);
@@ -229,6 +231,7 @@ void Refresh(std::optional<bool> dark) {
         p.controlStrong = Rgba(0, 0, 0, 0.447f);
         p.controlAlt = Rgba(0, 0, 0, 0.0241f);
         p.controlAltHover = Rgba(0, 0, 0, 0.0578f);
+        p.controlAltPressed = Rgba(0, 0, 0, 0.0924f);
         p.inputActive = Rgba(255, 255, 255, 1.0f);
         p.subtleHover = Rgba(0, 0, 0, 0.0373f);
         p.subtlePressed = Rgba(0, 0, 0, 0.0241f);

@@ -46,6 +46,7 @@ struct Palette {
     D2D1_COLOR_F controlStrong;
     D2D1_COLOR_F controlAlt;
     D2D1_COLOR_F controlAltHover;
+    D2D1_COLOR_F controlAltPressed;
     D2D1_COLOR_F inputActive;
     D2D1_COLOR_F subtleHover;
     D2D1_COLOR_F subtlePressed;

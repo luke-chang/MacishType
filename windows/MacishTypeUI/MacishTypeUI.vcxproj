@@ -129,6 +129,7 @@
     <ClCompile Include="Controls\NavigationView.cpp" />
     <ClCompile Include="Controls\NavItem.cpp" />
     <ClCompile Include="Controls\PaneToggle.cpp" />
+    <ClCompile Include="Controls\RadioButtons.cpp" />
     <ClCompile Include="Controls\ReorderList.cpp" />
     <ClCompile Include="Controls\ScrollViewer.cpp" />
     <ClCompile Include="Controls\SectionFooter.cpp" />
@@ -183,6 +184,7 @@
     <ClInclude Include="Controls\NavigationView.h" />
     <ClInclude Include="Controls\NavItem.h" />
     <ClInclude Include="Controls\PaneToggle.h" />
+    <ClInclude Include="Controls\RadioButtons.h" />
     <ClInclude Include="Controls\ReorderList.h" />
     <ClInclude Include="Controls\ScrollViewer.h" />
     <ClInclude Include="Controls\SectionFooter.h" />

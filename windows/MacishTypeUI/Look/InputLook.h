@@ -18,6 +18,12 @@ void DrawCheckBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
                   const ControlVisual &visual);
 float CheckBoxWidth(std::wstring_view label, std::wstring_view language);
 
+// One choice of a radio group, in a 32 epx tall rect.
+void DrawRadioButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
+                     std::wstring_view language, bool checked,
+                     const ControlVisual &visual);
+float RadioButtonWidth(std::wstring_view label, std::wstring_view language);
+
 void DrawComboBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
                   std::wstring_view language, const ControlVisual &visual);
 // Wide enough for the widest of its texts.

@@ -20,8 +20,15 @@ ExpanderItem::ExpanderItem(std::wstring header, std::wstring description,
 float ExpanderItem::Layout(float left, float top, float width) {
     float height = 52;
     if (_leading) {
-        _control->Layout(left + 58, top + (height - 32) / 2,
-                         _control->DesiredWidth());
+        float controlHeight = _control->DesiredHeight();
+        float controlTop = top + (height - controlHeight) / 2;
+        // A taller control, such as a radio group, sits under the row's
+        // 1 epx divider with 8 epx above and below it.
+        if (controlHeight + 17 > height) {
+            height = controlHeight + 17;
+            controlTop = top + 9;
+        }
+        _control->Layout(left + 58, controlTop, _control->DesiredWidth());
     } else {
         float controlWidth = _control ? _control->DesiredWidth() : 0;
         float textLeft = left + 58;

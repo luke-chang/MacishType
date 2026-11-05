@@ -30,6 +30,8 @@ void DetachRootProvider(IRawElementProviderSimple *root);
 void RaiseFocusChanged(Widget *widget);
 // After the widget flipped between on and off.
 void RaiseToggleChanged(Widget *widget);
+// After the widget became the selected one of its group.
+void RaiseElementSelected(Widget *widget);
 // The window's tree of exposed widgets changed.
 void RaiseStructureChanged(Window *window);
 

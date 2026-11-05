@@ -1,6 +1,7 @@
 #include "InputLook.h"
 
 #include <algorithm>
+#include <optional>
 
 #include "../Platform/D2DDevices.h"
 #include "../Platform/DWriteHelpers.h"
@@ -140,6 +141,76 @@ void DrawCheckBox(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
     canvas.Text(
         label, format, text, active ? colors.textPrimary : colors.textDisabled,
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+}
+
+void DrawRadioButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view label,
+                     std::wstring_view language, bool checked,
+                     const ControlVisual &visual) {
+    const Palette &colors = Colors();
+    D2D1_POINT_2F center = D2D1::Point2F(rect.left + 10, Center(rect));
+    D2D1_RECT_F circle = RectAround(center, 10, 10);
+    bool active = visual.enabled;
+    bool held = active && visual.pressed;
+    bool hot = active && visual.hovered;
+    // The dot grows under the pointer and while disabled, and shrinks held;
+    // a held empty circle shows one too.
+    float dot = checked ? (held ? 10.0f : hot || !active ? 14.0f : 12.0f)
+                : held  ? 10.0f
+                        : 0.0f;
+    std::optional<D2D1_COLOR_F> fill;
+    D2D1_COLOR_F stroke;
+    D2D1_COLOR_F ink = colors.textOnAccent;
+    D2D1_COLOR_F text = active ? colors.textPrimary : colors.textDisabled;
+    if (HighContrast()) {
+        const SystemColors &s = colors.system;
+        // The look's text is the dot's.
+        ContrastLook look =
+            !active ? ContrastLook{s.window, s.grayText, s.grayText}
+            : checked
+                ? (held || hot ? ContrastLook{s.buttonFace,
+                                              held ? s.buttonFace : s.buttonText,
+                                              s.buttonText}
+                               : ContrastLook{s.highlightText, s.highlight,
+                                              s.highlight})
+            : held ? ContrastLook{s.highlightText, s.highlightText, s.highlight}
+            : hot  ? ContrastLook{s.highlightText, s.highlight, s.highlight}
+                   : ContrastLook{s.buttonFace, s.buttonText, s.highlight};
+        fill = look.fill;
+        stroke = look.stroke;
+        ink = look.text;
+        text = active ? s.buttonText : s.grayText;
+    } else if (checked) {
+        stroke = !active ? colors.accentDisabled
+                 : held  ? colors.accentTertiary
+                 : hot   ? colors.accentSecondary
+                         : colors.accent;
+        fill = stroke;
+    } else {
+        if (active) {
+            fill = held  ? colors.controlAltPressed
+                   : hot ? colors.controlAltHover
+                         : colors.controlAlt;
+        }
+        stroke = active && !held ? colors.controlStrong
+                                 : colors.controlStrongStrokeDisabled;
+    }
+    if (fill) {
+        canvas.FillEllipse(center, 10, 10, *fill);
+    }
+    canvas.StrokeRounded(circle, 10, stroke, canvas.Scale());
+    // WinUI's dot keeps its fill inside a 1 epx stroke.
+    if (dot > 0) {
+        canvas.FillEllipse(center, dot / 2 - 0.5f, dot / 2 - 0.5f, ink);
+    }
+    canvas.Text(label, Font(language).body.Get(),
+                D2D1::RectF(rect.left + 28, rect.top, rect.right, rect.bottom),
+                text, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+}
+
+float RadioButtonWidth(std::wstring_view label, std::wstring_view language) {
+    // The label sits as a check box's does, in WinUI's MinWidth at least.
+    return std::max(120.0f, CheckBoxWidth(label, language));
 }
 
 float CheckBoxWidth(std::wstring_view label, std::wstring_view language) {

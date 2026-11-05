@@ -92,7 +92,8 @@ class ElementProvider
     : public RuntimeClass<
           RuntimeClassFlags<ClassicCom>, IRawElementProviderSimple,
           IRawElementProviderFragment, IInvokeProvider, IToggleProvider,
-          IExpandCollapseProvider, ISelectionItemProvider, IValueProvider> {
+          IExpandCollapseProvider, ISelectionProvider, ISelectionItemProvider,
+          IValueProvider> {
 public:
     explicit ElementProvider(int id) : _id(id) {}
 
@@ -256,6 +257,38 @@ public:
         *state =
             widget ? widget->GetExpandState() : ExpandCollapseState_LeafNode;
         return widget ? S_OK : UIA_E_ELEMENTNOTAVAILABLE;
+    }
+
+    // ISelectionProvider, for a group whose exposed children are its
+    // choices, one of them chosen.
+    IFACEMETHODIMP GetSelection(SAFEARRAY **out) override {
+        *out = nullptr;
+        Widget *widget = Resolve();
+        if (widget == nullptr) {
+            return UIA_E_ELEMENTNOTAVAILABLE;
+        }
+        std::vector<Widget *> chosen = ExposedChildren(widget);
+        std::erase_if(chosen,
+                      [](const Widget *child) { return !child->IsSelected(); });
+        *out = SafeArrayCreateVector(VT_UNKNOWN, 0,
+                                     static_cast<ULONG>(chosen.size()));
+        if (*out == nullptr) {
+            return E_OUTOFMEMORY;
+        }
+        for (LONG i = 0; i < static_cast<LONG>(chosen.size()); i++) {
+            ComPtr<IRawElementProviderSimple> provider =
+                ProviderFor(chosen[static_cast<size_t>(i)]);
+            SafeArrayPutElement(*out, &i, provider.Get());
+        }
+        return S_OK;
+    }
+    IFACEMETHODIMP get_CanSelectMultiple(BOOL *multiple) override {
+        *multiple = FALSE;
+        return S_OK;
+    }
+    IFACEMETHODIMP get_IsSelectionRequired(BOOL *required) override {
+        *required = TRUE;
+        return S_OK;
     }
 
     // ISelectionItemProvider
@@ -496,6 +529,14 @@ void RaiseToggleChanged(Widget *widget) {
     UiaRaiseAutomationPropertyChangedEvent(ProviderFor(widget).Get(),
                                            UIA_ToggleToggleStatePropertyId,
                                            oldValue, newValue);
+}
+
+void RaiseElementSelected(Widget *widget) {
+    if (!UiaClientsAreListening()) {
+        return;
+    }
+    UiaRaiseAutomationEvent(ProviderFor(widget).Get(),
+                            UIA_SelectionItem_ElementSelectedEventId);
 }
 
 void RaiseStructureChanged(Window *window) {
