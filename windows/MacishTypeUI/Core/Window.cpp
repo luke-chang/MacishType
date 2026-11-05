@@ -197,15 +197,6 @@ void Window::Unhover(const Widget *scope) {
     }
 }
 
-Widget *Window::FocusRingTarget(const Widget *scope) const {
-    if (!_focusVisible || _focused == nullptr || !IsWithin(_focused, scope) ||
-        _focused->FocusWindow() != nullptr ||
-        (_popup != nullptr && _popup->Anchor() == _focused)) {
-        return nullptr;
-    }
-    return _focused;
-}
-
 Widget *Window::WidgetAt(D2D1_POINT_2F point) const {
     return _root != nullptr ? HitTest(_root.get(), point) : nullptr;
 }
@@ -583,9 +574,27 @@ void Window::RenderNow() {
         DrawBackground(canvas);
         if (_root != nullptr) {
             _root->Draw(canvas);
+            DrawFocus(canvas);
         }
     });
     OnFramePainted();
+}
+
+void Window::DrawFocus(Canvas &canvas) const {
+    if (!_focusVisible || _focused == nullptr ||
+        _focused->FocusWindow() != nullptr ||
+        (_popup != nullptr && _popup->Anchor() == _focused)) {
+        return;
+    }
+    std::optional<D2D1_RECT_F> clip = ClipOf(_focused);
+    if (clip) {
+        canvas.PushClip(*clip);
+    }
+    DrawFocusRing(canvas, ToWindow(_focused, _focused->FocusBounds()),
+                  _focused->FocusRadius());
+    if (clip) {
+        canvas.PopClip();
+    }
 }
 
 void Window::PlaceChildWindows() {

@@ -35,14 +35,7 @@ void ScrollViewer::Arrange(D2D1_RECT_F viewport, float columnLeft,
 }
 
 void ScrollViewer::Draw(Canvas &canvas) {
-    canvas.PushClip(bounds);
-    canvas.PushOffset(0, bounds.top - _scroll);
-    if (Widget *content = Content()) {
-        content->Draw(canvas);
-        DrawFocusWithin(canvas, content);
-    }
-    canvas.PopOffset();
-    canvas.PopClip();
+    DrawChildren(canvas);
     DrawScrollbar(canvas);
 }
 
@@ -78,13 +71,12 @@ void ScrollViewer::BringIntoView(const Widget *widget) {
     if (content == nullptr || !IsWithin(widget, content)) {
         return;
     }
-    // The widget's bounds in the content's space.
-    D2D1_POINT_2F origin = OriginOf(widget);
-    D2D1_POINT_2F contentOrigin = OriginOf(content);
-    float shift = origin.y - contentOrigin.y;
+    // The content's widgets are laid out in its space, and what offsets
+    // them there only animates, as an expander's slide: the scroll goes
+    // where the widget comes to rest.
     float height = bounds.bottom - bounds.top;
-    float top = widget->bounds.top + shift - 12;
-    float bottom = widget->bounds.bottom + shift + 12;
+    float top = widget->bounds.top - 12;
+    float bottom = widget->bounds.bottom + 12;
     if (top < _target) {
         SetScroll(top, true);
     } else if (bottom > _target + height) {

@@ -59,9 +59,8 @@ void NavigationView::Arrange(float width, float height) {
 
 void NavigationView::Draw(Canvas &canvas) {
     if (!_narrow) {
-        Pane()->Draw(canvas);
+        DrawChild(canvas, Pane());
         Look::DrawPaneEdge(canvas, bounds.bottom);
-        DrawFocusWithin(canvas, Pane());
     }
     D2D1_RECT_F column = ContentColumn();
     // WinUI's title sits 2 lower than its 20 margin and the font metrics give.
@@ -69,9 +68,17 @@ void NavigationView::Draw(Canvas &canvas) {
     canvas.Text(_title, Look::Font(_titleLanguage).title.Get(),
                 D2D1::RectF(column.left, titleTop, column.right, titleTop + 40),
                 Look::Colors().textPrimary);
+    // Drawn unclipped, as the overlay paints over the page with its rounded
+    // corners; the page's square clip is for its child windows, its focus
+    // ring and UI Automation.
     Scroller().Draw(canvas);
-    if (_narrow && _paneShift > -Look::c_PaneWidth) {
-        DrawOverlay(canvas);
+    // SplitView's overlay: the pane slides over the page.
+    if (OverlayRight() > 0) {
+        D2D1_POINT_2F shift = ChildOffset(Pane());
+        canvas.PushOffset(shift.x, shift.y);
+        Look::DrawOverlayPane(canvas, bounds.bottom);
+        canvas.PopOffset();
+        DrawChild(canvas, Pane());
     }
     // The window's title bar, over an overlaid pane that reaches the top and
     // under the pane button, the title moved past the button while it shows.
@@ -80,8 +87,7 @@ void NavigationView::Draw(Canvas &canvas) {
         window->DrawTitleBar(canvas, 14 + shift, Look::c_PaneWidth + shift);
     }
     if (_narrow) {
-        PaneToggle()->Draw(canvas);
-        DrawFocusWithin(canvas, PaneToggle());
+        DrawChild(canvas, PaneToggle());
     }
 }
 
@@ -114,15 +120,12 @@ Widget *NavigationView::HitChildren(D2D1_POINT_2F point) {
     }
     if (_paneOpen) {
         // SplitView's light dismiss layer takes the pointer off the page.
-        return OverOverlay(point)
-                   ? HitTest(Pane(),
-                             D2D1::Point2F(point.x - _paneShift, point.y))
-                   : nullptr;
+        return OverOverlay(point) ? HitChild(Pane(), point) : nullptr;
     }
     if (!_narrow && point.x < Look::c_PaneWidth) {
-        return HitTest(Pane(), point);
+        return HitChild(Pane(), point);
     }
-    return HitTest(&Scroller(), point);
+    return HitChild(&Scroller(), point);
 }
 
 bool NavigationView::Animate(float) {
@@ -237,18 +240,6 @@ D2D1_RECT_F NavigationView::ContentColumn() const {
     float width = std::min(1000.0f, right - left);
     left += (right - left - width) / 2;
     return D2D1::RectF(left, 0, left + width, 0);
-}
-
-// SplitView's overlay: the pane slides over the page, clipped to the window.
-void NavigationView::DrawOverlay(Canvas &canvas) {
-    float bottom = bounds.bottom;
-    canvas.PushClip(D2D1::RectF(0, 0, bounds.right, bottom));
-    canvas.PushOffset(_paneShift, 0);
-    Look::DrawOverlayPane(canvas, bottom);
-    Pane()->Draw(canvas);
-    DrawFocusWithin(canvas, Pane());
-    canvas.PopOffset();
-    canvas.PopClip();
 }
 
 } // namespace MacishType::Windows

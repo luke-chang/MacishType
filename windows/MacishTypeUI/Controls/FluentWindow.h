@@ -20,6 +20,8 @@ protected:
         return DWMSBT_MAINWINDOW;
     }
     void DrawBackground(Canvas &canvas) override;
+    void DrawFocusRing(Canvas &canvas, D2D1_RECT_F rect,
+                       float radius) const override;
     bool DarkFrame() const override;
     bool DrawsCaptionButtons() const override;
     void OnThemeChanged() override;

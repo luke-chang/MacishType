@@ -68,7 +68,6 @@ private:
     // Slides the overlaid pane open or shut.
     void SlidePane(bool open);
     D2D1_RECT_F ContentColumn() const;
-    void DrawOverlay(Canvas &canvas);
 
     std::wstring _title;
     std::wstring _titleLanguage;

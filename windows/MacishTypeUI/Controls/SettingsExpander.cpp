@@ -61,6 +61,17 @@ float SettingsExpander::Layout(float left, float top, float width) {
     return height;
 }
 
+float SettingsExpander::Shown() const {
+    return Look::ExpanderShown(_progress, _expanded);
+}
+
+D2D1_POINT_2F SettingsExpander::ChildOffset(const Widget *child) const {
+    if (child != _content || !ItemsVisible()) {
+        return {};
+    }
+    return D2D1::Point2F(0, -_itemsHeight * (1.0f - Shown()));
+}
+
 std::optional<D2D1_RECT_F>
 SettingsExpander::ChildClip(const Widget *child) const {
     if (child != _content) {
@@ -85,20 +96,11 @@ void SettingsExpander::Draw(Canvas &canvas) {
     visual.text = &_text;
     visual.textLeft = bounds.left + Look::c_CardPadding + IconSpace();
     visual.headerHeight = _headerHeight;
-    visual.shown = Look::ExpanderShown(_progress, _expanded);
-    Look::DrawExpander(canvas, bounds, visual, [&] {
-        if (!ItemsVisible()) {
-            return;
-        }
-        canvas.PushClip(D2D1::RectF(bounds.left, bounds.top + _headerHeight,
-                                    bounds.right, bounds.bottom));
-        canvas.PushOffset(0, -_itemsHeight * (1.0f - visual.shown));
-        _content->Draw(canvas);
-        canvas.PopOffset();
-        canvas.PopClip();
-    });
+    visual.shown = Shown();
+    Look::DrawExpander(canvas, bounds, visual,
+                       [&] { DrawChild(canvas, _content); });
     if (_headerControl) {
-        _headerControl->Draw(canvas);
+        DrawChild(canvas, _headerControl);
     }
 }
 

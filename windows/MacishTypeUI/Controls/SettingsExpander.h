@@ -22,7 +22,9 @@ public:
     void Activate() override { SetExpanded(!_expanded); }
     bool Animate(float milliseconds) override;
     bool ItemsVisible() const { return _expanded || _collapsing; }
-    // The items show below the header, so nothing of them while collapsed.
+    // The items slide in from under the header and show only below it, so
+    // nothing of them while collapsed.
+    D2D1_POINT_2F ChildOffset(const Widget *child) const override;
     std::optional<D2D1_RECT_F> ChildClip(const Widget *child) const override;
     D2D1_RECT_F FocusBounds() const override {
         return D2D1::RectF(bounds.left, bounds.top, bounds.right,
@@ -42,6 +44,8 @@ public:
     Widget *AddItem(std::unique_ptr<Widget> item);
 
 private:
+    // How far the items have slid in, 0 to 1.
+    float Shown() const;
     float IconSpace() const {
         return _bitmap != nullptr ? 48.0f
                : _icon            ? Look::c_CardIconSpace

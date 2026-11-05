@@ -1,6 +1,7 @@
 #include "FluentWindow.h"
 
 #include "../Look/Metrics.h"
+#include "../Look/Primitives.h"
 #include "../Look/WindowLook.h"
 #include "ToolTip.h"
 
@@ -30,6 +31,11 @@ void FluentWindow::DrawBackground(Canvas &canvas) {
     Look::DrawWindowBackground(
         canvas, D2D1::RectF(0, 0, ClientWidth(), ClientHeight()),
         backdrop != DWMSBT_AUTO && backdrop != DWMSBT_NONE);
+}
+
+void FluentWindow::DrawFocusRing(Canvas &canvas, D2D1_RECT_F rect,
+                                 float radius) const {
+    Look::DrawFocusRing(canvas, rect, radius);
 }
 
 bool FluentWindow::DarkFrame() const { return Look::Dark(); }

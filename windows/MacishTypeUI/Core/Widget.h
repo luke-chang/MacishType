@@ -57,6 +57,9 @@ public:
     virtual float DesiredHeight() { return 32; }
     virtual void Draw(Canvas &canvas);
     void DrawChildren(Canvas &canvas);
+    // Draws the child under the offset and the clip this widget declares
+    // for it.
+    void DrawChild(Canvas &canvas, Widget *child);
 
     virtual bool HitTestable() const { return false; }
     virtual bool Focusable() const { return false; }
@@ -136,6 +139,9 @@ public:
     // The topmost widget under a point in this widget's space among its
     // descendants: by default the children last drawn first.
     virtual Widget *HitChildren(D2D1_POINT_2F point);
+    // The topmost widget under a point in this widget's space within the
+    // child, through the offset and the clip this widget declares for it.
+    Widget *HitChild(Widget *child, D2D1_POINT_2F point);
     virtual bool HitSelf(D2D1_POINT_2F point) const {
         return Contains(bounds, point);
     }

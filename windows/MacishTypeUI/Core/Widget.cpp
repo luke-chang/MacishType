@@ -61,42 +61,49 @@ void Widget::DrawChildren(Canvas &canvas) {
         return;
     }
     for (auto &child : children) {
-        D2D1_POINT_2F offset = ChildOffset(child.get());
-        std::optional<D2D1_RECT_F> clip = ChildClip(child.get());
-        bool shifted = offset.x != 0 || offset.y != 0;
-        if (clip) {
-            canvas.PushClip(*clip);
-        }
-        if (shifted) {
-            canvas.PushOffset(offset.x, offset.y);
-        }
-        child->Draw(canvas);
-        if (shifted) {
-            canvas.PopOffset();
-        }
-        if (clip) {
-            canvas.PopClip();
-        }
+        DrawChild(canvas, child.get());
+    }
+}
+
+void Widget::DrawChild(Canvas &canvas, Widget *child) {
+    D2D1_POINT_2F offset = ChildOffset(child);
+    std::optional<D2D1_RECT_F> clip = ChildClip(child);
+    bool shifted = offset.x != 0 || offset.y != 0;
+    if (clip) {
+        canvas.PushClip(*clip);
+    }
+    if (shifted) {
+        canvas.PushOffset(offset.x, offset.y);
+    }
+    child->Draw(canvas);
+    if (shifted) {
+        canvas.PopOffset();
+    }
+    if (clip) {
+        canvas.PopClip();
     }
 }
 
 Widget *Widget::HitChildren(D2D1_POINT_2F point) {
     for (auto child = children.rbegin(); child != children.rend(); ++child) {
-        if (!ShowsChild(child->get())) {
-            continue;
-        }
-        std::optional<D2D1_RECT_F> clip = ChildClip(child->get());
-        if (clip && !Contains(*clip, point)) {
-            continue;
-        }
-        D2D1_POINT_2F offset = ChildOffset(child->get());
-        if (Widget *hit =
-                HitTest(child->get(), D2D1::Point2F(point.x - offset.x,
-                                                    point.y - offset.y))) {
+        if (Widget *hit = HitChild(child->get(), point)) {
             return hit;
         }
     }
     return nullptr;
+}
+
+Widget *Widget::HitChild(Widget *child, D2D1_POINT_2F point) {
+    if (!ShowsChild(child)) {
+        return nullptr;
+    }
+    std::optional<D2D1_RECT_F> clip = ChildClip(child);
+    if (clip && !Contains(*clip, point)) {
+        return nullptr;
+    }
+    D2D1_POINT_2F offset = ChildOffset(child);
+    return HitTest(child,
+                   D2D1::Point2F(point.x - offset.x, point.y - offset.y));
 }
 
 bool Widget::Hovered() const {
@@ -188,6 +195,11 @@ std::optional<D2D1_RECT_F> ClipOf(const Widget *widget) {
                                   std::min(clip->right, mapped.right),
                                   std::min(clip->bottom, mapped.bottom))
                     : mapped;
+    }
+    // Disjoint clips leave nothing, not an inverted rect.
+    if (clip) {
+        clip->right = std::max(clip->right, clip->left);
+        clip->bottom = std::max(clip->bottom, clip->top);
     }
     return clip;
 }

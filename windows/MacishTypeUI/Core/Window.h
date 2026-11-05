@@ -64,11 +64,6 @@ public:
     void ScrollIntoView(Widget *widget);
     // Drops the hover off what lies under the widget.
     void Unhover(const Widget *scope);
-    // The focused widget when it lies under `scope` and its ring is the
-    // window's to draw: the focus moved by keyboard, and neither its own
-    // child window nor an open popup shows it.
-    Widget *FocusRingTarget(const Widget *scope) const;
-
     // The widget under a client point in epx.
     Widget *WidgetAt(D2D1_POINT_2F point) const;
     // A client point in the widget's own space.
@@ -112,6 +107,9 @@ protected:
     // Messages the window leaves to the app; true when handled.
     virtual bool OnMessage(UINT, WPARAM, LPARAM, LRESULT &) { return false; }
     virtual void DrawBackground(Canvas &) {}
+    // The focus ring around `rect`, in the window's space, with the focused
+    // widget's corner radius.
+    virtual void DrawFocusRing(Canvas &, D2D1_RECT_F, float) const {}
     virtual bool DarkFrame() const { return false; }
     virtual DWM_SYSTEMBACKDROP_TYPE Backdrop() const { return DWMSBT_AUTO; }
     // Whether the window draws its caption buttons itself, as under high
@@ -141,6 +139,10 @@ private:
     // Has the widgets put their child windows and popups where they show.
     void PlaceChildWindows();
     void RenderNow();
+    // The focused widget's ring, when the focus moved by keyboard and neither
+    // its own child window nor an open popup shows it, clipped to what its
+    // ancestors show of it.
+    void DrawFocus(Canvas &canvas) const;
     void Tick();
     LRESULT HitTestFrame(LPARAM lParam);
     LRESULT CaptionButtonAt(D2D1_POINT_2F point) const;

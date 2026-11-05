@@ -16,11 +16,11 @@ float ReorderList::Layout(float left, float top, float width) {
 void ReorderList::Draw(Canvas &canvas) {
     for (auto &row : children) {
         if (row.get() != draggingRow) {
-            row->Draw(canvas);
+            DrawChild(canvas, row.get());
         }
     }
     if (draggingRow) {
-        draggingRow->Draw(canvas);
+        DrawChild(canvas, draggingRow);
     }
 }
 
