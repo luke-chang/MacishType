@@ -13,6 +13,7 @@
 
 #include "../../Common/Log.h"
 #include "../../Common/StringConvert.h"
+#include "../DataTablePath.h"
 #include "../SettingsStore.h"
 #include "EngineSettingsValues.h"
 #include "JsEngineState.h"
@@ -180,19 +181,17 @@ void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
 
 void JavaScriptEngine::Adopt(JsEngineInfo info) {
     _info = std::move(info);
-    _associatedAvailable = MacishType::associatedDictionaryAvailable(
-        _info.manifest.intendedLanguage);
+    _associatedAvailable =
+        !AssociatedDictionaryPath(_info.manifest.intendedLanguage).empty();
     ResolveSettings();
 }
 
 void JavaScriptEngine::ResolveSettings() {
-    _associatedEnabled = ResolvedAssociatedMode(
-        _info.manifest, _associatedAvailable, _storedAssociatedMode);
-    _settingsJson = SettingsValuesJson(
-        _info.manifest, _storedSettingsJson,
-        _associatedAvailable ? std::optional<bool>(_associatedEnabled)
-                             : std::nullopt,
-        Id());
+    ResolvedEngineSettings resolved =
+        ResolveEngineSettings(_info.manifest, _associatedAvailable,
+                              _storedAssociatedMode, _storedSettingsJson, Id());
+    _associatedEnabled = resolved.associatedMode;
+    _settingsJson = std::move(resolved.valuesJson);
 }
 
 CandidateWindowConfiguration JavaScriptEngine::WindowConfiguration() const {

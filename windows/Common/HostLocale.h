@@ -9,4 +9,8 @@ namespace MacishType::Windows {
 // names the bare script tag differently from the region-qualified one.
 inline constexpr wchar_t c_HostLocale[] = L"zh-TW";
 
+// The one language this host has a profile for, as a manifest's
+// intendedLanguage names it.
+inline constexpr char c_HostLanguage[] = "zh-Hant";
+
 } // namespace MacishType::Windows

@@ -14,6 +14,10 @@ namespace MacishType::Windows {
 // region while the page scrolls.
 class TextBox : public Widget {
 public:
+    // A number box shows the number `text` gives to the step's decimals,
+    // even outside the bounds; edits and steps keep it within them. It takes
+    // a `step` that is not a positive number as 1, and a `maximum` below
+    // `minimum` as `minimum`.
     TextBox(std::wstring text, std::wstring placeholder, float width,
             bool number, double minimum = 0, double maximum = 0,
             double step = 1);

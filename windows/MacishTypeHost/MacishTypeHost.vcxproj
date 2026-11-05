@@ -58,6 +58,7 @@
   <ImportGroup Label="Shared">
     <Import Project="..\Common\Common.vcxitems" Label="Shared" />
     <Import Project="CandidateWindow.vcxitems" Label="Shared" />
+    <Import Project="EngineSettings.vcxitems" Label="Shared" />
   </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
@@ -177,30 +178,23 @@
     <ClCompile Include="Flyouts\SwitcherList.cpp" />
     <ClCompile Include="Flyouts\SwitcherPanel.cpp" />
     <ClCompile Include="IcuProbe.cpp" />
-    <ClCompile Include="JavaScriptEngine\EngineDiscovery.cpp" />
-    <ClCompile Include="JavaScriptEngine\EngineSettingsValues.cpp" />
     <ClCompile Include="JavaScriptEngine\JavaScriptEngine.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostEventLoop.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostServices.cpp" />
-    <ClCompile Include="JavaScriptEngine\PreferredLanguages.cpp" />
     <ClCompile Include="LoopWait.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
     <ClCompile Include="ReloadPolicy.cpp" />
-    <ClCompile Include="SettingsStore.cpp" />
     <ClCompile Include="SettingsWatcher.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AlertSound.h" />
-    <ClInclude Include="DataTablePath.h" />
     <ClInclude Include="EngineCatalog.h" />
     <ClInclude Include="EngineFolderChange.h" />
-    <ClInclude Include="EngineOrder.h" />
     <ClInclude Include="EngineReloads.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EngineWatcher.h" />
     <ClInclude Include="ExampleEngine\ExampleEngine.h" />
-    <ClInclude Include="ExampleEngine\ExampleEngineInfo.h" />
     <ClInclude Include="Flyouts\ContextMenuFlyout.h" />
     <ClInclude Include="Flyouts\ContextMenuMetrics.h" />
     <ClInclude Include="Flyouts\ContextMenuPanel.h" />
@@ -220,18 +214,14 @@
     <ClInclude Include="Flyouts\SwitcherPanel.h" />
     <ClInclude Include="Flyouts\SwitcherTypes.h" />
     <ClInclude Include="IcuProbe.h" />
-    <ClInclude Include="JavaScriptEngine\EngineDiscovery.h" />
-    <ClInclude Include="JavaScriptEngine\EngineSettingsValues.h" />
     <ClInclude Include="JavaScriptEngine\JavaScriptEngine.h" />
     <ClInclude Include="JavaScriptEngine\JsEngineState.h" />
     <ClInclude Include="JavaScriptEngine\JsHostEventLoop.h" />
     <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
-    <ClInclude Include="JavaScriptEngine\PreferredLanguages.h" />
     <ClInclude Include="LoopWait.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="ReloadPolicy.h" />
     <ClInclude Include="Resource.h" />
-    <ClInclude Include="SettingsStore.h" />
     <ClInclude Include="SettingsWatcher.h" />
   </ItemGroup>
   <ItemGroup>

@@ -230,10 +230,9 @@ std::vector<std::string> EngineCatalog::RotationIds() const {
 }
 
 void EngineCatalog::Relist(const SettingsSnapshot &settings) {
-    // By folder name, which every JS id prefixes alike.
     std::sort(_jsEngines.begin(), _jsEngines.end(),
               [](const auto &left, const auto &right) {
-                  return left->Id() < right->Id();
+                  return DiscoveredBefore(left->Folder(), right->Folder());
               });
     _engines.assign({&_example});
     for (const auto &engine : _jsEngines) {

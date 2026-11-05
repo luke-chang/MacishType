@@ -26,4 +26,10 @@ inline std::filesystem::path DataTablePath(const std::string &fileBase,
     return candidate;
 }
 
+// The associated-mode dictionary for `language`; empty when there is none.
+inline std::filesystem::path
+AssociatedDictionaryPath(const std::string &language) {
+    return DataTablePath("AssociatedDictionary", language);
+}
+
 } // namespace MacishType::Windows

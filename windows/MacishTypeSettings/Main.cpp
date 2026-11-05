@@ -239,6 +239,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return 0;
     }
 
+    LoadEngines();
     Application application;
     if (!application.Start()) {
         MessageBoxW(nullptr, L"device setup failed", AppTitle().c_str(),

@@ -1,0 +1,23 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <MSBuildAllProjects>$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
+    <HasSharedItems>true</HasSharedItems>
+    <ItemsProjectGuid>{ffabab23-4333-460f-a1d5-1ebcf77f28d1}</ItemsProjectGuid>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineDiscovery.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineSettingsValues.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)JavaScriptEngine\PreferredLanguages.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)SettingsStore.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="$(MSBuildThisFileDirectory)DataTablePath.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)EngineOrder.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)ExampleEngine\ExampleEngineInfo.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineDiscovery.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineSettingsValues.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\PreferredLanguages.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)SettingsStore.h" />
+  </ItemGroup>
+</Project>

@@ -9,6 +9,8 @@
 
 #include "MacishType/Manifest.h"
 
+#include "../../Common/HostLocale.h"
+
 namespace MacishType::Windows {
 
 struct JsEngineInfo {
@@ -76,7 +78,15 @@ std::filesystem::path EnginesDirectory();
 // false when the listing failed, or an entry's status cannot be read.
 std::vector<std::wstring> EngineFolderNames(bool *complete);
 
-// Every engine folder with a valid name and manifest, in no set order. A
+// The order discovery lists JS engines in, after the native engine and
+// before engineOrder rearranges them: by folder name, bytewise, and so by
+// id.
+inline bool DiscoveredBefore(std::string_view leftFolder,
+                             std::string_view rightFolder) {
+    return leftFolder < rightFolder;
+}
+
+// Every engine folder with a valid name and manifest, in discovery order. A
 // manifest without intendedLanguage reads as zh-Hant here: jshost keys the
 // per-language tables on that field, and this host serves one language.
 std::vector<JsEngineInfo>

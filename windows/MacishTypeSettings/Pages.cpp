@@ -3,19 +3,25 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
+#include <iterator>
+#include <limits>
+#include <variant>
 
 #include "../Common/StringConvert.h"
 #include "../Common/Version.h"
 #include "../Common/VersionStamp.h"
+#include "../MacishTypeHost/EngineOrder.h"
+#include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
 #include "../MacishTypeUI/Controls/Button.h"
 #include "../MacishTypeUI/Controls/CheckBox.h"
 #include "../MacishTypeUI/Controls/ComboBox.h"
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
-#include "../MacishTypeUI/Controls/InfoBar.h"
 #include "../MacishTypeUI/Controls/Label.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
+#include "../MacishTypeUI/Controls/RadioButtons.h"
 #include "../MacishTypeUI/Controls/SectionFooter.h"
 #include "../MacishTypeUI/Controls/SectionHeader.h"
 #include "../MacishTypeUI/Controls/Separator.h"
@@ -29,158 +35,6 @@
 #include "NavHeader.h"
 
 namespace MacishType::Windows {
-
-std::vector<Engine> &Engines() {
-    static std::vector<Engine> engines = {
-        {L"example",
-         L"範例",
-         L"範",
-         true,
-         true,
-         EngineState::Loaded,
-         L"",
-         {{L"停用狀態",
-           {{FieldType::Toggle,
-             L"開啟中的開關",
-             L"disabledWhen 成立時",
-             {},
-             1,
-             {},
-             L"",
-             0,
-             0,
-             1,
-             true},
-            {FieldType::Toggle,
-             L"關閉中的開關",
-             L"",
-             {},
-             0,
-             {},
-             L"",
-             0,
-             0,
-             1,
-             true},
-            {FieldType::Picker,
-             L"選單",
-             L"",
-             {L"選項一", L"選項二"},
-             0,
-             {},
-             L"",
-             0,
-             0,
-             1,
-             true},
-            {FieldType::Number,
-             L"數字",
-             L"",
-             {},
-             0.5,
-             {},
-             L"",
-             0,
-             1,
-             0.1,
-             true},
-            {FieldType::Text,
-             L"文字",
-             L"",
-             {},
-             0,
-             {},
-             L"例如 `",
-             0,
-             0,
-             1,
-             true},
-            {FieldType::MultiSelect,
-             L"多選",
-             L"",
-             {L"甲", L"乙"},
-             0,
-             {0},
-             L"",
-             0,
-             0,
-             1,
-             true}},
-           L"這一區的欄位都宣告了成立中的 disabledWhen，示範停用時的樣子。"}}},
-        {L"js:array30",
-         L"行列",
-         L"行",
-         false,
-         true,
-         EngineState::Loaded,
-         L"",
-         {{L"輸入行為",
-           {{FieldType::System, L"", L"", {}, 1},
-            {FieldType::Toggle,
-             L"在簡碼空缺的位置顯示佔位符號",
-             L"按下佔位符號會清除正在輸入的字根，與按下沒有候選字的數字相同。",
-             {},
-             0},
-            {FieldType::Picker,
-             L"候選字集",
-             L"完整字集保留整張表格，可能包含需要額外安裝字型才能顯示的字。",
-             {L"僅標準字集", L"全部可顯示字集", L"完整字集"},
-             1}}}}},
-        {L"js:phonetic-demo",
-         L"注音示範",
-         L"注",
-         false,
-         false,
-         EngineState::Unloaded,
-         L"",
-         {{L"鍵盤",
-           {{FieldType::Picker,
-             L"鍵盤配置",
-             L"",
-             {L"標準", L"倚天", L"許氏", L"IBM"},
-             0},
-            {FieldType::Toggle,
-             L"自動選字",
-             L"輸入完整的音節後，自動選出最可能的字",
-             {},
-             1}}},
-          {L"候選字",
-           {{FieldType::Number, L"每頁候選字數", L"", {}, 9, {}, L"", 4, 10},
-            {FieldType::Number,
-             L"候選字窗不透明度",
-             L"以 0.05 為單位調整",
-             {},
-             0.95,
-             {},
-             L"",
-             0.5,
-             1,
-             0.05},
-            {FieldType::Text,
-             L"自訂符號鍵",
-             L"按下這個鍵時開啟符號表",
-             {},
-             0,
-             {},
-             L"例如 `"},
-            {FieldType::MultiSelect,
-             L"候選字旁的提示",
-             L"在候選字旁顯示的額外資訊",
-             {L"注音", L"漢語拼音", L"部首"},
-             0,
-             {0}}},
-           L"候選字的設定在下一次切換到這個輸入法時生效。"}}},
-        {L"js:broken",
-         L"壞掉的引擎",
-         L"壞",
-         false,
-         true,
-         EngineState::Failed,
-         L"SyntaxError: unexpected token '}' (index.js:12:5)",
-         {{L"一般", {{FieldType::Toggle, L"示範開關", L"", {}, 0}}}}},
-    };
-    return engines;
-}
 
 EngineText WithEngineName(unsigned int format, const std::wstring &name,
                           const std::wstring &language) {
@@ -259,7 +113,7 @@ std::unique_ptr<Widget> BuildPane() {
         EngineText label = DisplayName(engine);
         NavItem *item = pane->Add(std::make_unique<NavItem>(
             engine.id, L'\0', engine.badge, std::move(label.text),
-            !engine.enabled, engine.state == EngineState::Failed));
+            !engine.enabled, false));
         item->labelRun = std::move(label.nameRun);
     }
     pane->footer = pane->Add(std::make_unique<NavItem>(
@@ -293,14 +147,8 @@ void AddEngine() {
     CoTaskMemFree(path);
     std::wstring id = L"js:" + folder;
     if (EngineIndex(id) < 0) {
-        Engines().push_back({id,
-                             folder,
-                             folder.substr(0, 1),
-                             false,
-                             true,
-                             EngineState::Unloaded,
-                             L"",
-                             {}});
+        Engines().push_back(
+            {.id = id, .name = folder, .badge = folder.substr(0, 1)});
         RebuildPane();
         RefreshPage();
     }
@@ -312,59 +160,168 @@ std::unique_ptr<Widget> PredictionCard(bool on) {
         std::make_unique<ToggleSwitch>(on, nullptr));
 }
 
-std::unique_ptr<Widget> MakeFieldWidget(const Field &field) {
-    switch (field.type) {
-    case FieldType::System:
-        return PredictionCard(field.value != 0);
-    case FieldType::Toggle:
-        return std::make_unique<SettingsCard>(
-            L'\0', field.label, field.description,
-            std::make_unique<ToggleSwitch>(field.value != 0, nullptr));
-    case FieldType::Picker:
-        return std::make_unique<SettingsCard>(
-            L'\0', field.label, field.description,
-            std::make_unique<ComboBox>(field.options,
-                                       static_cast<int>(field.value)));
-    case FieldType::Number:
-        return std::make_unique<SettingsCard>(
-            L'\0', field.label, field.description,
-            std::make_unique<TextBox>(std::to_wstring(field.value), L"", 120.0f,
-                                      true, field.minimum, field.maximum,
-                                      field.step));
-    case FieldType::Text:
-        return std::make_unique<SettingsCard>(
-            L'\0', field.label, field.description,
-            std::make_unique<TextBox>(L"", field.placeholder, 200.0f, false));
-    case FieldType::MultiSelect: {
-        auto expander = std::make_unique<SettingsExpander>(
-            L'\0', nullptr, field.label, field.description, nullptr, false);
-        for (size_t i = 0; i < field.options.size(); i++) {
-            bool checked =
-                std::find(field.selected.begin(), field.selected.end(),
-                          static_cast<int>(i)) != field.selected.end();
-            expander->AddItem(std::make_unique<ExpanderItem>(
-                L"", L"", std::make_unique<CheckBox>(field.options[i], checked),
-                true));
-        }
-        return expander;
-    }
-    }
-    return nullptr;
+using MacishType::SettingsField;
+
+// The value the engine reads for `key`; null when it reads none.
+const MacishType::JsonValue *ValueOf(const Engine &engine,
+                                     const std::string &key) {
+    auto found = engine.values.find(key);
+    return found == engine.values.end() ? nullptr : &found->second;
 }
 
-// A system field is the host's, in the UI's language; the rest carry the
-// engine's text.
-std::unique_ptr<Widget> FieldWidget(const Field &field,
-                                    const std::wstring &language) {
-    std::unique_ptr<Widget> widget = MakeFieldWidget(field);
-    widget->enabled = !field.disabled;
-    if (field.type != FieldType::System) {
-        widget->language = language;
+// The value the engine reads for `key`, when it is a T.
+template <typename T>
+const T *ValueAs(const Engine &engine, const std::string &key) {
+    const MacishType::JsonValue *value = ValueOf(engine, key);
+    return value != nullptr ? std::get_if<T>(&value->data) : nullptr;
+}
+
+bool Holds(const Engine &engine,
+           const std::optional<MacishType::Condition> &condition) {
+    return condition && MacishType::evaluateCondition(*condition, engine.values);
+}
+
+std::vector<std::wstring> OptionLabels(const SettingsField &field) {
+    std::vector<std::wstring> labels;
+    for (const auto &option : field.options) {
+        labels.push_back(Widen(option.label));
     }
-    return widget;
+    return labels;
+}
+
+// Where among the picker's options the value the engine reads is.
+int ChosenOption(const Engine &engine, const SettingsField &field) {
+    const MacishType::JsonValue *value = ValueOf(engine, field.key);
+    std::optional<size_t> index =
+        value != nullptr ? OptionIndex(field, *value) : std::nullopt;
+    return static_cast<int>(index.value_or(0));
+}
+
+// Which of the multiSelect's options the value the engine reads holds.
+std::vector<bool> ChosenOptions(const Engine &engine,
+                                const SettingsField &field) {
+    std::vector<bool> chosen(field.options.size());
+    if (const auto *items =
+            ValueAs<std::vector<MacishType::JsonValue>>(engine, field.key)) {
+        for (const MacishType::JsonValue &item : *items) {
+            if (std::optional<size_t> index = OptionIndex(field, item)) {
+                chosen[*index] = true;
+            }
+        }
+    }
+    return chosen;
+}
+
+// `value` in the shortest form that reads back as it.
+std::wstring NumberText(double value) {
+    char text[32];
+    char *end = std::to_chars(std::begin(text), std::end(text), value).ptr;
+    return std::wstring(text, end);
+}
+
+std::unique_ptr<Widget> NumberBox(const SettingsField &field, double value,
+                                  bool *fixed) {
+    constexpr double c_Unbounded = std::numeric_limits<double>::max();
+    double minimum = field.min.value_or(-c_Unbounded);
+    double maximum = field.max.value_or(c_Unbounded);
+    // No value fits bounds the wrong way round, so the engine keeps its
+    // default.
+    *fixed = minimum > maximum;
+    return std::make_unique<TextBox>(NumberText(value), L"", 120.0f, true,
+                                     minimum, maximum,
+                                     field.step.value_or(1));
+}
+
+// A multiSelect's or radio group's expander, its rows `controls`. Disabled,
+// the controls gray out but the expander still opens, to show the choice.
+std::unique_ptr<Widget>
+ChoiceExpander(const Engine &engine, const SettingsField &field,
+               std::vector<std::unique_ptr<Widget>> controls, bool disabled) {
+    auto expander = std::make_unique<SettingsExpander>(
+        L'\0', nullptr, Widen(field.label), Widen(field.description), nullptr,
+        false);
+    // With no options there is nothing to open.
+    expander->enabled = !controls.empty();
+    for (auto &control : controls) {
+        control->enabled = !disabled;
+        expander->AddItem(
+            std::make_unique<ExpanderItem>(L"", L"", std::move(control), true));
+    }
+    expander->language = engine.language;
+    return expander;
+}
+
+// The field's control in its card; null for a system field the host has
+// nothing for.
+std::unique_ptr<Widget> FieldWidget(const Engine &engine,
+                                    const SettingsField &field) {
+    // The only system field the manifest parser keeps, drawn in the UI's
+    // language.
+    if (field.type == "system") {
+        return engine.associatedAvailable ? PredictionCard(engine.associatedMode)
+                                          : nullptr;
+    }
+    bool disabled = Holds(engine, field.disabledWhen);
+    std::vector<std::unique_ptr<Widget>> controls;
+    if (field.type == "multiSelect") {
+        std::vector<bool> chosen = ChosenOptions(engine, field);
+        std::vector<std::wstring> labels = OptionLabels(field);
+        for (size_t i = 0; i < labels.size(); i++) {
+            controls.push_back(
+                std::make_unique<CheckBox>(std::move(labels[i]), chosen[i]));
+        }
+        return ChoiceExpander(engine, field, std::move(controls), disabled);
+    }
+    if (field.type == "picker" &&
+        field.style == MacishType::PickerStyle::RadioGroup) {
+        if (!field.options.empty()) {
+            controls.push_back(std::make_unique<RadioButtons>(
+                OptionLabels(field), ChosenOption(engine, field)));
+            controls.back()->name = Widen(field.label);
+        }
+        return ChoiceExpander(engine, field, std::move(controls), disabled);
+    }
+    std::unique_ptr<Widget> control;
+    bool fixed = false;
+    if (field.type == "toggle") {
+        const bool *on = ValueAs<bool>(engine, field.key);
+        control = std::make_unique<ToggleSwitch>(on != nullptr && *on, nullptr);
+    } else if (field.type == "textField") {
+        const std::string *text = ValueAs<std::string>(engine, field.key);
+        control = std::make_unique<TextBox>(
+            text != nullptr ? Widen(*text) : std::wstring(),
+            Widen(field.placeholder), 200.0f, false);
+    } else if (field.type == "number") {
+        const double *number = ValueAs<double>(engine, field.key);
+        control = NumberBox(field, number != nullptr ? *number : 0, &fixed);
+    } else if (field.type == "picker") {
+        fixed = field.options.empty();
+        control = std::make_unique<ComboBox>(OptionLabels(field),
+                                             ChosenOption(engine, field));
+    } else {
+        return nullptr;
+    }
+    std::unique_ptr<Widget> card = std::make_unique<SettingsCard>(
+        L'\0', Widen(field.label), Widen(field.description), std::move(control));
+    card->enabled = !fixed && !disabled;
+    card->language = engine.language;
+    return card;
+}
+
+int SelectionKeysIndex(AssociatedSelectionKeys keys) {
+    switch (keys) {
+    case AssociatedSelectionKeys::FollowEngine:
+        return 0;
+    case AssociatedSelectionKeys::Numbers:
+        return 1;
+    case AssociatedSelectionKeys::ShiftNumbers:
+        return 2;
+    }
+    return 0;
 }
 
 void GeneralPage(Widget &page) {
+    const SettingsSnapshot &settings = Settings();
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
     page.Add(std::make_unique<SettingsCard>(
@@ -379,13 +336,10 @@ void GeneralPage(Widget &page) {
         for (auto &row : rows->children) {
             order.push_back(static_cast<EngineOrderRow *>(row.get())->engineId);
         }
-        auto &engines = Engines();
-        std::stable_sort(engines.begin(), engines.end(),
-                         [&](const Engine &a, const Engine &b) {
-                             return std::find(order.begin(), order.end(),
-                                              a.id) <
-                                    std::find(order.begin(), order.end(), b.id);
-                         });
+        ArrangeByEngineOrder(Engines(), order,
+                             [](const Engine &engine) -> const std::wstring & {
+                                 return engine.id;
+                             });
         RebuildPane();
     };
     for (const Engine &engine : Engines()) {
@@ -396,7 +350,7 @@ void GeneralPage(Widget &page) {
     page.Add(std::make_unique<SettingsCard>(
         L'\xE767', LoadResourceString(IDS_ALERT_SOUND),
         LoadResourceString(IDS_ALERT_SOUND_DESCRIPTION),
-        std::make_unique<ToggleSwitch>(true, nullptr)));
+        std::make_unique<ToggleSwitch>(settings.engineAlertSounds, nullptr)));
     page.Add(std::make_unique<SectionHeader>(
         LoadResourceString(IDS_PREDICTIVE_COMPLETIONS)));
     page.Add(std::make_unique<SettingsCard>(
@@ -407,38 +361,17 @@ void GeneralPage(Widget &page) {
                 LoadResourceString(IDS_FOLLOW_ENGINE),
                 LoadResourceString(IDS_NUMBER_KEYS),
                 LoadResourceString(IDS_SHIFT_NUMBER_KEYS)},
-            0)));
-    page.Add(
-        std::make_unique<SectionHeader>(LoadResourceString(IDS_APPEARANCE)));
-    page.Add(std::make_unique<SettingsCard>(
-        L'\xE790', LoadResourceString(IDS_MODE),
-        LoadResourceString(IDS_MODE_DESCRIPTION),
-        std::make_unique<ComboBox>(
-            std::vector<std::wstring>{LoadResourceString(IDS_MODE_SYSTEM),
-                                      LoadResourceString(IDS_MODE_LIGHT),
-                                      LoadResourceString(IDS_MODE_DARK)},
-            0)));
+            SelectionKeysIndex(settings.associatedModeSelectionKeys))));
     page.Add(std::make_unique<SectionHeader>(
         LoadResourceString(IDS_EXTERNAL_ENGINES)));
-    auto expander = std::make_unique<SettingsExpander>(
-        L'\xE895', nullptr, LoadResourceString(IDS_FILES_CHANGED),
-        LoadResourceString(IDS_FILES_CHANGED_DESCRIPTION), nullptr, true);
-    expander->AddItem(std::make_unique<ExpanderItem>(
-        LoadResourceString(IDS_RELOAD_AUTOMATICALLY), L"",
-        std::make_unique<ToggleSwitch>(true, nullptr), false));
-    expander->AddItem(std::make_unique<ExpanderItem>(
-        LoadResourceString(IDS_NOTIFY),
-        LoadResourceString(IDS_NOTIFY_DESCRIPTION),
-        std::make_unique<ToggleSwitch>(false, nullptr), false));
-    page.Add(std::move(expander));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE895', LoadResourceString(IDS_RELOAD_AUTOMATICALLY),
+        LoadResourceString(IDS_RELOAD_AUTOMATICALLY_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(settings.autoReloadOnEngineModified,
+                                       nullptr)));
 }
 
 void EnginePage(Widget &page, Engine &engine) {
-    if (engine.state == EngineState::Failed) {
-        page.Add(std::make_unique<InfoBar>(
-            LoadResourceString(IDS_LOAD_FAILED), engine.error,
-            std::make_unique<Button>(LoadResourceString(IDS_RELOAD), false)));
-    }
     std::wstring id = engine.id;
     page.Add(std::make_unique<SettingsCard>(
         L'\xE73E', LoadResourceString(IDS_ENABLE_ENGINE),
@@ -449,25 +382,39 @@ void EnginePage(Widget &page, Engine &engine) {
             }
             RebuildPane();
         })));
-    page.Add(std::make_unique<SectionHeader>(
-        LoadResourceString(IDS_CANDIDATE_WINDOW)));
-    page.Add(std::make_unique<SettingsCard>(
-        L'\xE8D2', LoadResourceString(IDS_FONT_SIZE), L"",
-        std::make_unique<ComboBox>(
-            std::vector<std::wstring>{L"14", L"18", L"20"}, 0)));
     if (engine.native) {
-        page.Add(
-            std::make_unique<SectionHeader>(LoadResourceString(IDS_TYPING)));
-        page.Add(PredictionCard(true));
+        if (engine.associatedAvailable) {
+            page.Add(std::make_unique<SectionHeader>(
+                LoadResourceString(IDS_TYPING)));
+            page.Add(PredictionCard(engine.associatedMode));
+        }
+        return;
     }
-    for (const Section &section : engine.sections) {
-        page.Add(std::make_unique<SectionHeader>(section.title))->language =
-            engine.language;
-        for (const Field &field : section.fields) {
-            page.Add(FieldWidget(field, engine.language));
+    if (!engine.js) {
+        return;
+    }
+    for (const auto &section : engine.js->manifest.settingsSections) {
+        std::vector<std::unique_ptr<Widget>> widgets;
+        for (const SettingsField &field : section.fields) {
+            if (Holds(engine, field.hiddenWhen)) {
+                continue;
+            }
+            if (std::unique_ptr<Widget> widget = FieldWidget(engine, field)) {
+                widgets.push_back(std::move(widget));
+            }
+        }
+        // A section with every field hidden collapses.
+        if (widgets.empty()) {
+            continue;
+        }
+        page.Add(std::make_unique<SectionHeader>(Widen(section.title)))
+            ->language = engine.language;
+        for (auto &widget : widgets) {
+            page.Add(std::move(widget));
         }
         if (!section.description.empty()) {
-            page.Add(std::make_unique<SectionFooter>(section.description))
+            page.Add(
+                std::make_unique<SectionFooter>(Widen(section.description)))
                 ->language = engine.language;
         }
     }

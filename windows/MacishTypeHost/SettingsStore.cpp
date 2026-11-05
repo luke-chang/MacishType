@@ -32,7 +32,8 @@ std::string ValueLabel(const std::wstring &where, const wchar_t *name) {
 
 // The values the previous snapshot read ignored, and the read under way's:
 // each is logged by the read that first finds it, so the rereads the host's
-// own writes wake repeat nothing. Only the loop thread reads snapshots.
+// own writes wake repeat nothing. One thread reads snapshots: the host's
+// loop thread, the settings app's UI thread.
 std::set<std::string> g_ignoredBefore;
 std::set<std::string> g_ignored;
 

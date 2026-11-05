@@ -20,14 +20,8 @@ using Type = JsonValue::Type;
 const MacishType::SettingsFieldOption *
 MatchingOption(const MacishType::SettingsField &field,
                const MacishType::JsonValue &value) {
-    for (const auto &option : field.options) {
-        JsonValue parsed;
-        if (ParseJson(option.valueJson, &parsed) &&
-            ComparableJson(parsed) == value) {
-            return &option;
-        }
-    }
-    return nullptr;
+    std::optional<size_t> index = OptionIndex(field, value);
+    return index ? &field.options[*index] : nullptr;
 }
 
 // The value JSON.parse keeps for `key`: the last of any repeats.
@@ -134,6 +128,18 @@ MacishType::JsonValue ComparableJson(const JsonValue &value) {
     return result;
 }
 
+std::optional<size_t> OptionIndex(const MacishType::SettingsField &field,
+                                  const MacishType::JsonValue &value) {
+    for (size_t i = 0; i < field.options.size(); ++i) {
+        JsonValue parsed;
+        if (ParseJson(field.options[i].valueJson, &parsed) &&
+            ComparableJson(parsed) == value) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
 bool ResolvedAssociatedMode(const MacishType::ManifestData &manifest,
                             bool associatedAvailable,
                             std::optional<bool> stored) {
@@ -204,6 +210,23 @@ std::string SettingsValuesJson(const MacishType::ManifestData &manifest,
         }
     }
     return json;
+}
+
+ResolvedEngineSettings
+ResolveEngineSettings(const MacishType::ManifestData &manifest,
+                      bool associatedAvailable,
+                      std::optional<bool> storedAssociatedMode,
+                      const std::string &storedJson,
+                      const std::string &engineId) {
+    ResolvedEngineSettings resolved;
+    resolved.associatedMode = ResolvedAssociatedMode(
+        manifest, associatedAvailable, storedAssociatedMode);
+    resolved.valuesJson = SettingsValuesJson(
+        manifest, storedJson,
+        associatedAvailable ? std::optional(resolved.associatedMode)
+                            : std::nullopt,
+        engineId);
+    return resolved;
 }
 
 } // namespace MacishType::Windows

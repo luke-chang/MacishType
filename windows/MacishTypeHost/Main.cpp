@@ -324,8 +324,7 @@ struct BackendState {
                         .emplace(language,
                                  intl.icuUsable()
                                      ? MacishType::AssociatedDictionary::acquire(
-                                           DataTablePath("AssociatedDictionary",
-                                                         language))
+                                           AssociatedDictionaryPath(language))
                                      : MacishType::AssociatedDictionary::Handle())
                         .first;
         }

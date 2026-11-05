@@ -6,8 +6,10 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cwchar>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,6 +26,11 @@
 namespace MacishType::Windows {
 
 namespace {
+
+// The most decimals a number box shows, and room for any double in fixed
+// notation with that many.
+constexpr int c_MaxDecimals = 15;
+constexpr size_t c_FixedDigits = 330;
 
 // oleacc.h only declares these; the values are the header's DEFINE_GUIDs.
 constexpr GUID c_AccPropServices = {
@@ -115,16 +122,20 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
 TextBox::TextBox(std::wstring text, std::wstring placeholder, float width,
                  bool number, double minimum, double maximum, double step)
     : _placeholder(std::move(placeholder)), _width(width), _number(number),
-      _minimum(minimum), _maximum(maximum), _step(step) {
+      _minimum(minimum), _maximum(std::max(minimum, maximum)),
+      _step(std::isfinite(step) && step > 0 ? step : 1) {
     // A whole step shows whole numbers; a fractional one as many decimals as
     // it has itself.
-    wchar_t digits[32];
-    swprintf_s(digits, L"%.6f", _step);
-    std::wstring fraction = wcschr(digits, L'.') + 1;
-    fraction.erase(fraction.find_last_not_of(L'0') + 1);
-    _decimals = static_cast<int>(fraction.size());
+    char digits[c_FixedDigits];
+    char *end = std::to_chars(std::begin(digits), std::end(digits), _step,
+                              std::chars_format::fixed)
+                    .ptr;
+    char *point = std::find(digits, end, '.');
+    _decimals = point == end ? 0
+                             : std::min(static_cast<int>(end - point - 1),
+                                        c_MaxDecimals);
     if (_number) {
-        _value = std::clamp(Parse(text).value_or(_minimum), _minimum, _maximum);
+        _value = Parse(text).value_or(std::clamp(0.0, _minimum, _maximum));
         text = Format(_value);
     }
     _pendingText = std::move(text);
@@ -189,9 +200,11 @@ TextBox::~TextBox() {
 }
 
 std::wstring TextBox::Format(double value) const {
-    wchar_t text[64];
-    swprintf_s(text, L"%.*f", _decimals, value);
-    return text;
+    char text[c_FixedDigits];
+    char *end = std::to_chars(std::begin(text), std::end(text), value,
+                              std::chars_format::fixed, _decimals)
+                    .ptr;
+    return std::wstring(text, end);
 }
 
 std::optional<double> TextBox::Parse(const std::wstring &text) {
@@ -554,7 +567,10 @@ void TextBox::Step(int steps) { SetNumber(Number() + steps * _step); }
 void TextBox::SetNumber(double value) {
     double before = _value;
     double scale = std::pow(10.0, _decimals);
-    _value = std::round(std::clamp(value, _minimum, _maximum) * scale) / scale;
+    double clamped = std::clamp(value, _minimum, _maximum);
+    // Too large to scale is already whole.
+    double scaled = clamped * scale;
+    _value = std::isfinite(scaled) ? std::round(scaled) / scale : clamped;
     std::wstring text = Format(_value);
     if (text != Text()) {
         SetEditText(text);

@@ -183,10 +183,11 @@ function Update-InstalledBinaries {
         ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
     $updated = @()
     $payload = @(
-        @{ Name = "MacishTypeTip.dll";     From = $tipOutDir },
-        @{ Name = "MacishTypeTip.x86.dll"; From = $x86TipOutDir },
-        @{ Name = "MacishTypeHost.exe";    From = $outDir },
-        @{ Name = "MacishType.man";        From = $windowsRoot }
+        @{ Name = "MacishTypeTip.dll";      From = $tipOutDir },
+        @{ Name = "MacishTypeTip.x86.dll";  From = $x86TipOutDir },
+        @{ Name = "MacishTypeHost.exe";     From = $outDir },
+        @{ Name = "MacishTypeSettings.exe"; From = $outDir },
+        @{ Name = "MacishType.man";         From = $windowsRoot }
     )
     foreach ($item in $payload) {
         $name = $item.Name

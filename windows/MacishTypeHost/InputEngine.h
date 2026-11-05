@@ -11,6 +11,7 @@
 #include "MacishType/IndexLabels.h"
 #include "MacishType/PageRange.h"
 
+#include "../Common/HostLocale.h"
 #include "../Common/WebKeyEvent.h"
 
 namespace MacishType::Windows {
@@ -344,7 +345,7 @@ public:
     virtual void CompositionEnded(EngineState &state) { (void)state; }
 
     // Language key for host data tables (the contract's intendedLanguage).
-    virtual std::string IntendedLanguage() const { return "zh-Hant"; }
+    virtual std::string IntendedLanguage() const { return c_HostLanguage; }
 
     // Whether a committed single character may open the associated-mode
     // window from the host dictionary (the contract's

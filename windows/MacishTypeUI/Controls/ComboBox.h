@@ -10,6 +10,8 @@ namespace MacishType::Windows {
 
 class ComboBox : public Widget {
 public:
+    // `index` is clamped to the options; with none there is nothing to
+    // choose.
     ComboBox(std::vector<std::wstring> options, int index,
              std::function<void(int)> onChange = {});
     float DesiredWidth() override;
@@ -28,7 +30,8 @@ public:
     ExpandCollapseState GetExpandState() const override;
     void SetExpanded(bool expanded) override;
     std::wstring Value() const override {
-        return _options[static_cast<size_t>(_index)];
+        return _index < 0 ? std::wstring()
+                          : _options[static_cast<size_t>(_index)];
     }
 
 private:

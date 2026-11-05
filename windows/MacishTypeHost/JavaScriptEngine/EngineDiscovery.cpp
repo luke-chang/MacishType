@@ -4,6 +4,7 @@
 
 #include <shlobj.h>
 
+#include <algorithm>
 #include <cctype>
 #include <system_error>
 
@@ -15,8 +16,6 @@ namespace MacishType::Windows {
 
 namespace {
 
-// The one language this host has a profile for.
-constexpr char c_HostLanguage[] = "zh-Hant";
 constexpr char c_DefaultLanguageCode[] = "zh_TW";
 // A longer name makes an id too long to name the engine's settings key.
 constexpr size_t c_MaxFolderNameLength =
@@ -229,6 +228,10 @@ DiscoverJsEngines(const std::vector<std::string> &languages) {
             LogSkippedEngineFolder(entry.filename().wstring(), content);
         }
     }
+    std::sort(engines.begin(), engines.end(),
+              [](const JsEngineInfo &left, const JsEngineInfo &right) {
+                  return DiscoveredBefore(left.folder, right.folder);
+              });
     return engines;
 }
 

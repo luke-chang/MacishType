@@ -12,7 +12,7 @@ namespace MacishType::Windows {
 
 ComboBox::ComboBox(std::vector<std::wstring> options, int index,
                    std::function<void(int)> onChange)
-    : _options(std::move(options)), _index(index),
+    : _options(std::move(options)), _index(ClampedIndex(index, _options.size())),
       _onChange(std::move(onChange)) {}
 
 float ComboBox::DesiredWidth() {
@@ -32,7 +32,7 @@ void ComboBox::Draw(Canvas &canvas) {
 void ComboBox::Activate() { SetExpanded(true); }
 
 void ComboBox::Choose(int index) {
-    index = std::clamp(index, 0, static_cast<int>(_options.size()) - 1);
+    index = ClampedIndex(index, _options.size());
     if (index == _index) {
         return;
     }
@@ -72,6 +72,9 @@ ExpandCollapseState ComboBox::GetExpandState() const {
 void ComboBox::SetExpanded(bool expanded) {
     if (!expanded) {
         ComboBoxDropdown::Shared().Close();
+        return;
+    }
+    if (_options.empty()) {
         return;
     }
     std::vector<PopupItem> items;

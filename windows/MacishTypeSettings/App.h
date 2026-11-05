@@ -15,7 +15,6 @@
 #include <string>
 #include <vector>
 
-#include "../Common/HostLocale.h"
 #include "../MacishTypeUI/Core/Uia.h"
 #include "../MacishTypeUI/Core/Widget.h"
 #include "../MacishTypeUI/Core/Window.h"
@@ -24,6 +23,7 @@
 #include "../MacishTypeUI/Platform/D2DDevices.h"
 #include "../MacishTypeUI/Platform/DWriteHelpers.h"
 #include "../MacishTypeUI/Platform/ResourceStrings.h"
+#include "EngineModel.h"
 #include "Resource.h"
 
 namespace MacishType::Windows {
@@ -35,46 +35,6 @@ using Microsoft::WRL::ComPtr;
 
 // ---------------------------------------------------------------- model
 
-enum class FieldType { System, Toggle, Picker, Number, Text, MultiSelect };
-
-struct Field {
-    FieldType type;
-    std::wstring label;
-    std::wstring description;
-    std::vector<std::wstring> options;
-    double value = 0;
-    std::vector<int> selected;
-    std::wstring placeholder;
-    double minimum = 0;
-    double maximum = 0;
-    double step = 1;
-    // What a disabledWhen that holds shows.
-    bool disabled = false;
-};
-
-struct Section {
-    std::wstring title;
-    std::vector<Field> fields;
-    std::wstring description;
-};
-
-enum class EngineState { Unloaded, Loaded, Failed };
-
-struct Engine {
-    std::wstring id;
-    std::wstring name;
-    std::wstring badge;
-    bool native = false;
-    bool enabled = true;
-    EngineState state = EngineState::Loaded;
-    std::wstring error;
-    std::vector<Section> sections;
-    // The locale the engine's text is drawn in: the host takes engines in
-    // its own language only.
-    std::wstring language = c_HostLocale;
-};
-
-std::vector<Engine> &Engines();
 // Text with an engine's name in it, the name in the engine's language.
 struct EngineText {
     std::wstring text;
