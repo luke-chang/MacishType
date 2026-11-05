@@ -20,6 +20,10 @@ struct SettingsFieldOption {
     std::string valueJson;
 };
 
+// How a picker shows its options; the manifest's "auto" is already
+// resolved by the option count.
+enum class PickerStyle { Menu, RadioGroup };
+
 // One manifest settings field, labels already locale-resolved. Numeric
 // properties stay raw doubles; integrality checks and rounding are the
 // consumer's concern.
@@ -45,6 +49,8 @@ struct SettingsField {
     std::string disabledWhenText;
     std::string hiddenWhenText;
     std::vector<SettingsFieldOption> options;
+    // For a picker only.
+    PickerStyle style = PickerStyle::Menu;
     std::optional<double> min;
     std::optional<double> max;
     std::optional<double> step;

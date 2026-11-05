@@ -557,14 +557,20 @@ parseSettingsField(JSContext *ctx, JSValueConst value,
 
         if (field.type == "picker") {
             Qjs::Value style = property("style");
+            std::string styleName = "auto";
             if (!isAbsent(style.get())) {
-                std::string styleName = JS_IsString(style.get())
-                                            ? Qjs::toString(ctx, style.get())
-                                            : "";
+                styleName = JS_IsString(style.get())
+                                ? Qjs::toString(ctx, style.get())
+                                : "";
                 if (styleName != "auto" && styleName != "menu" &&
                     styleName != "radioGroup") {
                     return std::string("invalid style");
                 }
+            }
+            // Auto shows up to three options as radio buttons.
+            if (styleName == "radioGroup" ||
+                (styleName == "auto" && field.options.size() <= 3)) {
+                field.style = PickerStyle::RadioGroup;
             }
             if (hasDefault && !isPickerDefault(ctx, fallback.get())) {
                 return std::string("invalid default");
