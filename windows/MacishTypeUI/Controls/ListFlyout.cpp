@@ -21,6 +21,7 @@ void ListFlyout::Close() {
 }
 
 bool ListFlyout::OnKey(UINT key) {
+    int current = HoveredPart() >= 0 ? HoveredPart() : _selected;
     switch (key) {
     case VK_ESCAPE:
     case VK_TAB:
@@ -28,22 +29,20 @@ bool ListFlyout::OnKey(UINT key) {
         return key == VK_ESCAPE;
     case VK_UP:
     case VK_DOWN: {
-        int from = _hovered >= 0 ? _hovered : _selected;
         int step = key == VK_DOWN ? 1 : -1;
         int next = NextEnabled(
-            from >= 0 ? from
-                      : (step > 0 ? -1 : static_cast<int>(_items.size())),
+            current >= 0 ? current
+                         : (step > 0 ? -1 : static_cast<int>(_items.size())),
             step);
         if (next >= 0) {
-            _hovered = next;
-            _keyboard = true;
+            SetHover(next, true);
             Render();
         }
         return true;
     }
     case VK_RETURN:
     case VK_SPACE:
-        Choose(_hovered >= 0 ? _hovered : _selected);
+        Choose(current);
         return true;
     }
     return true;
@@ -61,11 +60,10 @@ bool ListFlyout::Begin(Window &owner, int anchorId,
     _items = std::move(items);
     _selected = selected;
     _onChoose = std::move(onChoose);
-    _keyboard = keyboard;
-    _hovered = !keyboard           ? -1
-               : Enabled(selected) ? selected
-                                   : NextEnabled(-1, 1);
-    _pressed = -1;
+    SetHover(!keyboard           ? -1
+             : Enabled(selected) ? selected
+                                 : NextEnabled(-1, 1),
+             keyboard);
     return true;
 }
 
@@ -89,61 +87,6 @@ void ListFlyout::DrawContent(Canvas &canvas) {
     for (int i = 0; i < static_cast<int>(_items.size()); i++) {
         DrawRow(canvas, i);
     }
-}
-
-LRESULT ListFlyout::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
-    switch (message) {
-    case WM_LBUTTONDOWN:
-        _pressed = ItemAt(lParam);
-        if (_pressed >= 0) {
-            SetCapture(Hwnd());
-            _hovered = _pressed;
-            _keyboard = false;
-            Render();
-        }
-        return 0;
-    case WM_CAPTURECHANGED:
-        if (_pressed >= 0) {
-            _pressed = -1;
-            Render();
-        }
-        return 0;
-    case WM_MOUSEMOVE: {
-        int index = ItemAt(lParam);
-        // While a row is held, no other row reacts.
-        if (_pressed >= 0 && index != _pressed) {
-            index = -1;
-        }
-        if (index != _hovered || _keyboard) {
-            _hovered = index;
-            _keyboard = false;
-            Render();
-        }
-        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, Hwnd(), 0};
-        TrackMouseEvent(&track);
-        return 0;
-    }
-    case WM_MOUSELEAVE:
-        _hovered = -1;
-        Render();
-        return 0;
-    case WM_LBUTTONUP: {
-        int pressed = _pressed;
-        _pressed = -1;
-        if (GetCapture() == Hwnd()) {
-            ReleaseCapture();
-        }
-        int index = ItemAt(lParam);
-        if (index >= 0 && index == pressed) {
-            Choose(index);
-        } else {
-            _hovered = index;
-            Render();
-        }
-        return 0;
-    }
-    }
-    return FlyoutBase::OnMessage(message, wParam, lParam);
 }
 
 bool ListFlyout::Enabled(int index) const {
@@ -181,12 +124,10 @@ D2D1_RECT_F ListFlyout::RowRect(int index) const {
                        slot.right - rows.side, slot.bottom - rows.inset);
 }
 
-int ListFlyout::ItemAt(LPARAM lParam) const {
-    D2D1_POINT_2F point = ToEpx(lParam);
+int ListFlyout::PartAt(D2D1_POINT_2F point) const {
     for (int i = 0; i < static_cast<int>(_items.size()); i++) {
         D2D1_RECT_F row = RowRect(i);
         D2D1_RECT_F slot = SlotRect(i);
-        // The fill's width across the slot's height.
         if (Contains(D2D1::RectF(row.left, slot.top, row.right, slot.bottom),
                      point)) {
             return Enabled(i) ? i : -1;

@@ -127,9 +127,9 @@ void MenuFlyout::DrawRow(Canvas &canvas, int index) {
     visual.glyph = item.glyph;
     visual.shortcut = item.shortcut;
     visual.enabled = item.enabled;
-    visual.hovered = index == _hovered;
-    visual.pressed = index == _pressed;
-    visual.keyboard = _keyboard;
+    visual.hovered = index == HoveredPart();
+    visual.pressed = index == PressedPart();
+    visual.keyboard = KeyboardHover();
     D2D1_RECT_F slot = SlotRect(index);
     Look::DrawMenuRow(canvas, slot, RowRect(index), slot.left + TextLeft(),
                       visual);

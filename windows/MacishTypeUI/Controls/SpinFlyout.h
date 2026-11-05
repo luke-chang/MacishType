@@ -24,13 +24,16 @@ public:
 
 protected:
     void DrawContent(Canvas &canvas) override;
+    int PartAt(D2D1_POINT_2F point) const override;
+    bool CanPress(int index) const override { return _enabled[index]; }
+    void OnPartPressed(int index) override;
+    void OnPressEnded() override;
     LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private:
     SpinFlyout();
     void Follow();
     D2D1_RECT_F ButtonRect(int index) const;
-    int ButtonAt(LPARAM lParam) const;
     void Step(int index);
 
     int _boxId = 0;
@@ -39,8 +42,6 @@ private:
     RECT _followed{};
     // 0 is the up button, 1 the down one.
     bool _enabled[2] = {true, true};
-    int _hovered = -1;
-    int _pressed = -1;
     std::function<void(int)> _onStep;
 };
 

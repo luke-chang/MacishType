@@ -80,10 +80,10 @@ void ComboBoxDropdown::DrawRow(Canvas &canvas, int index) {
     Look::ListRowVisual visual;
     visual.text = item.text;
     visual.language = _language;
-    visual.hovered = index == _hovered;
-    visual.pressed = index == _pressed;
+    visual.hovered = index == HoveredPart();
+    visual.pressed = index == PressedPart();
     visual.selected = index == _selected;
-    visual.keyboard = _keyboard;
+    visual.keyboard = KeyboardHover();
     Look::DrawComboRow(canvas, RowRect(index),
                        Panel().left + Look::c_ComboRowTextLeft, visual);
 }

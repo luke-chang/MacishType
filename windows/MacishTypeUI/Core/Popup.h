@@ -56,9 +56,6 @@ protected:
     // monitor of another.
     UINT Dpi() const;
     float Scale() const;
-    // A client point of the popup's in epx.
-    D2D1_POINT_2F ToEpx(POINT point) const;
-    D2D1_POINT_2F ToEpx(LPARAM lParam) const;
     // The panel in the window, in epx.
     D2D1_RECT_F Panel() const;
     // The panel's corner radius, in epx.
@@ -87,16 +84,46 @@ protected:
     // Stops what FadeIn and SlideIn started, where they rest.
     void StopReveal();
 
+    // The pointer on the panel's parts, rows or buttons by index, -1 for
+    // none: the part under it shows hovered, and a press holds its part,
+    // with no other part reacting, until the button comes up.
+    virtual int PartAt(D2D1_POINT_2F) const { return -1; }
+    virtual bool CanPress(int) const { return true; }
+    virtual void OnPartPressed(int) {}
+    // The press came up on the part it went down on.
+    virtual void OnPartClicked(int) {}
+    // A press ended, by the button, a lost capture or the popup closing.
+    virtual void OnPressEnded() {}
+    int HoveredPart() const { return _hoveredPart; }
+    // The part held down, while the pointer is over it.
+    int PressedPart() const {
+        return _pressedPart == _hoveredPart ? _pressedPart : -1;
+    }
+    // The keyboard put the hover where it is, and it shows the focus ring
+    // there until the pointer moves over the popup.
+    bool KeyboardHover() const { return _keyboardHover; }
+    void SetHover(int part, bool keyboard) {
+        _hoveredPart = part;
+        _keyboardHover = keyboard;
+    }
+
     virtual void Draw(Canvas &canvas) = 0;
     virtual MaterialBacking Backing() const = 0;
-    // The window's messages; the default takes no activation and lets the
-    // pointer through the room around the panel's outline, 1 outside it.
+    // The window's messages; the default takes no activation, lets the
+    // pointer through the room around the panel's outline, 1 outside it,
+    // and tracks it over the parts.
     virtual LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
 private:
     static LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam,
                                  LPARAM lParam);
     void ApplyBacking();
+    // A client point of the popup's in epx.
+    D2D1_POINT_2F ToEpx(POINT point) const;
+    D2D1_POINT_2F ToEpx(LPARAM lParam) const;
+    void OnPointer(UINT message, LPARAM lParam);
+    // Ends a press and drops the hover, without drawing.
+    void ResetPointer();
 
     const wchar_t *_className;
     float _margin;
@@ -112,6 +139,9 @@ private:
     // A window made while the backdrop was not ready keeps a dead one.
     bool _bornLive = false;
     D2D1_SIZE_F _panel{};
+    int _hoveredPart = -1;
+    int _pressedPart = -1;
+    bool _keyboardHover = false;
 };
 
 } // namespace MacishType::Windows

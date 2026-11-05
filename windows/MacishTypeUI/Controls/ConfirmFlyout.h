@@ -22,7 +22,11 @@ public:
 
 protected:
     void DrawContent(Canvas &canvas) override;
-    LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
+    int PartAt(D2D1_POINT_2F point) const override {
+        return Contains(ButtonRect(), point) ? 0 : -1;
+    }
+    void OnPartPressed(int) override { _keyboard = false; }
+    void OnPartClicked(int) override { Confirm(); }
 
 private:
     ConfirmFlyout();
@@ -36,8 +40,6 @@ private:
     std::function<void()> _onConfirm;
     // Opened from the keyboard, or Tab since: the button shows the ring.
     bool _keyboard = false;
-    bool _buttonHovered = false;
-    bool _buttonPressed = false;
     // It did not fit under its anchor.
     bool _above = false;
 };

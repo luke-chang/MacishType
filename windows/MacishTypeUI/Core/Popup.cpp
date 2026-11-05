@@ -31,6 +31,8 @@ Popup::Popup(const wchar_t *className, float margin, float radius)
     : _className(className), _margin(margin), _radius(radius) {}
 
 Popup::~Popup() {
+    // Nothing held, so the capture going with the window draws nothing.
+    ResetPointer();
     if (_hwnd != nullptr) {
         DestroyWindow(_hwnd);
     }
@@ -41,6 +43,7 @@ bool Popup::IsOpen() const {
 }
 
 void Popup::Close() {
+    ResetPointer();
     if (_hwnd != nullptr) {
         if (GetCapture() == _hwnd) {
             ReleaseCapture();
@@ -91,6 +94,7 @@ bool Popup::Prepare(Window &owner) {
     }
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     WUC::Compositor compositor = UICompositor();
+    ResetPointer();
     _owner = &owner;
     _hwnd = hwnd;
     _surface = surface;
@@ -250,6 +254,13 @@ LRESULT Popup::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_MOUSEMOVE:
+    case WM_MOUSELEAVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_CAPTURECHANGED:
+        OnPointer(message, lParam);
+        return 0;
     case c_EffectsMessage:
         ApplyBacking();
         return 0;
@@ -275,12 +286,83 @@ LRESULT CALLBACK Popup::Proc(HWND hwnd, UINT message, WPARAM wParam,
         if (popup->IsOpen()) {
             popup->_owner->_popup = nullptr;
         }
+        popup->ResetPointer();
         popup->_effects.Release();
         popup->_hwnd = nullptr;
         popup->_owner = nullptr;
         return DefWindowProcW(hwnd, message, wParam, lParam);
     }
     return popup->OnMessage(message, wParam, lParam);
+}
+
+void Popup::OnPointer(UINT message, LPARAM lParam) {
+    switch (message) {
+    case WM_MOUSEMOVE: {
+        int part = PartAt(ToEpx(lParam));
+        if (_pressedPart >= 0 && part != _pressedPart) {
+            part = -1;
+        }
+        if (part != _hoveredPart || _keyboardHover) {
+            SetHover(part, false);
+            Render();
+        }
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, _hwnd, 0};
+        TrackMouseEvent(&track);
+        break;
+    }
+    case WM_MOUSELEAVE:
+        if (_pressedPart < 0 && _hoveredPart >= 0 && !_keyboardHover) {
+            SetHover(-1, false);
+            Render();
+        }
+        break;
+    case WM_LBUTTONDOWN: {
+        int part = PartAt(ToEpx(lParam));
+        if (part >= 0 && CanPress(part)) {
+            _pressedPart = part;
+            SetHover(part, false);
+            SetCapture(_hwnd);
+            OnPartPressed(part);
+            Render();
+        }
+        break;
+    }
+    case WM_LBUTTONUP: {
+        int pressed = _pressedPart;
+        int part = PartAt(ToEpx(lParam));
+        bool changed = pressed >= 0 || part != _hoveredPart || _keyboardHover;
+        if (pressed >= 0) {
+            _pressedPart = -1;
+            ReleaseCapture();
+            OnPressEnded();
+        }
+        SetHover(part, false);
+        if (changed) {
+            Render();
+        }
+        // Last, as what it sets off may close or reopen the popup.
+        if (part >= 0 && part == pressed) {
+            OnPartClicked(part);
+        }
+        break;
+    }
+    case WM_CAPTURECHANGED:
+        if (_pressedPart >= 0) {
+            _pressedPart = -1;
+            OnPressEnded();
+            Render();
+        }
+        break;
+    }
+}
+
+void Popup::ResetPointer() {
+    int pressed = _pressedPart;
+    _pressedPart = -1;
+    SetHover(-1, false);
+    if (pressed >= 0) {
+        OnPressEnded();
+    }
 }
 
 // The flat backing is also what shows while effects are off, and while the

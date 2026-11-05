@@ -42,8 +42,6 @@ void SpinFlyout::Open(Widget *box, std::function<void(int)> onStep) {
     _boxId = box->id;
     _onStep = std::move(onStep);
     _attached = true;
-    _hovered = -1;
-    _pressed = -1;
     // Sized before the first frame, so the swap chain matches the window.
     Place(0, 0, D2D1::SizeF(c_Width, c_Height),
           SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -98,75 +96,24 @@ void SpinFlyout::CloseFor(const Widget *box) {
     }
     _attached = false;
     _onStep = nullptr;
-    _pressed = -1;
-    if (Hwnd() != nullptr) {
-        KillTimer(Hwnd(), c_RepeatTimer);
-    }
     Close();
 }
 
 void SpinFlyout::DrawContent(Canvas &canvas) {
     for (int i = 0; i < 2; i++) {
-        Look::DrawSpinButton(canvas, ButtonRect(i), i == 0,
-                             {_hovered == i, _pressed == i, _enabled[i]});
+        Look::DrawSpinButton(
+            canvas, ButtonRect(i), i == 0,
+            {HoveredPart() == i, PressedPart() == i, _enabled[i]});
     }
 }
 
 LRESULT SpinFlyout::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
-    switch (message) {
-    case WM_MOUSEMOVE: {
-        int index = ButtonAt(lParam);
-        if (_pressed >= 0 && index != _pressed) {
-            index = -1;
-        }
-        if (index != _hovered) {
-            _hovered = index;
-            Render();
-        }
-        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, Hwnd(), 0};
-        TrackMouseEvent(&track);
-        return 0;
-    }
-    case WM_MOUSELEAVE:
-        if (_pressed < 0 && _hovered >= 0) {
-            _hovered = -1;
-            Render();
-        }
-        return 0;
-    case WM_LBUTTONDOWN: {
-        int index = ButtonAt(lParam);
-        if (index >= 0 && _enabled[index]) {
-            _pressed = index;
-            _hovered = index;
-            SetCapture(Hwnd());
-            Step(index);
-            SetTimer(Hwnd(), c_RepeatTimer, c_RepeatDelay, nullptr);
-            Render();
-        }
-        return 0;
-    }
-    case WM_TIMER:
-        if (wParam == c_RepeatTimer && _pressed >= 0) {
-            if (_hovered == _pressed) {
-                Step(_pressed);
-            }
-            SetTimer(Hwnd(), c_RepeatTimer, c_RepeatInterval, nullptr);
-        }
-        return 0;
-    case WM_LBUTTONUP:
-        _pressed = -1;
-        KillTimer(Hwnd(), c_RepeatTimer);
-        if (GetCapture() == Hwnd()) {
-            ReleaseCapture();
-        }
-        _hovered = ButtonAt(lParam);
-        Render();
-        return 0;
-    case WM_CAPTURECHANGED:
-        if (_pressed >= 0) {
-            _pressed = -1;
-            KillTimer(Hwnd(), c_RepeatTimer);
-            Render();
+    // It runs only while a button is held; it steps while the pointer is
+    // over it.
+    if (message == WM_TIMER && wParam == c_RepeatTimer) {
+        SetTimer(Hwnd(), c_RepeatTimer, c_RepeatInterval, nullptr);
+        if (PressedPart() >= 0) {
+            Step(PressedPart());
         }
         return 0;
     }
@@ -181,8 +128,7 @@ D2D1_RECT_F SpinFlyout::ButtonRect(int index) const {
                        panel.left + c_Inset + c_Button, top + c_Button);
 }
 
-int SpinFlyout::ButtonAt(LPARAM lParam) const {
-    D2D1_POINT_2F point = ToEpx(lParam);
+int SpinFlyout::PartAt(D2D1_POINT_2F point) const {
     for (int i = 0; i < 2; i++) {
         if (Contains(ButtonRect(i), point)) {
             return i;
@@ -190,6 +136,13 @@ int SpinFlyout::ButtonAt(LPARAM lParam) const {
     }
     return -1;
 }
+
+void SpinFlyout::OnPartPressed(int index) {
+    SetTimer(Hwnd(), c_RepeatTimer, c_RepeatDelay, nullptr);
+    Step(index);
+}
+
+void SpinFlyout::OnPressEnded() { KillTimer(Hwnd(), c_RepeatTimer); }
 
 void SpinFlyout::Step(int index) {
     if (_onStep && _enabled[index]) {

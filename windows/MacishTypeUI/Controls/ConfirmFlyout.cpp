@@ -57,8 +57,6 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     }
     SetAnchor(anchor->id);
     _keyboard = owner->FocusVisible();
-    _buttonHovered = false;
-    _buttonPressed = false;
     _action = std::move(action);
     _buttonWidth = Look::ButtonWidth(_action, UILanguage(), c_ButtonWidth);
     _onConfirm = std::move(onConfirm);
@@ -130,62 +128,10 @@ void ConfirmFlyout::DrawContent(Canvas &canvas) {
                   colors.textSecondary);
     D2D1_RECT_F button = ButtonRect();
     Look::DrawButton(canvas, button, _action, UILanguage(), false,
-                     {_buttonHovered, _buttonPressed && _buttonHovered, true});
+                     {HoveredPart() == 0, PressedPart() == 0, true});
     if (_keyboard) {
         Look::DrawFocusRing(canvas, button, 4);
     }
-}
-
-LRESULT ConfirmFlyout::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
-    if (message == WM_CAPTURECHANGED) {
-        if (_buttonPressed) {
-            _buttonPressed = false;
-            Render();
-        }
-        return 0;
-    }
-    if (message != WM_MOUSEMOVE && message != WM_MOUSELEAVE &&
-        message != WM_LBUTTONDOWN && message != WM_LBUTTONUP) {
-        return FlyoutBase::OnMessage(message, wParam, lParam);
-    }
-    bool hovered = _buttonHovered;
-    bool pressed = _buttonPressed;
-    bool keyboard = _keyboard;
-    bool over = Contains(ButtonRect(), ToEpx(lParam));
-    switch (message) {
-    case WM_LBUTTONDOWN:
-        if (over) {
-            _buttonPressed = true;
-            _keyboard = false;
-            SetCapture(Hwnd());
-        }
-        break;
-    case WM_LBUTTONUP: {
-        bool chosen = _buttonPressed && over;
-        _buttonPressed = false;
-        if (GetCapture() == Hwnd()) {
-            ReleaseCapture();
-        }
-        if (chosen) {
-            Confirm();
-            return 0;
-        }
-        break;
-    }
-    case WM_MOUSELEAVE:
-        over = false;
-        break;
-    }
-    _buttonHovered = over;
-    if (_buttonHovered != hovered || _buttonPressed != pressed ||
-        _keyboard != keyboard) {
-        Render();
-    }
-    if (message == WM_MOUSEMOVE) {
-        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, Hwnd(), 0};
-        TrackMouseEvent(&track);
-    }
-    return 0;
 }
 
 D2D1_RECT_F ConfirmFlyout::ButtonRect() const {

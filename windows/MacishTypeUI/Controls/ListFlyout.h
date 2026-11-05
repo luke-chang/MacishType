@@ -43,8 +43,7 @@ protected:
         float inset;
     };
     virtual RowMetrics Rows() const = 0;
-    // The row's whole share of the panel: the pointer's target and, on
-    // menus, the focus ring's.
+    // The row's whole share of the panel, and on menus the focus ring's.
     D2D1_RECT_F SlotRect(int index) const;
     // The row's fill.
     D2D1_RECT_F RowRect(int index) const;
@@ -54,7 +53,9 @@ protected:
 
     void OnCreated() override;
     void DrawContent(Canvas &canvas) override;
-    LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
+    // An enabled row's fill across its slot's height.
+    int PartAt(D2D1_POINT_2F point) const override;
+    void OnPartClicked(int index) override { Choose(index); }
 
     bool Enabled(int index) const;
     bool HasGlyphs() const;
@@ -63,17 +64,10 @@ protected:
 
     std::vector<PopupItem> _items;
     int _selected = -1;
-    int _hovered = -1;
-    // The row the mouse button went down on, until it comes up.
-    int _pressed = -1;
-    // Opened from the keyboard: the focus ring sits on the current row
-    // until the pointer moves over the list.
-    bool _keyboard = false;
     // Clips the window's content while the list comes in.
     winrt::Windows::UI::Composition::InsetClip _reveal{nullptr};
 
 private:
-    int ItemAt(LPARAM lParam) const;
     void Choose(int index);
     // The next enabled row from `from` in `step` direction, wrapping around.
     int NextEnabled(int from, int step) const;
