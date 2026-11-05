@@ -14,9 +14,8 @@ inline constexpr float c_PaneWidth = 300;
 inline constexpr float c_CardPadding = 16;
 inline constexpr float c_CardIconSpace = 42;
 
-// A flyout panel's corners, and the room around it for the menus' shadow.
+// A flyout panel's corners.
 inline constexpr float c_FlyoutRadius = 8;
-inline constexpr float c_MenuShadowMargin = 24;
 // A menu row's icon and the end of its text, from the panel's inner edges;
 // a shortcut ends further in.
 inline constexpr float c_MenuIconLeft = 15;

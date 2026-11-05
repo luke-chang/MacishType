@@ -2,15 +2,14 @@
 
 #include <functional>
 
-#include "../Core/Popup.h"
-#include "../Look/FlyoutLook.h"
 #include "ControlLook.h"
+#include "FlyoutBase.h"
 
 namespace MacishType::Windows {
 
 // A flyout under its anchor asking to confirm an action: a question, a
 // detail and the action's button.
-class ConfirmFlyout : public Popup {
+class ConfirmFlyout : public FlyoutBase {
 public:
     static ConfirmFlyout &Shared();
 
@@ -22,8 +21,7 @@ public:
     bool OnKey(UINT key) override;
 
 protected:
-    void Draw(Canvas &canvas) override;
-    PopupBacking Backing() const override { return Look::FlyoutBacking(); }
+    void DrawContent(Canvas &canvas) override;
     LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private:

@@ -39,8 +39,8 @@ ConfirmFlyout &ConfirmFlyout::Shared() {
 }
 
 ConfirmFlyout::ConfirmFlyout()
-    : Popup(L"MacishTypeUI.ConfirmFlyout", Look::c_MenuShadowMargin,
-            Look::c_FlyoutRadius) {}
+    : FlyoutBase(L"MacishTypeUI.ConfirmFlyout", Look::c_FlyoutRadius,
+                 Look::c_MenuShadow) {}
 
 void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
                          const LanguageRun &questionRun,
@@ -95,7 +95,7 @@ void ConfirmFlyout::Open(Widget *anchor, const std::wstring &question,
     StopReveal();
     FadeIn(Look::c_FlyoutFade);
     SlideIn(c_Slide * scale * (_above ? 1.0f : -1.0f), Look::c_ConfirmSlide);
-    Popup::Open();
+    FlyoutBase::Open();
 }
 
 void ConfirmFlyout::Close() {
@@ -103,7 +103,7 @@ void ConfirmFlyout::Close() {
         return;
     }
     _onConfirm = nullptr;
-    Popup::Close();
+    FlyoutBase::Close();
 }
 
 bool ConfirmFlyout::OnKey(UINT key) {
@@ -118,11 +118,9 @@ bool ConfirmFlyout::OnKey(UINT key) {
     return true;
 }
 
-void ConfirmFlyout::Draw(Canvas &canvas) {
+void ConfirmFlyout::DrawContent(Canvas &canvas) {
     const Look::Palette &colors = Look::Colors();
     D2D1_RECT_F panel = Panel();
-    Look::DrawFlyoutFrame(canvas, panel, Look::c_FlyoutRadius, Extent(),
-                          Look::c_MenuShadow);
     float left = panel.left + c_PaddingLeft;
     float top = panel.top + c_PaddingTop;
     canvas.Layout(_question.Get(), D2D1::Point2F(left, top),
@@ -148,7 +146,7 @@ LRESULT ConfirmFlyout::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     if (message != WM_MOUSEMOVE && message != WM_MOUSELEAVE &&
         message != WM_LBUTTONDOWN && message != WM_LBUTTONUP) {
-        return Popup::OnMessage(message, wParam, lParam);
+        return FlyoutBase::OnMessage(message, wParam, lParam);
     }
     bool hovered = _buttonHovered;
     bool pressed = _buttonPressed;

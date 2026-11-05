@@ -143,7 +143,7 @@ void MenuFlyout::Reveal() {
         return;
     }
     float scale = Scale();
-    float edge = (Look::c_MenuShadowMargin - c_ClipEdge) * scale;
+    float edge = (Look::c_MenuShadow.margin - c_ClipEdge) * scale;
     _reveal.TopInset(_above ? 0.0f : edge);
     _reveal.BottomInset(_above ? edge : 0.0f);
     SlideIn((Panel().bottom - Panel().top + 2) / 2 * scale *

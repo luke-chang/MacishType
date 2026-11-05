@@ -287,7 +287,7 @@ LRESULT CALLBACK Popup::Proc(HWND hwnd, UINT message, WPARAM wParam,
 // window keeps a dead backdrop until it is made again.
 void Popup::ApplyBacking() {
     WUC::Compositor compositor = UICompositor();
-    PopupBacking backing = Backing();
+    MaterialBacking backing = Backing();
     if (_bornLive && _effects.BackdropReady()) {
         _material.Brush(MakeMaterial(compositor, backing.material));
         return;

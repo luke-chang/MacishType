@@ -17,13 +17,6 @@ namespace MacishType::Windows {
 class Widget;
 class Window;
 
-// What a popup's panel sits on: the material while effects are live, else
-// a flat color.
-struct PopupBacking {
-    MaterialRecipe material;
-    D2D1_COLOR_F flat;
-};
-
 // A window that pops up over another without taking activation: owned by
 // it, not topmost, and composed over the host backdrop, with its panel in
 // the middle of room left around it for a shadow the pointer goes through.
@@ -68,6 +61,8 @@ protected:
     D2D1_POINT_2F ToEpx(LPARAM lParam) const;
     // The panel in the window, in epx.
     D2D1_RECT_F Panel() const;
+    // The panel's corner radius, in epx.
+    float Radius() const { return _radius; }
     // The window's size in epx.
     D2D1_SIZE_F Extent() const;
     // The work area of the owner's monitor, in pixels.
@@ -93,7 +88,7 @@ protected:
     void StopReveal();
 
     virtual void Draw(Canvas &canvas) = 0;
-    virtual PopupBacking Backing() const = 0;
+    virtual MaterialBacking Backing() const = 0;
     // The window's messages; the default takes no activation and lets the
     // pointer through the room around the panel's outline, 1 outside it.
     virtual LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam);

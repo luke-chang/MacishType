@@ -20,7 +20,6 @@ constexpr float c_PaddingBottom = 8;
 constexpr float c_MaxWidth = 320;
 constexpr float c_Radius = 4;
 constexpr float c_Gap = 4.5f;
-constexpr float c_Margin = 16;
 
 } // namespace
 
@@ -30,7 +29,8 @@ ToolTip &ToolTip::Shared() {
     return tooltip;
 }
 
-ToolTip::ToolTip() : Popup(L"MacishTypeUI.ToolTip", c_Margin, c_Radius) {}
+ToolTip::ToolTip()
+    : FlyoutBase(L"MacishTypeUI.ToolTip", c_Radius, Look::c_SmallShadow) {}
 
 void ToolTip::Show(Widget *target) {
     const std::wstring text = target->TooltipText();
@@ -71,10 +71,8 @@ void ToolTip::Hide() {
     Close();
 }
 
-void ToolTip::Draw(Canvas &canvas) {
+void ToolTip::DrawContent(Canvas &canvas) {
     D2D1_RECT_F panel = Panel();
-    Look::DrawFlyoutFrame(canvas, panel, c_Radius, Extent(),
-                          Look::c_SmallShadow);
     canvas.Layout(
         _layout.Get(),
         D2D1::Point2F(panel.left + c_PaddingX, panel.top + c_PaddingTop),
@@ -82,8 +80,9 @@ void ToolTip::Draw(Canvas &canvas) {
 }
 
 LRESULT ToolTip::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
-    return message == WM_NCHITTEST ? HTTRANSPARENT
-                                   : Popup::OnMessage(message, wParam, lParam);
+    return message == WM_NCHITTEST
+               ? HTTRANSPARENT
+               : FlyoutBase::OnMessage(message, wParam, lParam);
 }
 
 } // namespace MacishType::Windows

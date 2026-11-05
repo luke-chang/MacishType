@@ -18,7 +18,6 @@ constexpr float c_Top = -37;
 constexpr float c_Button = 36;
 constexpr float c_Inset = 6;
 constexpr float c_ButtonGap = 4;
-constexpr float c_Margin = 16;
 constexpr UINT_PTR c_RepeatTimer = 1;
 constexpr UINT c_RepeatDelay = 250;
 constexpr UINT c_RepeatInterval = 250;
@@ -32,7 +31,8 @@ SpinFlyout &SpinFlyout::Shared() {
 }
 
 SpinFlyout::SpinFlyout()
-    : Popup(L"MacishTypeUI.SpinFlyout", c_Margin, Look::c_FlyoutRadius) {}
+    : FlyoutBase(L"MacishTypeUI.SpinFlyout", Look::c_FlyoutRadius,
+                 Look::c_SmallShadow) {}
 
 void SpinFlyout::Open(Widget *box, std::function<void(int)> onStep) {
     Window *owner = box->OwnerWindow();
@@ -105,9 +105,7 @@ void SpinFlyout::CloseFor(const Widget *box) {
     Close();
 }
 
-void SpinFlyout::Draw(Canvas &canvas) {
-    Look::DrawFlyoutFrame(canvas, Panel(), Look::c_FlyoutRadius, Extent(),
-                          Look::c_SmallShadow);
+void SpinFlyout::DrawContent(Canvas &canvas) {
     for (int i = 0; i < 2; i++) {
         Look::DrawSpinButton(canvas, ButtonRect(i), i == 0,
                              {_hovered == i, _pressed == i, _enabled[i]});
@@ -172,7 +170,7 @@ LRESULT SpinFlyout::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         return 0;
     }
-    return Popup::OnMessage(message, wParam, lParam);
+    return FlyoutBase::OnMessage(message, wParam, lParam);
 }
 
 D2D1_RECT_F SpinFlyout::ButtonRect(int index) const {

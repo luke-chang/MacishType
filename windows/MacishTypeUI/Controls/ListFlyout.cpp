@@ -10,14 +10,14 @@
 namespace MacishType::Windows {
 
 ListFlyout::ListFlyout(const wchar_t *className)
-    : Popup(className, Look::c_MenuShadowMargin, Look::c_FlyoutRadius) {}
+    : FlyoutBase(className, Look::c_FlyoutRadius, Look::c_MenuShadow) {}
 
 void ListFlyout::Close() {
     if (!IsOpen()) {
         return;
     }
     _onChoose = nullptr;
-    Popup::Close();
+    FlyoutBase::Close();
 }
 
 bool ListFlyout::OnKey(UINT key) {
@@ -85,9 +85,7 @@ void ListFlyout::OnCreated() {
     Root().Clip(_reveal);
 }
 
-void ListFlyout::Draw(Canvas &canvas) {
-    Look::DrawFlyoutFrame(canvas, Panel(), Look::c_FlyoutRadius, Extent(),
-                          Look::c_MenuShadow);
+void ListFlyout::DrawContent(Canvas &canvas) {
     for (int i = 0; i < static_cast<int>(_items.size()); i++) {
         DrawRow(canvas, i);
     }
@@ -145,7 +143,7 @@ LRESULT ListFlyout::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     }
-    return Popup::OnMessage(message, wParam, lParam);
+    return FlyoutBase::OnMessage(message, wParam, lParam);
 }
 
 bool ListFlyout::Enabled(int index) const {

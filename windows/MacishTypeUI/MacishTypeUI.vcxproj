@@ -118,6 +118,7 @@
     <ClCompile Include="Controls\ControlLook.cpp" />
     <ClCompile Include="Controls\ExpanderItem.cpp" />
     <ClCompile Include="Controls\FluentWindow.cpp" />
+    <ClCompile Include="Controls\FlyoutBase.cpp" />
     <ClCompile Include="Controls\GlyphButton.cpp" />
     <ClCompile Include="Controls\InfoBar.cpp" />
     <ClCompile Include="Controls\Label.cpp" />
@@ -171,6 +172,7 @@
     <ClInclude Include="Controls\ControlLook.h" />
     <ClInclude Include="Controls\ExpanderItem.h" />
     <ClInclude Include="Controls\FluentWindow.h" />
+    <ClInclude Include="Controls\FlyoutBase.h" />
     <ClInclude Include="Controls\GlyphButton.h" />
     <ClInclude Include="Controls\InfoBar.h" />
     <ClInclude Include="Controls\Label.h" />

@@ -3,9 +3,8 @@
 #include <functional>
 #include <vector>
 
-#include "../Core/Popup.h"
-#include "../Look/FlyoutLook.h"
 #include "ControlLook.h"
+#include "FlyoutBase.h"
 
 namespace MacishType::Windows {
 
@@ -19,7 +18,7 @@ struct PopupItem {
 
 // A flyout of rows to pick from, by the pointer or by the arrow keys: the
 // combo box's list and the menus.
-class ListFlyout : public Popup {
+class ListFlyout : public FlyoutBase {
 public:
     void Close() override;
     bool OnKey(UINT key) override;
@@ -54,8 +53,7 @@ protected:
     virtual void Reveal() = 0;
 
     void OnCreated() override;
-    void Draw(Canvas &canvas) override;
-    PopupBacking Backing() const override { return Look::FlyoutBacking(); }
+    void DrawContent(Canvas &canvas) override;
     LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
 
     bool Enabled(int index) const;

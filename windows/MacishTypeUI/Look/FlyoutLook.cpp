@@ -20,7 +20,7 @@ void DrawShadow(Canvas &canvas, const D2D1_ROUNDED_RECT &panel,
 
 } // namespace
 
-PopupBacking FlyoutBacking() {
+MaterialBacking FlyoutBacking() {
     const MenuSurface &surface =
         Dark() ? c_DarkMenuSurface : c_LightMenuSurface;
     D2D1_COLOR_F flat =

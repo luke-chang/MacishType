@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <d2d1_1.h>
 #include <unknwn.h>
 
 #include <winrt/Windows.UI.Composition.h>
@@ -31,6 +32,13 @@ inline constexpr MenuSurface c_LightMenuSurface{
     {0.976f, 0.855f, 0.85f}, 0xF9F9F9, 15.0f / 255.0f};
 inline constexpr MenuSurface c_DarkMenuSurface{
     {0.175f, 0.961f, 0.36f}, 0x2C2C2C, 51.0f / 255.0f};
+
+// What a panel sits on: the material while effects are live, else a flat
+// color.
+struct MaterialBacking {
+    MaterialRecipe material;
+    D2D1_COLOR_F flat;
+};
 
 winrt::Windows::UI::Composition::CompositionBrush
 MakeMaterial(const winrt::Windows::UI::Composition::Compositor &compositor,

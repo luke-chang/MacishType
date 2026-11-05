@@ -2,16 +2,15 @@
 
 #include <functional>
 
-#include "../Core/Popup.h"
-#include "../Look/FlyoutLook.h"
 #include "ControlLook.h"
+#include "FlyoutBase.h"
 
 namespace MacishType::Windows {
 
 // A number box's spin buttons: a flyout beside the box while it has the
 // focus, its buttons repeating while held. Not its owner's popup: it stays
 // up through other popups and closes with the box's focus.
-class SpinFlyout : public Popup {
+class SpinFlyout : public FlyoutBase {
 public:
     static SpinFlyout &Shared();
 
@@ -24,8 +23,7 @@ public:
     void CloseFor(const Widget *box);
 
 protected:
-    void Draw(Canvas &canvas) override;
-    PopupBacking Backing() const override { return Look::FlyoutBacking(); }
+    void DrawContent(Canvas &canvas) override;
     LRESULT OnMessage(UINT message, WPARAM wParam, LPARAM lParam) override;
 
 private:

@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-#include "../Core/Popup.h"
+#include "../Platform/Material.h"
 #include "Primitives.h"
 
 namespace MacishType::Windows::Look {
@@ -11,17 +11,19 @@ struct ShadowLook {
     float blur;
     float offset;
     float opacity;
+    // The room left for it around the panel.
+    float margin;
 };
 
 // The WinUI menu flyout's shadow, fitted to its falloff below, beside and
 // above the panel: one blur pushed down, in room left around the panel.
-inline constexpr ShadowLook c_MenuShadow{6, 8, 0.125f};
+inline constexpr ShadowLook c_MenuShadow{6, 8, 0.125f, 24};
 // The shallower one of a number box's spin buttons and of tooltips.
-inline constexpr ShadowLook c_SmallShadow{3, 3.5f, 0.12f};
+inline constexpr ShadowLook c_SmallShadow{3, 3.5f, 0.12f, 16};
 
 // The stock menu's acrylic, the recipe the host's context menu uses too, and
 // the flyout tone that stands in for it.
-PopupBacking FlyoutBacking();
+MaterialBacking FlyoutBacking();
 // A panel's shadow, outside high contrast, and its outline: the flyout
 // theme's black wash 1 epx wide just outside the panel, the window text
 // color in high contrast. `extent` is the window's size.
