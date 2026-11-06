@@ -4,16 +4,12 @@
 #include <utility>
 
 #include "../Common/Log.h"
-#include "../Common/SettingsNames.h"
+#include "../Common/SettingsWatch.h"
 
 namespace MacishType::Windows {
 
 namespace {
 
-// Thread-agnostic so the watch does not hang on the thread that armed it.
-constexpr DWORD c_NotifyFilter = REG_NOTIFY_CHANGE_NAME |
-                                 REG_NOTIFY_CHANGE_LAST_SET |
-                                 REG_NOTIFY_THREAD_AGNOSTIC;
 constexpr auto c_SettleDelay = std::chrono::milliseconds(100);
 constexpr auto c_RetryDelay = std::chrono::seconds(5);
 
@@ -37,28 +33,7 @@ bool SettingsWatcher::Start() {
     return true;
 }
 
-// Asks for the next change, first recreating the key when it has gone: a
-// deleted key (regedit removing the whole tree) refuses the request.
-LSTATUS SettingsWatcher::Arm() {
-    LSTATUS status = ERROR_SUCCESS;
-    for (int attempt = 0; attempt < 2; attempt++) {
-        if (!_key) {
-            _key = RegistryKey::Create(HKEY_CURRENT_USER,
-                                       SettingsNames::c_RootPath, KEY_READ,
-                                       &status);
-            if (!_key) {
-                return status;
-            }
-        }
-        status = RegNotifyChangeKeyValue(_key.Get(), TRUE, c_NotifyFilter,
-                                         _signal.Event(), TRUE);
-        if (status != ERROR_KEY_DELETED) {
-            return status;
-        }
-        _key = RegistryKey();
-    }
-    return status;
-}
+LSTATUS SettingsWatcher::Arm() { return WatchSettings(_key, _signal.Event()); }
 
 void SettingsWatcher::OnSignaled() {
     // Rearmed before the listener reads, so a change landing meanwhile still

@@ -77,6 +77,10 @@ void ScrollToEnd();
 ID2D1Bitmap *AppIcon();
 void ShowPage(const std::wstring &pageId);
 void RebuildPane();
+// After the app wrote a setting: the settings are read again, and a failed
+// write has the pane and page built again from what the registry holds,
+// once the control that wrote has returned.
+void SettingsWritten(bool written);
 
 // Pages.cpp
 void MoveEngine(const std::wstring &engineId, int to);
@@ -92,5 +96,9 @@ struct PageContent {
 PageContent BuildPage(const std::wstring &pageId);
 // The version line the app shows, a debug build's marked "d".
 std::wstring VersionText();
+
+// EnginePage.cpp
+// The engine's settings, writing what the user changes.
+std::unique_ptr<Widget> BuildEnginePage(const Engine &engine);
 
 } // namespace MacishType::Windows

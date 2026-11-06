@@ -42,4 +42,29 @@ void ArrangeByEngineOrder(std::vector<Engine> &engines,
     engines = std::move(arranged);
 }
 
+// engineOrder `stored` after the user put the engines `shown` in that order:
+// what names no shown engine keeps its place, the shown engines take the
+// places the order gave shown engines, and those it did not name follow at
+// the end.
+inline std::vector<std::wstring>
+ArrangedEngineOrder(const std::vector<std::wstring> &stored,
+                    const std::vector<std::wstring> &shown) {
+    std::vector<std::wstring> arranged;
+    std::vector<bool> named(shown.size());
+    size_t next = 0;
+    for (const std::wstring &entry : stored) {
+        size_t at = EngineOrderRank(shown, entry);
+        if (at == shown.size()) {
+            arranged.push_back(entry);
+        } else if (!named[at]) {
+            // A repeat names no further place.
+            named[at] = true;
+            arranged.push_back(shown[next++]);
+        }
+    }
+    arranged.insert(arranged.end(),
+                    shown.begin() + static_cast<ptrdiff_t>(next), shown.end());
+    return arranged;
+}
+
 } // namespace MacishType::Windows

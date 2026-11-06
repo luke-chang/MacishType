@@ -35,7 +35,6 @@ private:
     std::wstring _kind;
     std::wstring _name;
     std::wstring _language;
-    bool _native;
     bool _dimmed;
 };
 

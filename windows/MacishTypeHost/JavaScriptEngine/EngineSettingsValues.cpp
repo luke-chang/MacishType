@@ -1,6 +1,5 @@
 #include "EngineSettingsValues.h"
 
-#include <charconv>
 #include <cmath>
 #include <iterator>
 #include <map>
@@ -44,19 +43,17 @@ std::string StoredValueJson(const MacishType::SettingsField &field,
         return stored.boolean ? "true" : "false";
     }
     if (field.type == "textField" && stored.type == Type::String) {
-        std::string json = "\"";
-        AppendJsonEscaped(json, stored.text);
-        json += '"';
+        std::string json;
+        AppendJsonString(json, stored.text);
         return json;
     }
     if (field.type == "number" && stored.type == Type::Number &&
         std::isfinite(stored.number) &&
         (!field.min || stored.number >= *field.min) &&
         (!field.max || stored.number <= *field.max)) {
-        char buffer[32];
-        auto result = std::to_chars(std::begin(buffer), std::end(buffer),
-                                    stored.number);
-        return std::string(std::begin(buffer), result.ptr);
+        std::string json;
+        AppendJsonNumber(json, stored.number);
+        return json;
     }
     if (field.type == "picker") {
         const auto *option = MatchingOption(field, ComparableJson(stored));

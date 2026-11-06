@@ -27,6 +27,8 @@ struct Engine {
     // language; its switch shows only then.
     bool associatedAvailable = false;
     bool associatedMode = false;
+    // What associatedMode is while the user has not set it.
+    bool associatedDefault = false;
     // The manifest.settings values the engine reads, by key, in the form
     // conditions compare.
     std::map<std::string, MacishType::JsonValue> values;
@@ -37,6 +39,9 @@ struct Engine {
 
 // Reads the settings and the engines, in the order the host lists them.
 void LoadEngines();
+// Reads the settings again and gives the engines what changed; false when
+// nothing did or they cannot be read.
+bool ReloadSettings();
 std::vector<Engine> &Engines();
 const SettingsSnapshot &Settings();
 

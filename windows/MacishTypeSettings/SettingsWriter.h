@@ -1,0 +1,29 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "MacishType/IndexLabels.h"
+#include "MacishType/Manifest.h"
+
+namespace MacishType::Windows {
+
+// Each writes one setting the user changed. A value equal to its default is
+// deleted instead, so the setting follows the default should it change.
+// Keys open afresh each time, and a write that changes part of a value
+// reads that value from the registry first. False when the write failed,
+// which is logged.
+
+// A root REG_DWORD 0 or 1, such as engineAlertSounds.
+bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue);
+bool WriteSelectionKeys(AssociatedSelectionKeys keys);
+// `shown` is every engine listed, in the order the user gave them.
+bool WriteEngineOrder(const std::vector<std::wstring> &shown);
+bool WriteEngineEnabled(const std::wstring &id, bool enabled);
+bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue);
+// `valueJson` goes into the engine's manifestSettings under `field`'s key.
+bool WriteManifestSetting(const std::wstring &id,
+                          const MacishType::SettingsField &field,
+                          const std::string &valueJson);
+
+} // namespace MacishType::Windows

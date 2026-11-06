@@ -183,6 +183,10 @@ SettingsSnapshot::Engine(std::wstring_view id) const {
     return c_Defaults;
 }
 
+std::wstring EngineKeyFullPath(std::wstring_view id) {
+    return FullPath(EngineKeyPath(id));
+}
+
 std::optional<SettingsSnapshot> ReadSettingsSnapshot() {
     std::optional<SettingsSnapshot> settings = ReadSnapshot();
     // A read that stopped partway never reached some values, which says

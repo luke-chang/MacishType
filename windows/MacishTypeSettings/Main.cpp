@@ -12,9 +12,11 @@
 #include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
 #include "../MacishTypeUI/Controls/NavigationView.h"
+#include "../MacishTypeUI/Controls/TextBox.h"
 #include "../MacishTypeUI/Core/Application.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "Harness.h"
+#include "SettingsMonitor.h"
 #include "Resource.h"
 
 namespace MacishType::Windows {
@@ -27,6 +29,9 @@ constexpr wchar_t c_InstanceMutex[] = L"Local\\MacishTypeSettings";
 constexpr SIZE c_WindowSize{1100, 760};
 constexpr UINT_PTR c_DemoTimer = 2;
 constexpr ULONG_PTR c_CopyDataShowPage = 1;
+// The settings tree changed; and a page to build again.
+constexpr UINT c_SettingsChanged = WM_APP + 0x10;
+constexpr UINT c_Refresh = WM_APP + 0x11;
 
 FILETIME g_creation{};
 
@@ -65,10 +70,60 @@ void RefreshLook() {
                                  : std::optional<bool>(forced == L"dark"));
 }
 
+// Closes what floats over the page and commits typed text, which would go
+// with the page's text box.
+void LeavePage(Window &window) {
+    window.ClosePopup();
+    window.CancelTooltip();
+    if (auto *box = dynamic_cast<TextBox *>(window.FocusedWidget())) {
+        box->Commit();
+    }
+}
+
+// The pane and the page built again from the model, the page keeping its
+// scroll and, where it still has one, the focused control.
+void Rebuild() {
+    Window &window = *TheApp().window;
+    LeavePage(window);
+    const Widget *focused = window.FocusedWidget();
+    bool onPage = focused != nullptr && IsWithin(focused, TheApp().Page());
+    std::wstring name = onPage ? focused->name : std::wstring();
+    CONTROLTYPEID type = onPage ? focused->ControlType() : 0;
+    bool keyboard = window.FocusVisible();
+    RebuildPane();
+    RefreshPage();
+    if (!name.empty()) {
+        if (Widget *again = FindFirst<Widget>(
+                TheApp().Page(), [&](Widget *widget) {
+                    return widget->name == name &&
+                           widget->ControlType() == type;
+                })) {
+            window.SetFocusWidget(again, keyboard);
+        }
+    }
+}
+
 class SettingsWindow : public FluentWindow {
+public:
+    SettingsMonitor monitor;
+
 protected:
     bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam,
                    LRESULT &result) override {
+        if (message == c_SettingsChanged) {
+            monitor.Rearm();
+            if (ReloadSettings()) {
+                Rebuild();
+            }
+            result = 0;
+            return true;
+        }
+        if (message == c_Refresh) {
+            ReloadSettings();
+            Rebuild();
+            result = 0;
+            return true;
+        }
         if (message == WM_TIMER && wParam == c_DemoTimer) {
             KillTimer(Hwnd(), c_DemoTimer);
             RunDemo();
@@ -173,8 +228,7 @@ ID2D1Bitmap *AppIcon() {
 void ShowPage(const std::wstring &pageId) {
     App &app = TheApp();
     Window &window = *app.window;
-    window.ClosePopup();
-    window.CancelTooltip();
+    LeavePage(window);
     // NavigationView's minimal pane closes on a selection.
     app.Navigation()->ClosePane();
     app.Pane()->Select(pageId);
@@ -208,9 +262,18 @@ void RebuildPane() {
     RaiseStructureChanged(&window);
 }
 
+void SettingsWritten(bool written) {
+    if (written) {
+        ReloadSettings();
+    } else {
+        PostMessageW(TheApp().window->Hwnd(), c_Refresh, 0, 0);
+    }
+}
+
 void RefreshPage() {
     App &app = TheApp();
     Window &window = *app.window;
+    LeavePage(window);
     PageContent page = BuildPage(app.pageId);
     app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
                               std::move(page.titleLanguage), true);
@@ -239,7 +302,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return 0;
     }
 
-    LoadEngines();
     Application application;
     if (!application.Start()) {
         MessageBoxW(nullptr, L"device setup failed", AppTitle().c_str(),
@@ -258,6 +320,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return 1;
     }
     window.SetSize(TheHarness().size.value_or(c_WindowSize));
+    // Watched before the first read, so a change in between still counts.
+    if (!window.monitor.Start(window.Hwnd(), c_SettingsChanged)) {
+        MACISHTYPE_NOTICE() << "settings changes made elsewhere show after a "
+                               "restart";
+    }
+    LoadEngines();
 
     app.pageId = app.options.page;
     auto root = std::make_unique<NavigationView>(BuildPane());

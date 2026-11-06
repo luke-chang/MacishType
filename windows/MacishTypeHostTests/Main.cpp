@@ -10,6 +10,7 @@ int main() {
 
     MacishType::Windows::TestEngineOrder(checks);
     MacishType::Windows::TestReloadPolicy(checks);
+    MacishType::Windows::TestSettingsEdits(checks);
 
     if (checks.failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", checks.failures);

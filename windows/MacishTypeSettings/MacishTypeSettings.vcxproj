@@ -161,10 +161,14 @@
   <ItemGroup>
     <ClCompile Include="EngineModel.cpp" />
     <ClCompile Include="EngineOrderRow.cpp" />
+    <ClCompile Include="EnginePage.cpp" />
     <ClCompile Include="Harness.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="NavHeader.cpp" />
     <ClCompile Include="Pages.cpp" />
+    <ClCompile Include="SettingsEdits.cpp" />
+    <ClCompile Include="SettingsMonitor.cpp" />
+    <ClCompile Include="SettingsWriter.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App.h" />
@@ -173,6 +177,9 @@
     <ClInclude Include="Harness.h" />
     <ClInclude Include="NavHeader.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="SettingsEdits.h" />
+    <ClInclude Include="SettingsMonitor.h" />
+    <ClInclude Include="SettingsWriter.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />

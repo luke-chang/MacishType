@@ -1,0 +1,122 @@
+#include "SettingsWriter.h"
+
+#include <windows.h>
+
+#include "../Common/JsonReader.h"
+#include "../Common/Log.h"
+#include "../Common/RegistryKey.h"
+#include "../Common/SettingsNames.h"
+#include "../Common/StringConvert.h"
+#include "../MacishTypeHost/EngineOrder.h"
+#include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
+#include "../MacishTypeHost/SettingsStore.h"
+#include "SettingsEdits.h"
+
+namespace MacishType::Windows {
+
+namespace Names = SettingsNames;
+
+namespace {
+
+constexpr REGSAM c_WriteAccess = KEY_QUERY_VALUE | KEY_SET_VALUE;
+
+// Opens the key at `path`, making it when `create`, and has `change` write
+// value `name` in it. Without `create`, a key that is not there has nothing
+// to change.
+template <typename Change>
+bool Update(const std::wstring &path, const wchar_t *name, bool create,
+            Change change) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key =
+        create ? RegistryKey::Create(HKEY_CURRENT_USER, path.c_str(),
+                                     c_WriteAccess, &status)
+               : RegistryKey::Open(HKEY_CURRENT_USER, path.c_str(),
+                                   c_WriteAccess, &status);
+    if (key) {
+        status = change(key);
+    } else if (!create && status == ERROR_FILE_NOT_FOUND) {
+        status = ERROR_SUCCESS;
+    }
+    if (status != ERROR_SUCCESS) {
+        MACISHTYPE_ERROR() << "settings: cannot write " << Narrow(path)
+                           << '\\' << Narrow(name) << ", error " << status;
+    }
+    return status == ERROR_SUCCESS;
+}
+
+// A REG_DWORD 0 or 1, deleted when it is the default.
+bool WriteBool(const std::wstring &path, const wchar_t *name, bool value,
+               bool defaultValue) {
+    bool remove = value == defaultValue;
+    return Update(path, name, !remove, [&](const RegistryKey &key) {
+        return remove ? key.DeleteValue(name)
+                      : key.WriteDword(name, value ? 1 : 0);
+    });
+}
+
+bool SameJson(const std::string &left, const std::string &right) {
+    JsonValue leftValue;
+    JsonValue rightValue;
+    return ParseJson(left, &leftValue) && ParseJson(right, &rightValue) &&
+           ComparableJson(leftValue) == ComparableJson(rightValue);
+}
+
+} // namespace
+
+bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue) {
+    return WriteBool(Names::c_RootPath, name, value, defaultValue);
+}
+
+bool WriteSelectionKeys(AssociatedSelectionKeys keys) {
+    const wchar_t *name = Names::c_AssociatedModeSelectionKeys;
+    bool remove = keys == AssociatedSelectionKeys::FollowEngine;
+    return Update(Names::c_RootPath, name, !remove,
+                  [&](const RegistryKey &key) {
+                      std::wstring stored =
+                          Widen(associatedSelectionKeysName(keys));
+                      return remove ? key.DeleteValue(name)
+                                    : key.WriteString(name, stored);
+                  });
+}
+
+bool WriteEngineOrder(const std::vector<std::wstring> &shown) {
+    const wchar_t *name = Names::c_EngineOrder;
+    return Update(Names::c_RootPath, name, true, [&](const RegistryKey &key) {
+        return key.WriteMultiString(
+            name, ArrangedEngineOrder(
+                      key.ReadMultiString(name).value_or(
+                          std::vector<std::wstring>()),
+                      shown));
+    });
+}
+
+bool WriteEngineEnabled(const std::wstring &id, bool enabled) {
+    return WriteBool(EngineKeyFullPath(id), Names::c_Enabled, enabled,
+                     Names::c_EnabledDefault);
+}
+
+bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue) {
+    return WriteBool(EngineKeyFullPath(id), Names::c_EnableAssociatedMode, on,
+                     defaultValue);
+}
+
+bool WriteManifestSetting(const std::wstring &id,
+                          const MacishType::SettingsField &field,
+                          const std::string &valueJson) {
+    const wchar_t *name = Names::c_ManifestSettings;
+    std::optional<std::string> value;
+    if (!SameJson(valueJson, field.defaultJson)) {
+        value = valueJson;
+    }
+    return Update(EngineKeyFullPath(id), name, value.has_value(),
+                  [&](const RegistryKey &key) {
+                      std::string json = WithManifestSetting(
+                          Narrow(key.ReadString(name).value_or(L"")),
+                          field.key, value);
+                      return json == "{}"
+                                 ? key.DeleteValue(name)
+                                 : key.WriteString(name, Widen(json));
+                  });
+}
+
+} // namespace MacishType::Windows

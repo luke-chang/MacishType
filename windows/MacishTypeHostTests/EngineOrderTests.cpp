@@ -42,11 +42,33 @@ void TestArrange(Checks &checks) {
                   "an empty order keeps the engines as they are");
 }
 
+void TestArrangedOrder(Checks &checks) {
+    checks.Expect(ArrangedEngineOrder({L"js:a", L"js:gone", L"js:b"},
+                                      {L"js:b", L"js:a", L"example"}) ==
+                      Ids({L"js:b", L"js:gone", L"js:a", L"example"}),
+                  "an id no engine has keeps its place");
+    checks.Expect(ArrangedEngineOrder({L"JS:A", L"example"},
+                                      {L"example", L"js:a"}) ==
+                      Ids({L"example", L"js:a"}),
+                  "ids match without regard to case");
+    checks.Expect(
+        ArrangedEngineOrder({L"js:a", L"js:a", L"js:x"}, {L"js:a"}) ==
+            Ids({L"js:a", L"js:x"}),
+        "a repeated id names one place");
+    checks.Expect(ArrangedEngineOrder({}, {L"js:b", L"js:a"}) ==
+                      Ids({L"js:b", L"js:a"}),
+                  "an empty order takes the engines as shown");
+    checks.Expect(ArrangedEngineOrder({L"js:x", L"js:y"}, {}) ==
+                      Ids({L"js:x", L"js:y"}),
+                  "no engines shown leaves the order as it was");
+}
+
 } // namespace
 
 void TestEngineOrder(Checks &checks) {
     TestRank(checks);
     TestArrange(checks);
+    TestArrangedOrder(checks);
 }
 
 } // namespace MacishType::Windows

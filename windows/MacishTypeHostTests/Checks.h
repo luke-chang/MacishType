@@ -17,5 +17,6 @@ struct Checks {
 
 void TestEngineOrder(Checks &checks);
 void TestReloadPolicy(Checks &checks);
+void TestSettingsEdits(Checks &checks);
 
 } // namespace MacishType::Windows

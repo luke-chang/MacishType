@@ -135,9 +135,11 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\MacishTypeHost\ReloadPolicy.cpp" />
+    <ClCompile Include="..\MacishTypeSettings\SettingsEdits.cpp" />
     <ClCompile Include="EngineOrderTests.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="ReloadPolicyTests.cpp" />
+    <ClCompile Include="SettingsEditsTests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Checks.h" />

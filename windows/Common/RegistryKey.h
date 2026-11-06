@@ -151,6 +151,32 @@ public:
             static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
     }
 
+    LSTATUS WriteDword(const wchar_t *name, DWORD value) const {
+        return RegSetValueExW(_key, name, 0, REG_DWORD,
+                              reinterpret_cast<const BYTE *>(&value),
+                              sizeof(value));
+    }
+
+    // Each string NUL-terminated, the list ended by one more NUL.
+    LSTATUS WriteMultiString(const wchar_t *name,
+                             const std::vector<std::wstring> &values) const {
+        std::wstring data;
+        for (const std::wstring &value : values) {
+            data += value;
+            data += L'\0';
+        }
+        data += L'\0';
+        return RegSetValueExW(_key, name, 0, REG_MULTI_SZ,
+                              reinterpret_cast<const BYTE *>(data.c_str()),
+                              static_cast<DWORD>(data.size() * sizeof(wchar_t)));
+    }
+
+    // Success when the value is already gone.
+    LSTATUS DeleteValue(const wchar_t *name) const {
+        LSTATUS status = RegDeleteValueW(_key, name);
+        return status == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : status;
+    }
+
 private:
     // The value's data in UTF-16 units, its terminating NULs included.
     std::optional<std::wstring> ReadText(const wchar_t *name,

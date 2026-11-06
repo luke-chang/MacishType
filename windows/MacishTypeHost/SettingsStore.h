@@ -46,6 +46,9 @@ struct SettingsSnapshot {
     bool operator==(const SettingsSnapshot &) const = default;
 };
 
+// The path of engine `id`'s key under HKEY_CURRENT_USER.
+std::wstring EngineKeyFullPath(std::wstring_view id);
+
 // nullopt when a settings key exists but cannot be read, which says nothing
 // about the values in it.
 std::optional<SettingsSnapshot> ReadSettingsSnapshot();

@@ -24,6 +24,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)ProcessName.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)RegistryKey.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)SettingsNames.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)SettingsWatch.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)StringConvert.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Version.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)VersionStamp.h" />

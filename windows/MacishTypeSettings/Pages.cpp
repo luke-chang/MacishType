@@ -3,36 +3,28 @@
 #include <shobjidl.h>
 
 #include <algorithm>
-#include <charconv>
 #include <filesystem>
-#include <iterator>
-#include <limits>
-#include <variant>
 
+#include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
 #include "../Common/Version.h"
 #include "../Common/VersionStamp.h"
-#include "../MacishTypeHost/EngineOrder.h"
-#include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
 #include "../MacishTypeUI/Controls/Button.h"
-#include "../MacishTypeUI/Controls/CheckBox.h"
 #include "../MacishTypeUI/Controls/ComboBox.h"
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
 #include "../MacishTypeUI/Controls/Label.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
-#include "../MacishTypeUI/Controls/RadioButtons.h"
-#include "../MacishTypeUI/Controls/SectionFooter.h"
 #include "../MacishTypeUI/Controls/SectionHeader.h"
 #include "../MacishTypeUI/Controls/Separator.h"
 #include "../MacishTypeUI/Controls/SettingsCard.h"
 #include "../MacishTypeUI/Controls/SettingsExpander.h"
 #include "../MacishTypeUI/Controls/StackPanel.h"
-#include "../MacishTypeUI/Controls/TextBox.h"
 #include "../MacishTypeUI/Controls/ToggleSwitch.h"
 #include "EngineOrderRow.h"
 #include "Harness.h"
 #include "NavHeader.h"
+#include "SettingsWriter.h"
 
 namespace MacishType::Windows {
 
@@ -74,18 +66,34 @@ int EngineIndex(const std::wstring &engineId) {
     return at == engines.end() ? -1 : static_cast<int>(at - engines.begin());
 }
 
+namespace {
+
+// Writes `order` as engineOrder; the model takes it from the reread.
+void SaveEngineOrder(const std::vector<std::wstring> &order) {
+    // The measurement demos drag rows; they leave the user's order alone.
+    if (!TheHarness().demo.empty()) {
+        return;
+    }
+    SettingsWritten(WriteEngineOrder(order));
+    RebuildPane();
+}
+
+} // namespace
+
 void MoveEngine(const std::wstring &engineId, int to) {
     int from = EngineIndex(engineId);
     if (from < 0) {
         return;
     }
-    auto &engines = Engines();
-    Engine moved = std::move(engines[static_cast<size_t>(from)]);
-    engines.erase(engines.begin() + from);
-    engines.insert(engines.begin() +
-                       std::clamp(to, 0, static_cast<int>(engines.size())),
-                   std::move(moved));
-    RebuildPane();
+    std::vector<std::wstring> order;
+    for (const Engine &engine : Engines()) {
+        order.push_back(engine.id);
+    }
+    order.erase(order.begin() + from);
+    order.insert(order.begin() +
+                     std::clamp(to, 0, static_cast<int>(order.size())),
+                 engineId);
+    SaveEngineOrder(order);
     RefreshPage();
 }
 
@@ -154,181 +162,24 @@ void AddEngine() {
     }
 }
 
-std::unique_ptr<Widget> PredictionCard(bool on) {
-    return std::make_unique<SettingsCard>(
-        L'\0', LoadResourceString(IDS_PREDICTIONS), L"",
-        std::make_unique<ToggleSwitch>(on, nullptr));
-}
-
-using MacishType::SettingsField;
-
-// The value the engine reads for `key`; null when it reads none.
-const MacishType::JsonValue *ValueOf(const Engine &engine,
-                                     const std::string &key) {
-    auto found = engine.values.find(key);
-    return found == engine.values.end() ? nullptr : &found->second;
-}
-
-// The value the engine reads for `key`, when it is a T.
-template <typename T>
-const T *ValueAs(const Engine &engine, const std::string &key) {
-    const MacishType::JsonValue *value = ValueOf(engine, key);
-    return value != nullptr ? std::get_if<T>(&value->data) : nullptr;
-}
-
-bool Holds(const Engine &engine,
-           const std::optional<MacishType::Condition> &condition) {
-    return condition && MacishType::evaluateCondition(*condition, engine.values);
-}
-
-std::vector<std::wstring> OptionLabels(const SettingsField &field) {
-    std::vector<std::wstring> labels;
-    for (const auto &option : field.options) {
-        labels.push_back(Widen(option.label));
-    }
-    return labels;
-}
-
-// Where among the picker's options the value the engine reads is.
-int ChosenOption(const Engine &engine, const SettingsField &field) {
-    const MacishType::JsonValue *value = ValueOf(engine, field.key);
-    std::optional<size_t> index =
-        value != nullptr ? OptionIndex(field, *value) : std::nullopt;
-    return static_cast<int>(index.value_or(0));
-}
-
-// Which of the multiSelect's options the value the engine reads holds.
-std::vector<bool> ChosenOptions(const Engine &engine,
-                                const SettingsField &field) {
-    std::vector<bool> chosen(field.options.size());
-    if (const auto *items =
-            ValueAs<std::vector<MacishType::JsonValue>>(engine, field.key)) {
-        for (const MacishType::JsonValue &item : *items) {
-            if (std::optional<size_t> index = OptionIndex(field, item)) {
-                chosen[*index] = true;
-            }
-        }
-    }
-    return chosen;
-}
-
-// `value` in the shortest form that reads back as it.
-std::wstring NumberText(double value) {
-    char text[32];
-    char *end = std::to_chars(std::begin(text), std::end(text), value).ptr;
-    return std::wstring(text, end);
-}
-
-std::unique_ptr<Widget> NumberBox(const SettingsField &field, double value,
-                                  bool *fixed) {
-    constexpr double c_Unbounded = std::numeric_limits<double>::max();
-    double minimum = field.min.value_or(-c_Unbounded);
-    double maximum = field.max.value_or(c_Unbounded);
-    // No value fits bounds the wrong way round, so the engine keeps its
-    // default.
-    *fixed = minimum > maximum;
-    return std::make_unique<TextBox>(NumberText(value), L"", 120.0f, true,
-                                     minimum, maximum,
-                                     field.step.value_or(1));
-}
-
-// A multiSelect's or radio group's expander, its rows `controls`. Disabled,
-// the controls gray out but the expander still opens, to show the choice.
-std::unique_ptr<Widget>
-ChoiceExpander(const Engine &engine, const SettingsField &field,
-               std::vector<std::unique_ptr<Widget>> controls, bool disabled) {
-    auto expander = std::make_unique<SettingsExpander>(
-        L'\0', nullptr, Widen(field.label), Widen(field.description), nullptr,
-        false);
-    // With no options there is nothing to open.
-    expander->enabled = !controls.empty();
-    for (auto &control : controls) {
-        control->enabled = !disabled;
-        expander->AddItem(
-            std::make_unique<ExpanderItem>(L"", L"", std::move(control), true));
-    }
-    expander->language = engine.language;
-    return expander;
-}
-
-// The field's control in its card; null for a system field the host has
-// nothing for.
-std::unique_ptr<Widget> FieldWidget(const Engine &engine,
-                                    const SettingsField &field) {
-    // The only system field the manifest parser keeps, drawn in the UI's
-    // language.
-    if (field.type == "system") {
-        return engine.associatedAvailable ? PredictionCard(engine.associatedMode)
-                                          : nullptr;
-    }
-    bool disabled = Holds(engine, field.disabledWhen);
-    std::vector<std::unique_ptr<Widget>> controls;
-    if (field.type == "multiSelect") {
-        std::vector<bool> chosen = ChosenOptions(engine, field);
-        std::vector<std::wstring> labels = OptionLabels(field);
-        for (size_t i = 0; i < labels.size(); i++) {
-            controls.push_back(
-                std::make_unique<CheckBox>(std::move(labels[i]), chosen[i]));
-        }
-        return ChoiceExpander(engine, field, std::move(controls), disabled);
-    }
-    if (field.type == "picker" &&
-        field.style == MacishType::PickerStyle::RadioGroup) {
-        if (!field.options.empty()) {
-            controls.push_back(std::make_unique<RadioButtons>(
-                OptionLabels(field), ChosenOption(engine, field)));
-            controls.back()->name = Widen(field.label);
-        }
-        return ChoiceExpander(engine, field, std::move(controls), disabled);
-    }
-    std::unique_ptr<Widget> control;
-    bool fixed = false;
-    if (field.type == "toggle") {
-        const bool *on = ValueAs<bool>(engine, field.key);
-        control = std::make_unique<ToggleSwitch>(on != nullptr && *on, nullptr);
-    } else if (field.type == "textField") {
-        const std::string *text = ValueAs<std::string>(engine, field.key);
-        control = std::make_unique<TextBox>(
-            text != nullptr ? Widen(*text) : std::wstring(),
-            Widen(field.placeholder), 200.0f, false);
-    } else if (field.type == "number") {
-        const double *number = ValueAs<double>(engine, field.key);
-        control = NumberBox(field, number != nullptr ? *number : 0, &fixed);
-    } else if (field.type == "picker") {
-        fixed = field.options.empty();
-        control = std::make_unique<ComboBox>(OptionLabels(field),
-                                             ChosenOption(engine, field));
-    } else {
-        return nullptr;
-    }
-    std::unique_ptr<Widget> card = std::make_unique<SettingsCard>(
-        L'\0', Widen(field.label), Widen(field.description), std::move(control));
-    card->enabled = !fixed && !disabled;
-    card->language = engine.language;
-    return card;
-}
-
-int SelectionKeysIndex(AssociatedSelectionKeys keys) {
-    switch (keys) {
-    case AssociatedSelectionKeys::FollowEngine:
-        return 0;
-    case AssociatedSelectionKeys::Numbers:
-        return 1;
-    case AssociatedSelectionKeys::ShiftNumbers:
-        return 2;
-    }
-    return 0;
-}
+// In the order the selection keys menu lists them.
+constexpr AssociatedSelectionKeys c_SelectionKeys[] = {
+    AssociatedSelectionKeys::FollowEngine, AssociatedSelectionKeys::Numbers,
+    AssociatedSelectionKeys::ShiftNumbers};
 
 void GeneralPage(Widget &page) {
     const SettingsSnapshot &settings = Settings();
+    const AssociatedSelectionKeys *selectionKeys = std::ranges::find(
+        c_SelectionKeys, settings.associatedModeSelectionKeys);
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
+    auto add = std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE),
+                                        true, AddEngine);
+    // It lists a folder without copying it in, so it stays off.
+    add->enabled = false;
     page.Add(std::make_unique<SettingsCard>(
         L'\xE8CB', LoadResourceString(IDS_ENGINES),
-        LoadResourceString(IDS_ENGINES_DESCRIPTION),
-        std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE), true,
-                                 AddEngine)));
+        LoadResourceString(IDS_ENGINES_DESCRIPTION), std::move(add)));
     auto list = std::make_unique<ReorderList>();
     list->name = LoadResourceString(IDS_ENGINE_ORDER);
     list->onReordered = [rows = list.get()] {
@@ -336,11 +187,9 @@ void GeneralPage(Widget &page) {
         for (auto &row : rows->children) {
             order.push_back(static_cast<EngineOrderRow *>(row.get())->engineId);
         }
-        ArrangeByEngineOrder(Engines(), order,
-                             [](const Engine &engine) -> const std::wstring & {
-                                 return engine.id;
-                             });
-        RebuildPane();
+        if (!std::ranges::equal(order, Engines(), {}, {}, &Engine::id)) {
+            SaveEngineOrder(order);
+        }
     };
     for (const Engine &engine : Engines()) {
         list->Add(std::make_unique<EngineOrderRow>(engine));
@@ -350,7 +199,10 @@ void GeneralPage(Widget &page) {
     page.Add(std::make_unique<SettingsCard>(
         L'\xE767', LoadResourceString(IDS_ALERT_SOUND),
         LoadResourceString(IDS_ALERT_SOUND_DESCRIPTION),
-        std::make_unique<ToggleSwitch>(settings.engineAlertSounds, nullptr)));
+        std::make_unique<ToggleSwitch>(settings.engineAlertSounds, [](bool on) {
+            SettingsWritten(WriteRootBool(SettingsNames::c_EngineAlertSounds, on,
+                                          SettingsNames::c_EngineAlertSoundsDefault));
+        })));
     page.Add(std::make_unique<SectionHeader>(
         LoadResourceString(IDS_PREDICTIVE_COMPLETIONS)));
     page.Add(std::make_unique<SettingsCard>(
@@ -361,63 +213,21 @@ void GeneralPage(Widget &page) {
                 LoadResourceString(IDS_FOLLOW_ENGINE),
                 LoadResourceString(IDS_NUMBER_KEYS),
                 LoadResourceString(IDS_SHIFT_NUMBER_KEYS)},
-            SelectionKeysIndex(settings.associatedModeSelectionKeys))));
+            static_cast<int>(selectionKeys - std::begin(c_SelectionKeys)),
+            [](int index) {
+                SettingsWritten(WriteSelectionKeys(c_SelectionKeys[index]));
+            })));
     page.Add(std::make_unique<SectionHeader>(
         LoadResourceString(IDS_EXTERNAL_ENGINES)));
     page.Add(std::make_unique<SettingsCard>(
         L'\xE895', LoadResourceString(IDS_RELOAD_AUTOMATICALLY),
         LoadResourceString(IDS_RELOAD_AUTOMATICALLY_DESCRIPTION),
-        std::make_unique<ToggleSwitch>(settings.autoReloadOnEngineModified,
-                                       nullptr)));
-}
-
-void EnginePage(Widget &page, Engine &engine) {
-    std::wstring id = engine.id;
-    page.Add(std::make_unique<SettingsCard>(
-        L'\xE73E', LoadResourceString(IDS_ENABLE_ENGINE),
-        LoadResourceString(IDS_ENABLE_ENGINE_DESCRIPTION),
-        std::make_unique<ToggleSwitch>(engine.enabled, [id](bool on) {
-            if (int index = EngineIndex(id); index >= 0) {
-                Engines()[static_cast<size_t>(index)].enabled = on;
-            }
-            RebuildPane();
-        })));
-    if (engine.native) {
-        if (engine.associatedAvailable) {
-            page.Add(std::make_unique<SectionHeader>(
-                LoadResourceString(IDS_TYPING)));
-            page.Add(PredictionCard(engine.associatedMode));
-        }
-        return;
-    }
-    if (!engine.js) {
-        return;
-    }
-    for (const auto &section : engine.js->manifest.settingsSections) {
-        std::vector<std::unique_ptr<Widget>> widgets;
-        for (const SettingsField &field : section.fields) {
-            if (Holds(engine, field.hiddenWhen)) {
-                continue;
-            }
-            if (std::unique_ptr<Widget> widget = FieldWidget(engine, field)) {
-                widgets.push_back(std::move(widget));
-            }
-        }
-        // A section with every field hidden collapses.
-        if (widgets.empty()) {
-            continue;
-        }
-        page.Add(std::make_unique<SectionHeader>(Widen(section.title)))
-            ->language = engine.language;
-        for (auto &widget : widgets) {
-            page.Add(std::move(widget));
-        }
-        if (!section.description.empty()) {
-            page.Add(
-                std::make_unique<SectionFooter>(Widen(section.description)))
-                ->language = engine.language;
-        }
-    }
+        std::make_unique<ToggleSwitch>(
+            settings.autoReloadOnEngineModified, [](bool on) {
+                SettingsWritten(WriteRootBool(
+                    SettingsNames::c_AutoReloadOnEngineModified, on,
+                    SettingsNames::c_AutoReloadOnEngineModifiedDefault));
+            })));
 }
 
 void AboutPage(Widget &page) {
@@ -441,26 +251,21 @@ void AboutPage(Widget &page) {
 } // namespace
 
 PageContent BuildPage(const std::wstring &pageId) {
+    int index = TheHarness().blank ? -1 : EngineIndex(pageId);
+    if (index >= 0) {
+        const Engine &engine = Engines()[static_cast<size_t>(index)];
+        return {BuildEnginePage(engine), engine.name, engine.language};
+    }
     PageContent page{std::make_unique<StackPanel>(4.0f)};
     if (TheHarness().blank) {
         page.title = LoadResourceString(IDS_GENERAL);
-        return page;
-    }
-    if (pageId == L"about") {
+    } else if (pageId == L"about") {
         page.title = LoadResourceString(IDS_ABOUT);
         AboutPage(*page.root);
-        return page;
+    } else {
+        page.title = LoadResourceString(IDS_GENERAL);
+        GeneralPage(*page.root);
     }
-    for (Engine &engine : Engines()) {
-        if (engine.id == pageId) {
-            page.title = engine.name;
-            page.titleLanguage = engine.language;
-            EnginePage(*page.root, engine);
-            return page;
-        }
-    }
-    page.title = LoadResourceString(IDS_GENERAL);
-    GeneralPage(*page.root);
     return page;
 }
 

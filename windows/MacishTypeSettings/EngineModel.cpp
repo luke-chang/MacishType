@@ -1,5 +1,6 @@
 #include "EngineModel.h"
 
+#include <algorithm>
 #include <utility>
 #include <variant>
 
@@ -30,36 +31,40 @@ ValuesByKey(const std::string &valuesJson) {
             std::make_move_iterator(fields.end())};
 }
 
-Engine NativeEngine(bool associatedAvailable) {
-    Engine engine;
-    engine.id = Widen(c_ExampleEngineId);
-    engine.name = Widen(c_ExampleEngineName);
-    engine.badge = Widen(c_ExampleEngineLabel);
-    engine.native = true;
+// Gives `engine` what the settings hold for it.
+void ApplySettings(Engine &engine) {
     const EngineUserSettings &stored = g_settings.Engine(engine.id);
     engine.enabled = stored.enabled;
-    engine.associatedAvailable = associatedAvailable;
-    engine.associatedMode = stored.enableAssociatedMode.value_or(
-        c_ExampleEngineAssociatedModeDefault);
-    return engine;
-}
-
-Engine JsEngine(JsEngineInfo info, bool associatedAvailable) {
-    Engine engine;
-    std::string id = JsEngineId(info);
-    engine.id = Widen(id);
-    engine.name = Widen(JsEngineName(info));
-    engine.badge = Widen(JsEngineLabel(info));
-    const EngineUserSettings &stored = g_settings.Engine(engine.id);
-    engine.enabled = stored.enabled;
-    engine.associatedAvailable = associatedAvailable;
+    if (engine.native) {
+        engine.associatedMode =
+            stored.enableAssociatedMode.value_or(engine.associatedDefault);
+        return;
+    }
+    if (!engine.js) {
+        return;
+    }
     ResolvedEngineSettings resolved = ResolveEngineSettings(
-        info.manifest, associatedAvailable, stored.enableAssociatedMode,
-        stored.manifestSettingsJson, id);
+        engine.js->manifest, engine.associatedAvailable,
+        stored.enableAssociatedMode, stored.manifestSettingsJson,
+        Narrow(engine.id));
     engine.associatedMode = resolved.associatedMode;
     engine.values = ValuesByKey(resolved.valuesJson);
-    engine.js = std::move(info);
-    return engine;
+}
+
+// Puts the engines in the order the host lists them.
+void Arrange(std::vector<Engine> &engines) {
+    std::stable_sort(engines.begin(), engines.end(),
+                     [](const Engine &left, const Engine &right) {
+                         if (left.native != right.native) {
+                             return left.native;
+                         }
+                         return left.js && right.js &&
+                                DiscoveredBefore(left.js->folder,
+                                                 right.js->folder);
+                     });
+    ArrangeByEngineOrder(
+        engines, g_settings.engineOrder,
+        [](const Engine &engine) -> const std::wstring & { return engine.id; });
 }
 
 } // namespace
@@ -72,14 +77,46 @@ void LoadEngines() {
     std::vector<JsEngineInfo> found = DiscoverJsEngines(PreferredLanguages());
     std::vector<Engine> engines;
     engines.reserve(found.size() + 1);
-    engines.push_back(NativeEngine(associatedAvailable));
+    Engine &native = engines.emplace_back();
+    native.id = Widen(c_ExampleEngineId);
+    native.name = Widen(c_ExampleEngineName);
+    native.badge = Widen(c_ExampleEngineLabel);
+    native.native = true;
+    native.associatedDefault = c_ExampleEngineAssociatedModeDefault;
     for (JsEngineInfo &info : found) {
-        engines.push_back(JsEngine(std::move(info), associatedAvailable));
+        Engine &engine = engines.emplace_back();
+        engine.id = Widen(JsEngineId(info));
+        engine.name = Widen(JsEngineName(info));
+        engine.badge = Widen(JsEngineLabel(info));
+        engine.associatedDefault =
+            ResolvedAssociatedMode(info.manifest, true, std::nullopt);
+        engine.js = std::move(info);
     }
-    ArrangeByEngineOrder(
-        engines, g_settings.engineOrder,
-        [](const Engine &engine) -> const std::wstring & { return engine.id; });
+    for (Engine &engine : engines) {
+        engine.associatedAvailable = associatedAvailable;
+        ApplySettings(engine);
+    }
+    Arrange(engines);
     Engines() = std::move(engines);
+}
+
+bool ReloadSettings() {
+    std::optional<SettingsSnapshot> read = ReadSettingsSnapshot();
+    if (!read || *read == g_settings) {
+        return false;
+    }
+    SettingsSnapshot before = std::exchange(g_settings, std::move(*read));
+    // An engine whose settings did not change is not resolved again, which
+    // would log its damaged values again.
+    for (Engine &engine : Engines()) {
+        if (before.Engine(engine.id) != g_settings.Engine(engine.id)) {
+            ApplySettings(engine);
+        }
+    }
+    if (before.engineOrder != g_settings.engineOrder) {
+        Arrange(Engines());
+    }
+    return true;
 }
 
 std::vector<Engine> &Engines() {

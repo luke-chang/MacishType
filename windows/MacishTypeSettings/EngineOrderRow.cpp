@@ -9,7 +9,7 @@ EngineOrderRow::EngineOrderRow(const Engine &engine)
     : engineId(engine.id), _title(DisplayName(engine)),
       _kind(LoadResourceString(engine.native ? IDS_BUILT_IN
                                              : IDS_JAVASCRIPT_ENGINE)),
-      _name(engine.name), _language(engine.language), _native(engine.native),
+      _name(engine.name), _language(engine.language),
       _dimmed(!engine.enabled) {
     name = _title.text;
     Add(std::make_unique<RowMenuButton>(
@@ -25,7 +25,8 @@ void EngineOrderRow::OpenMenu() {
         {LoadResourceString(IDS_ENGINE_SETTINGS), L'\xE713'},
         {LoadResourceString(IDS_MOVE_UP), L'\xE74A', index > 0},
         {LoadResourceString(IDS_MOVE_DOWN), L'\xE74B', index < last},
-        {LoadResourceString(IDS_REMOVE), L'\xE74D', !_native}};
+        // It drops the row without removing the engine, so it stays off.
+        {LoadResourceString(IDS_REMOVE), L'\xE74D', false}};
     // Copies, since a choice can rebuild the page and the row with it.
     MenuFlyout::Shared().Open(
         MenuButton(), std::move(items),
