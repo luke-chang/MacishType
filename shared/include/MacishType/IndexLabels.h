@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <initializer_list>
 #include <optional>
 #include <string_view>
 
@@ -79,17 +80,30 @@ inline std::optional<int> indexLabelPositionForKey(const WebKeyEvent &event,
 // The host's associated-mode selection-keys setting.
 enum class AssociatedSelectionKeys { FollowEngine, Numbers, ShiftNumbers };
 
+// The value a setting is stored as.
+inline std::string_view
+associatedSelectionKeysName(AssociatedSelectionKeys setting) {
+    switch (setting) {
+    case AssociatedSelectionKeys::FollowEngine:
+        return "followEngine";
+    case AssociatedSelectionKeys::Numbers:
+        return "numbers";
+    case AssociatedSelectionKeys::ShiftNumbers:
+        return "shiftNumbers";
+    }
+    return {};
+}
+
 // The setting a stored value names; nullopt for anything else.
 inline std::optional<AssociatedSelectionKeys>
 parseAssociatedSelectionKeys(std::string_view setting) {
-    if (setting == "followEngine") {
-        return AssociatedSelectionKeys::FollowEngine;
-    }
-    if (setting == "numbers") {
-        return AssociatedSelectionKeys::Numbers;
-    }
-    if (setting == "shiftNumbers") {
-        return AssociatedSelectionKeys::ShiftNumbers;
+    for (AssociatedSelectionKeys candidate :
+         {AssociatedSelectionKeys::FollowEngine,
+          AssociatedSelectionKeys::Numbers,
+          AssociatedSelectionKeys::ShiftNumbers}) {
+        if (associatedSelectionKeysName(candidate) == setting) {
+            return candidate;
+        }
     }
     return std::nullopt;
 }

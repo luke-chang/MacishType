@@ -104,6 +104,7 @@ void testIndexLabels(Checks &checks) {
 
     using MacishType::AssociatedIndexLabels;
     using MacishType::AssociatedSelectionKeys;
+    using MacishType::associatedSelectionKeysName;
     using MacishType::parseAssociatedIndexLabels;
     using MacishType::parseAssociatedSelectionKeys;
     checks.expect(parseAssociatedSelectionKeys("followEngine") ==
@@ -114,6 +115,17 @@ void testIndexLabels(Checks &checks) {
                   "shiftNumbers parses as a setting");
     checks.expect(!parseAssociatedSelectionKeys("Numbers"),
                   "a setting matches case-sensitively");
+    checks.expect(associatedSelectionKeysName(
+                      AssociatedSelectionKeys::ShiftNumbers) == "shiftNumbers",
+                  "shiftNumbers is stored by its name");
+    for (AssociatedSelectionKeys setting :
+         {AssociatedSelectionKeys::FollowEngine,
+          AssociatedSelectionKeys::Numbers,
+          AssociatedSelectionKeys::ShiftNumbers}) {
+        checks.expect(parseAssociatedSelectionKeys(
+                          associatedSelectionKeysName(setting)) == setting,
+                      "a setting's stored name parses back to it");
+    }
     checks.expect(parseAssociatedIndexLabels("numbers") ==
                       AssociatedIndexLabels::Numbers,
                   "numbers parses as a declaration");
