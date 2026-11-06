@@ -138,6 +138,7 @@ TextBox::TextBox(std::wstring text, std::wstring placeholder, float width,
         _value = Parse(text).value_or(std::clamp(0.0, _minimum, _maximum));
         text = Format(_value);
     }
+    _committedText = text;
     _pendingText = std::move(text);
 }
 
@@ -160,6 +161,8 @@ bool TextBox::MakeEdit() {
     }
     _empty = _pendingText.empty();
     _pendingText.clear();
+    // What the edit kept of the text, which a single line can cut short.
+    _committedText = Text();
     SetLayeredWindowAttributes(_edit, 0, 255, LWA_ALPHA);
     SendMessageW(_edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
                  MAKELPARAM(0, 0));
@@ -254,7 +257,8 @@ void TextBox::ApplyColors() {
 }
 
 void TextBox::OnPlaced() {
-    if (_edit == nullptr && !MakeEdit()) {
+    // A box no one sees yet needs no edit yet.
+    if (_edit == nullptr && (!IsShown(this) || !MakeEdit())) {
         return;
     }
     // A disabled edit window would paint the system's gray, so a disabled box
@@ -306,7 +310,8 @@ void TextBox::PlaceWindow() {
         right,
         std::min(top + _editHeight,
                  static_cast<int>(std::lround(viewport.bottom * scale)))};
-    if (IsRectEmpty(&visible)) {
+    // A box its parent does not show keeps its edit hidden too.
+    if (IsRectEmpty(&visible) || !IsShown(this)) {
         placed = visible = {};
     }
     if (!EqualRect(&placed, &_placed) || !EqualRect(&visible, &_visible)) {
@@ -437,6 +442,10 @@ void TextBox::TextChanged() {
 
 bool TextBox::OnChildKey(UINT key) {
     if (!_number) {
+        if (key == VK_RETURN) {
+            Commit();
+            return true;
+        }
         return false;
     }
     switch (key) {
@@ -528,11 +537,10 @@ bool TextBox::OnWheel(int delta) {
 
 void TextBox::Wheel(int delta) {
     _wheel += delta;
-    for (; _wheel >= WHEEL_DELTA; _wheel -= WHEEL_DELTA) {
-        Step(1);
-    }
-    for (; _wheel <= -WHEEL_DELTA; _wheel += WHEEL_DELTA) {
-        Step(-1);
+    int steps = _wheel / WHEEL_DELTA;
+    _wheel %= WHEEL_DELTA;
+    if (steps != 0) {
+        Step(steps);
     }
 }
 
@@ -562,7 +570,10 @@ void TextBox::SetEditText(const std::wstring &text) {
     }
 }
 
-void TextBox::Step(int steps) { SetNumber(Number() + steps * _step); }
+void TextBox::Step(int steps) {
+    SetNumber(Number() + steps * _step);
+    ReportCommit();
+}
 
 void TextBox::SetNumber(double value) {
     double before = _value;
@@ -592,6 +603,18 @@ void TextBox::SetNumber(double value) {
 void TextBox::Commit() {
     if (_number) {
         SetNumber(Number());
+    }
+    ReportCommit();
+}
+
+void TextBox::ReportCommit() {
+    std::wstring text = Text();
+    if (text == _committedText) {
+        return;
+    }
+    _committedText = std::move(text);
+    if (onCommit) {
+        onCommit();
     }
 }
 

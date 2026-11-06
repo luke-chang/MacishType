@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -65,6 +66,10 @@ public:
     std::wstring Format(double value) const;
     const std::wstring &Placeholder() const { return _placeholder; }
 
+    // Runs when the box commits a text other than the last it committed:
+    // on losing the focus or on Enter, and in a number box on each step.
+    std::function<void()> onCommit;
+
 private:
     // False while the box is in no window, or when the edit could not be
     // made.
@@ -75,6 +80,7 @@ private:
     void FocusChanged(bool focused);
     void TextChanged();
     void Step(int steps);
+    void ReportCommit();
     static std::optional<double> Parse(const std::wstring &text);
     bool DeleteVisible() const;
     D2D1_RECT_F DeleteRect() const;
@@ -83,6 +89,7 @@ private:
     HWND _edit = nullptr;
     // The text until the edit is made.
     std::wstring _pendingText;
+    std::wstring _committedText;
     bool _editFailed = false;
     // Names the edit window and marks it unavailable for accessibility.
     ComPtr<IAccPropServices> _accessibility;

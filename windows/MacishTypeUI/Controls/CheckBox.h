@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "ControlLook.h"
@@ -8,7 +9,8 @@ namespace MacishType::Windows {
 
 class CheckBox : public Widget {
 public:
-    CheckBox(std::wstring label, bool checked);
+    CheckBox(std::wstring label, bool checked,
+             std::function<void(bool)> onChange = {});
     float DesiredWidth() override;
     void Draw(Canvas &canvas) override;
     bool HitTestable() const override { return true; }
@@ -28,6 +30,7 @@ public:
 private:
     std::wstring _text;
     bool _checked;
+    std::function<void(bool)> _onChange;
 };
 
 } // namespace MacishType::Windows
