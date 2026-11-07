@@ -10,6 +10,7 @@
 
 #include <quickjs.h>
 
+#include "MacishType/EventData.h"
 #include "MacishType/LanguageTag.h"
 #include "MacishType/Log.h"
 #include "MacishType/HostSeams.h"
@@ -999,6 +1000,13 @@ parseManifest(const std::filesystem::path &manifestPath,
                                            "layoutDirection"));
                 data.candidateWindowHasLayoutDirection =
                     JS_IsString(direction.get());
+                Qjs::Value fontSize(
+                    ctx, JS_GetPropertyStr(ctx, candidateWindow.get(),
+                                           "fontSize"));
+                std::optional<double> size =
+                    Qjs::numberValue(ctx, fontSize.get());
+                data.candidateWindowHasFontSize =
+                    size && isValidFontSize(*size);
             }
 
             // A flat array of toggle/divider items kept in declaration

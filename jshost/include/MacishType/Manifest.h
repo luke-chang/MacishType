@@ -107,6 +107,10 @@ struct ManifestData {
     // the addon auto-generates a per-input-method orientation setting (macOS
     // parity), so the user picks the candidate direction.
     bool candidateWindowHasLayoutDirection = false;
+    // Whether `candidateWindow.fontSize` declares a valid size, which wins
+    // over the user's. Only when it does not does a host with a font size
+    // setting offer it for the input method (macOS parity).
+    bool candidateWindowHasFontSize = false;
     // Manifest `menu` items in declaration order, broken ones already
     // dropped and duplicate keys collapsed to the first declaration.
     std::vector<MenuItemData> menuItems;
