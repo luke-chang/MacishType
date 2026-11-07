@@ -2,9 +2,10 @@
 # Find Input Code (the reverseLookup capability): the status-area action / its
 # hotkey reads the client's selection and shows each character's input codes in
 # a read-only candidate window. Asserts the rendered content, cross-page
-# navigation, the non-blocking fetch-backed prepare, idempotent re-prepare, the
-# debounced idle release of the host-scoped index, and that a keystroke while
-# the window is shown dismisses it without blocking composition.
+# navigation, that characters reach the engine unnormalized, the non-blocking
+# fetch-backed prepare, idempotent re-prepare, the debounced idle release of the
+# host-scoped index, and that a keystroke while the window is shown dismisses it
+# without blocking composition.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -195,6 +196,31 @@ check "a variation sequence renders as one whole-cluster row" \
     "$cluster" "\"text\": \"${gear} —\""
 check_absent "the cluster is not split at its variation selector" \
     "$cluster" '"text": "⚙ —"'
+
+# --- Characters reach the engine exactly as selected ------------------------
+# Canonically equivalent spellings stay distinct all the way to reverseLookup.
+# The fixture table keys each exact spelling to a code naming its code points,
+# so a normalized argument would answer with the other spelling's code (or the
+# dash), and equivalent rows would merge. One pair per run keeps each window to
+# one page; the wait is on the window itself, whatever its rows. Built from
+# explicit bytes: editors may normalize these.
+compat="$(printf '\357\250\214')"   # U+FA0C
+unified="$(printf '\345\205\200')"  # U+5140, its canonical equivalent
+decomposed="$(printf 'e\314\201')"  # U+0065 U+0301
+precomposed="$(printf '\303\251')"  # U+00E9
+ideographs="$("$root/test/Isolated.sh" reverselookupfixture \
+    "setsurrounding:${compat}${unified}" "$hotkey" 'waitevent:1:"layout": 1')"
+check "a compatibility ideograph reaches the engine unnormalized" \
+    "$ideographs" "\"text\": \"${compat} FA0C\""
+check "its unified equivalent keeps a row of its own" \
+    "$ideographs" "\"text\": \"${unified} 5140\""
+accents="$("$root/test/Isolated.sh" reverselookupfixture \
+    "setsurrounding:${decomposed}${precomposed}" "$hotkey" \
+    'waitevent:1:"layout": 1')"
+check "a decomposed sequence reaches the engine uncomposed" \
+    "$accents" "\"text\": \"${decomposed} 0065+0301\""
+check "a precomposed character reaches the engine undecomposed" \
+    "$accents" "\"text\": \"${precomposed} 00E9\""
 
 # --- Codes that are not plain strings ---------------------------------------
 # 丁's list mixes an empty string, a number, null, an object with a number code
