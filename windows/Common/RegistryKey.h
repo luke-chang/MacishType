@@ -46,13 +46,15 @@ public:
         return RegistryKey(result == ERROR_SUCCESS ? key : nullptr);
     }
 
-    // Opens the key, creating it and any missing parents.
+    // Opens the key, creating it and any missing parents. Every key the
+    // call creates takes `options`, REG_OPTION_VOLATILE making them all
+    // volatile.
     static RegistryKey Create(HKEY parent, const wchar_t *path, REGSAM access,
-                              LSTATUS *status = nullptr) {
+                              LSTATUS *status = nullptr,
+                              DWORD options = REG_OPTION_NON_VOLATILE) {
         HKEY key = nullptr;
-        LSTATUS result =
-            RegCreateKeyExW(parent, path, 0, nullptr, REG_OPTION_NON_VOLATILE,
-                            access, nullptr, &key, nullptr);
+        LSTATUS result = RegCreateKeyExW(parent, path, 0, nullptr, options,
+                                         access, nullptr, &key, nullptr);
         if (status != nullptr) {
             *status = result;
         }
@@ -72,6 +74,16 @@ public:
         DWORD value = 0;
         DWORD size = sizeof(value);
         if (RegGetValueW(_key, nullptr, name, RRF_RT_REG_DWORD, nullptr,
+                         &value, &size) != ERROR_SUCCESS) {
+            return std::nullopt;
+        }
+        return value;
+    }
+
+    std::optional<uint64_t> ReadQword(const wchar_t *name) const {
+        uint64_t value = 0;
+        DWORD size = sizeof(value);
+        if (RegGetValueW(_key, nullptr, name, RRF_RT_REG_QWORD, nullptr,
                          &value, &size) != ERROR_SUCCESS) {
             return std::nullopt;
         }
@@ -153,6 +165,12 @@ public:
 
     LSTATUS WriteDword(const wchar_t *name, DWORD value) const {
         return RegSetValueExW(_key, name, 0, REG_DWORD,
+                              reinterpret_cast<const BYTE *>(&value),
+                              sizeof(value));
+    }
+
+    LSTATUS WriteQword(const wchar_t *name, uint64_t value) const {
+        return RegSetValueExW(_key, name, 0, REG_QWORD,
                               reinterpret_cast<const BYTE *>(&value),
                               sizeof(value));
     }

@@ -119,4 +119,30 @@ bool WriteManifestSetting(const std::wstring &id,
                   });
 }
 
+std::optional<uint64_t> WriteReloadRequest(const std::wstring &id) {
+    // The root first, without the volatile flag, which would otherwise make
+    // it volatile too.
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey root = RegistryKey::Create(
+        HKEY_CURRENT_USER, Names::c_RootPath, KEY_CREATE_SUB_KEY, &status);
+    RegistryKey requests =
+        root ? RegistryKey::Create(root.Get(), Names::c_RequestsPath,
+                                   c_WriteAccess, &status,
+                                   REG_OPTION_VOLATILE)
+             : RegistryKey();
+    uint64_t value = 0;
+    if (requests) {
+        value = requests.ReadQword(id.c_str()).value_or(0) + 1;
+        status = value < Names::c_RequestLimit
+                     ? requests.WriteQword(id.c_str(), value)
+                     : ERROR_ARITHMETIC_OVERFLOW;
+    }
+    if (status != ERROR_SUCCESS) {
+        MACISHTYPE_ERROR() << "settings: cannot request a reload of "
+                           << Narrow(id) << ", error " << status;
+        return std::nullopt;
+    }
+    return value;
+}
+
 } // namespace MacishType::Windows

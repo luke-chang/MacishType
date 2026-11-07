@@ -36,7 +36,8 @@ void ReadHarness() {
         if (take(L"--timing=", harness.timingPath) ||
             take(L"--theme=", harness.theme) ||
             take(L"--demo=", harness.demo) ||
-            take(L"--uilang=", harness.uiLanguage)) {
+            take(L"--uilang=", harness.uiLanguage) ||
+            take(L"--host-states=", harness.hostStates)) {
             continue;
         }
         if (take(L"--size=", size)) {

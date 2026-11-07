@@ -27,6 +27,9 @@ struct Harness {
     std::wstring demo;
     // --uilang=LOCALE: the string tables' language instead of the user's.
     std::wstring uiLanguage;
+    // --host-states=PATH: an engineStates reply to show instead of asking
+    // the host.
+    std::wstring hostStates;
 };
 
 Harness &TheHarness();

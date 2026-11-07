@@ -7,9 +7,11 @@
 #include "../Common/JsonWriter.h"
 #include "../Common/StringConvert.h"
 #include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
+#include "../MacishTypeUI/Controls/Button.h"
 #include "../MacishTypeUI/Controls/CheckBox.h"
 #include "../MacishTypeUI/Controls/ComboBox.h"
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
+#include "../MacishTypeUI/Controls/InfoBar.h"
 #include "../MacishTypeUI/Controls/RadioButtons.h"
 #include "../MacishTypeUI/Controls/SectionFooter.h"
 #include "../MacishTypeUI/Controls/SectionHeader.h"
@@ -124,6 +126,10 @@ private:
 
     // The engine's field at `place`; null once the engine is gone.
     const SettingsField *FieldAt(FieldPlace place) const;
+    // What the host says of a failed or stale engine, with a button to
+    // reload it; none otherwise.
+    std::unique_ptr<Widget> LoadBar(const Engine &engine);
+    void Reload();
     std::unique_ptr<Widget> PredictionCard(const Engine &engine);
     // The field's widget, made to write what the user changes; none for a
     // system field the host has nothing for.
@@ -145,10 +151,14 @@ private:
 
     std::wstring _engineId;
     std::vector<SectionView> _sections;
+    Widget *_reload = nullptr;
 };
 
 EnginePage::EnginePage(const Engine &engine)
     : StackPanel(4.0f), _engineId(engine.id) {
+    if (std::unique_ptr<Widget> bar = LoadBar(engine)) {
+        Add(std::move(bar));
+    }
     Add(std::make_unique<SettingsCard>(
         L'\xE73E', LoadResourceString(IDS_ENABLE_ENGINE),
         LoadResourceString(IDS_ENABLE_ENGINE_DESCRIPTION),
@@ -200,6 +210,30 @@ const SettingsField *EnginePage::FieldAt(FieldPlace place) const {
                ? &engine->js->manifest.settingsSections[place.section]
                       .fields[place.field]
                : nullptr;
+}
+
+std::unique_ptr<Widget> EnginePage::LoadBar(const Engine &engine) {
+    bool failed = engine.load.state == LoadState::Failed;
+    if (!failed && engine.load.state != LoadState::Stale) {
+        return nullptr;
+    }
+    auto reload = std::make_unique<Button>(LoadResourceString(IDS_RELOAD),
+                                           false, [this] { Reload(); });
+    // Off until the host has served the reload asked for.
+    reload->enabled = engine.reloadRequest == 0;
+    _reload = reload.get();
+    return std::make_unique<InfoBar>(
+        failed ? Look::InfoBarSeverity::Error
+               : Look::InfoBarSeverity::Informational,
+        LoadResourceString(failed ? IDS_LOAD_FAILED : IDS_FILES_CHANGED),
+        failed ? engine.load.error : std::wstring(), std::move(reload));
+}
+
+void EnginePage::Reload() {
+    if (RequestReload(_engineId)) {
+        _reload->enabled = false;
+        Invalidate();
+    }
 }
 
 std::unique_ptr<Widget> EnginePage::PredictionCard(const Engine &engine) {

@@ -9,6 +9,7 @@ int main() {
     MacishType::Windows::Checks checks;
 
     MacishType::Windows::TestEngineOrder(checks);
+    MacishType::Windows::TestHostStates(checks);
     MacishType::Windows::TestReloadPolicy(checks);
     MacishType::Windows::TestSettingsEdits(checks);
 

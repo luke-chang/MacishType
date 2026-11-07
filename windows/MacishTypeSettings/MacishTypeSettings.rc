@@ -45,6 +45,9 @@ BEGIN
     IDS_RELOAD_AUTOMATICALLY "檔案變動時自動重新載入"
     IDS_RELOAD_AUTOMATICALLY_DESCRIPTION "關閉時，需在該引擎的設定中手動重新載入。"
 
+    IDS_FILES_CHANGED "檔案在上次載入後發生變動"
+    IDS_LOAD_FAILED "引擎載入失敗"
+    IDS_RELOAD "重新載入"
     IDS_ENABLE_ENGINE "啟用此輸入法"
     IDS_ENABLE_ENGINE_DESCRIPTION "停用之後，不會出現在切換面板與 Ctrl+Shift 的輪換中"
     IDS_TYPING "輸入行為"
@@ -96,6 +99,9 @@ BEGIN
     IDS_RELOAD_AUTOMATICALLY "Reload automatically when files change"
     IDS_RELOAD_AUTOMATICALLY_DESCRIPTION "When off, reload it manually from the engine's settings."
 
+    IDS_FILES_CHANGED "Changed on disk since it was last loaded."
+    IDS_LOAD_FAILED "Engine load failed"
+    IDS_RELOAD "Reload"
     IDS_ENABLE_ENGINE "Enable this input method"
     IDS_ENABLE_ENGINE_DESCRIPTION "When off, it is left out of the switcher and the Ctrl+Shift rotation"
     IDS_TYPING "Typing"

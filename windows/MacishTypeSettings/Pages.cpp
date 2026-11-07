@@ -121,7 +121,7 @@ std::unique_ptr<Widget> BuildPane() {
         EngineText label = DisplayName(engine);
         NavItem *item = pane->Add(std::make_unique<NavItem>(
             engine.id, L'\0', engine.badge, std::move(label.text),
-            !engine.enabled, false));
+            !engine.enabled, engine.load.state == LoadState::Failed));
         item->labelRun = std::move(label.nameRun);
     }
     pane->footer = pane->Add(std::make_unique<NavItem>(

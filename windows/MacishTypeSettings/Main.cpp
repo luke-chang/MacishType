@@ -2,11 +2,15 @@
 
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstdio>
+
+#include "MacishType/TableFile.h"
 
 #include "../Common/CrtReports.h"
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
+#include "../Common/PipeProtocol.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Controls/FluentWindow.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
@@ -16,6 +20,7 @@
 #include "../MacishTypeUI/Core/Application.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "Harness.h"
+#include "HostConnection.h"
 #include "SettingsMonitor.h"
 #include "Resource.h"
 
@@ -32,6 +37,12 @@ constexpr ULONG_PTR c_CopyDataShowPage = 1;
 // The settings tree changed; and a page to build again.
 constexpr UINT c_SettingsChanged = WM_APP + 0x10;
 constexpr UINT c_Refresh = WM_APP + 0x11;
+// The host answered, or no host did; and the host that answered exited.
+constexpr UINT c_HostAnswered = WM_APP + 0x12;
+constexpr UINT c_HostGone = WM_APP + 0x13;
+// While no host answers, how often to look for one.
+constexpr UINT_PTR c_HostRetryTimer = 3;
+constexpr UINT c_HostRetryMs = 2000;
 
 FILETIME g_creation{};
 
@@ -103,9 +114,18 @@ void Rebuild() {
     }
 }
 
+// Gives the engines what a host's reply says, nothing when no host
+// answered.
+ShownChange ApplyHostReply(const std::optional<std::string> &reply) {
+    std::optional<HostStates> states =
+        reply ? ParseHostStates(*reply) : std::nullopt;
+    return ApplyHostStates(states.value_or(HostStates()));
+}
+
 class SettingsWindow : public FluentWindow {
 public:
     SettingsMonitor monitor;
+    HostConnection host;
 
 protected:
     bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam,
@@ -115,6 +135,35 @@ protected:
             if (ReloadSettings()) {
                 Rebuild();
             }
+            result = 0;
+            return true;
+        }
+        if (message == EngineStatesMessage() || message == c_HostGone) {
+            host.Query();
+            result = 0;
+            return true;
+        }
+        if (message == c_HostAnswered) {
+            HostConnection::Reply reply = host.TakeReply();
+            if (!reply.json) {
+                SetTimer(Hwnd(), c_HostRetryTimer, c_HostRetryMs, nullptr);
+            }
+            // A host that did not answer this time keeps what it said.
+            if (reply.json || !reply.reached) {
+                ShownChange change = ApplyHostReply(reply.json);
+                if (std::ranges::find(change.pages, TheApp().pageId) !=
+                    change.pages.end()) {
+                    Rebuild();
+                } else if (change.pane) {
+                    RebuildPane();
+                }
+            }
+            result = 0;
+            return true;
+        }
+        if (message == WM_TIMER && wParam == c_HostRetryTimer) {
+            KillTimer(Hwnd(), c_HostRetryTimer);
+            host.Query();
             result = 0;
             return true;
         }
@@ -326,6 +375,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
                                "restart";
     }
     LoadEngines();
+    if (!TheHarness().hostStates.empty()) {
+        ApplyHostReply(MacishType::readFileBytes(TheHarness().hostStates));
+    } else if (window.host.Start(window.Hwnd(), c_HostAnswered, c_HostGone)) {
+        window.host.Query();
+    }
 
     app.pageId = app.options.page;
     auto root = std::make_unique<NavigationView>(BuildPane());

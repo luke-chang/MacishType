@@ -10,6 +10,7 @@
 #include "../Common/HostLocale.h"
 #include "../MacishTypeHost/JavaScriptEngine/EngineDiscovery.h"
 #include "../MacishTypeHost/SettingsStore.h"
+#include "HostStates.h"
 
 namespace MacishType::Windows {
 
@@ -35,6 +36,12 @@ struct Engine {
     // The locale the engine's text is drawn in: the host takes engines in
     // its own language only.
     std::wstring language = c_HostLocale;
+    // What the host says of loading the engine when the app shows it, a
+    // failure or a stale engine; Unknown otherwise.
+    EngineLoad load;
+    // The reload counter last written for the engine, until the host
+    // reports it served; 0 for none.
+    uint64_t reloadRequest = 0;
 };
 
 // Reads the settings and the engines, in the order the host lists them.
@@ -42,6 +49,19 @@ void LoadEngines();
 // Reads the settings again and gives the engines what changed; false when
 // nothing did or they cannot be read.
 bool ReloadSettings();
+// What the host's states changed of what the app shows.
+struct ShownChange {
+    // An engine's failure mark in the pane.
+    bool pane = false;
+    // The engines whose pages show something else.
+    std::vector<std::wstring> pages;
+};
+// Gives the engines what the host says of them, nothing when no host
+// answered.
+ShownChange ApplyHostStates(const HostStates &states);
+// Asks the host to reload the engine, which it reports done in a later
+// reply; false when the request could not be written, which is logged.
+bool RequestReload(const std::wstring &id);
 std::vector<Engine> &Engines();
 const SettingsSnapshot &Settings();
 

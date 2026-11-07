@@ -11,6 +11,7 @@
 #include "../MacishTypeHost/ExampleEngine/ExampleEngineInfo.h"
 #include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
 #include "../MacishTypeHost/JavaScriptEngine/PreferredLanguages.h"
+#include "SettingsWriter.h"
 
 namespace MacishType::Windows {
 
@@ -117,6 +118,52 @@ bool ReloadSettings() {
         Arrange(Engines());
     }
     return true;
+}
+
+ShownChange ApplyHostStates(const HostStates &states) {
+    ShownChange change;
+    for (Engine &engine : Engines()) {
+        bool changed = false;
+        // A loaded engine looks like one not tried, so becoming one is no
+        // change.
+        EngineLoad load;
+        if (auto found = states.engines.find(engine.id);
+            found != states.engines.end() &&
+            (found->second.state == LoadState::Failed ||
+             found->second.state == LoadState::Stale)) {
+            load = found->second;
+        }
+        // A reload is done once the host has served what was written or
+        // later.
+        if (auto served = states.requests.find(engine.id);
+            engine.reloadRequest != 0 && served != states.requests.end() &&
+            served->second >= engine.reloadRequest) {
+            engine.reloadRequest = 0;
+            changed = true;
+        }
+        if (engine.load != load) {
+            change.pane = change.pane ||
+                          (engine.load.state == LoadState::Failed) !=
+                              (load.state == LoadState::Failed);
+            engine.load = std::move(load);
+            changed = true;
+        }
+        if (changed) {
+            change.pages.push_back(engine.id);
+        }
+    }
+    return change;
+}
+
+bool RequestReload(const std::wstring &id) {
+    for (Engine &engine : Engines()) {
+        if (SameIgnoringCase(engine.id, id)) {
+            std::optional<uint64_t> written = WriteReloadRequest(engine.id);
+            engine.reloadRequest = written.value_or(engine.reloadRequest);
+            return written.has_value();
+        }
+    }
+    return false;
 }
 
 std::vector<Engine> &Engines() {

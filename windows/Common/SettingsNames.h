@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // The settings tree under HKEY_CURRENT_USER. It lives in Common so the
 // settings app reads the same names as the host. Values shared with macOS
 // keep its UserDefaults key names; Windows-only ones follow the same
@@ -65,5 +67,7 @@ inline constexpr wchar_t c_ManifestMenu[] = L"manifestMenu";
 // deleted, so a counter only counts up. It counts from 1 and stays below
 // 2^53, as the engineStates reply carries it as a JSON number.
 inline constexpr wchar_t c_RequestsPath[] = L"Runtime\\Requests";
+// The bound the counters stay below.
+inline constexpr uint64_t c_RequestLimit = uint64_t{1} << 53;
 
 } // namespace MacishType::Windows::SettingsNames

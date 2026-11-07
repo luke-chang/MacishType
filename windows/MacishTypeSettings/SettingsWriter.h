@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,5 +27,8 @@ bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue);
 bool WriteManifestSetting(const std::wstring &id,
                           const MacishType::SettingsField &field,
                           const std::string &valueJson);
+// Counts the engine's reload counter (SettingsNames.h) up by one; the value
+// written, or nullopt when the write failed, which is logged.
+std::optional<uint64_t> WriteReloadRequest(const std::wstring &id);
 
 } // namespace MacishType::Windows
