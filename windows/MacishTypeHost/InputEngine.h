@@ -304,6 +304,13 @@ public:
         return std::nullopt;
     }
 
+    // The candidate text size the engine sets (the contract's fontSize),
+    // which wins over the user's; nullopt when it sets none. Taken like
+    // WindowConfiguration, whose own fontSize it replaces.
+    virtual std::optional<int> CandidateFontSize() const {
+        return std::nullopt;
+    }
+
     virtual std::unique_ptr<EngineState> CreateState() {
         return std::make_unique<EngineState>();
     }

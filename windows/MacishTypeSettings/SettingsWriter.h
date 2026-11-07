@@ -23,6 +23,7 @@ bool WriteSelectionKeys(AssociatedSelectionKeys keys);
 bool WriteEngineOrder(const std::vector<std::wstring> &shown);
 bool WriteEngineEnabled(const std::wstring &id, bool enabled);
 bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue);
+bool WriteFontSize(const std::wstring &id, int size);
 // `valueJson` goes into the engine's manifestSettings under `field`'s key.
 bool WriteManifestSetting(const std::wstring &id,
                           const MacishType::SettingsField &field,

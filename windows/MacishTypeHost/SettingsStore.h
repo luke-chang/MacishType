@@ -19,6 +19,8 @@ struct EngineUserSettings {
     bool enabled = SettingsNames::c_EnabledDefault;
     // nullopt leaves the engine's own default.
     std::optional<bool> enableAssociatedMode;
+    int candidateWindowFontSize =
+        SettingsNames::c_CandidateWindowFontSizeDefault;
     // The manifestSettings JSON as stored, in UTF-8; the engine checks it
     // against its manifest. Empty when absent.
     std::string manifestSettingsJson;

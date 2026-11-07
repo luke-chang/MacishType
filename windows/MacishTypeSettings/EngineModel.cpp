@@ -36,6 +36,7 @@ ValuesByKey(const std::string &valuesJson) {
 void ApplySettings(Engine &engine) {
     const EngineUserSettings &stored = g_settings.Engine(engine.id);
     engine.enabled = stored.enabled;
+    engine.fontSize = stored.candidateWindowFontSize;
     if (engine.native) {
         engine.associatedMode =
             stored.enableAssociatedMode.value_or(engine.associatedDefault);

@@ -44,13 +44,12 @@ bool Update(const std::wstring &path, const wchar_t *name, bool create,
     return status == ERROR_SUCCESS;
 }
 
-// A REG_DWORD 0 or 1, deleted when it is the default.
-bool WriteBool(const std::wstring &path, const wchar_t *name, bool value,
-               bool defaultValue) {
+// A REG_DWORD, deleted when it is the default; a bool is 0 or 1.
+bool WriteDword(const std::wstring &path, const wchar_t *name, DWORD value,
+                DWORD defaultValue) {
     bool remove = value == defaultValue;
     return Update(path, name, !remove, [&](const RegistryKey &key) {
-        return remove ? key.DeleteValue(name)
-                      : key.WriteDword(name, value ? 1 : 0);
+        return remove ? key.DeleteValue(name) : key.WriteDword(name, value);
     });
 }
 
@@ -64,7 +63,7 @@ bool SameJson(const std::string &left, const std::string &right) {
 } // namespace
 
 bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue) {
-    return WriteBool(Names::c_RootPath, name, value, defaultValue);
+    return WriteDword(Names::c_RootPath, name, value, defaultValue);
 }
 
 bool WriteSelectionKeys(AssociatedSelectionKeys keys) {
@@ -91,13 +90,19 @@ bool WriteEngineOrder(const std::vector<std::wstring> &shown) {
 }
 
 bool WriteEngineEnabled(const std::wstring &id, bool enabled) {
-    return WriteBool(EngineKeyFullPath(id), Names::c_Enabled, enabled,
-                     Names::c_EnabledDefault);
+    return WriteDword(EngineKeyFullPath(id), Names::c_Enabled, enabled,
+                      Names::c_EnabledDefault);
 }
 
 bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue) {
-    return WriteBool(EngineKeyFullPath(id), Names::c_EnableAssociatedMode, on,
-                     defaultValue);
+    return WriteDword(EngineKeyFullPath(id), Names::c_EnableAssociatedMode,
+                      on, defaultValue);
+}
+
+bool WriteFontSize(const std::wstring &id, int size) {
+    return WriteDword(EngineKeyFullPath(id), Names::c_CandidateWindowFontSize,
+                      static_cast<DWORD>(size),
+                      Names::c_CandidateWindowFontSizeDefault);
 }
 
 bool WriteManifestSetting(const std::wstring &id,

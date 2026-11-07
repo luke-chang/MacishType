@@ -39,6 +39,7 @@ CandidateWindowState EngineSession::MakeWindowState() const {
 
 CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
     CandidateWindowConfiguration config = _engine->WindowConfiguration();
+    config.fontSize = _engine->CandidateFontSize().value_or(_userFontSize);
     if (_isAssociating) {
         return withAssociatedSelectionKeys(
             std::move(config), _associatedKeys,
@@ -58,7 +59,7 @@ EngineSession::~EngineSession() { Deactivate(); }
 
 void EngineSession::Activate(
     const MacishType::AssociatedDictionary::Handle *dictionary,
-    AssociatedSelectionKeys associatedKeys) {
+    AssociatedSelectionKeys associatedKeys, int fontSize) {
     // Activating an active session restarts it, keeping the engine's
     // activations paired with deactivations.
     if (_activated) {
@@ -66,6 +67,7 @@ void EngineSession::Activate(
     }
     _dictionary = dictionary;
     _associatedKeys = associatedKeys;
+    _userFontSize = fontSize;
     _window->Hide();
     _window->SetDelegate(this);
     _engine->Activate(*_state);

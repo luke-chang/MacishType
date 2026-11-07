@@ -43,9 +43,10 @@ public:
     // when it is already active. Until the next activation the session
     // keeps `dictionary`, the associated-mode follow-up table (owned by the
     // backend, null while the engine keeps the mode off), and the user's
+    // window settings: `fontSize`, unless the engine sets one, and
     // `associatedKeys` for the associated-mode window.
     void Activate(const MacishType::AssociatedDictionary::Handle *dictionary,
-                  AssociatedSelectionKeys associatedKeys);
+                  AssociatedSelectionKeys associatedKeys, int fontSize);
     // Ends the engine's session and clears the composition (Terminate
     // first when its finalizing ops are wanted). Hides the window only
     // while this session still owns it, so a deactivate that lands after
@@ -139,6 +140,7 @@ private:
     const MacishType::AssociatedDictionary::Handle *_dictionary = nullptr;
     AssociatedSelectionKeys _associatedKeys =
         AssociatedSelectionKeys::FollowEngine;
+    int _userFontSize = CandidateWindowConfiguration{}.fontSize;
     AlertSound *_alertSound;
     RenderSink _sink;
     RenderIdSource _nextRenderId;

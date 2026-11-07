@@ -119,10 +119,9 @@ ToJsConfig(const CandidateWindowConfiguration &config) {
     return result;
 }
 
-// `resolved` in this host's terms, with the engine's font size.
+// `resolved` in this host's terms.
 CandidateWindowConfiguration
-FromJsConfig(const MacishType::CandidateWindowConfig &resolved,
-             const MacishType::JsEngineHost &host) {
+FromJsConfig(const MacishType::CandidateWindowConfig &resolved) {
     CandidateWindowConfiguration config;
     config.indexLabels = resolved.indexLabels;
     config.pageSize = resolved.pageSize;
@@ -130,11 +129,6 @@ FromJsConfig(const MacishType::CandidateWindowConfig &resolved,
     config.handleNavigationKeys = resolved.handleNavigationKeys;
     config.handleIndexLabelKeys = resolved.handleIndexLabelKeys;
     config.indexLabelDigitsRequireShift = resolved.indexLabelDigitsRequireShift;
-    if (auto fontSize = host.candidateWindowField("fontSize")) {
-        if (const double *value = std::get_if<double>(&*fontSize)) {
-            config.fontSize = static_cast<int>(std::lround(*value));
-        }
-    }
     return config;
 }
 
@@ -198,8 +192,7 @@ CandidateWindowConfiguration JavaScriptEngine::WindowConfiguration() const {
     if (_host == nullptr) {
         return {};
     }
-    return FromJsConfig(MacishType::resolvedCandidateWindowConfig(*_host),
-                        *_host);
+    return FromJsConfig(MacishType::resolvedCandidateWindowConfig(*_host));
 }
 
 std::optional<AssociatedIndexLabels>
@@ -208,6 +201,19 @@ JavaScriptEngine::AssociatedModeIndexLabels() const {
         return std::nullopt;
     }
     return MacishType::declaredAssociatedIndexLabels(*_host);
+}
+
+std::optional<int> JavaScriptEngine::CandidateFontSize() const {
+    if (_host == nullptr) {
+        return std::nullopt;
+    }
+    std::optional<MacishType::JsEngineHost::FieldValue> fontSize =
+        _host->candidateWindowField("fontSize");
+    const double *value =
+        fontSize ? std::get_if<double>(&*fontSize) : nullptr;
+    return value != nullptr
+               ? std::optional<int>(static_cast<int>(std::lround(*value)))
+               : std::nullopt;
 }
 
 bool JavaScriptEngine::EnsureLoaded() {

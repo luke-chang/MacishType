@@ -45,12 +45,14 @@ void ReportIgnored(std::string what) {
     g_ignored.insert(std::move(what));
 }
 
-// A REG_DWORD of 0 or 1; nullopt for anything else.
-std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
-                             const std::wstring &where = {}) {
+// A REG_DWORD from `min` to `max`; nullopt for anything else.
+std::optional<DWORD> ReadDwordInRange(const RegistryKey &key,
+                                      const wchar_t *name,
+                                      const std::wstring &where, DWORD min,
+                                      DWORD max) {
     std::optional<DWORD> value = key.ReadDword(name);
-    if (value == 0u || value == 1u) {
-        return *value == 1;
+    if (value && *value >= min && *value <= max) {
+        return value;
     }
     if (value) {
         ReportIgnored(ValueLabel(where, name) + " = " + std::to_string(*value));
@@ -58,6 +60,22 @@ std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
         ReportIgnored(ValueLabel(where, name) + ", not a REG_DWORD");
     }
     return std::nullopt;
+}
+
+// A REG_DWORD of 0 or 1; nullopt for anything else.
+std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
+                             const std::wstring &where = {}) {
+    std::optional<DWORD> value = ReadDwordInRange(key, name, where, 0, 1);
+    return value ? std::optional<bool>(*value == 1) : std::nullopt;
+}
+
+// A REG_DWORD in the font size range; the default for anything else.
+int ReadFontSize(const RegistryKey &key, const std::wstring &where) {
+    return static_cast<int>(
+        ReadDwordInRange(key, Names::c_CandidateWindowFontSize, where,
+                         Names::c_CandidateWindowFontSizeMin,
+                         Names::c_CandidateWindowFontSizeMax)
+            .value_or(Names::c_CandidateWindowFontSizeDefault));
 }
 
 // A REG_SZ in UTF-8; empty for anything else.
@@ -129,6 +147,7 @@ ReadEngineSettings(const RegistryKey &root) {
                                .value_or(Names::c_EnabledDefault);
         settings.enableAssociatedMode =
             ReadBool(engine, Names::c_EnableAssociatedMode, where);
+        settings.candidateWindowFontSize = ReadFontSize(engine, where);
         settings.manifestSettingsJson =
             ReadString(engine, Names::c_ManifestSettings, where);
         // A key that sets nothing but defaults, or holds only what the host

@@ -399,7 +399,8 @@ void ActivateClient(BackendState &state, Client &client) {
         engine->AssociatedModeEnabled()
             ? &state.AssociatedDictionaryFor(engine->IntendedLanguage())
             : nullptr,
-        state.settings.associatedModeSelectionKeys);
+        state.settings.associatedModeSelectionKeys,
+        state.settings.Engine(Widen(engine->Id())).candidateWindowFontSize);
 }
 
 // The active client's composition ends, its closing ops queued for the TIP.

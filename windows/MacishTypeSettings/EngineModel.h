@@ -30,6 +30,8 @@ struct Engine {
     bool associatedMode = false;
     // What associatedMode is while the user has not set it.
     bool associatedDefault = false;
+    // The user's candidate font size, the host's default while unset.
+    int fontSize = SettingsNames::c_CandidateWindowFontSizeDefault;
     // The manifest.settings values the engine reads, by key, in the form
     // conditions compare.
     std::map<std::string, MacishType::JsonValue> values;

@@ -46,6 +46,15 @@ inline constexpr bool c_EnabledDefault = true;
 // associated mode.
 inline constexpr wchar_t c_EnableAssociatedMode[] = L"enableAssociatedMode";
 
+// REG_DWORD under an engine's key: the candidate text's size, in the range
+// of the contract's fontSize. Absent means the host's default. A size the
+// engine declares in its manifest or writes at run time wins over it.
+inline constexpr wchar_t c_CandidateWindowFontSize[] =
+    L"candidateWindowFontSize";
+inline constexpr int c_CandidateWindowFontSizeDefault = 14;
+inline constexpr int c_CandidateWindowFontSizeMin = 8;
+inline constexpr int c_CandidateWindowFontSizeMax = 36;
+
 // REG_SZ under a JS engine's key: a JSON object of the manifest settings the
 // user changed, by key. A picker holds the chosen option's value, a
 // multiSelect an array of them.

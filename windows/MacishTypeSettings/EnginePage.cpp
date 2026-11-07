@@ -99,6 +99,18 @@ std::string NumberJson(double value) {
     return json;
 }
 
+// The font sizes offered, with the engine's own among them when it is
+// another.
+std::vector<int> FontSizes(const Engine &engine) {
+    std::vector<int> sizes = {14, 16, 18, 24, 36};
+    if (auto place = std::lower_bound(sizes.begin(), sizes.end(),
+                                      engine.fontSize);
+        place == sizes.end() || *place != engine.fontSize) {
+        sizes.insert(place, engine.fontSize);
+    }
+    return sizes;
+}
+
 // An engine's settings, each written as the user changes it, grayed out and
 // hidden as its conditions call for.
 class EnginePage : public StackPanel {
@@ -130,6 +142,7 @@ private:
     // reload it; none otherwise.
     std::unique_ptr<Widget> LoadBar(const Engine &engine);
     void Reload();
+    std::unique_ptr<Widget> FontSizeCard(const Engine &engine);
     std::unique_ptr<Widget> PredictionCard(const Engine &engine);
     // The field's widget, made to write what the user changes; none for a
     // system field the host has nothing for.
@@ -166,6 +179,12 @@ EnginePage::EnginePage(const Engine &engine)
             Written(WriteEngineEnabled(_engineId, on));
             RebuildPane();
         })));
+    // A size the manifest declares leaves the user nothing to choose.
+    if (!engine.js || !engine.js->manifest.candidateWindowHasFontSize) {
+        Add(std::make_unique<SectionHeader>(
+            LoadResourceString(IDS_CANDIDATE_WINDOW)));
+        Add(FontSizeCard(engine));
+    }
     if (engine.native) {
         if (engine.associatedAvailable) {
             Add(std::make_unique<SectionHeader>(
@@ -234,6 +253,23 @@ void EnginePage::Reload() {
         _reload->enabled = false;
         Invalidate();
     }
+}
+
+std::unique_ptr<Widget> EnginePage::FontSizeCard(const Engine &engine) {
+    std::vector<int> sizes = FontSizes(engine);
+    std::vector<std::wstring> labels;
+    for (int size : sizes) {
+        labels.push_back(std::to_wstring(size));
+    }
+    int chosen = static_cast<int>(
+        std::find(sizes.begin(), sizes.end(), engine.fontSize) - sizes.begin());
+    return std::make_unique<SettingsCard>(
+        L'\xE8D2', LoadResourceString(IDS_FONT_SIZE), L"",
+        std::make_unique<ComboBox>(
+            std::move(labels), chosen, [this, sizes](int index) {
+                Written(WriteFontSize(_engineId,
+                                      sizes[static_cast<size_t>(index)]));
+            }));
 }
 
 std::unique_ptr<Widget> EnginePage::PredictionCard(const Engine &engine) {

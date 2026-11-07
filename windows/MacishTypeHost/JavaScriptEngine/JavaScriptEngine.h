@@ -80,6 +80,7 @@ public:
     CandidateWindowConfiguration WindowConfiguration() const override;
     std::optional<AssociatedIndexLabels>
     AssociatedModeIndexLabels() const override;
+    std::optional<int> CandidateFontSize() const override;
 
     std::unique_ptr<EngineState> CreateState() override;
     bool HasInstance(const EngineState &state) const override;
