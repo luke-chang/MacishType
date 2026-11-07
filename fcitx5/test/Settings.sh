@@ -48,6 +48,8 @@ log1content="$(cat "$log1")"
 
 check "description carries picker tags as enum values" "$out1" '"Enum": {"0": "alpha"'
 check "description carries localized enum labels" "$out1" '"EnumI18n": {"0": "甲模式"'
+check "a condition names an object-valued option whatever its key order" "$out1" \
+    '當「模式」為「甲模式」時，此設定不生效。'
 check "an ini-hostile key is described under its encoded option name" "$out1" \
     '["%23%5Bodd%5D%2Fkey%3D%20", "Boolean", "Odd"'
 check_absent "gated system field stays out of the description" "$out1" 'enableAssociatedMode'
@@ -73,12 +75,12 @@ ISOLATED_LOG="$log2" ISOLATED_CONFIG_HOME="$(mktemp -d)" \
     "$root/test/Isolated.sh" fixture \
     setconfig:mode=alpha refocus 'waitlog:1:settings-changed' > /dev/null
 check "the change applies at the next activate, not before" "$(cat "$log2")" \
-    'settings-changed {"flag":true,"note":"hello","mode":{"kind":"a"},"#[odd]/key= ":true,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
+    'settings-changed {"flag":true,"note":"hello","mode":{"kind":"a","rank":1},"#[odd]/key= ":true,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
 
 # Run 3: a fresh daemon over the persisted config starts from the new value.
 ISOLATED_LOG="$log3" ISOLATED_CONFIG_HOME="$config_home" \
     "$root/test/Isolated.sh" fixture > /dev/null
 check "persisted values apply on the next load" "$(cat "$log3")" \
-    'settings {"flag":true,"note":"hello","mode":{"kind":"a"},"#[odd]/key= ":false,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
+    'settings {"flag":true,"note":"hello","mode":{"kind":"a","rank":1},"#[odd]/key= ":false,"pick":"bopo","valueNotTag":"Pinyin","letters":["why","x"]}'
 
 echo "Settings checks passed."

@@ -156,14 +156,28 @@ const SettingsField *findField(const std::vector<SettingsSection> &sections,
     return nullptr;
 }
 
+std::optional<JsonValue> parsedJsonValue(JSContext *ctx,
+                                         const std::string &json) {
+    Qjs::Value value(ctx, JS_ParseJSON(ctx, json.c_str(), json.size(),
+                                       "option value"));
+    if (value.isException()) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return std::nullopt;
+    }
+    return Qjs::toJsonValue(ctx, value.get());
+}
+
 // Display text for a condition's comparison value: the option label when
 // the referenced field is a picker, else the bare string / JSON literal.
+// Values match structurally, as evaluateCondition compares them.
 std::string conditionValueText(JSContext *ctx, JSValueConst value,
                                const SettingsField *target) {
     std::string json = Qjs::jsonStringify(ctx, value);
     if (target != nullptr) {
+        JsonValue operand = Qjs::toJsonValue(ctx, value);
         for (const auto &option : target->options) {
-            if (option.valueJson == json || option.token == json) {
+            if (parsedJsonValue(ctx, option.valueJson) == operand ||
+                option.token == json) {
                 return option.label;
             }
             // Tag references arrive as plain strings.

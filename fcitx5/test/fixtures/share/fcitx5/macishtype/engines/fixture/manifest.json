@@ -17,7 +17,8 @@
           "key": "note",
           "type": "textField",
           "label": { "en": "Note" },
-          "default": "hello"
+          "default": "hello",
+          "disabledWhen": { "key": "mode", "equals": { "rank": 1, "kind": "a" } }
         },
         {
           "key": "mode",
@@ -28,7 +29,7 @@
             {
               "text": { "en": "Alpha", "zh-Hant": "甲模式" },
               "tag": "alpha",
-              "value": { "kind": "a" }
+              "value": { "kind": "a", "rank": 1 }
             },
             {
               "text": { "en": "Beta", "zh-Hant": "乙模式" },
