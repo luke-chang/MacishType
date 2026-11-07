@@ -77,7 +77,7 @@
 //     (render is empty) until the pick. A chordReleased that arrives
 //     inside the delay picks without the flyout ever showing.
 //   {"method":"showContextMenu","context":7,"callback":123456,
-//    "x":3046,"y":2112,
+//    "engine":"...","x":3046,"y":2112,
 //    "anchor":{"left":3026,"top":2072,"right":3058,"bottom":2120}}
 //     -> {"ok":true,"render":[...]}
 //     Opens the input method's menu for the right click at (x, y), which
@@ -85,8 +85,10 @@
 //     button's rectangle when OnClick reports one: its origin in pixels
 //     but its size in DIPs, so the host scales the size by the monitor's
 //     DPI and centers the menu on the result, or on the click when the
-//     result misses it. Opening ends the session and takes the flyout
-//     over the way showSwitcher does.
+//     result misses it. engine is the thread's choice, as for activate:
+//     the menu's settings row opens that engine's page in the settings
+//     app. Opening ends the session and takes the flyout over the way
+//     showSwitcher does.
 //   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}
 //     A key for the open flyout, which never has the keyboard focus
 //     itself: up, down, left, right, tab, enter (Space too), escape;
@@ -95,7 +97,10 @@
 //     both modifiers are up, which picks it. The menu never gets the
 //     chord: the TIP takes it down first. Only the flyout's owner, named
 //     by callback, reaches it; a TIP that lost the flyout to another
-//     still gets ok.
+//     still gets ok. Before an enter the TIP lets the host take the
+//     foreground (AllowSetForegroundWindow): the key came to the TIP's
+//     process, and a row may have the host start the settings app, whose
+//     window would otherwise open behind.
 //   {"method":"pullMenu","callback":123456}
 //     -> {"ok":true,"events":[{"event":"picked","engine":"js:array30"},
 //                             {"event":"closed"}]}

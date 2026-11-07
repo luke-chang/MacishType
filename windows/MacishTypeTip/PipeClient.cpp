@@ -49,6 +49,7 @@ void PipeClient::Disconnect() {
         CloseHandle(_pipe);
         _pipe = INVALID_HANDLE_VALUE;
     }
+    _hostPid = 0;
     _reply.reset();
 }
 
@@ -197,6 +198,7 @@ bool PipeClient::ServerIsInstalledHost() {
     PipeServerIdentity server = PipeServerOf(_pipe);
     if (!_expectedHostPath.empty() && !server.imagePath.empty() &&
         SameIgnoringCase(server.imagePath, _expectedHostPath)) {
+        _hostPid = server.pid;
         return true;
     }
     // One line per stranger: the breaker probes every few seconds, and a
@@ -252,7 +254,8 @@ bool PipeClient::EnsureConnected() {
     return true;
 }
 
-std::optional<std::string> PipeClient::Call(const std::string &request) {
+std::optional<std::string> PipeClient::Call(const std::string &request,
+                                            bool handForeground) {
     auto now = std::chrono::steady_clock::now();
     if (_consecutiveFailures >= c_CircuitBreakerThreshold) {
         if (now < _retryAfter) {
@@ -262,6 +265,12 @@ std::optional<std::string> PipeClient::Call(const std::string &request) {
     }
     if (!EnsureConnected()) {
         return std::nullopt;
+    }
+    // A reconnect that follows reaches either the same host, which keeps
+    // the right, or a new one, which has nothing open to act on.
+    if (handForeground && !AllowSetForegroundWindow(_hostPid)) {
+        MACISHTYPE_INFO() << "cannot let the host take the foreground, error "
+                          << GetLastError();
     }
     bool connectionLost = false;
     auto reply = Transact(request, c_CallTimeoutMs, &connectionLost);

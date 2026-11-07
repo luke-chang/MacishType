@@ -86,6 +86,8 @@ private:
     void StartTimer();
     void Tick();
     void Pick(int index);
+    // The settings footer, by click or by Enter.
+    void ChooseSettings();
     void Close();
     void Emit(SwitcherEvent kind, int index);
     void OnMouseMove(POINT point);

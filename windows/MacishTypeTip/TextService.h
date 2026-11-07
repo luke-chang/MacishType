@@ -265,8 +265,9 @@ private:
     // Every backend call funnels through here: reachability feeds the
     // mode badge, and a reconnect that lands on a different host instance
     // voids the context and session the previous one held, reply or no
-    // reply.
-    std::optional<std::string> CallBackend(const std::string &request);
+    // reply. handForeground as for PipeClient::Call.
+    std::optional<std::string> CallBackend(const std::string &request,
+                                           bool handForeground = false);
 
     // -1 = the compartment is absent or was never written.
     long ReadOpenCloseValue();

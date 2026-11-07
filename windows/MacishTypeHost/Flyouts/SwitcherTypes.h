@@ -18,10 +18,11 @@ struct SwitcherEntry {
     std::wstring name;
 };
 
-// What the switcher reports: a row picked (its index) followed by the flyout
-// closing, or the flyout closing on its own.
+// What the switcher reports: a row picked (its index) or the settings footer
+// chosen, followed by the flyout closing, or the flyout closing on its own.
 enum class SwitcherEvent {
     Picked,
+    SettingsChosen,
     Closed,
 };
 

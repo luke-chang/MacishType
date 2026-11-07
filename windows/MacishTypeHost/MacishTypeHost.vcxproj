@@ -185,6 +185,7 @@
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
     <ClCompile Include="ReloadPolicy.cpp" />
+    <ClCompile Include="SettingsApp.cpp" />
     <ClCompile Include="SettingsWatcher.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -222,6 +223,7 @@
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="ReloadPolicy.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="SettingsApp.h" />
     <ClInclude Include="SettingsWatcher.h" />
   </ItemGroup>
   <ItemGroup>

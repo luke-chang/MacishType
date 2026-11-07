@@ -42,6 +42,7 @@
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
 #include "PipeServer.h"
+#include "SettingsApp.h"
 #include "SettingsStore.h"
 #include "SettingsWatcher.h"
 #include "UIThread.h"
@@ -173,6 +174,8 @@ struct BackendState {
         Flyout *flyout = nullptr;
     };
     std::optional<MenuOwner> menuOwner;
+    // The settings app page the open context menu's settings row opens.
+    std::wstring contextMenuSettingsPage;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
     // window of the TIP they were raised for: a TIP that lost its flyout to
     // another one still has its closed event to pull, and must not take the
@@ -818,10 +821,8 @@ bool FromMenuOwner(const BackendState &state, HWND callback) {
            state.menuOwner->callbackHwnd == callback;
 }
 
+// Neither handler needs an owner: events for one that is gone go nowhere.
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
-    if (!state.menuOwner) {
-        return;
-    }
     switch (kind) {
     case SwitcherEvent::Picked: {
         // Row 0 is the TIP's own alphanumeric entry; the engines follow in
@@ -841,6 +842,9 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
         QueueMenuEvent(state, std::move(json));
         break;
     }
+    case SwitcherEvent::SettingsChosen:
+        OpenSettingsApp(L"general");
+        break;
     case SwitcherEvent::Closed:
         ReleaseMenuOwner(state);
         break;
@@ -849,13 +853,15 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
 
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id) {
-    if (!state.menuOwner) {
-        return;
-    }
     switch (kind) {
     case ContextMenuEvent::Picked:
-        // The rows are not wired to anything yet; each id's action goes here.
-        MACISHTYPE_DEBUG() << "context menu picked " << id;
+        if (id == "settings") {
+            OpenSettingsApp(state.contextMenuSettingsPage);
+        } else if (id == "about") {
+            OpenSettingsApp(L"about");
+        } else {
+            MACISHTYPE_DEBUG() << "context menu picked " << id;
+        }
         break;
     case ContextMenuEvent::Closed:
         ReleaseMenuOwner(state);
@@ -941,7 +947,7 @@ std::string ShowSwitcherReply(BackendState &state, Client *client,
 
 // Opens the input method's menu for the caller, ending its session on the
 // way in as the switcher does; the ops finalizing the composition ride the
-// reply. Its rows are not wired to anything yet.
+// reply.
 std::string ShowContextMenuReply(BackendState &state, Client *client,
                                  const JsonValue &request, HWND callback,
                                  uint32_t context, uint64_t connection) {
@@ -950,14 +956,27 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     if (client != nullptr) {
         render = EndClientSession(state, *client);
     }
+    // Settings opens on the caller's engine, as an activate would pick it,
+    // and on the general page when every engine is off.
+    const InputEngine *engine =
+        EngineFor(state, client, request.StringField("engine"));
+    state.contextMenuSettingsPage =
+        engine != nullptr ? Widen(engine->Id()) : L"general";
     using Kind = ContextMenuItemKind;
+    // The rows ahead of the separator do nothing yet, so they show disabled.
     std::vector<ContextMenuItem> items = {
-        {Kind::Toggle, "fullwidthInput",
-         LoadResourceString(IDS_MENU_FULLWIDTH)},
-        {Kind::Toggle, "outputToSimplified",
-         LoadResourceString(IDS_MENU_SIMPLIFIED)},
-        {Kind::Action, "reverseLookup",
-         LoadResourceString(IDS_MENU_FIND_INPUT_CODE)},
+        {.kind = Kind::Toggle,
+         .id = "fullwidthInput",
+         .label = LoadResourceString(IDS_MENU_FULLWIDTH),
+         .enabled = false},
+        {.kind = Kind::Toggle,
+         .id = "outputToSimplified",
+         .label = LoadResourceString(IDS_MENU_SIMPLIFIED),
+         .enabled = false},
+        {.kind = Kind::Action,
+         .id = "reverseLookup",
+         .label = LoadResourceString(IDS_MENU_FIND_INPUT_CODE),
+         .enabled = false},
         {Kind::Separator},
         {Kind::Action, "settings", LoadResourceString(IDS_MENU_SETTINGS)},
         {Kind::Action, "about", LoadResourceString(IDS_MENU_ABOUT)},

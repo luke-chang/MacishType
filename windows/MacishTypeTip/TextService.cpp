@@ -232,13 +232,16 @@ std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
     return json;
 }
 
-std::string ContextMenuRequest(uint32_t context, HWND callback, POINT point,
+std::string ContextMenuRequest(uint32_t context, HWND callback,
+                               const std::string &engineId, POINT point,
                                const RECT *area) {
     std::string json = R"({"method":"showContextMenu","context":)";
     json += std::to_string(context);
     json += R"(,"callback":)";
     json += std::to_string(HwndToWire(callback));
-    json += R"(,"x":)";
+    json += R"(,"engine":")";
+    AppendJsonEscaped(json, engineId);
+    json += R"(","x":)";
     json += std::to_string(point.x);
     json += R"(,"y":)";
     json += std::to_string(point.y);
@@ -828,8 +831,8 @@ STDMETHODIMP TextService::OnPopContext(ITfContext *) { return S_OK; }
 // Keys ---------------------------------------------------------------------------
 
 std::optional<std::string>
-TextService::CallBackend(const std::string &request) {
-    auto reply = _pipe.Call(request);
+TextService::CallBackend(const std::string &request, bool handForeground) {
+    auto reply = _pipe.Call(request, handForeground);
     if (uint32_t instance = _pipe.HostInstance();
         instance != _hostInstance) {
         // A different host process: the context it issued is not ours,
@@ -1344,7 +1347,7 @@ void TextService::ShowContextMenu(POINT point, const RECT *area) {
     }
     std::optional<JsonValue> reply = RequestFlyout(
         Flyout::ContextMenu, "showContextMenu",
-        ContextMenuRequest(_context, _messageWindow, point, area));
+        ContextMenuRequest(_context, _messageWindow, _engineId, point, area));
     if (!reply) {
         return;
     }
@@ -1486,7 +1489,10 @@ void TextService::MenuKeyDown(WPARAM wparam) {
 }
 
 void TextService::MenuKey(const char *key) {
-    if (!CallBackend(MenuKeyRequest(_messageWindow, key))) {
+    // Choosing a row may have the host open the settings app, whose window
+    // comes forward only if the host may hand the foreground on.
+    bool mayChoose = std::string_view(key) == "enter";
+    if (!CallBackend(MenuKeyRequest(_messageWindow, key), mayChoose)) {
         // A flyout on a host that is gone is not up any more.
         MACISHTYPE_ERROR() << "menuKey rpc unreachable";
         MenuClosed();

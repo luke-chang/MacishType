@@ -184,11 +184,10 @@ void SwitcherPanel::Key(FlyoutKey key) {
         }
         if (focus < footer) {
             Pick(focus);
-            return;
+        } else {
+            ChooseSettings();
         }
-        // The settings page is not wired up yet: the footer only looks the
-        // part.
-        break;
+        return;
     }
     case FlyoutKey::Escape:
         Close();
@@ -218,6 +217,11 @@ void SwitcherPanel::Emit(SwitcherEvent kind, int index) {
 void SwitcherPanel::Pick(int index) {
     _list.SetSelected(index);
     Emit(SwitcherEvent::Picked, index);
+    Close();
+}
+
+void SwitcherPanel::ChooseSettings() {
+    Emit(SwitcherEvent::SettingsChosen, -1);
     Close();
 }
 
@@ -534,10 +538,12 @@ void SwitcherPanel::OnButtonDown(POINT point) {
 
 void SwitcherPanel::OnButtonUp(POINT point) {
     if (_pressedFooter) {
-        // The settings page is not wired up yet: the footer only looks the
-        // part.
         _pressedFooter = false;
         ReleaseCapture();
+        if (InFooter(point) && Interactive()) {
+            ChooseSettings();
+            return;
+        }
         Render();
         return;
     }

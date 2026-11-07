@@ -22,8 +22,12 @@ public:
     PipeClient &operator=(const PipeClient &) = delete;
 
     // nullopt = backend unreachable, timeout, or breaker open; the caller
-    // passes the key through.
-    std::optional<std::string> Call(const std::string &request);
+    // passes the key through. With `handForeground`, first lets the host
+    // take the foreground (AllowSetForegroundWindow), for a request that
+    // may have it open a window; that works only while user input has just
+    // reached this process.
+    std::optional<std::string> Call(const std::string &request,
+                                    bool handForeground = false);
 
     // The host process the connection last handshaked with (0 before the
     // first handshake). A change means a different host: whatever the
@@ -52,6 +56,8 @@ private:
     // NT path of the host beside this DLL, resolved on first use.
     std::wstring _expectedHostPath;
     DWORD _rejectedServerPid = 0;
+    // The host the connection was verified with; 0 while not connected.
+    DWORD _hostPid = 0;
     ULONGLONG _lastSpawnTick = 0;
     int _consecutiveFailures = 0;
     // Breaker-open window: calls fail fast until it elapses, then one
