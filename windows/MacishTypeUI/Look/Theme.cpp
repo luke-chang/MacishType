@@ -42,33 +42,23 @@ D2D1_COLOR_F FromUI(winrt::Windows::UI::Color color, float alpha = 1.0f) {
 }
 
 // XAML's default line stacking: a line is never shorter than the primary
-// font's ascent plus descent, and the height a style adds goes above the text.
+// font's own, and the height a style adds goes above the text. The font's
+// line is measured on a line of Latin text, which it draws itself.
 void StackLikeXaml(IDWriteTextFormat *format, float lineHeight) {
-    float ascent = lineHeight * 0.8f;
-    float descent = lineHeight * 0.2f;
-    ComPtr<IDWriteFontCollection> collection;
-    format->GetFontCollection(&collection);
-    if (collection == nullptr) {
-        UIDevices().dwrite->GetSystemFontCollection(&collection);
+    // Unmeasured, a format with no line height of its own takes the line
+    // most fonts have, 4/3 of the size.
+    float height =
+        lineHeight > 0 ? lineHeight : format->GetFontSize() * 4 / 3;
+    float descent = height * 0.2f;
+    ComPtr<IDWriteTextLayout> sample =
+        MakeLayout(UIDevices().dwrite.Get(), L"x", format, 1000);
+    DWRITE_LINE_METRICS line{};
+    UINT32 lines = 0;
+    if (sample != nullptr &&
+        SUCCEEDED(sample->GetLineMetrics(&line, 1, &lines)) && lines == 1) {
+        descent = line.height - line.baseline;
+        height = std::max(lineHeight, line.height);
     }
-    wchar_t family[LF_FACESIZE];
-    UINT32 index = 0;
-    BOOL exists = FALSE;
-    ComPtr<IDWriteFontFamily> fontFamily;
-    ComPtr<IDWriteFont> font;
-    if (SUCCEEDED(format->GetFontFamilyName(family, LF_FACESIZE)) &&
-        SUCCEEDED(collection->FindFamilyName(family, &index, &exists)) &&
-        exists && SUCCEEDED(collection->GetFontFamily(index, &fontFamily)) &&
-        SUCCEEDED(fontFamily->GetFirstMatchingFont(
-            format->GetFontWeight(), format->GetFontStretch(),
-            format->GetFontStyle(), &font))) {
-        DWRITE_FONT_METRICS metrics;
-        font->GetMetrics(&metrics);
-        float scale = format->GetFontSize() / metrics.designUnitsPerEm;
-        ascent = metrics.ascent * scale;
-        descent = metrics.descent * scale;
-    }
-    float height = std::max(lineHeight, ascent + descent);
     format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, height,
                            height - descent);
 }
@@ -123,8 +113,8 @@ std::optional<Fonts> MakeFonts(const std::wstring &language) {
     bool made = true;
     auto make = [&](const wchar_t *family, DWRITE_FONT_WEIGHT weight,
                     float size, ComPtr<IDWriteTextFormat> &out) {
-        made = MakeTextFormat(UIDevices().dwrite.Get(), family, weight, size,
-                              language.c_str(), out) &&
+        made = MakeAxisTextFormat(UIDevices().dwrite.Get(), family, weight,
+                                  size, language.c_str(), out) &&
                made;
     };
     make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 14, fonts.body);

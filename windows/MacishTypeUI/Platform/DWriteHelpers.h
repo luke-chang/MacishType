@@ -1,7 +1,7 @@
 #pragma once
 
 #include <d2d1_1.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -22,6 +22,27 @@ inline bool MakeTextFormat(IDWriteFactory *dwrite, const wchar_t *family,
     if (FAILED(dwrite->CreateTextFormat(
             family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL, size, locale, &made))) {
+        return false;
+    }
+    format = std::move(made);
+    return true;
+}
+
+// As MakeTextFormat, with the weight a value on the font's weight axis, as
+// XAML gives it: a fallback font that lacks the weight, such as a CJK one
+// under semibold, then draws its regular face emboldened instead of its
+// bold one.
+inline bool
+MakeAxisTextFormat(IDWriteFactory *dwrite, const wchar_t *family,
+                   DWRITE_FONT_WEIGHT weight, float size, const wchar_t *locale,
+                   Microsoft::WRL::ComPtr<IDWriteTextFormat> &format) {
+    Microsoft::WRL::ComPtr<IDWriteFactory6> factory;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat3> made;
+    DWRITE_FONT_AXIS_VALUE axis{DWRITE_FONT_AXIS_TAG_WEIGHT,
+                                static_cast<float>(weight)};
+    if (FAILED(dwrite->QueryInterface(IID_PPV_ARGS(&factory))) ||
+        FAILED(factory->CreateTextFormat(family, nullptr, &axis, 1, size,
+                                         locale, &made))) {
         return false;
     }
     format = std::move(made);
