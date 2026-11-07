@@ -1,9 +1,6 @@
 #include "App.h"
 
-#include <shobjidl.h>
-
 #include <algorithm>
-#include <filesystem>
 
 #include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
@@ -28,6 +25,9 @@
 
 namespace MacishType::Windows {
 
+namespace {
+
+// The UI's string `format` with an engine's name for its "%1".
 EngineText WithEngineName(unsigned int format, const std::wstring &name,
                           const std::wstring &language) {
     size_t at = 0;
@@ -39,6 +39,8 @@ EngineText WithEngineName(unsigned int format, const std::wstring &name,
     }
     return text;
 }
+
+} // namespace
 
 EngineText DisplayName(const Engine &engine) {
     if (!engine.enabled) {
@@ -58,12 +60,8 @@ std::wstring VersionText() {
 }
 
 int EngineIndex(const std::wstring &engineId) {
-    auto &engines = Engines();
-    auto at =
-        std::find_if(engines.begin(), engines.end(), [&](const Engine &engine) {
-            return engine.id == engineId;
-        });
-    return at == engines.end() ? -1 : static_cast<int>(at - engines.begin());
+    const Engine *engine = FindEngine(Engines(), engineId);
+    return engine != nullptr ? static_cast<int>(engine - Engines().data()) : -1;
 }
 
 namespace {
@@ -89,24 +87,13 @@ void MoveEngine(const std::wstring &engineId, int to) {
     for (const Engine &engine : Engines()) {
         order.push_back(engine.id);
     }
+    std::wstring moved = std::move(order[static_cast<size_t>(from)]);
     order.erase(order.begin() + from);
     order.insert(order.begin() +
                      std::clamp(to, 0, static_cast<int>(order.size())),
-                 engineId);
+                 std::move(moved));
     SaveEngineOrder(order);
     RefreshPage();
-}
-
-// Takes the engine off the list; its folder stays.
-void RemoveEngine(const std::wstring &engineId) {
-    std::erase_if(Engines(),
-                  [&](const Engine &engine) { return engine.id == engineId; });
-    RebuildPane();
-    if (TheApp().pageId == engineId) {
-        ShowPage(L"general");
-    } else {
-        RefreshPage();
-    }
 }
 
 std::unique_ptr<Widget> BuildPane() {
@@ -133,35 +120,6 @@ std::unique_ptr<Widget> BuildPane() {
 
 namespace {
 
-// Lists the picked folder as an engine; nothing is copied.
-void AddEngine() {
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
-                                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
-        return;
-    }
-    FILEOPENDIALOGOPTIONS options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    dialog->SetTitle(LoadResourceString(IDS_CHOOSE_ENGINE_FOLDER).c_str());
-    ComPtr<IShellItem> item;
-    PWSTR path = nullptr;
-    if (dialog->Show(TheApp().window->Hwnd()) != S_OK ||
-        FAILED(dialog->GetResult(&item)) ||
-        FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-        return;
-    }
-    std::wstring folder = std::filesystem::path(path).filename().wstring();
-    CoTaskMemFree(path);
-    std::wstring id = L"js:" + folder;
-    if (EngineIndex(id) < 0) {
-        Engines().push_back(
-            {.id = id, .name = folder, .badge = folder.substr(0, 1)});
-        RebuildPane();
-        RefreshPage();
-    }
-}
-
 // In the order the selection keys menu lists them.
 constexpr AssociatedSelectionKeys c_SelectionKeys[] = {
     AssociatedSelectionKeys::FollowEngine, AssociatedSelectionKeys::Numbers,
@@ -173,11 +131,11 @@ void GeneralPage(Widget &page) {
         c_SelectionKeys, settings.associatedModeSelectionKeys);
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
-    auto add = std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE),
-                                        true, AddEngine);
+    auto add =
+        std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE), true);
     // A settings card keeps its button this wide at least.
     add->minWidth = 120;
-    // It lists a folder without copying it in, so it stays off.
+    // Shown for what is to come; engines are copied in by hand for now.
     add->enabled = false;
     page.Add(std::make_unique<SettingsCard>(
         L'\xE8CB', LoadResourceString(IDS_ENGINES),

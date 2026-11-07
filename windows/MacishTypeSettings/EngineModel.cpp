@@ -1,6 +1,9 @@
 #include "EngineModel.h"
 
+#include <windows.h>
+
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 #include <variant>
 
@@ -18,6 +21,45 @@ namespace MacishType::Windows {
 namespace {
 
 SettingsSnapshot g_settings;
+
+// An engine folder as it stood when the engines were read: what tells that
+// discovery would find something else.
+struct FolderStamp {
+    std::wstring name;
+    // The manifest's; zero when it cannot be read.
+    uint64_t written = 0;
+    uint64_t size = 0;
+
+    bool operator==(const FolderStamp &) const = default;
+};
+std::vector<FolderStamp> g_folders;
+
+// nullopt when the folders cannot be listed in full.
+std::optional<std::vector<FolderStamp>> ReadFolderStamps() {
+    bool complete = false;
+    std::vector<std::wstring> names = EngineFolderNames(&complete);
+    if (!complete) {
+        return std::nullopt;
+    }
+    std::filesystem::path directory = EnginesDirectory();
+    std::vector<FolderStamp> stamps;
+    for (std::wstring &name : names) {
+        FolderStamp &stamp = stamps.emplace_back();
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (GetFileAttributesExW(
+                (directory / name / c_ManifestFileName).c_str(),
+                GetFileExInfoStandard, &data)) {
+            stamp.written =
+                (uint64_t{data.ftLastWriteTime.dwHighDateTime} << 32) |
+                data.ftLastWriteTime.dwLowDateTime;
+            stamp.size = (uint64_t{data.nFileSizeHigh} << 32) |
+                         data.nFileSizeLow;
+        }
+        stamp.name = std::move(name);
+    }
+    return stamps;
+}
+
 
 // The object SettingsValuesJson makes, by key.
 std::map<std::string, MacishType::JsonValue>
@@ -69,10 +111,8 @@ void Arrange(std::vector<Engine> &engines) {
         [](const Engine &engine) -> const std::wstring & { return engine.id; });
 }
 
-} // namespace
-
-void LoadEngines() {
-    g_settings = ReadSettingsSnapshot().value_or(SettingsSnapshot());
+// The engines found, with the settings applied.
+std::vector<Engine> ReadEngines() {
     // Discovery takes only engines in the host's language.
     bool associatedAvailable =
         !AssociatedDictionaryPath(c_HostLanguage).empty();
@@ -97,6 +137,58 @@ void LoadEngines() {
     for (Engine &engine : engines) {
         engine.associatedAvailable = associatedAvailable;
         ApplySettings(engine);
+    }
+    return engines;
+}
+
+} // namespace
+
+const Engine *FindEngine(const std::vector<Engine> &engines,
+                         const std::wstring &id) {
+    auto found = std::ranges::find_if(engines, [&id](const Engine &engine) {
+        return SameIgnoringCase(engine.id, id);
+    });
+    return found != engines.end() ? &*found : nullptr;
+}
+
+void LoadEngines() {
+    g_settings = ReadSettingsSnapshot().value_or(SettingsSnapshot());
+    g_folders = ReadFolderStamps().value_or(std::vector<FolderStamp>());
+    std::vector<Engine> engines = ReadEngines();
+    Arrange(engines);
+    Engines() = std::move(engines);
+}
+
+bool EngineFoldersChanged() {
+    std::optional<std::vector<FolderStamp>> folders = ReadFolderStamps();
+    if (!folders || *folders == g_folders) {
+        return false;
+    }
+    g_folders = std::move(*folders);
+    return true;
+}
+
+void RereadEngines(bool hostRunning) {
+    std::vector<Engine> engines = ReadEngines();
+    std::vector<std::string> languages = PreferredLanguages();
+    for (const Engine &before : Engines()) {
+        if (!hostRunning || !before.js ||
+            FindEngine(engines, before.id) != nullptr) {
+            continue;
+        }
+        // The host keeps an engine whose manifest stops parsing or whose
+        // folder it cannot read, as it last read it, and reports it failed.
+        using Kind = EngineFolderContent::Kind;
+        Kind kind = ReadEngineFolder(Widen(before.js->folder), languages).kind;
+        if (kind == Kind::BadManifest || kind == Kind::Unreadable) {
+            engines.push_back(before);
+        }
+    }
+    for (Engine &engine : engines) {
+        if (const Engine *before = FindEngine(Engines(), engine.id)) {
+            engine.load = before->load;
+            engine.reloadRequest = before->reloadRequest;
+        }
     }
     Arrange(engines);
     Engines() = std::move(engines);

@@ -28,11 +28,6 @@ namespace {
 
 using MacishType::SettingsField;
 
-const Engine *FindEngine(const std::wstring &id) {
-    int index = EngineIndex(id);
-    return index < 0 ? nullptr : &Engines()[static_cast<size_t>(index)];
-}
-
 // The value the engine reads for `key`; null when it reads none.
 const MacishType::JsonValue *ValueOf(const Engine &engine,
                                      const std::string &key) {
@@ -224,7 +219,7 @@ EnginePage::EnginePage(const Engine &engine)
 }
 
 const SettingsField *EnginePage::FieldAt(FieldPlace place) const {
-    const Engine *engine = FindEngine(_engineId);
+    const Engine *engine = FindEngine(Engines(), _engineId);
     return engine != nullptr && engine->js
                ? &engine->js->manifest.settingsSections[place.section]
                       .fields[place.field]
@@ -316,7 +311,7 @@ std::unique_ptr<Widget> EnginePage::FieldWidget(const Engine &engine,
                 std::find(chosen.begin(), chosen.end(), i) != chosen.end();
             controls.push_back(std::make_unique<CheckBox>(
                 std::move(labels[i]), checked, [this, place, i](bool on) {
-                    const Engine *now = FindEngine(_engineId);
+                    const Engine *now = FindEngine(Engines(), _engineId);
                     const SettingsField *field = FieldAt(place);
                     if (now == nullptr || field == nullptr) {
                         return;
@@ -412,7 +407,7 @@ void EnginePage::Written(bool written) {
 }
 
 bool EnginePage::ApplyConditions() {
-    const Engine *engine = FindEngine(_engineId);
+    const Engine *engine = FindEngine(Engines(), _engineId);
     if (engine == nullptr || !engine->js) {
         return false;
     }

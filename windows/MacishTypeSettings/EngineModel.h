@@ -46,8 +46,20 @@ struct Engine {
     uint64_t reloadRequest = 0;
 };
 
+// The engine `id` names, matched the way the registry matches names; null
+// when none does.
+const Engine *FindEngine(const std::vector<Engine> &engines,
+                         const std::wstring &id);
 // Reads the settings and the engines, in the order the host lists them.
 void LoadEngines();
+// Whether the engine folders or their manifests changed since the engines
+// were read; true takes the change as seen, so RereadEngines must follow.
+// False when the folders cannot be listed in full.
+bool EngineFoldersChanged();
+// Reads the engines again, keeping what the host said of each. With
+// `hostRunning`, also keeps those the host keeps although their folder no
+// longer reads; a host that starts later drops them.
+void RereadEngines(bool hostRunning);
 // Reads the settings again and gives the engines what changed; false when
 // nothing did or they cannot be read.
 bool ReloadSettings();

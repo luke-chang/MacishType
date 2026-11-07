@@ -33,8 +33,6 @@ private:
     void OpenMenu();
     EngineText _title;
     std::wstring _kind;
-    std::wstring _name;
-    std::wstring _language;
     bool _dimmed;
 };
 

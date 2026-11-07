@@ -1,6 +1,5 @@
 #include "EngineOrderRow.h"
 
-#include "../MacishTypeUI/Controls/ConfirmFlyout.h"
 #include "../MacishTypeUI/Controls/MenuFlyout.h"
 
 namespace MacishType::Windows {
@@ -9,12 +8,11 @@ EngineOrderRow::EngineOrderRow(const Engine &engine)
     : engineId(engine.id), _title(DisplayName(engine)),
       _kind(LoadResourceString(engine.native ? IDS_BUILT_IN
                                              : IDS_JAVASCRIPT_ENGINE)),
-      _name(engine.name), _language(engine.language),
       _dimmed(!engine.enabled) {
     name = _title.text;
     Add(std::make_unique<RowMenuButton>(
         L'\xE712',
-        FormatString(LoadResourceString(IDS_MORE_OPTIONS_FOR), _name),
+        FormatString(LoadResourceString(IDS_MORE_OPTIONS_FOR), engine.name),
         [this] { OpenMenu(); }, LoadResourceString(IDS_MORE_OPTIONS)));
 }
 
@@ -25,13 +23,11 @@ void EngineOrderRow::OpenMenu() {
         {LoadResourceString(IDS_ENGINE_SETTINGS), L'\xE713'},
         {LoadResourceString(IDS_MOVE_UP), L'\xE74A', index > 0},
         {LoadResourceString(IDS_MOVE_DOWN), L'\xE74B', index < last},
-        // It drops the row without removing the engine, so it stays off.
+        // Shown for what is to come; engines are removed by hand for now.
         {LoadResourceString(IDS_REMOVE), L'\xE74D', false}};
     // Copies, since a choice can rebuild the page and the row with it.
     MenuFlyout::Shared().Open(
-        MenuButton(), std::move(items),
-        [key = engineId, title = _name, language = _language, index,
-         anchorId = MenuButton()->id](int chosen) {
+        MenuButton(), std::move(items), [key = engineId, index](int chosen) {
             switch (chosen) {
             case 0:
                 ShowPage(key);
@@ -45,17 +41,6 @@ void EngineOrderRow::OpenMenu() {
                 window.SetFocusWidget(EngineMenuButton(key), keyboard);
                 break;
             }
-            case 3:
-                if (Widget *button = FindWidget(anchorId)) {
-                    EngineText question =
-                        WithEngineName(IDS_REMOVE_QUESTION, title, language);
-                    ConfirmFlyout::Shared().Open(
-                        button, question.text, question.nameRun,
-                        LoadResourceString(IDS_REMOVE_DETAIL),
-                        LoadResourceString(IDS_REMOVE_CONFIRM),
-                        [key]() { RemoveEngine(key); });
-                }
-                break;
             }
         });
 }

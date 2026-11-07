@@ -11,6 +11,7 @@
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Controls/FluentWindow.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
@@ -114,6 +115,31 @@ void Rebuild() {
     }
 }
 
+// The page `requested` from outside, as the app spells it; one it cannot
+// show, such as an engine it could not read, gives way to the general page.
+std::wstring PageIdOf(const std::wstring &requested) {
+    if (const Engine *engine = FindEngine(Engines(), requested)) {
+        return engine->id;
+    }
+    return SameIgnoringCase(requested, L"about") ? L"about" : L"general";
+}
+
+// Shows the engines read again; a page whose engine is gone gives way to
+// the general page.
+void ShowRereadEngines() {
+    App &app = TheApp();
+    std::wstring page = PageIdOf(app.pageId);
+    bool gone = page == L"general" && page != app.pageId;
+    // A case-only rename keeps the page, under the new spelling.
+    app.pageId = std::move(page);
+    if (gone) {
+        RebuildPane();
+        ShowPage(app.pageId);
+        return;
+    }
+    Rebuild();
+}
+
 // Gives the engines what a host's reply says, nothing when no host
 // answered.
 ShownChange ApplyHostReply(const std::optional<std::string> &reply) {
@@ -148,15 +174,26 @@ protected:
             if (!reply.json) {
                 SetTimer(Hwnd(), c_HostRetryTimer, c_HostRetryMs, nullptr);
             }
+            // Engines added or removed by hand show whatever the host
+            // said; the page commits what it holds before its engine is
+            // read again.
+            bool reread = EngineFoldersChanged();
+            if (reread) {
+                LeavePage(*TheApp().window);
+                RereadEngines(reply.reached);
+            }
             // A host that did not answer this time keeps what it said.
+            ShownChange change;
             if (reply.json || !reply.reached) {
-                ShownChange change = ApplyHostReply(reply.json);
-                if (std::ranges::find(change.pages, TheApp().pageId) !=
-                    change.pages.end()) {
-                    Rebuild();
-                } else if (change.pane) {
-                    RebuildPane();
-                }
+                change = ApplyHostReply(reply.json);
+            }
+            if (reread) {
+                ShowRereadEngines();
+            } else if (std::ranges::find(change.pages, TheApp().pageId) !=
+                       change.pages.end()) {
+                Rebuild();
+            } else if (change.pane) {
+                RebuildPane();
             }
             result = 0;
             return true;
@@ -185,8 +222,9 @@ protected:
                 result = FALSE;
                 return true;
             }
-            ShowPage(std::wstring(static_cast<const wchar_t *>(data->lpData),
-                                  data->cbData / sizeof(wchar_t)));
+            ShowPage(PageIdOf(
+                std::wstring(static_cast<const wchar_t *>(data->lpData),
+                             data->cbData / sizeof(wchar_t))));
             if (IsIconic(Hwnd())) {
                 ShowWindow(Hwnd(), SW_RESTORE);
             }
@@ -300,11 +338,14 @@ void RebuildPane() {
     bool keyboard = window.FocusVisible();
     app.Navigation()->SetPane(BuildPane());
     if (!focusedPage.empty()) {
-        window.SetFocusWidget(FindFirst<NavItem>(app.Pane(),
-                                                 [&](NavItem *item) {
-                                                     return item->pageId ==
-                                                            focusedPage;
-                                                 }),
+        auto showing = [&app](const std::wstring &pageId) {
+            return FindFirst<NavItem>(app.Pane(), [&](NavItem *item) {
+                return item->pageId == pageId;
+            });
+        };
+        // An item gone with its engine hands the focus to the page's.
+        NavItem *item = showing(focusedPage);
+        window.SetFocusWidget(item != nullptr ? item : showing(app.pageId),
                               keyboard);
     }
     window.Relayout();
@@ -381,7 +422,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         window.host.Query();
     }
 
-    app.pageId = app.options.page;
+    app.pageId = PageIdOf(app.options.page);
     auto root = std::make_unique<NavigationView>(BuildPane());
     PageContent page = BuildPage(app.pageId);
     root->SetPage(std::move(page.root), std::move(page.title),

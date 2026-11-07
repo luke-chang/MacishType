@@ -40,9 +40,6 @@ struct EngineText {
     std::wstring text;
     LanguageRun nameRun;
 };
-// The UI's string `format` with an engine's name for its "%1".
-EngineText WithEngineName(unsigned int format, const std::wstring &name,
-                          const std::wstring &language);
 // The engine's name, marked when it is turned off.
 EngineText DisplayName(const Engine &engine);
 // The engine's place in Engines(), or -1.
@@ -84,7 +81,6 @@ void SettingsWritten(bool written);
 
 // Pages.cpp
 void MoveEngine(const std::wstring &engineId, int to);
-void RemoveEngine(const std::wstring &engineId);
 void RefreshPage();
 std::unique_ptr<Widget> BuildPane();
 struct PageContent {
