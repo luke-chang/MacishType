@@ -11,8 +11,11 @@ namespace MacishType::Windows::Look {
 void DrawCard(Canvas &canvas, D2D1_RECT_F rect, wchar_t icon,
               const TextPair &text, float textTop, bool enabled);
 
-// A critical InfoBar: its badge and its text, from 44 in and 14 down.
-void DrawInfoBar(Canvas &canvas, D2D1_RECT_F rect, IDWriteTextLayout *text);
+enum class InfoBarSeverity { Informational, Error };
+
+// An InfoBar's surface and its severity's badge, which takes the 16 past
+// the border and its padding; the text goes 47 in.
+void DrawInfoBar(Canvas &canvas, D2D1_RECT_F rect, InfoBarSeverity severity);
 
 struct ExpanderVisual {
     bool hovered = false;

@@ -31,15 +31,20 @@ void DrawCard(Canvas &canvas, D2D1_RECT_F rect, wchar_t icon,
     text.Draw(canvas, D2D1::Point2F(textLeft, textTop), enabled);
 }
 
-void DrawInfoBar(Canvas &canvas, D2D1_RECT_F rect, IDWriteTextLayout *text) {
+void DrawInfoBar(Canvas &canvas, D2D1_RECT_F rect, InfoBarSeverity severity) {
     const Palette &colors = Colors();
-    canvas.FillRounded(rect, 4, colors.criticalBackground);
+    bool error = severity == InfoBarSeverity::Error;
+    canvas.FillRounded(rect, 4, error ? colors.criticalBackground
+                                      : colors.attentionBackground);
     canvas.StrokeRounded(rect, 4, colors.cardStroke, OutlineWidth(canvas));
-    DrawErrorBadge(canvas, D2D1::Point2F(rect.left + 24, rect.top + 24),
-                   colors.critical,
-                   HighContrast() ? colors.system.window : colors.textOnAccent);
-    canvas.Layout(text, D2D1::Point2F(rect.left + 44, rect.top + 14),
-                  colors.textPrimary);
+    // WinUI's two glyphs: a disc, and the severity's mark cut out of it.
+    D2D1_RECT_F badge = D2D1::RectF(rect.left + 17, rect.top + 17,
+                                    rect.left + 33, rect.top + 33);
+    IDWriteTextFormat *glyphs = Font().glyph16.Get();
+    canvas.Glyph(L'\xF136', glyphs, badge,
+                 error ? colors.critical : colors.attention);
+    canvas.Glyph(error ? L'\xF13D' : L'\xF13F', glyphs, badge,
+                 colors.textOnAccent);
 }
 
 void DrawExpander(Canvas &canvas, D2D1_RECT_F rect,

@@ -10,7 +10,9 @@ Button::Button(std::wstring text, bool accent, std::function<void()> onClick)
     name = _text;
 }
 
-float Button::DesiredWidth() { return Look::ButtonWidth(_text, Language()); }
+float Button::DesiredWidth() {
+    return Look::ButtonWidth(_text, Language(), minWidth);
+}
 
 void Button::Draw(Canvas &canvas) {
     Look::DrawButton(canvas, bounds, _text, Language(), _accent,

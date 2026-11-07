@@ -60,9 +60,10 @@ void DrawButton(Canvas &canvas, D2D1_RECT_F rect, std::wstring_view text,
 
 float ButtonWidth(std::wstring_view text, std::wstring_view language,
                   float minimum) {
+    // WinUI's padding of 11 a side, and the border.
     return std::max(minimum, MeasureTextWidth(UIDevices().dwrite.Get(),
                                               Font(language).body.Get(), text) +
-                                 22);
+                                 24);
 }
 
 void DrawGlyphButton(Canvas &canvas, D2D1_RECT_F rect, wchar_t glyph,

@@ -53,6 +53,8 @@ struct Palette {
     D2D1_COLOR_F divider;
     D2D1_COLOR_F critical;
     D2D1_COLOR_F criticalBackground;
+    D2D1_COLOR_F attention;
+    D2D1_COLOR_F attentionBackground;
     D2D1_COLOR_F focusOuter;
     D2D1_COLOR_F focusInner;
     D2D1_COLOR_F accent;
@@ -82,6 +84,10 @@ struct Fonts {
     Microsoft::WRL::ComPtr<IDWriteTextFormat> bodyStrong;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> caption;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> title;
+    // 14 with no line height of their own, as a TextBlock with no style
+    // stacks its lines.
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> text;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> textStrong;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph8;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph10;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph12;

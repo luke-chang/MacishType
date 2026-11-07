@@ -175,6 +175,8 @@ void GeneralPage(Widget &page) {
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
     auto add = std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE),
                                         true, AddEngine);
+    // A settings card keeps its button this wide at least.
+    add->minWidth = 120;
     // It lists a folder without copying it in, so it stays off.
     add->enabled = false;
     page.Add(std::make_unique<SettingsCard>(

@@ -88,8 +88,9 @@ void ApplyHighContrast(Palette &p) {
     p.subtleHover = p.subtlePressed = s.highlight;
     p.divider = s.windowText;
     p.solidBackground = s.window;
-    p.critical = s.windowText;
-    p.criticalBackground = s.window;
+    // As InfoBar maps both severities.
+    p.critical = p.attention = s.highlight;
+    p.criticalBackground = p.attentionBackground = s.window;
     p.focusOuter = s.windowText;
     p.focusInner = s.window;
     p.accent = p.accentSecondary = p.accentTertiary = s.highlight;
@@ -122,6 +123,9 @@ std::optional<Fonts> MakeFonts(const std::wstring &language) {
          fonts.bodyStrong);
     make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 12,
          fonts.caption);
+    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL, 14, fonts.text);
+    make(L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD, 14,
+         fonts.textStrong);
     make(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 28,
          fonts.title);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 8, fonts.glyph8);
@@ -142,14 +146,17 @@ std::optional<Fonts> MakeFonts(const std::wstring &language) {
         format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
-    for (auto *format : {fonts.body.Get(), fonts.bodyStrong.Get(),
-                         fonts.caption.Get(), fonts.title.Get()}) {
+    for (auto *format :
+         {fonts.body.Get(), fonts.bodyStrong.Get(), fonts.caption.Get(),
+          fonts.title.Get(), fonts.text.Get(), fonts.textStrong.Get()}) {
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
     StackLikeXaml(fonts.body.Get(), 20);
     StackLikeXaml(fonts.bodyStrong.Get(), 20);
     StackLikeXaml(fonts.caption.Get(), 16);
     StackLikeXaml(fonts.title.Get(), 36);
+    StackLikeXaml(fonts.text.Get(), 0);
+    StackLikeXaml(fonts.textStrong.Get(), 0);
     return fonts;
 }
 
@@ -185,6 +192,9 @@ void Refresh(std::optional<bool> dark) {
         p.divider = Rgba(255, 255, 255, 0.0837f);
         p.critical = Rgba(0xFF, 0x99, 0xA4, 1.0f);
         p.criticalBackground = Rgba(0x44, 0x27, 0x26, 1.0f);
+        p.attention =
+            FromUI(settings.GetColorValue(UIColorType::AccentLight2));
+        p.attentionBackground = Rgba(255, 255, 255, 0.0314f);
         p.focusOuter = Rgba(255, 255, 255, 1.0f);
         p.focusInner = Rgba(0, 0, 0, 0.7f);
         p.accent = FromUI(settings.GetColorValue(UIColorType::AccentLight2));
@@ -228,6 +238,8 @@ void Refresh(std::optional<bool> dark) {
         p.divider = Rgba(0, 0, 0, 0.0803f);
         p.critical = Rgba(0xC4, 0x2B, 0x1C, 1.0f);
         p.criticalBackground = Rgba(0xFD, 0xE7, 0xE9, 1.0f);
+        p.attention = FromUI(settings.GetColorValue(UIColorType::Accent));
+        p.attentionBackground = Rgba(0xF6, 0xF6, 0xF6, 0.502f);
         p.focusOuter = Rgba(0, 0, 0, 0.894f);
         p.focusInner = Rgba(255, 255, 255, 1.0f);
         p.accent = FromUI(settings.GetColorValue(UIColorType::AccentDark1));

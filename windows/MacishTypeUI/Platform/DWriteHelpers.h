@@ -62,6 +62,16 @@ inline void ApplyRun(IDWriteTextLayout *layout, const LanguageRun &run) {
     }
 }
 
+// The width of the layout's widest line, trailing whitespace included; 0
+// for none.
+inline float LayoutWidth(IDWriteTextLayout *layout) {
+    DWRITE_TEXT_METRICS metrics = {};
+    if (layout != nullptr) {
+        layout->GetMetrics(&metrics);
+    }
+    return metrics.widthIncludingTrailingWhitespace;
+}
+
 // The width of the text on one line, trailing whitespace included.
 inline float MeasureTextWidth(IDWriteFactory *dwrite, IDWriteTextFormat *format,
                               std::wstring_view text,
@@ -76,9 +86,7 @@ inline float MeasureTextWidth(IDWriteFactory *dwrite, IDWriteTextFormat *format,
         return 0.0f;
     }
     ApplyRun(layout.Get(), run);
-    DWRITE_TEXT_METRICS metrics = {};
-    layout->GetMetrics(&metrics);
-    return metrics.widthIncludingTrailingWhitespace;
+    return LayoutWidth(layout.Get());
 }
 
 // The text laid out `width` wide, wrapping as the format says.

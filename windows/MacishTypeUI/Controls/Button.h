@@ -10,6 +10,8 @@ namespace MacishType::Windows {
 class Button : public Widget {
 public:
     Button(std::wstring text, bool accent, std::function<void()> onClick = {});
+    // The least width; none sizes the button to its text, as WinUI's.
+    float minWidth = 0;
     float DesiredWidth() override;
     void Draw(Canvas &canvas) override;
     bool HitTestable() const override { return true; }
