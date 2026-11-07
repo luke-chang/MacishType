@@ -189,6 +189,58 @@ std::optional<SettingsSnapshot> ReadSnapshot() {
     return settings;
 }
 
+void ReportForgetFailure(const std::wstring &id, LSTATUS status) {
+    MACISHTYPE_ERROR() << "cannot delete the settings of " << Narrow(id)
+                       << ", error " << status;
+}
+
+// Deletes engine `id`'s key; whether there was one to delete.
+bool DeleteEngineKey(const std::wstring &id) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey engines = RegistryKey::Open(
+        HKEY_CURRENT_USER, FullPath(Names::c_EnginesPath).c_str(),
+        DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE, &status);
+    if (engines) {
+        status = engines.DeleteTree(id.c_str());
+    }
+    if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND) {
+        ReportForgetFailure(id, status);
+    }
+    return status == ERROR_SUCCESS;
+}
+
+// Takes engine `id` out of engineOrder; whether it was there.
+bool DropFromEngineOrder(const std::wstring &id) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey root = RegistryKey::Open(HKEY_CURRENT_USER, Names::c_RootPath,
+                                         KEY_QUERY_VALUE | KEY_SET_VALUE,
+                                         &status);
+    if (!root) {
+        if (status != ERROR_FILE_NOT_FOUND) {
+            ReportForgetFailure(id, status);
+        }
+        return false;
+    }
+    std::optional<std::vector<std::wstring>> order =
+        root.ReadMultiString(Names::c_EngineOrder);
+    if (!order) {
+        return false;
+    }
+    size_t removed = std::erase_if(*order, [&id](const std::wstring &entry) {
+        return SameIgnoringCase(entry, id);
+    });
+    if (removed == 0) {
+        return false;
+    }
+    status = order->empty()
+                 ? root.DeleteValue(Names::c_EngineOrder)
+                 : root.WriteMultiString(Names::c_EngineOrder, *order);
+    if (status != ERROR_SUCCESS) {
+        ReportForgetFailure(id, status);
+    }
+    return status == ERROR_SUCCESS;
+}
+
 } // namespace
 
 const EngineUserSettings &
@@ -286,6 +338,34 @@ void WriteManifestMenu(
         MACISHTYPE_ERROR() << "cannot store the menu values of "
                            << Narrow(engineId) << ", error " << status;
     }
+}
+
+void ForgetEngineSettings(std::wstring_view id) {
+    std::wstring name(id);
+    bool deleted = DeleteEngineKey(name);
+    bool dropped = DropFromEngineOrder(name);
+    if (deleted || dropped) {
+        MACISHTYPE_NOTICE() << Narrow(id)
+                            << ": settings deleted with its folder";
+    }
+}
+
+std::vector<std::wstring> EngineIdsInSettings() {
+    RegistryKey root = RegistryKey::Open(HKEY_CURRENT_USER, Names::c_RootPath,
+                                         KEY_READ);
+    if (!root) {
+        return {};
+    }
+    std::vector<std::wstring> ids;
+    if (RegistryKey engines =
+            RegistryKey::Open(root.Get(), Names::c_EnginesPath, KEY_READ)) {
+        ids = engines.SubkeyNames();
+    }
+    if (std::optional<std::vector<std::wstring>> order =
+            root.ReadMultiString(Names::c_EngineOrder)) {
+        ids.insert(ids.end(), order->begin(), order->end());
+    }
+    return ids;
 }
 
 std::optional<ReloadRequests> ReadReloadRequests() {

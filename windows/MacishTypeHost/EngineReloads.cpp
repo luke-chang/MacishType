@@ -13,6 +13,20 @@
 
 namespace MacishType::Windows {
 
+namespace {
+
+// For an engine whose folder went while no host was running to see it.
+void ForgetEnginesWithoutFolders() {
+    for (const std::wstring &id : EngineIdsInSettings()) {
+        std::optional<std::wstring_view> folder = JsEngineFolderName(id);
+        if (folder && EngineFolderGone(*folder)) {
+            ForgetEngineSettings(id);
+        }
+    }
+}
+
+} // namespace
+
 EngineReloads::EngineReloads(EventLoop *loop, EngineCatalog *engines,
                              const SettingsSnapshot *settings, Hooks hooks)
     : _loop(loop), _engines(engines), _settings(settings),
@@ -20,6 +34,7 @@ EngineReloads::EngineReloads(EventLoop *loop, EngineCatalog *engines,
 
 void EngineReloads::Start() {
     _requests = ReadReloadRequests().value_or(ReloadRequests());
+    ForgetEnginesWithoutFolders();
     Rediscover();
 }
 
@@ -55,9 +70,10 @@ void EngineReloads::FolderChanged(const std::wstring &folder,
 void EngineReloads::FetchRecovered(const std::wstring &folder,
                                    const std::string &path) {
     // A recovery does not wait for the folder to settle, as the watcher's
-    // changes do. A folder gone for a moment would read as removed; anything
-    // else caught midway, such as a manifest being replaced, fails this
-    // reload only, and the change that completes it reloads again.
+    // changes do. A folder gone for a moment would read as removed, its
+    // settings forgotten; anything else caught midway, such as a manifest
+    // being replaced, fails this reload only, and the change that completes
+    // it reloads again.
     if (!EngineFolderPresent(folder)) {
         return;
     }

@@ -195,6 +195,13 @@ public:
         return status == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : status;
     }
 
+    // Deletes `subkey` and everything under it; this key needs DELETE,
+    // KEY_ENUMERATE_SUB_KEYS and KEY_QUERY_VALUE. ERROR_FILE_NOT_FOUND when
+    // there is no such key, which tells a caller nothing was deleted.
+    LSTATUS DeleteTree(const wchar_t *subkey) const {
+        return RegDeleteTreeW(_key, subkey);
+    }
+
 private:
     // The value's data in UTF-16 units, its terminating NULs included.
     std::optional<std::wstring> ReadText(const wchar_t *name,

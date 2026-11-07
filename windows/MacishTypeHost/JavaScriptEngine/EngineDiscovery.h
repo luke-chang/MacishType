@@ -103,6 +103,11 @@ EngineFolderContent ReadEngineFolder(std::wstring_view name,
 // be read, or EnginesDirectory() cannot be resolved.
 bool EngineFolderPresent(std::wstring_view name);
 
+// Whether `name` has surely left EnginesDirectory(): the folder is there
+// and lists in full, with no entry by that name in any case. A link whose
+// target is gone is still an entry.
+bool EngineFolderGone(std::wstring_view name);
+
 // The manifest of the subfolder of EnginesDirectory() named `name`, under
 // the folder's canonical path; empty when that cannot be resolved.
 std::filesystem::path EngineManifestPath(std::wstring_view name);

@@ -72,6 +72,11 @@ bool EngineCatalog::RefreshJsEngine(std::wstring_view folder, bool loadTried,
     using Kind = EngineFolderContent::Kind;
     auto slot = FindInFolder(_jsEngines, folder);
     EngineFolderContent content = ReadEngineFolder(folder, _languages);
+    // A folder surely gone takes the user's settings along, whether its
+    // engine is listed or was dropped before for another reason.
+    if (content.kind == Kind::Missing && EngineFolderGone(folder)) {
+        ForgetEngineSettings(Widen(c_JsEngineIdPrefix) + std::wstring(folder));
+    }
     std::vector<std::string> before = RotationIds();
     JavaScriptEngine *loading = nullptr;
     if (slot == _jsEngines.end()) {

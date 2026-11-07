@@ -67,6 +67,15 @@ ReadManifestMenu(std::wstring_view engineId);
 void WriteManifestMenu(std::wstring_view engineId,
                        const std::vector<std::pair<std::string, bool>> &values);
 
+// Deletes engine `id`'s key and takes it out of engineOrder, for an engine
+// whose folder is gone; a failure is only logged.
+void ForgetEngineSettings(std::wstring_view id);
+
+// Every engine id the settings hold anything for, an engine key of no values
+// included; one in both the keys and engineOrder comes twice. What cannot be
+// read is left out.
+std::vector<std::wstring> EngineIdsInSettings();
+
 // The reload counters (Runtime\Requests), by value name as stored.
 using ReloadRequests = std::map<std::wstring, uint64_t>;
 

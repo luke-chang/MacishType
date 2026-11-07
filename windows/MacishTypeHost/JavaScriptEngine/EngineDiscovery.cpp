@@ -165,7 +165,8 @@ bool IsEngineFolderName(std::wstring_view name) {
 std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id) {
     const std::wstring prefix = Widen(c_JsEngineIdPrefix);
     if (id.size() <= prefix.size() ||
-        !SameIgnoringCase(id.substr(0, prefix.size()), prefix)) {
+        !SameIgnoringCase(id.substr(0, prefix.size()), prefix) ||
+        !IsEngineFolderName(id.substr(prefix.size()))) {
         return std::nullopt;
     }
     return id.substr(prefix.size());
@@ -275,6 +276,23 @@ bool EngineFolderPresent(std::wstring_view name) {
     return directory.empty() ||
            FolderThere(directory / std::wstring(name), content) ||
            content.kind != EngineFolderContent::Kind::Missing;
+}
+
+bool EngineFolderGone(std::wstring_view name) {
+    std::filesystem::path directory = EnginesDirectory();
+    if (directory.empty()) {
+        return false;
+    }
+    // Unlike EngineEntries, a directory that is not there proves nothing.
+    std::error_code error;
+    std::filesystem::directory_iterator entry(directory, error);
+    for (; !error && entry != std::filesystem::directory_iterator();
+         entry.increment(error)) {
+        if (SameIgnoringCase(entry->path().filename().wstring(), name)) {
+            return false;
+        }
+    }
+    return !error;
 }
 
 std::filesystem::path EngineManifestPath(std::wstring_view name) {

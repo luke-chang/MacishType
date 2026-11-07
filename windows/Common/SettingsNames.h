@@ -29,11 +29,13 @@ inline constexpr wchar_t c_AssociatedModeSelectionKeys[] =
     L"associatedModeSelectionKeys";
 
 // REG_MULTI_SZ of engine ids, the order the engines rotate in. Engines it
-// leaves out follow in discovery order.
+// leaves out follow in discovery order. The host takes out an engine whose
+// folder has surely gone; one it cannot read keeps its place.
 inline constexpr wchar_t c_EngineOrder[] = L"engineOrder";
 
 // One subkey per engine, named by the engine's full id, so an id may not
-// outrun a key name.
+// outrun a key name. The host deletes the subkey of an engine whose folder
+// has surely gone.
 inline constexpr wchar_t c_EnginesPath[] = L"Engines";
 
 // REG_DWORD 0 or 1 under an engine's key.
