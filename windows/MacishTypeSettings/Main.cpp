@@ -3,7 +3,6 @@
 #include <shellapi.h>
 
 #include <algorithm>
-#include <cstdio>
 
 #include "MacishType/TableFile.h"
 
@@ -20,7 +19,6 @@
 #include "../MacishTypeUI/Controls/TextBox.h"
 #include "../MacishTypeUI/Core/Application.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
-#include "Harness.h"
 #include "HostConnection.h"
 #include "SettingsMonitor.h"
 #include "Resource.h"
@@ -33,7 +31,6 @@ constexpr wchar_t c_WindowClass[] = L"MacishTypeSettings";
 constexpr wchar_t c_InstanceMutex[] = L"Local\\MacishTypeSettings";
 // In epx.
 constexpr SIZE c_WindowSize{1100, 760};
-constexpr UINT_PTR c_DemoTimer = 2;
 constexpr ULONG_PTR c_CopyDataShowPage = 1;
 // The settings tree changed; and a page to build again.
 constexpr UINT c_SettingsChanged = WM_APP + 0x10;
@@ -45,27 +42,41 @@ constexpr UINT c_HostGone = WM_APP + 0x13;
 constexpr UINT_PTR c_HostRetryTimer = 3;
 constexpr UINT c_HostRetryMs = 2000;
 
-FILETIME g_creation{};
-
-double MillisecondsSinceCreation() {
-    FILETIME now;
-    GetSystemTimePreciseAsFileTime(&now);
-    ULARGE_INTEGER start{.LowPart = g_creation.dwLowDateTime,
-                         .HighPart = g_creation.dwHighDateTime};
-    ULARGE_INTEGER end{.LowPart = now.dwLowDateTime,
-                       .HighPart = now.dwHighDateTime};
-    return static_cast<double>(end.QuadPart - start.QuadPart) / 10000.0;
+// Takes what follows `name` into `value` when `argument` starts with it.
+bool TakeOption(std::wstring_view argument, std::wstring_view name,
+                std::wstring &value) {
+    if (!argument.starts_with(name)) {
+        return false;
+    }
+    value = argument.substr(name.size());
+    return true;
 }
 
+// Before any string is loaded, as --uilang picks their language.
 void ParseOptions() {
-    constexpr std::wstring_view c_Page = L"--page=";
+    Options &options = TheApp().options;
     int count = 0;
     LPWSTR *arguments = CommandLineToArgvW(GetCommandLineW(), &count);
     for (int i = 1; i < count; i++) {
         std::wstring_view argument = arguments[i];
-        if (argument.starts_with(c_Page)) {
-            TheApp().options.page = argument.substr(c_Page.size());
+        if (TakeOption(argument, L"--page=", options.page)) {
+            continue;
         }
+#ifdef _DEBUG
+        std::wstring language;
+        if (argument == L"--multi") {
+            options.multi = true;
+        } else if (TakeOption(argument, L"--uilang=", language)) {
+            // The string tables' language instead of the user's: a list of
+            // one, ending in an empty name.
+            language += L'\0';
+            ULONG set = 0;
+            SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, language.c_str(),
+                                          &set);
+        } else {
+            TakeOption(argument, L"--host-states=", options.hostStates);
+        }
+#endif
     }
     LocalFree(arguments);
 }
@@ -73,13 +84,6 @@ void ParseOptions() {
 const std::wstring &AppTitle() {
     static const std::wstring title = LoadResourceString(IDS_TITLE);
     return title;
-}
-
-// The look, in the app mode --theme names if it names one.
-void RefreshLook() {
-    const std::wstring &forced = TheHarness().theme;
-    Look::Refresh(forced.empty() ? std::nullopt
-                                 : std::optional<bool>(forced == L"dark"));
 }
 
 // Closes what floats over the page and commits typed text, which would go
@@ -210,12 +214,6 @@ protected:
             result = 0;
             return true;
         }
-        if (message == WM_TIMER && wParam == c_DemoTimer) {
-            KillTimer(Hwnd(), c_DemoTimer);
-            RunDemo();
-            result = 0;
-            return true;
-        }
         if (message == WM_COPYDATA) {
             const auto *data = reinterpret_cast<const COPYDATASTRUCT *>(lParam);
             if (data->dwData != c_CopyDataShowPage) {
@@ -233,13 +231,6 @@ protected:
             return true;
         }
         return false;
-    }
-    DWM_SYSTEMBACKDROP_TYPE Backdrop() const override {
-        return TheHarness().noMica ? DWMSBT_NONE : DWMSBT_MAINWINDOW;
-    }
-    void OnThemeChanged() override { RefreshLook(); }
-    void OnFramePainted() override {
-        NoteFramePainted(MillisecondsSinceCreation());
     }
     void OnDestroyed() override { PostQuitMessage(0); }
 };
@@ -294,11 +285,6 @@ NavigationPane *App::Pane() const {
 Widget *App::Page() const {
     return Navigation() != nullptr ? Navigation()->Scroller().Content()
                                    : nullptr;
-}
-
-void ScrollToEnd() {
-    ScrollViewer &scroller = TheApp().Navigation()->Scroller();
-    scroller.SetScroll(scroller.MaxScroll(), false);
 }
 
 ID2D1Bitmap *AppIcon() {
@@ -375,16 +361,13 @@ void RefreshPage() {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     using namespace MacishType::Windows;
-    FILETIME exited, kernel, user;
-    GetProcessTimes(GetCurrentProcess(), &g_creation, &exited, &kernel, &user);
     InstallEtwLogSink();
     RouteCrtReportsToLog();
     MACISHTYPE_INFO() << "MacishTypeSettings " << VersionFull() << " starting";
     App &app = TheApp();
     ParseOptions();
-    ReadHarness();
 
-    HANDLE mutex = TheHarness().multi
+    HANDLE mutex = app.options.multi
                        ? nullptr
                        : CreateMutexW(nullptr, FALSE, c_InstanceMutex);
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -398,7 +381,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
                     MB_ICONERROR);
         return 1;
     }
-    RefreshLook();
+    Look::Refresh();
 
     SettingsWindow window;
     app.window = &window;
@@ -409,15 +392,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
                     MB_ICONERROR);
         return 1;
     }
-    window.SetSize(TheHarness().size.value_or(c_WindowSize));
+    window.SetSize(c_WindowSize);
     // Watched before the first read, so a change in between still counts.
     if (!window.monitor.Start(window.Hwnd(), c_SettingsChanged)) {
         MACISHTYPE_NOTICE() << "settings changes made elsewhere show after a "
                                "restart";
     }
     LoadEngines();
-    if (!TheHarness().hostStates.empty()) {
-        ApplyHostReply(MacishType::readFileBytes(TheHarness().hostStates));
+    if (!app.options.hostStates.empty()) {
+        ApplyHostReply(MacishType::readFileBytes(app.options.hostStates));
     } else if (window.host.Start(window.Hwnd(), c_HostAnswered, c_HostGone)) {
         window.host.Query();
     }
@@ -428,16 +411,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     root->SetPage(std::move(page.root), std::move(page.title),
                   std::move(page.titleLanguage), false);
     window.SetRoot(std::move(root));
-    if (TheHarness().topmost) {
-        SetWindowPos(window.Hwnd(), HWND_TOPMOST, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        window.Show(SW_SHOWNOACTIVATE);
-    } else {
-        window.Show(showCommand);
-    }
-    if (!TheHarness().demo.empty()) {
-        SetTimer(window.Hwnd(), c_DemoTimer, 400, nullptr);
-    }
+    window.Show(showCommand);
 
     int result = application.Run();
     app.window = nullptr;

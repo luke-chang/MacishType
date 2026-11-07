@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <unordered_map>
 
 #include "../Platform/D2DDevices.h"
@@ -162,9 +163,9 @@ std::optional<Fonts> MakeFonts(const std::wstring &language) {
 
 } // namespace
 
-void Refresh(std::optional<bool> dark) {
+void Refresh() {
     Theme &theme = TheTheme();
-    theme.dark = dark.value_or(!AppsUseLightTheme());
+    theme.dark = !AppsUseLightTheme();
     winrt::Windows::UI::ViewManagement::UISettings settings;
     using winrt::Windows::UI::ViewManagement::UIColorType;
     Palette &p = theme.colors;

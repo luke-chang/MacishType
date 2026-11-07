@@ -36,11 +36,9 @@ void DrawCaptionButtons(Canvas &canvas, const TitleBarVisual &visual) {
 
 } // namespace
 
-void DrawWindowBackground(Canvas &canvas, D2D1_RECT_F client, bool mica) {
+void DrawWindowBackground(Canvas &canvas, D2D1_RECT_F client) {
     if (HighContrast()) {
         canvas.Fill(client, Colors().system.window);
-    } else if (!mica) {
-        canvas.Fill(client, Colors().solidBackground);
     }
 }
 

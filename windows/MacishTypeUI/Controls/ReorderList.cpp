@@ -15,23 +15,23 @@ float ReorderList::Layout(float left, float top, float width) {
 
 void ReorderList::Draw(Canvas &canvas) {
     for (auto &row : children) {
-        if (row.get() != draggingRow) {
+        if (row.get() != _draggingRow) {
             DrawChild(canvas, row.get());
         }
     }
-    if (draggingRow) {
-        DrawChild(canvas, draggingRow);
+    if (_draggingRow) {
+        DrawChild(canvas, _draggingRow);
     }
 }
 
 void ReorderList::BeginDrag(ReorderItem *row, D2D1_POINT_2F point) {
-    draggingRow = row;
+    _draggingRow = row;
     _grab = point.y - row->bounds.top;
     Invalidate();
 }
 
 void ReorderList::Drag(D2D1_POINT_2F point) {
-    ReorderItem *row = draggingRow;
+    ReorderItem *row = _draggingRow;
     if (row == nullptr) {
         return;
     }
@@ -73,8 +73,8 @@ void ReorderList::Drag(D2D1_POINT_2F point) {
 }
 
 void ReorderList::EndDrag() {
-    ReorderItem *row = draggingRow;
-    draggingRow = nullptr;
+    ReorderItem *row = _draggingRow;
+    _draggingRow = nullptr;
     if (row == nullptr) {
         return;
     }
@@ -87,7 +87,7 @@ void ReorderList::EndDrag() {
 }
 
 void ReorderItem::Draw(Canvas &canvas) {
-    Look::ReorderItemVisual visual{offset, _hint, List()->draggingRow == this};
+    Look::ReorderItemVisual visual{offset, _hint, List()->_draggingRow == this};
     Look::DrawReorderItem(canvas, bounds, visual, [&] { DrawContent(canvas); });
 }
 
@@ -115,7 +115,7 @@ void ReorderItem::OnRelease(bool) {
 }
 
 bool ReorderItem::Animate(float milliseconds) {
-    ReorderItem *dragged = List()->draggingRow;
+    ReorderItem *dragged = List()->_draggingRow;
     bool hinting = Approach(_hint, dragged && dragged != this ? 1.0f : 0.0f,
                             milliseconds / Look::c_ReorderHintMilliseconds);
     if (dragged == this) {

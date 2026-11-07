@@ -15,15 +15,19 @@ public:
     float Layout(float left, float top, float width) override;
     void Draw(Canvas &canvas) override;
     CONTROLTYPEID ControlType() const override { return UIA_ListControlTypeId; }
-    void BeginDrag(ReorderItem *row, D2D1_POINT_2F point);
-    void Drag(D2D1_POINT_2F point);
-    void EndDrag();
 
-    ReorderItem *draggingRow = nullptr;
     // A drag put the rows in a new order.
     std::function<void()> onReordered;
 
 private:
+    // The rows drive the drag.
+    friend class ReorderItem;
+
+    void BeginDrag(ReorderItem *row, D2D1_POINT_2F point);
+    void Drag(D2D1_POINT_2F point);
+    void EndDrag();
+
+    ReorderItem *_draggingRow = nullptr;
     float _grab = 0;
 };
 

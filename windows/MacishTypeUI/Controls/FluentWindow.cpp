@@ -27,10 +27,8 @@ void FluentWindow::DrawTitleBar(Canvas &canvas, float titleLeft,
 }
 
 void FluentWindow::DrawBackground(Canvas &canvas) {
-    DWM_SYSTEMBACKDROP_TYPE backdrop = Backdrop();
     Look::DrawWindowBackground(
-        canvas, D2D1::RectF(0, 0, ClientWidth(), ClientHeight()),
-        backdrop != DWMSBT_AUTO && backdrop != DWMSBT_NONE);
+        canvas, D2D1::RectF(0, 0, ClientWidth(), ClientHeight()));
 }
 
 void FluentWindow::DrawFocusRing(Canvas &canvas, D2D1_RECT_F rect,

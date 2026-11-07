@@ -643,7 +643,6 @@ void Window::RenderNow() {
             DrawFocus(canvas);
         }
     });
-    OnFramePainted();
 }
 
 void Window::DrawFocus(Canvas &canvas) const {

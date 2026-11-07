@@ -43,13 +43,13 @@ public:
     void OnDrag(D2D1_POINT_2F point) override;
     void OnRelease(bool inside) override;
 
-    float MaxScroll() const;
-    void SetScroll(float value, bool animate);
-    void Wheel(int delta);
     // Page Up, Page Down, Home and End; false for other keys.
     bool OnPageKey(UINT key);
 
 private:
+    float MaxScroll() const;
+    void SetScroll(float value, bool animate);
+    void Wheel(int delta);
     // The track's length, the thumb's height, and where the thumb starts.
     struct Thumb {
         float track;

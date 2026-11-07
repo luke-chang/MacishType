@@ -162,7 +162,6 @@
     <ClCompile Include="EngineModel.cpp" />
     <ClCompile Include="EngineOrderRow.cpp" />
     <ClCompile Include="EnginePage.cpp" />
-    <ClCompile Include="Harness.cpp" />
     <ClCompile Include="HostConnection.cpp" />
     <ClCompile Include="HostStates.cpp" />
     <ClCompile Include="Main.cpp" />
@@ -176,7 +175,6 @@
     <ClInclude Include="App.h" />
     <ClInclude Include="EngineModel.h" />
     <ClInclude Include="EngineOrderRow.h" />
-    <ClInclude Include="Harness.h" />
     <ClInclude Include="HostConnection.h" />
     <ClInclude Include="HostStates.h" />
     <ClInclude Include="NavHeader.h" />

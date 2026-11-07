@@ -117,7 +117,6 @@ protected:
     virtual void OnDpiChanged() {}
     // The system colors or the app mode changed.
     virtual void OnThemeChanged() {}
-    virtual void OnFramePainted() {}
     virtual void OnDestroyed() {}
     // Shows the tooltip of the widget the pointer rests on, or hides it.
     virtual void ShowTooltip(Widget *) {}

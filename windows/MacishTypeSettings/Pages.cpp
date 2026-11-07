@@ -19,7 +19,6 @@
 #include "../MacishTypeUI/Controls/StackPanel.h"
 #include "../MacishTypeUI/Controls/ToggleSwitch.h"
 #include "EngineOrderRow.h"
-#include "Harness.h"
 #include "NavHeader.h"
 #include "SettingsWriter.h"
 
@@ -68,10 +67,6 @@ namespace {
 
 // Writes `order` as engineOrder; the model takes it from the reread.
 void SaveEngineOrder(const std::vector<std::wstring> &order) {
-    // The measurement demos drag rows; they leave the user's order alone.
-    if (!TheHarness().demo.empty()) {
-        return;
-    }
     SettingsWritten(WriteEngineOrder(order));
     RebuildPane();
 }
@@ -211,15 +206,11 @@ void AboutPage(Widget &page) {
 } // namespace
 
 PageContent BuildPage(const std::wstring &pageId) {
-    int index = TheHarness().blank ? -1 : EngineIndex(pageId);
-    if (index >= 0) {
-        const Engine &engine = Engines()[static_cast<size_t>(index)];
-        return {BuildEnginePage(engine), engine.name, engine.language};
+    if (const Engine *engine = FindEngine(Engines(), pageId)) {
+        return {BuildEnginePage(*engine), engine->name, engine->language};
     }
     PageContent page{std::make_unique<StackPanel>(4.0f)};
-    if (TheHarness().blank) {
-        page.title = LoadResourceString(IDS_GENERAL);
-    } else if (pageId == L"about") {
+    if (pageId == L"about") {
         page.title = LoadResourceString(IDS_ABOUT);
         AboutPage(*page.root);
     } else {

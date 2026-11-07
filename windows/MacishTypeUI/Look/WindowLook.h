@@ -6,8 +6,9 @@
 
 namespace MacishType::Windows::Look {
 
-// The window's own background under its content: none over Mica.
-void DrawWindowBackground(Canvas &canvas, D2D1_RECT_F client, bool mica);
+// The window's own background under its content: none over Mica, the
+// system color under high contrast.
+void DrawWindowBackground(Canvas &canvas, D2D1_RECT_F client);
 // Whether the window draws its caption buttons, which DWM leaves to the
 // client under high contrast.
 bool DrawsCaptionButtons();

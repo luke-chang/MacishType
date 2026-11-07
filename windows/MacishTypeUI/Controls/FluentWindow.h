@@ -4,11 +4,10 @@
 
 namespace MacishType::Windows {
 
-// A window in the Fluent look: Mica behind the content, or the flat color
-// when the backdrop is turned off, a dark frame in dark mode, its title bar
-// with its own caption buttons under high contrast, and the tooltips. It
-// refreshes the look as the system theme changes; the app reads it once at
-// its start.
+// A window in the Fluent look: Mica behind the content, a dark frame in
+// dark mode, its title bar with its own caption buttons under high
+// contrast, and the tooltips. It refreshes the look as the system theme
+// changes; the app reads it once at its start.
 class FluentWindow : public Window {
 public:
     FluentWindow();

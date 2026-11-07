@@ -50,6 +50,12 @@ int EngineIndex(const std::wstring &engineId);
 struct Options {
     // --page=ID: the page shown first.
     std::wstring page = L"general";
+    // Debug builds only, for automated checks: --multi skips the
+    // single-instance check, so a check does not land in a window someone
+    // is using; --host-states=PATH shows an engineStates reply instead of
+    // asking the host.
+    bool multi = false;
+    std::wstring hostStates;
 };
 
 struct App {
@@ -68,8 +74,6 @@ struct App {
 App &TheApp();
 
 // Main.cpp
-// Scrolls the page to its end at once.
-void ScrollToEnd();
 // The app icon on the thread's current device.
 ID2D1Bitmap *AppIcon();
 void ShowPage(const std::wstring &pageId);

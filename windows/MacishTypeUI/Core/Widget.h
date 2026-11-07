@@ -244,8 +244,4 @@ T *FindFirst(Widget *root, const Test &accept) {
     return nullptr;
 }
 
-template <typename T> T *FindFirst(Widget *root) {
-    return FindFirst<T>(root, [](T *) { return true; });
-}
-
 } // namespace MacishType::Windows

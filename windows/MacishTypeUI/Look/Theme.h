@@ -6,7 +6,6 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 
-#include <optional>
 #include <string_view>
 
 namespace MacishType::Windows::Look {
@@ -68,7 +67,7 @@ struct Palette {
     D2D1_COLOR_F controlStrongStrokeDisabled;
     D2D1_COLOR_F accentDisabled;
     D2D1_COLOR_F textOnAccentDisabled;
-    // The page and the solid surfaces over it, such as an overlaid pane.
+    // Solid surfaces over the page, such as an overlaid pane.
     D2D1_COLOR_F solidBackground;
     COLORREF editText;
     COLORREF editBackground;
@@ -97,10 +96,9 @@ struct Fonts {
     Microsoft::WRL::ComPtr<IDWriteTextFormat> badge;
 };
 
-// Reads the app mode, high contrast, the accent and the system colors, or
-// takes the mode given instead of the user's. UI thread only, as every
-// window of the process shares the look.
-void Refresh(std::optional<bool> dark = std::nullopt);
+// Reads the app mode, high contrast, the accent and the system colors. UI
+// thread only, as every window of the process shares the look.
+void Refresh();
 
 bool Dark();
 bool HighContrast();
