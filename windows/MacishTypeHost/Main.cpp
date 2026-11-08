@@ -38,6 +38,7 @@
 #include "Flyouts/ContextMenuFlyout.h"
 #include "Flyouts/FlyoutStrings.h"
 #include "Flyouts/SwitcherFlyout.h"
+#include "FontCoverage.h"
 #include "IcuProbe.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
@@ -217,6 +218,10 @@ struct BackendState {
     // engines, whose status changes ring them.
     std::map<DWORD, HWND> statesWatchers;
     EventLoop::Handle statesRing;
+    // Declared before the engines, which read it as they load.
+    FontCoverage fontCoverage{loop, [this](const FontCoverageSnapshot &scan) {
+                                  window.SetFontSupplement(scan.supplement);
+                              }};
     JsHostEventLoop jsHostLoop{loop};
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
@@ -1238,6 +1243,8 @@ int wmain() {
 
     EventLoop loop;
     BackendState state(&loop);
+    ConnectFontCoverage(state.fontCoverage);
+    state.fontCoverage.Start();
 
     // Also warms the segmenter, so the first keystroke pays no ICU data
     // load.

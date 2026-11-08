@@ -17,6 +17,7 @@
   <ItemGroup>
     <ClInclude Include="$(MSBuildThisFileDirectory)CandidateWindow.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)EventLoop.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)FontSupplement.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)InputEngine.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ThemeMode.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)UIThread.h" />

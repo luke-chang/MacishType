@@ -3,17 +3,19 @@
 #include <windows.h>
 
 #include <d2d1_1.h>
-#include <dwrite.h>
+#include <dwrite_2.h>
 #include <wrl/client.h>
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "../../Common/PipeProtocol.h"
+#include "../FontSupplement.h"
 
 #include "../../MacishTypeUI/Platform/D2DDevices.h"
 #include "../../MacishTypeUI/Platform/UIEffects.h"
@@ -86,6 +88,8 @@ public:
         bool expandShown = false;   // third button exists at all
         bool expandEnabled = false; // third button interactive
         ThemeMode themeMode = ThemeMode::Auto;
+        // A different object means the installed fonts changed.
+        std::shared_ptr<const FontSupplement> fontSupplement;
         // Height slots; zero falls back to the tallest column. A short
         // last page keeps the fullest page's height.
         int rowSlots = 0;
@@ -143,6 +147,7 @@ private:
     void ReleaseDeviceResources();
     bool EnsureTextFormats(int fontSize, UINT dpi);
     void ResetTextFormats();
+    void EnsureFontFallback();
     Layout ComputeLayout(UINT dpi, const RECT &workArea, int fontSize);
     struct Placement {
         // Unrounded visible-panel edges in physical screen pixels: the
@@ -324,6 +329,9 @@ private:
     WindowComposition _composition;
     EffectsWatch _effects;
 
+    // Null when the snapshot brings no supplement: the formats then use the
+    // system's own fallback.
+    Microsoft::WRL::ComPtr<IDWriteFontFallback> _fontFallback;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _candidateFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _indexFormat;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> _annotationFormat;

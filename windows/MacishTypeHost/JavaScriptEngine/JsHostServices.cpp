@@ -4,12 +4,14 @@
 
 #include <string_view>
 
+#include "MacishType/FontCoverage.h"
 #include "MacishType/HostSeams.h"
 
 #include "../../Common/ModulePath.h"
 #include "../../Common/StringConvert.h"
 #include "../../Common/Version.h"
 #include "../DataTablePath.h"
+#include "../FontCoverage.h"
 #include "../InputEngine.h"
 #include "PreferredLanguages.h"
 
@@ -108,9 +110,34 @@ public:
     }
 };
 
+class WindowsFontCoverageProvider : public MacishType::FontCoverageProvider {
+public:
+    void Connect(FontCoverage *source) { _source = source; }
+
+    const std::string &coverageBitmapBase64() override {
+        if (_source == nullptr || _source->Snapshot().Failed()) {
+            return MacishType::fullCoverageBitmapBase64();
+        }
+        const FontCoverageSnapshot &snapshot = _source->Snapshot();
+        if (_encodedFor != snapshot.supplement) {
+            _encoded = MacishType::base64Encode(
+                MacishType::serializeCoveragePlanes(snapshot.planes));
+            _encodedFor = snapshot.supplement;
+        }
+        return _encoded;
+    }
+
+private:
+    FontCoverage *_source = nullptr;
+    std::string _encoded;
+    // Each scan makes a new supplement, so it names the scan encoded.
+    std::shared_ptr<const FontSupplement> _encodedFor;
+};
+
 WindowsResourceLocator g_resources;
 WindowsPlatformInfo g_platform;
 WindowsNavigationRule g_navigation;
+WindowsFontCoverageProvider g_fontCoverage;
 
 } // namespace
 
@@ -119,7 +146,12 @@ void InstallJsHostServices() {
     services.resources = &g_resources;
     services.platform = &g_platform;
     services.navigation = &g_navigation;
+    services.fontCoverage = &g_fontCoverage;
     MacishType::setHostServices(services);
+}
+
+void ConnectFontCoverage(FontCoverage &coverage) {
+    g_fontCoverage.Connect(&coverage);
 }
 
 } // namespace MacishType::Windows

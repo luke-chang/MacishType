@@ -177,6 +177,8 @@
     <ClCompile Include="Flyouts\SwitcherFlyout.cpp" />
     <ClCompile Include="Flyouts\SwitcherList.cpp" />
     <ClCompile Include="Flyouts\SwitcherPanel.cpp" />
+    <ClCompile Include="FontCoverage.cpp" />
+    <ClCompile Include="FontCoverageScan.cpp" />
     <ClCompile Include="IcuProbe.cpp" />
     <ClCompile Include="JavaScriptEngine\JavaScriptEngine.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostEventLoop.cpp" />
@@ -214,6 +216,8 @@
     <ClInclude Include="Flyouts\SwitcherMetrics.h" />
     <ClInclude Include="Flyouts\SwitcherPanel.h" />
     <ClInclude Include="Flyouts\SwitcherTypes.h" />
+    <ClInclude Include="FontCoverage.h" />
+    <ClInclude Include="FontCoverageScan.h" />
     <ClInclude Include="IcuProbe.h" />
     <ClInclude Include="JavaScriptEngine\JavaScriptEngine.h" />
     <ClInclude Include="JavaScriptEngine\JsEngineState.h" />

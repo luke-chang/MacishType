@@ -116,6 +116,7 @@ void WinishCandidateWindow::PushSnapshot() {
     snapshot.composition = owner->LastComposition();
     snapshot.generation = owner->Generation();
     snapshot.themeMode = owner->ThemeOverride();
+    snapshot.fontSupplement = owner->Supplement();
     snapshot.fontSize = config.fontSize;
     snapshot.rowSlotsMax = static_cast<int>(PageSize());
     auto post = [this](WinishPanel::Snapshot built) {

@@ -6,11 +6,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../Common/PipeProtocol.h"
 #include "../Common/WebKeyEvent.h"
 #include "EventLoop.h"
+#include "FontSupplement.h"
 #include "InputEngine.h"
 #include "ThemeMode.h"
 #include "UIThread.h"
@@ -55,6 +57,11 @@ public:
     // system theme. Harness-only: not on CandidateWindowConfiguration,
     // whose fields engine JS can set by name.
     void SetThemeOverride(ThemeMode mode) { _themeOverride = mode; }
+    // Installed fonts to draw what the system font fallback does not reach,
+    // from the next time candidates show. Null leaves the fallback alone.
+    void SetFontSupplement(std::shared_ptr<const FontSupplement> supplement) {
+        _fontSupplement = std::move(supplement);
+    }
 
     // Replaces the model; the display waits until the TIP's measured
     // anchor arrives with the same renderId (ShowAt).
@@ -114,6 +121,9 @@ public:
     CandidateWindowDelegate *Delegate() const { return _delegate; }
     HWND OwnerWindow() const { return _ownerWindow; }
     ThemeMode ThemeOverride() const { return _themeOverride; }
+    const std::shared_ptr<const FontSupplement> &Supplement() const {
+        return _fontSupplement;
+    }
     uint64_t Generation() const { return _generation; }
     const RECT &LastAnchor() const { return _lastAnchor; }
     const std::optional<CompositionExtent> &LastComposition() const {
@@ -140,6 +150,7 @@ private:
     CandidateWindowDelegate *_delegate = nullptr;
     HWND _ownerWindow = nullptr;
     ThemeMode _themeOverride = ThemeMode::Auto;
+    std::shared_ptr<const FontSupplement> _fontSupplement;
     Style _style = Style::Winish;
     std::unique_ptr<CandidateWindowImpl> _impl;
     CandidateWindowConfiguration _configuration;

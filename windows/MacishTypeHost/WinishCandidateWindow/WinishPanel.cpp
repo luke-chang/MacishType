@@ -173,25 +173,60 @@ void WinishPanel::ReleaseDeviceResources() {
     UIDevices().ReleaseIfLost();
 }
 
+void WinishPanel::EnsureFontFallback() {
+    const FontSupplement *supplement = _snapshot.fontSupplement.get();
+    if (_fontFallback != nullptr || supplement == nullptr ||
+        supplement->empty()) {
+        return;
+    }
+    ComPtr<IDWriteFactory2> factory;
+    ComPtr<IDWriteFontCollection> collection;
+    ComPtr<IDWriteFontFallback> system;
+    ComPtr<IDWriteFontFallbackBuilder> builder;
+    if (FAILED(DWrite()->QueryInterface(IID_PPV_ARGS(&factory))) ||
+        FAILED(factory->GetSystemFontCollection(&collection, FALSE)) ||
+        FAILED(factory->GetSystemFontFallback(&system)) ||
+        FAILED(factory->CreateFontFallbackBuilder(&builder))) {
+        return;
+    }
+    for (const FontSupplementFamily &entry : *supplement) {
+        const wchar_t *family = entry.family.c_str();
+        builder->AddMapping(entry.ranges.data(),
+                            static_cast<UINT32>(entry.ranges.size()), &family,
+                            1, collection.Get());
+    }
+    if (SUCCEEDED(builder->AddMappings(system.Get()))) {
+        builder->CreateFontFallback(&_fontFallback);
+    }
+}
+
 bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
     if (_candidateFormat != nullptr && _formatFontSize == fontSize &&
         _formatDpi == dpi) {
         return true;
     }
     ResetTextFormats();
+    EnsureFontFallback();
     float scale = M::ScaleFor(dpi);
     auto make = [&](const wchar_t *family, float size,
                     ComPtr<IDWriteTextFormat> &format) {
-        return MakeTextFormat(DWrite(), family, DWRITE_FONT_WEIGHT_NORMAL,
-                              size * scale, c_HostLocale, format);
+        if (!MakeTextFormat(DWrite(), family, DWRITE_FONT_WEIGHT_NORMAL,
+                            size * scale, c_HostLocale, format)) {
+            return false;
+        }
+        ComPtr<IDWriteTextFormat1> withFallback;
+        if (_fontFallback != nullptr && SUCCEEDED(format.As(&withFallback))) {
+            withFallback->SetFontFallback(_fontFallback.Get());
+        }
+        return true;
     };
-    if (!make(L"Segoe UI", static_cast<float>(fontSize),
+    if (!make(c_CandidateBaseFamily, static_cast<float>(fontSize),
               _candidateFormat) ||
-        !make(L"Segoe UI", M::IndexFontSizeFor(fontSize), _indexFormat) ||
-        !make(L"Segoe UI", M::AnnotationFontSizeFor(fontSize),
+        !make(c_CandidateBaseFamily, M::IndexFontSizeFor(fontSize), _indexFormat) ||
+        !make(c_CandidateBaseFamily, M::AnnotationFontSizeFor(fontSize),
               _annotationFormat) ||
-        !make(L"Segoe UI", M::c_CaptionFontSize, _captionFormat) ||
-        !make(L"Segoe UI", M::c_ButtonTooltipFontSize,
+        !make(c_CandidateBaseFamily, M::c_CaptionFontSize, _captionFormat) ||
+        !make(c_CandidateBaseFamily, M::c_ButtonTooltipFontSize,
               _buttonTooltipFormat) ||
         !make(L"Segoe Fluent Icons", M::c_IconArrowSize,
               _iconArrowFormat) ||
@@ -512,6 +547,10 @@ void WinishPanel::Show(Snapshot snapshot) {
     uint64_t previousGeneration = _snapshot.generation;
     bool previousExpanded = _snapshot.expanded;
     int previousSelection = _snapshot.selectedAbsolute;
+    if (snapshot.fontSupplement != _snapshot.fontSupplement) {
+        _fontFallback.Reset();
+        ResetTextFormats();
+    }
     _snapshot = std::move(snapshot);
     bool anyRows = false;
     for (const Column &column : _snapshot.columns) {

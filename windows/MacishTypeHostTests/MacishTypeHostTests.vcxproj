@@ -134,10 +134,12 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\MacishTypeHost\FontCoverageScan.cpp" />
     <ClCompile Include="..\MacishTypeHost\ReloadPolicy.cpp" />
     <ClCompile Include="..\MacishTypeSettings\HostStates.cpp" />
     <ClCompile Include="..\MacishTypeSettings\SettingsEdits.cpp" />
     <ClCompile Include="EngineOrderTests.cpp" />
+    <ClCompile Include="FontCoverageScanTests.cpp" />
     <ClCompile Include="HostStatesTests.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="ReloadPolicyTests.cpp" />
