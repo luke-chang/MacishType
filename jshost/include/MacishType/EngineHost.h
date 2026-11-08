@@ -170,6 +170,13 @@ public:
     // pushed values, mirroring the macOS host's lastPushedSettings gate.
     void updateSettings(const std::string &valuesJson);
 
+    // Hands the installed FontCoverageProvider's new bitmap to every loaded
+    // engine that injected the fontCoverage module; the runtime dispatches
+    // the contract's fontcoveragechange event. The provider calls it after
+    // each change that alters the bitmap, on the loop thread and never from
+    // inside a JS call: the listeners run before it returns.
+    static void notifyFontCoverageChanged();
+
     // Associated-mode host dictionary. `associatedModeEnabled_` mirrors the
     // engine's enableAssociatedMode setting (set by the addon); it gates the
     // dictionary fallback, matching the macOS host. Turning it on takes a
@@ -329,6 +336,10 @@ private:
     bool evaluateEntryModule();
     bool pushSettings(const std::string &valuesJson);
     bool injectModules();
+    // Calls a globals.js coverage hook (set or update) with the module name
+    // and `coverage`.
+    Qjs::Value callCoverageHook(JSValueConst hook, const std::string &coverage);
+    void pushFontCoverage(const std::string &coverage);
     // Seeds each declared item with its stored value, else the manifest
     // default.
     void seedMenuValues();
@@ -636,6 +647,7 @@ private:
     JSValue setSettings_ = JS_UNDEFINED;
     JSValue dispatchGlobal_ = JS_UNDEFINED;
     JSValue dispatchStorageEvent_ = JS_UNDEFINED;
+    JSValue updateCoverage_ = JS_UNDEFINED;
 
     // Reverse-lookup state (host-scoped; the reverse index lives on the engine
     // class, shared across sessions). token monotonic; onReady is the pending

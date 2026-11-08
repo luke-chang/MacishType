@@ -41,6 +41,13 @@ constexpr size_t kRuntimeMemoryLimit = 512 * 1024 * 1024;
 // truncates far below this, so legitimate results are unaffected.
 constexpr uint32_t kReverseLookupMaxMarshaledCodes = 4096;
 
+// Hosts that injected the fontCoverage module from an installed provider,
+// so notifyFontCoverageChanged() reaches them.
+std::vector<JsEngineHost *> &coverageSubscribers() {
+    static std::vector<JsEngineHost *> subscribers;
+    return subscribers;
+}
+
 // Idle delay (microseconds) before releasing a built reverse-lookup index,
 // debouncing rapid focus/window switches. Overridable for tests.
 uint64_t reverseLookupIdleReleaseMicros() {
@@ -207,6 +214,7 @@ JsEngineHost::JsEngineHost(LoadParams params)
 }
 
 JsEngineHost::~JsEngineHost() {
+    std::erase(coverageSubscribers(), this);
     // Async-fetch teardown, strictly before the JS context dies:
     // cancel pending event sources, then join the worker (after which no
     // thread can touch this host), then invalidate the liveness token so a
@@ -229,6 +237,7 @@ JsEngineHost::~JsEngineHost() {
         JS_FreeValue(ctx_, setSettings_);
         JS_FreeValue(ctx_, dispatchGlobal_);
         JS_FreeValue(ctx_, dispatchStorageEvent_);
+        JS_FreeValue(ctx_, updateCoverage_);
         for (auto &[id, instance] : instances_) {
             JS_FreeValue(ctx_, instance);
         }
@@ -584,17 +593,10 @@ bool JsEngineHost::injectModules() {
             // Platform-provided coverage when installed; otherwise the
             // full-coverage bitmap, which disables candidate filtering.
             FontCoverageProvider *provider = hostServices().fontCoverage;
-            const std::string &coverage =
-                provider != nullptr ? provider->coverageBitmapBase64()
-                                    : fullCoverageBitmapBase64();
-            JSValue arguments[2] = {
-                JS_NewString(ctx_, moduleName.c_str()),
-                JS_NewString(ctx_, coverage.c_str()),
-            };
-            result = Qjs::Value(
-                ctx_, JS_Call(ctx_, setter.get(), JS_UNDEFINED, 2, arguments));
-            JS_FreeValue(ctx_, arguments[0]);
-            JS_FreeValue(ctx_, arguments[1]);
+            result = callCoverageHook(
+                setter.get(), provider != nullptr
+                                  ? provider->coverageBitmapBase64()
+                                  : fullCoverageBitmapBase64());
         } else {
             bool numericValues = spec != nullptr && spec->numericValues;
             JSValue missValue =
@@ -621,8 +623,55 @@ bool JsEngineHost::injectModules() {
             return fail("Module injection failed for " + moduleName + ": " +
                         Qjs::exceptionText(ctx_));
         }
+        if (moduleName == "fontCoverage" &&
+            hostServices().fontCoverage != nullptr) {
+            if (!takeRuntimeHook("globals.js",
+                                 "__MacishType_updateCoverageModule",
+                                 updateCoverage_)) {
+                return false;
+            }
+            coverageSubscribers().push_back(this);
+        }
     }
     return true;
+}
+
+Qjs::Value JsEngineHost::callCoverageHook(JSValueConst hook,
+                                          const std::string &coverage) {
+    JSValue arguments[2] = {
+        JS_NewString(ctx_, "fontCoverage"),
+        JS_NewStringLen(ctx_, coverage.data(), coverage.size()),
+    };
+    Qjs::Value result(ctx_, JS_Call(ctx_, hook, JS_UNDEFINED, 2, arguments));
+    JS_FreeValue(ctx_, arguments[0]);
+    JS_FreeValue(ctx_, arguments[1]);
+    return result;
+}
+
+void JsEngineHost::notifyFontCoverageChanged() {
+    FontCoverageProvider *provider = hostServices().fontCoverage;
+    if (provider == nullptr) {
+        return;
+    }
+    // A copy: a fontcoveragechange listener runs engine code between calls.
+    std::vector<JsEngineHost *> &live = coverageSubscribers();
+    auto subscribers = live;
+    for (JsEngineHost *host : subscribers) {
+        if (std::ranges::find(live, host) != live.end()) {
+            host->pushFontCoverage(provider->coverageBitmapBase64());
+        }
+    }
+}
+
+void JsEngineHost::pushFontCoverage(const std::string &coverage) {
+    // A fontcoveragechange listener is arbitrary engine code.
+    Entry entry(*this);
+    Qjs::Value result = callCoverageHook(updateCoverage_, coverage);
+    if (result.isException()) {
+        MACISHTYPE_ERROR() << "[" << engineId_
+                           << "] fontcoveragechange dispatch failed: "
+                           << Qjs::exceptionText(ctx_);
+    }
 }
 
 // Merges the platform-installed per-language <fileBase>.<language>.txt into

@@ -66,8 +66,10 @@ public:
     virtual ~FontCoverageProvider() = default;
 
     // Base64 codepoint-coverage bitmap for the manifest fontCoverage
-    // module. Cached by the provider; the reference stays valid for the
-    // process lifetime.
+    // module. Cached by the provider; the reference stays valid until the
+    // bitmap changes. A provider that follows font changes while engines
+    // run announces each change that alters the bitmap with
+    // JsEngineHost::notifyFontCoverageChanged().
     virtual const std::string &coverageBitmapBase64() = 0;
 };
 

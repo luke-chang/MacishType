@@ -13,7 +13,9 @@ JavaScriptCore host and does not use it.
   seams are the platform boundary:
   - [`HostSeams.h`](include/MacishType/HostSeams.h) — `Logger`,
     `ResourceLocator`, `PlatformInfo`, `Translator`,
-    `FontCoverageProvider`, installed process-wide via `setHostServices()`
+    `FontCoverageProvider`, installed process-wide via `setHostServices()`;
+    a provider that follows font changes announces them with
+    `JsEngineHost::notifyFontCoverageChanged()`
   - [`HostEventLoop.h`](include/MacishType/HostEventLoop.h) —
     `HostEventLoop`, injected per engine host at `load()` time
 - [`js/hostglue.js`](js/hostglue.js) — glue for **QuickJS hosts only**,
