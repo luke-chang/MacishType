@@ -81,6 +81,27 @@ void TestNothingToSupplement(Checks &checks) {
     checks.Expect(!snapshot.Covers(0x42), "coverage comes from the fonts alone");
 }
 
+void TestSameSupplement(Checks &checks) {
+    FontSupplement base = {{L"First", {{0x41, 0x42}}},
+                           {L"Second", {{0x50, 0x50}, {0x60, 0x61}}}};
+    FontSupplement renamed = base;
+    renamed[0].family = L"Other";
+    FontSupplement moved = base;
+    moved[1].ranges[1].last = 0x62;
+    FontSupplement shorter = base;
+    shorter.pop_back();
+    FontSupplement fewerRanges = base;
+    fewerRanges[1].ranges.pop_back();
+    FontSupplement reordered = {base[1], base[0]};
+    checks.Expect(SameFontSupplement(base, base), "equal supplements match");
+    checks.Expect(!SameFontSupplement(base, renamed), "a family name counts");
+    checks.Expect(!SameFontSupplement(base, moved), "a range's end counts");
+    checks.Expect(!SameFontSupplement(base, shorter), "a missing family counts");
+    checks.Expect(!SameFontSupplement(base, fewerRanges), "a missing range counts");
+    checks.Expect(!SameFontSupplement(base, reordered), "family order counts");
+    checks.Expect(SameFontSupplement({}, {}), "empty supplements match");
+}
+
 void TestFailedScanCoversEverything(Checks &checks) {
     FontCoverageSnapshot snapshot;
     checks.Expect(snapshot.Failed(), "a snapshot starts out failed");
@@ -119,6 +140,7 @@ void TestFontCoverageScan(Checks &checks) {
     TestBitmapFormat(checks);
     TestSupplement(checks);
     TestNothingToSupplement(checks);
+    TestSameSupplement(checks);
     TestFailedScanCoversEverything(checks);
     TestInstalledFonts(checks);
 }

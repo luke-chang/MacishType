@@ -219,9 +219,15 @@ struct BackendState {
     std::map<DWORD, HWND> statesWatchers;
     EventLoop::Handle statesRing;
     // Declared before the engines, which read it as they load.
-    FontCoverage fontCoverage{loop, [this](const FontCoverageSnapshot &scan) {
-                                  window.SetFontSupplement(scan.supplement);
-                              }};
+    FontCoverage fontCoverage{
+        loop, [this](const FontCoverageSnapshot &scan, bool bitmapChanged) {
+            // The window first: a fontcoveragechange listener may publish
+            // candidates that need the new fonts.
+            window.SetFontSupplement(scan.supplement);
+            if (bitmapChanged) {
+                NotifyFontCoverageChanged();
+            }
+        }};
     JsHostEventLoop jsHostLoop{loop};
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.

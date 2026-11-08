@@ -183,8 +183,9 @@ void WinishPanel::EnsureFontFallback() {
     ComPtr<IDWriteFontCollection> collection;
     ComPtr<IDWriteFontFallback> system;
     ComPtr<IDWriteFontFallbackBuilder> builder;
+    // Checking for updates: the supplement may name a font just installed.
     if (FAILED(DWrite()->QueryInterface(IID_PPV_ARGS(&factory))) ||
-        FAILED(factory->GetSystemFontCollection(&collection, FALSE)) ||
+        FAILED(factory->GetSystemFontCollection(&collection, TRUE)) ||
         FAILED(factory->GetSystemFontFallback(&system)) ||
         FAILED(factory->CreateFontFallbackBuilder(&builder))) {
         return;

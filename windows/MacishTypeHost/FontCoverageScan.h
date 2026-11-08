@@ -35,6 +35,9 @@ MakeFontCoverageSnapshot(const std::vector<uint16_t> &owners,
                          const std::vector<bool> &drawn,
                          const std::vector<std::wstring> &families);
 
+bool SameFontSupplement(const FontSupplement &first,
+                        const FontSupplement &second);
+
 // Reads the fonts installed now. Safe on any thread; takes on the order of
 // 100 ms.
 FontCoverageSnapshot ScanFontCoverage();

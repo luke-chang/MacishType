@@ -4,6 +4,7 @@
 
 #include <string_view>
 
+#include "MacishType/EngineHost.h"
 #include "MacishType/FontCoverage.h"
 #include "MacishType/HostSeams.h"
 
@@ -120,8 +121,11 @@ public:
         }
         const FontCoverageSnapshot &snapshot = _source->Snapshot();
         if (_encodedFor != snapshot.supplement) {
-            _encoded = MacishType::base64Encode(
+            std::string encoded = MacishType::base64Encode(
                 MacishType::serializeCoveragePlanes(snapshot.planes));
+            if (encoded != _encoded) {
+                _encoded = std::move(encoded);
+            }
             _encodedFor = snapshot.supplement;
         }
         return _encoded;
@@ -130,7 +134,7 @@ public:
 private:
     FontCoverage *_source = nullptr;
     std::string _encoded;
-    // Each scan makes a new supplement, so it names the scan encoded.
+    // Each snapshot has its own supplement, so it names the one encoded.
     std::shared_ptr<const FontSupplement> _encodedFor;
 };
 
@@ -152,6 +156,10 @@ void InstallJsHostServices() {
 
 void ConnectFontCoverage(FontCoverage &coverage) {
     g_fontCoverage.Connect(&coverage);
+}
+
+void NotifyFontCoverageChanged() {
+    MacishType::JsEngineHost::notifyFontCoverageChanged();
 }
 
 } // namespace MacishType::Windows

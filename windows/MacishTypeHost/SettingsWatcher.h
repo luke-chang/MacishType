@@ -2,9 +2,8 @@
 
 #include <functional>
 
-#include "../Common/RegistryKey.h"
 #include "EventLoop.h"
-#include "LoopWait.h"
+#include "RegistryWatcher.h"
 
 namespace MacishType::Windows {
 
@@ -23,18 +22,10 @@ public:
     bool Start();
 
 private:
-    LSTATUS Arm();
-    void OnSignaled();
-
     EventLoop *_loop;
     std::function<void()> _onChange;
-    // Outlives the key: closing the key ends the pending notification,
-    // which signals the event.
-    LoopWait _signal;
-    RegistryKey _key;
     EventLoop::Handle _settle;
-    EventLoop::Handle _retry;
-    bool _lost = false;
+    RegistryWatcher _watcher;
 };
 
 } // namespace MacishType::Windows

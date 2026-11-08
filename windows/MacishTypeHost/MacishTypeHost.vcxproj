@@ -186,6 +186,7 @@
     <ClCompile Include="LoopWait.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
+    <ClCompile Include="RegistryWatcher.cpp" />
     <ClCompile Include="ReloadPolicy.cpp" />
     <ClCompile Include="SettingsApp.cpp" />
     <ClCompile Include="SettingsWatcher.cpp" />
@@ -225,6 +226,7 @@
     <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
     <ClInclude Include="LoopWait.h" />
     <ClInclude Include="PipeServer.h" />
+    <ClInclude Include="RegistryWatcher.h" />
     <ClInclude Include="ReloadPolicy.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SettingsApp.h" />

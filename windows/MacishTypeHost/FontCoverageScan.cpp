@@ -300,6 +300,21 @@ MakeFontCoverageSnapshot(const std::vector<uint16_t> &owners,
     return snapshot;
 }
 
+bool SameFontSupplement(const FontSupplement &first,
+                        const FontSupplement &second) {
+    auto sameRange = [](const DWRITE_UNICODE_RANGE &left,
+                        const DWRITE_UNICODE_RANGE &right) {
+        return left.first == right.first && left.last == right.last;
+    };
+    return std::ranges::equal(
+        first, second,
+        [&](const FontSupplementFamily &left,
+            const FontSupplementFamily &right) {
+            return left.family == right.family &&
+                   std::ranges::equal(left.ranges, right.ranges, sameRange);
+        });
+}
+
 FontCoverageSnapshot ScanFontCoverage() {
     ComPtr<IDWriteFactory2> factory;
     ComPtr<IDWriteFontCollection> collection;
