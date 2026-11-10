@@ -61,6 +61,36 @@ uint64_t reverseLookupIdleReleaseMicros() {
     return 30ULL * 1000 * 1000;
 }
 
+// Calling a fetch's resolve or reject function allocates, so it can fail on
+// a full heap; the failure is dropped rather than left pending for unrelated
+// JS to trip over. Queuing the promise's reactions can fail without the call
+// returning an exception, so the pending state is what gets checked.
+void settleFetch(JSContext *ctx, JSValueConst settle, JSValueConst value) {
+    JS_FreeValue(ctx, JS_Call(ctx, settle, JS_UNDEFINED, 1, &value));
+    if (JS_HasException(ctx)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    }
+}
+
+// Rejects with Error(message), or with undefined when the heap is too full
+// to build that error, so the fetch settles either way.
+void rejectFetch(JSContext *ctx, JSValueConst reject,
+                 const std::string &message) {
+    JSValue error = JS_NewError(ctx);
+    JSValue text =
+        JS_IsException(error)
+            ? JS_EXCEPTION
+            : JS_NewStringLen(ctx, message.c_str(), message.size());
+    if (JS_IsException(text) ||
+        JS_SetPropertyStr(ctx, error, "message", text) < 0) {
+        JS_FreeValue(ctx, error);
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        error = JS_UNDEFINED;
+    }
+    settleFetch(ctx, reject, error);
+    JS_FreeValue(ctx, error);
+}
+
 enum class FieldType { Boolean, Number, String };
 
 // Top-level contract fields only; per-implementation sections are never stored.
@@ -1284,39 +1314,43 @@ void JsEngineHost::settleFetches(std::vector<PendingFetch> batch) {
         // drains when it unwinds) gets its own watchdog window, matching the
         // per-invokeHook granularity runtime fetches had when synchronous.
         Entry entry(*this, Entry::Budget::Load);
-        bool resolved = false;
-        if (fetch.bytes) {
-            JSValue url = JS_NewString(ctx_, fetch.url.c_str());
-            JSValue buffer = JS_NewArrayBufferCopy(
-                ctx_, reinterpret_cast<const uint8_t *>(fetch.bytes->data()),
-                fetch.bytes->size());
-            JSValue args[2] = {url, buffer};
-            JSValue response =
-                JS_Call(ctx_, makeResponse_, JS_UNDEFINED, 2, args);
-            JS_FreeValue(ctx_, url);
-            JS_FreeValue(ctx_, buffer);
-            if (JS_IsException(response)) {
-                MACISHTYPE_ERROR() << engineId_ << ": fetch response failed: "
-                                   << Qjs::exceptionText(ctx_);
-            } else {
-                JSValue result = JS_Call(ctx_, fetch.resolve.get(),
-                                         JS_UNDEFINED, 1, &response);
-                JS_FreeValue(ctx_, result);
-                resolved = true;
-            }
-            JS_FreeValue(ctx_, response);
+        if (!fetch.bytes) {
+            rejectFetch(ctx_, fetch.reject.get(),
+                        "fetch: cannot read " + fetch.url);
+            continue;
         }
-        if (!resolved) {
-            std::string message = "fetch: cannot read " + fetch.url;
-            JSValue error = JS_NewError(ctx_);
-            JS_SetPropertyStr(ctx_, error, "message",
-                              JS_NewStringLen(ctx_, message.c_str(),
-                                              message.size()));
-            JSValue result =
-                JS_Call(ctx_, fetch.reject.get(), JS_UNDEFINED, 1, &error);
-            JS_FreeValue(ctx_, error);
-            JS_FreeValue(ctx_, result);
+        // Copying the bytes in counts against the runtime's memory limit, so
+        // a file larger than what the engine has left fails here.
+        Qjs::Value url(ctx_, JS_NewString(ctx_, fetch.url.c_str()));
+        Qjs::Value buffer(ctx_, JS_EXCEPTION);
+        if (!url.isException()) {
+            const auto *data =
+                reinterpret_cast<const uint8_t *>(fetch.bytes->data());
+            buffer = Qjs::Value(
+                ctx_, JS_NewArrayBufferCopy(ctx_, data, fetch.bytes->size()));
         }
+        // Freed before the engine's handlers run (when `entry` drains), so
+        // the file is not held twice while they parse it.
+        fetch.bytes.reset();
+        Qjs::Value response(ctx_, JS_EXCEPTION);
+        if (!buffer.isException()) {
+            JSValue args[2] = {url.get(), buffer.get()};
+            response = Qjs::Value(
+                ctx_, JS_Call(ctx_, makeResponse_, JS_UNDEFINED, 2, args));
+        }
+        if (response.isException()) {
+            // Taken before logging, which skips its operands when the level
+            // is off.
+            Qjs::Value exception(ctx_, JS_GetException(ctx_));
+            std::string cause = Qjs::toString(ctx_, exception.get());
+            MACISHTYPE_ERROR() << engineId_ << ": fetch cannot load "
+                               << fetch.url << ": "
+                               << Qjs::errorText(ctx_, exception.get());
+            rejectFetch(ctx_, fetch.reject.get(),
+                        "fetch: cannot load " + fetch.url + ": " + cause);
+            continue;
+        }
+        settleFetch(ctx_, fetch.resolve.get(), response.get());
     }
 }
 
@@ -2110,14 +2144,7 @@ JSValue JsEngineHost::nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
         // stat" semantics); only the disk read is deferred. Call the reject
         // function directly — the JS wrapper is a thin forwarder with no
         // try/catch left around this native.
-        std::string message = "fetch: " + pathError->message;
-        JSValue error = JS_NewError(ctx);
-        JS_SetPropertyStr(
-            ctx, error, "message",
-            JS_NewStringLen(ctx, message.c_str(), message.size()));
-        JSValue result = JS_Call(ctx, argv[2], JS_UNDEFINED, 1, &error);
-        JS_FreeValue(ctx, error);
-        JS_FreeValue(ctx, result);
+        rejectFetch(ctx, argv[2], "fetch: " + pathError->message);
         return JS_UNDEFINED;
     }
     auto &filePath = std::get<ResolvedPath>(resolved);

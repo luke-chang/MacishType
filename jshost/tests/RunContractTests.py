@@ -14,6 +14,7 @@ Usage:  python3 jshost/tests/RunContractTests.py [--cli PATH]
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,13 +109,15 @@ def run_verbs(cli, engine, commands, extra_args=()):
 
 
 def cli_events(cli, fixture, extra_args=(), allow_failure=False):
-    """Runs the CLI against a fixture engine and returns its JSON events."""
+    """Runs the CLI against a fixture engine (its name, or the Path of an
+    engine folder staged elsewhere) and returns its JSON events."""
+    engine = fixture if isinstance(fixture, Path) else FIXTURE_ENGINES / fixture
     cmd = [
         str(cli),
         *RUNTIME_ARGS,
         "--load-only", "--activate",
         *extra_args,
-        str(FIXTURE_ENGINES / fixture),
+        str(engine),
     ]
     result = subprocess.run(cmd, capture_output=True, text=True,
                             encoding="utf-8", timeout=120)
@@ -253,6 +256,29 @@ def main():
                    any("top-level await is not supported" in reason
                        for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
+
+    # A fetched file larger than what the engine's heap has left: copying it
+    # in fails, and the engine must get a rejection it can catch instead of
+    # an out-of-memory error surfacing in whatever JS runs next. The file is
+    # generated so the repo does not carry it. With the fixture's 496 MiB
+    # ballast it overflows kRuntimeMemoryLimit (512 MiB) in
+    # jshost/src/EngineHost.cpp, leaving 16 MiB for the engine's own heap;
+    # resize both when that limit changes.
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = Path(scratch) / "fetchoomfixture"
+        shutil.copytree(FIXTURE_ENGINES / "fetchoomfixture", engine)
+        with open(engine / "oversized.bin", "wb") as oversized:
+            oversized.truncate(24 * 1024 * 1024)
+        log_text = run_cli(cli, engine, allow_failure=True)
+    failures.check("FetchMemory",
+                   "a fetch the heap cannot hold rejects, and the engine "
+                   "catches it",
+                   "fetchoom rejected Error msg=fetch: cannot load "
+                   "engine:///oversized.bin: InternalError: out of memory"
+                   in log_text, log_text)
+    failures.check("FetchMemory",
+                   "the fetch chain runs to its end with the ballast held",
+                   "fetchoom settled ballast=" in log_text, log_text)
 
     # The load failure's reason reaches the caller, not only the log.
     events = cli_events(cli, "throwfixture", allow_failure=True)
