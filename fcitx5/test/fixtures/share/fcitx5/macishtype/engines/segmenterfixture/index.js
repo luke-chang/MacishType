@@ -67,4 +67,11 @@ console.log(
   `resolved ${JSON.stringify(new Intl.Segmenter("zh-Hant").resolvedOptions())}`,
 );
 
+// A slice this long shares its parent's storage instead of copying it;
+// segmenting one must leave the string it was cut from intact.
+const sliceParent = "中".repeat(4096);
+const longSlice = sliceParent.slice(1000, 2000);
+for (let round = 0; round < 3; round++) [...seg.segment(longSlice)];
+console.log(`wide-slice-intact ${sliceParent === "中".repeat(4096)}`);
+
 export default class {};

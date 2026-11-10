@@ -210,6 +210,13 @@ console.log(
     `${"i".toLocaleUpperCase("en-US")} ${"i".toLocaleUpperCase()} ` +
     `${intlError(() => "i".toLocaleUpperCase("en_US"))}`,
 );
+// A slice this long shares its parent's storage instead of copying it;
+// case mapping one must leave the string it was cut from intact.
+const caseParent = "中".repeat(4096);
+for (let round = 0; round < 3; round++) {
+  caseParent.slice(1000, 2000).toLocaleUpperCase("tr");
+}
+console.log(`intl-case-slice-intact ${caseParent === "中".repeat(4096)}`);
 console.log(
   `intl-builtins ${Math.sign("a".localeCompare("B"))} ` +
     `${Math.sign("ä".localeCompare("z", "de"))} ` +

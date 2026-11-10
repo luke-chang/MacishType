@@ -42,4 +42,6 @@ check "an empty granularity throws RangeError rather than defaulting" "$out" \
     'empty-granularity RangeError'
 check "resolvedOptions reports the locale and granularity" "$out" \
     'resolved {"locale":"zh-Hant","granularity":"grapheme"}'
+check "segmenting a long slice leaves the string it was cut from intact" "$out" \
+    'wide-slice-intact true'
 echo "Intl.Segmenter checks passed."

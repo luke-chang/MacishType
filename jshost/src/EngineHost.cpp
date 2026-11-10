@@ -1098,8 +1098,8 @@ JsEngineHost::Entry::~Entry() {
     host_.callDepth_--;
 }
 
-int JsEngineHost::interruptHandler(JSRuntime *runtime, void *opaque) {
-    (void)runtime;
+int JsEngineHost::interruptHandler(JSContext *ctx, void *opaque) {
+    (void)ctx;
     auto *host = static_cast<JsEngineHost *>(opaque);
     if (host->callDepth_ > 0 &&
         std::chrono::steady_clock::now() > host->deadline_) {

@@ -527,7 +527,7 @@ private:
     static JSValue nativeAction(JSContext *ctx, JSValueConst thisVal,
                                 int argc, JSValueConst *argv);
 
-    static int interruptHandler(JSRuntime *runtime, void *opaque);
+    static int interruptHandler(JSContext *ctx, void *opaque);
     static void rejectionTracker(JSContext *ctx, JSValueConst promise,
                                  JSValueConst reason, bool isHandled,
                                  void *opaque);

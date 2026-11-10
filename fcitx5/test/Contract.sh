@@ -83,6 +83,8 @@ check "malformed locale lists throw as ECMA-402 requires" "$out" \
     'intl-lists RangeError,TypeError,RangeError,RangeError zh-TW'
 check "toLocaleUpperCase and toLocaleLowerCase follow the requested language" "$out" \
     'intl-case İ ı I I RangeError'
+check "case mapping a long slice leaves the string it was cut from intact" "$out" \
+    'intl-case-slice-intact true'
 check "localeCompare and toLocale*String go through Intl" "$out" \
     'intl-builtins -1 -1 1.234.567,5 2026/9/27'
 check "Date defaults are added over a frozen options object" "$out" \

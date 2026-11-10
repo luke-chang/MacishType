@@ -48,4 +48,6 @@ check "omitted options keep the locale defaults, and search uses its collation" 
     'locale-defaults Aa|a2,a10|-1'
 check "the reported locale shows collation but not usage search" "$out" \
     'reported-locale de|de-u-co-phonebk'
+check "comparing a long slice leaves the string it was cut from intact" "$out" \
+    'wide-slice-intact true'
 echo "Intl.Collator checks passed."
