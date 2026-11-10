@@ -67,6 +67,25 @@ inline constexpr wchar_t c_ManifestSettings[] = L"manifestSettings";
 // set, defaults included.
 inline constexpr wchar_t c_ManifestMenu[] = L"manifestMenu";
 
+// The text service's own settings. The TIP runs inside sandboxed
+// (AppContainer) processes, which the root key grants nothing, so they live
+// in a key of their own that also grants those processes read access;
+// EnsureTextServiceKey makes it so. The TIP reads them on every use.
+inline constexpr wchar_t c_TextServicePath[] = L"TextService";
+
+// REG_SZ under the text service key: the key that, pressed and released on
+// its own, switches between the engine and alphanumeric mode. shift (either
+// Shift key, the default), leftShift, rightShift, or none.
+inline constexpr wchar_t c_AlphanumericModeKey[] = L"alphanumericModeKey";
+
+// REG_DWORD under the text service key, in milliseconds: a press of the
+// alphanumeric mode key held longer switches nothing. 0 means no limit.
+// No settings page offers it.
+inline constexpr wchar_t c_AlphanumericModeKeyHoldLimit[] =
+    L"alphanumericModeKeyHoldLimit";
+inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitDefault = 500;
+inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitMax = 10000;
+
 // Volatile, so it is gone at logoff rather than kept on disk. The settings
 // app creates it with REG_OPTION_VOLATILE under the root key, opened or
 // created first without the flag: RegCreateKeyEx makes every key it

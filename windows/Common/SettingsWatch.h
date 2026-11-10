@@ -4,6 +4,7 @@
 
 #include "RegistryKey.h"
 #include "SettingsNames.h"
+#include "TextServiceSettings.h"
 
 namespace MacishType::Windows {
 
@@ -11,6 +12,10 @@ namespace MacishType::Windows {
 // the key into `key` when it holds none, and makes it again when the request
 // finds it deleted (regedit removing the whole tree). Thread-agnostic, so
 // the watch does not hang on the thread that armed it.
+//
+// Before each arming it also sees to the text service key, so the key and
+// its grant to sandboxes come back whenever they are deleted. Doing it
+// first keeps it from waking this watch.
 inline LSTATUS WatchSettings(RegistryKey &key, HANDLE event) {
     constexpr DWORD c_NotifyFilter = REG_NOTIFY_CHANGE_NAME |
                                      REG_NOTIFY_CHANGE_LAST_SET |
@@ -25,6 +30,7 @@ inline LSTATUS WatchSettings(RegistryKey &key, HANDLE event) {
                 return status;
             }
         }
+        EnsureTextServiceKey();
         status = RegNotifyChangeKeyValue(key.Get(), TRUE, c_NotifyFilter,
                                          event, TRUE);
         if (status != ERROR_KEY_DELETED) {

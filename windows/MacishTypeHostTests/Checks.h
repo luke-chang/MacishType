@@ -20,5 +20,6 @@ void TestFontCoverageScan(Checks &checks);
 void TestHostStates(Checks &checks);
 void TestReloadPolicy(Checks &checks);
 void TestSettingsEdits(Checks &checks);
+void TestTextServiceSettings(Checks &checks);
 
 } // namespace MacishType::Windows

@@ -144,6 +144,7 @@
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="ReloadPolicyTests.cpp" />
     <ClCompile Include="SettingsEditsTests.cpp" />
+    <ClCompile Include="TextServiceSettingsTests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Checks.h" />

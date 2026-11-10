@@ -45,53 +45,41 @@ void ReportIgnored(std::string what) {
     g_ignored.insert(std::move(what));
 }
 
-// A REG_DWORD from `min` to `max`; nullopt for anything else.
-std::optional<DWORD> ReadDwordInRange(const RegistryKey &key,
-                                      const wchar_t *name,
-                                      const std::wstring &where, DWORD min,
-                                      DWORD max) {
-    std::optional<DWORD> value = key.ReadDword(name);
-    if (value && *value >= min && *value <= max) {
-        return value;
-    }
-    if (value) {
-        ReportIgnored(ValueLabel(where, name) + " = " + std::to_string(*value));
-    } else if (key.HasValue(name)) {
-        ReportIgnored(ValueLabel(where, name) + ", not a REG_DWORD");
-    }
-    return std::nullopt;
+// Reports what is ignored in the key at `where`.
+IgnoredSetting Reporter(std::wstring where) {
+    return [where = std::move(where)](const wchar_t *name,
+                                      const std::string &problem) {
+        ReportIgnored(ValueLabel(where, name) + problem);
+    };
 }
 
 // A REG_DWORD of 0 or 1; nullopt for anything else.
 std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
-                             const std::wstring &where = {}) {
-    std::optional<DWORD> value = ReadDwordInRange(key, name, where, 0, 1);
+                             const IgnoredSetting &report) {
+    std::optional<DWORD> value = ReadDwordInRange(key, name, 0, 1, report);
     return value ? std::optional<bool>(*value == 1) : std::nullopt;
 }
 
 // A REG_DWORD in the font size range; the default for anything else.
-int ReadFontSize(const RegistryKey &key, const std::wstring &where) {
+int ReadFontSize(const RegistryKey &key, const IgnoredSetting &report) {
     return static_cast<int>(
-        ReadDwordInRange(key, Names::c_CandidateWindowFontSize, where,
+        ReadDwordInRange(key, Names::c_CandidateWindowFontSize,
                          Names::c_CandidateWindowFontSizeMin,
-                         Names::c_CandidateWindowFontSizeMax)
+                         Names::c_CandidateWindowFontSizeMax, report)
             .value_or(Names::c_CandidateWindowFontSizeDefault));
 }
 
 // A REG_SZ in UTF-8; empty for anything else.
 std::string ReadString(const RegistryKey &key, const wchar_t *name,
-                       const std::wstring &where) {
-    std::optional<std::wstring> value = key.ReadString(name);
-    if (!value && key.HasValue(name)) {
-        ReportIgnored(ValueLabel(where, name) + ", not a REG_SZ");
-    }
+                       const IgnoredSetting &report) {
+    std::optional<std::wstring> value = ReadStringValue(key, name, report);
     return value ? Narrow(*value) : std::string();
 }
 
 std::optional<AssociatedSelectionKeys>
-ReadAssociatedKeys(const RegistryKey &root) {
+ReadAssociatedKeys(const RegistryKey &root, const IgnoredSetting &report) {
     const wchar_t *name = Names::c_AssociatedModeSelectionKeys;
-    std::string stored = ReadString(root, name, {});
+    std::string stored = ReadString(root, name, report);
     if (stored.empty()) {
         return std::nullopt;
     }
@@ -101,6 +89,30 @@ ReadAssociatedKeys(const RegistryKey &root) {
         ReportIgnored(ValueLabel({}, name) + " = " + stored);
     }
     return setting;
+}
+
+// Why the text service key last failed to open, logged once until it
+// changes: every snapshot reads it.
+LSTATUS g_textServiceKeyError = ERROR_SUCCESS;
+
+// Read the way the TIP reads it, every value it would ignore reported.
+// The host acts on none of it, so a key that cannot be read leaves the
+// default rather than failing the snapshot.
+AlphanumericModeKey ReadAlphanumericModeKey(const RegistryKey &root) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key = RegistryKey::Open(root.Get(), Names::c_TextServicePath,
+                                        KEY_READ, &status);
+    LSTATUS before = std::exchange(
+        g_textServiceKeyError, key ? ERROR_SUCCESS : status);
+    if (!key) {
+        if (status != ERROR_FILE_NOT_FOUND && status != before) {
+            MACISHTYPE_ERROR() << "cannot read the text service key, error "
+                               << status;
+        }
+        return c_AlphanumericModeKeyDefault;
+    }
+    return ReadTextServiceSettings(key, Reporter(Names::c_TextServicePath))
+        .alphanumericModeKey;
 }
 
 std::vector<std::wstring> ReadEngineOrder(const RegistryKey &root) {
@@ -141,15 +153,15 @@ ReadEngineSettings(const RegistryKey &root) {
                                << ", error " << status;
             return std::nullopt;
         }
-        std::wstring where = EngineKeyPath(id);
+        IgnoredSetting report = Reporter(EngineKeyPath(id));
         EngineUserSettings settings;
-        settings.enabled = ReadBool(engine, Names::c_Enabled, where)
+        settings.enabled = ReadBool(engine, Names::c_Enabled, report)
                                .value_or(Names::c_EnabledDefault);
         settings.enableAssociatedMode =
-            ReadBool(engine, Names::c_EnableAssociatedMode, where);
-        settings.candidateWindowFontSize = ReadFontSize(engine, where);
+            ReadBool(engine, Names::c_EnableAssociatedMode, report);
+        settings.candidateWindowFontSize = ReadFontSize(engine, report);
         settings.manifestSettingsJson =
-            ReadString(engine, Names::c_ManifestSettings, where);
+            ReadString(engine, Names::c_ManifestSettings, report);
         // A key that sets nothing but defaults, or holds only what the host
         // writes, adds no record.
         if (settings != EngineUserSettings()) {
@@ -172,14 +184,18 @@ std::optional<SettingsSnapshot> ReadSnapshot() {
                            << status;
         return std::nullopt;
     }
-    settings.engineAlertSounds = ReadBool(root, Names::c_EngineAlertSounds)
-                                     .value_or(settings.engineAlertSounds);
+    IgnoredSetting report = Reporter({});
+    settings.engineAlertSounds =
+        ReadBool(root, Names::c_EngineAlertSounds, report)
+            .value_or(settings.engineAlertSounds);
     settings.autoReloadOnEngineModified =
-        ReadBool(root, Names::c_AutoReloadOnEngineModified)
+        ReadBool(root, Names::c_AutoReloadOnEngineModified, report)
             .value_or(settings.autoReloadOnEngineModified);
     settings.associatedModeSelectionKeys =
-        ReadAssociatedKeys(root).value_or(settings.associatedModeSelectionKeys);
+        ReadAssociatedKeys(root, report)
+            .value_or(settings.associatedModeSelectionKeys);
     settings.engineOrder = ReadEngineOrder(root);
+    settings.alphanumericModeKey = ReadAlphanumericModeKey(root);
     std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
         engines = ReadEngineSettings(root);
     if (!engines) {

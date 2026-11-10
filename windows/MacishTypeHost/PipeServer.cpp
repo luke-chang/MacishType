@@ -1,6 +1,5 @@
 #include "PipeServer.h"
 
-#include <aclapi.h>
 #include <sddl.h>
 
 #include <condition_variable>
@@ -9,6 +8,7 @@
 #include <mutex>
 #include <optional>
 
+#include "../Common/AccessControl.h"
 #include "../Common/Log.h"
 #include "../Common/PipePeer.h"
 #include "../Common/PipeProtocol.h"
@@ -99,63 +99,18 @@ bool IsSandboxedClient(HANDLE pipe) {
 // its image path, which takes PROCESS_QUERY_LIMITED_INFORMATION on the
 // process; the default DACL grants a sandbox nothing.
 void GrantSandboxedClientQueryAccess() {
-    PACL dacl = nullptr;
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    DWORD error = GetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT,
-                                  DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                                  &dacl, nullptr, &descriptor);
-    if (error != ERROR_SUCCESS) {
-        MACISHTYPE_ERROR() << "pipe server: cannot read the process DACL, "
-                              "error "
-                           << error;
-        return;
-    }
-    if (dacl == nullptr) {
-        // A null DACL already grants everyone everything; merging into it
-        // would instead lock the process down to the two entries below.
-        LocalFree(descriptor);
-        return;
-    }
-    BYTE packages[SECURITY_MAX_SID_SIZE];
-    BYTE restricted[SECURITY_MAX_SID_SIZE];
-    DWORD packagesSize = sizeof(packages);
-    DWORD restrictedSize = sizeof(restricted);
-    if (!CreateWellKnownSid(WinBuiltinAnyPackageSid, nullptr, packages,
-                            &packagesSize) ||
-        !CreateWellKnownSid(WinRestrictedCodeSid, nullptr, restricted,
-                            &restrictedSize)) {
-        MACISHTYPE_ERROR() << "pipe server: cannot build the sandbox SIDs, "
-                              "error "
-                           << GetLastError();
-        LocalFree(descriptor);
-        return;
-    }
-    EXPLICIT_ACCESS_W entries[2] = {};
-    for (EXPLICIT_ACCESS_W &entry : entries) {
-        entry.grfAccessPermissions = PROCESS_QUERY_LIMITED_INFORMATION;
-        entry.grfAccessMode = GRANT_ACCESS;
-        entry.grfInheritance = NO_INHERITANCE;
-        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-        entry.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-    }
-    entries[0].Trustee.ptstrName = reinterpret_cast<LPWSTR>(packages);
-    entries[1].Trustee.ptstrName = reinterpret_cast<LPWSTR>(restricted);
-    PACL merged = nullptr;
-    error = SetEntriesInAclW(2, entries, dacl, &merged);
-    if (error == ERROR_SUCCESS) {
-        error = SetSecurityInfo(GetCurrentProcess(), SE_KERNEL_OBJECT,
-                                DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                                merged, nullptr);
-        LocalFree(merged);
-    }
-    LocalFree(descriptor);
-    if (error != ERROR_SUCCESS) {
+    GrantResult result =
+        GrantAccess(GetCurrentProcess(), SE_KERNEL_OBJECT,
+                    PROCESS_QUERY_LIMITED_INFORMATION,
+                    {WinBuiltinAnyPackageSid, WinRestrictedCodeSid});
+    if (result.error != ERROR_SUCCESS) {
         MACISHTYPE_ERROR() << "pipe server: cannot open the process to "
-                              "sandboxed clients, error "
-                           << error;
-        return;
+                              "sandboxed clients, "
+                           << result.failedCall << " error " << result.error;
+    } else if (result.written) {
+        MACISHTYPE_INFO()
+            << "pipe server: process opened to sandboxed clients";
     }
-    MACISHTYPE_INFO() << "pipe server: process opened to sandboxed clients";
 }
 
 // One overlapped pipe instance with the per-user DACL; `first` claims the

@@ -11,6 +11,7 @@
 #include "MacishType/IndexLabels.h"
 
 #include "../Common/SettingsNames.h"
+#include "../Common/TextServiceSettings.h"
 
 namespace MacishType::Windows {
 
@@ -38,6 +39,10 @@ struct SettingsSnapshot {
         AssociatedSelectionKeys::FollowEngine;
     // Engine ids, as the registry holds them.
     std::vector<std::wstring> engineOrder;
+    // From the text service key. Only the TIP acts on it, reading it for
+    // itself; it is here for the settings app to show and to notice a
+    // change made elsewhere.
+    AlphanumericModeKey alphanumericModeKey = c_AlphanumericModeKeyDefault;
     // By the name of the engine's key; only engines with a value set.
     std::vector<std::pair<std::wstring, EngineUserSettings>> engines;
 
