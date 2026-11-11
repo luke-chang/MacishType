@@ -291,6 +291,7 @@
     <ClInclude Include="Guids.h" />
     <ClInclude Include="InputModeButton.h" />
     <ClInclude Include="InputModeStrings.h" />
+    <ClInclude Include="KeyTap.h" />
     <ClInclude Include="PipeClient.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SystemHotkeys.h" />

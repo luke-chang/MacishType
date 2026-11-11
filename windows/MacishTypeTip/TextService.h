@@ -10,8 +10,10 @@
 
 #include "../Common/JsonReader.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/TextServiceSettings.h"
 #include "../Common/WebKeyEvent.h"
 #include "DisplayAttribute.h"
+#include "KeyTap.h"
 #include "PipeClient.h"
 
 namespace MacishType::Windows {
@@ -139,6 +141,8 @@ public:
     // A display change (resolution or scale) invalidates the tray's
     // drawn copy of the icon; re-pull at the new metrics.
     void OnDisplayChanged();
+
+    void OnTextServiceSettingsChanged();
 
     void OnAnchorRetryTimer(UINT_PTR id);
 
@@ -281,7 +285,14 @@ private:
     void ChordKeyDown(WPARAM wparam);
     // True when a completed chord should step the switcher.
     bool ChordKeyUp(WPARAM wparam);
-    void ResetChord();
+    // The alphanumeric mode key: Shift tapped on its own switches modes the
+    // way Ctrl+Space does. Fed from the same sinks as the chord.
+    void TapKeyDown(WPARAM wparam, LPARAM lparam);
+    void TapKeyUp(WPARAM wparam);
+    // Any other key's press or release, or a flyout opening.
+    void SpoilTap(const char *cause);
+    // For a chord or tap under way whose key-ups may never arrive.
+    void ResetKeyGestures();
     // The body both key-up sinks share.
     void KeyUp(WPARAM wparam, const char *phase, BOOL *eaten);
     void FireChord(const char *phase);
@@ -342,9 +353,10 @@ private:
     // The flyout is no longer this thread's: clears the flags and the click
     // watch together, whichever way it went.
     void MenuClosed();
-    // Watches this thread's windows for a button press while the HUD is
-    // up; the full flyout's shield does that job for it.
-    void WatchClicks();
+    // Hooks this thread's mouse messages while the HUD is up (the full
+    // flyout's shield does that job for it) or a tap is under way, and
+    // unhooks once neither is.
+    void UpdateClickWatch();
     static LRESULT CALLBACK ClickHookProc(int code, WPARAM wparam,
                                           LPARAM lparam);
 
@@ -454,7 +466,13 @@ private:
     // A Ctrl+Shift chord completed while the switcher was up moved its
     // selection; releasing both modifiers then picks it.
     bool _menuChordActive = false;
-    // Thread-local mouse hook, up only while the chord's HUD is.
+    bool _hudClickWatch = false;
+    // A tap under way, with the keyboard state at its press: a key the sink
+    // never heard of (one a system hotkey took) still shows there.
+    KeyTap _tap;
+    ShiftSide _tapSide = ShiftSide::Unknown;
+    BYTE _tapKeyState[256] = {};
+    // Thread-local mouse hook; see UpdateClickWatch.
     HHOOK _clickHook = nullptr;
     InputModeButton *_button = nullptr;
     // The taskbar theme, cached off the key path; ActivateEx seeds it and

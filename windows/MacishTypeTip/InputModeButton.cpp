@@ -8,6 +8,7 @@
 #include <climits>
 #include <cmath>
 
+#include "../Common/TextServiceSettings.h"
 #include "Guids.h"
 #include "InputModeStrings.h"
 #include "SystemHotkeys.h"
@@ -387,7 +388,8 @@ std::wstring InputModeButton::ModeText() const {
 
 // Four lines in the shape the system's own input indicator uses. The name
 // line is left out until a reply has named the engine, and the Ctrl+Shift
-// line while the shell holds that chord -- it never reaches us there.
+// line while the shell holds that chord -- it never reaches us there. The
+// last line names the alphanumeric mode key too.
 std::wstring InputModeButton::TooltipText() const {
     std::wstring tooltip = c_ProductName;
     if (std::wstring mode = ModeText(); !mode.empty()) {
@@ -399,7 +401,21 @@ std::wstring InputModeButton::TooltipText() const {
         tooltip += LoadModeString(IDS_TOOLTIP_CYCLE_ENGINE);
         tooltip += L"\r\n";
     }
-    tooltip += LoadModeString(IDS_TOOLTIP_TOGGLE_MODE);
+    unsigned int toggleLine = IDS_TOOLTIP_TOGGLE_MODE;
+    switch (ReadTextServiceSettings().alphanumericModeKey) {
+    case AlphanumericModeKey::Shift:
+        toggleLine = IDS_TOOLTIP_TOGGLE_MODE_SHIFT;
+        break;
+    case AlphanumericModeKey::LeftShift:
+        toggleLine = IDS_TOOLTIP_TOGGLE_MODE_LEFT_SHIFT;
+        break;
+    case AlphanumericModeKey::RightShift:
+        toggleLine = IDS_TOOLTIP_TOGGLE_MODE_RIGHT_SHIFT;
+        break;
+    case AlphanumericModeKey::None:
+        break;
+    }
+    tooltip += LoadModeString(toggleLine);
     return tooltip;
 }
 
@@ -421,9 +437,9 @@ void InputModeButton::UpdateState(bool alphanumeric, bool lightTheme,
     }
 }
 
-void InputModeButton::Refresh() {
+void InputModeButton::Refresh(DWORD parts) {
     if (_sink != nullptr) {
-        _sink->OnUpdate(TF_LBI_ICON);
+        _sink->OnUpdate(parts);
     }
 }
 

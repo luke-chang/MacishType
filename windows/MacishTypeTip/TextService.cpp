@@ -8,6 +8,7 @@
 
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
+#include "../Common/TextServiceSettings.h"
 #include "../Common/VersionStamp.h"
 #include "DisplayAttribute.h"
 #include "Guids.h"
@@ -307,12 +308,15 @@ EngineEcho LoadChineseEcho() {
     return echo;
 }
 
+bool IsShift(WPARAM wparam) {
+    return wparam == VK_SHIFT || wparam == VK_LSHIFT || wparam == VK_RSHIFT;
+}
+
 // The chord never needs to know which of the two arrived: held state
 // comes from GetKeyState.
 bool IsChordModifier(WPARAM wparam) {
     return wparam == VK_CONTROL || wparam == VK_LCONTROL ||
-           wparam == VK_RCONTROL || wparam == VK_SHIFT ||
-           wparam == VK_LSHIFT || wparam == VK_RSHIFT;
+           wparam == VK_RCONTROL || IsShift(wparam);
 }
 
 // Converts from the app's coordinate space to physical pixels — the
@@ -401,6 +405,9 @@ bool IsModifierOnlyKey(WPARAM wparam) {
 // test and down even when they re-dispatch the event.
 LPARAM KeyIdentity(LPARAM lparam) { return lparam & 0x01FF0000; }
 
+// The previous-state flag; WPF never sets it.
+bool IsRepeat(LPARAM lparam) { return (lparam & (1 << 30)) != 0; }
+
 // A host that only ever tests would grow the verdict list without bound.
 constexpr size_t c_MaxPendingVerdicts = 8;
 
@@ -423,12 +430,22 @@ constexpr UINT c_MenuClickMessage = WM_APP + 3;
 // notification, where a write to the compartment does not stick.
 constexpr UINT c_NoEngineMessage = WM_APP + 4;
 
-// The service whose HUD the thread's mouse hook is watching for.
+// The service whose mouse hook the thread runs (UpdateClickWatch).
 thread_local TextService *t_clickWatcher = nullptr;
 
 bool KeyHeld(int key) { return (GetKeyState(key) & 0x8000) != 0; }
 
 bool WinHeld() { return KeyHeld(VK_LWIN) || KeyHeld(VK_RWIN); }
+
+// Held with another key, these make it a shortcut.
+bool ShortcutModifierHeld() {
+    return KeyHeld(VK_CONTROL) || KeyHeld(VK_MENU) || WinHeld();
+}
+
+bool MouseButtonHeld() {
+    return KeyHeld(VK_LBUTTON) || KeyHeld(VK_RBUTTON) || KeyHeld(VK_MBUTTON) ||
+           KeyHeld(VK_XBUTTON1) || KeyHeld(VK_XBUTTON2);
+}
 
 LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
                                     LPARAM lparam) {
@@ -475,6 +492,10 @@ LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
             service->OnDisplayChanged();
             return 0;
         }
+        if (message == TextServiceSettingsChangedMessage()) {
+            service->OnTextServiceSettingsChanged();
+            return 0;
+        }
         if (message == WM_TIMER) {
             service->OnAnchorRetryTimer(wparam);
             return 0;
@@ -501,10 +522,13 @@ HWND CreateCallbackWindow(TextService *service) {
     if (window != nullptr) {
         SetWindowLongPtrW(window, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(service));
-        // The host runs at medium integrity; without this an elevated
-        // app's UIPI silently filters the doorbell.
+        // The host and the settings app run at medium integrity; without
+        // this an elevated app's UIPI silently filters their messages.
         ChangeWindowMessageFilterEx(window, DoorbellMessage(), MSGFLT_ALLOW,
                                     nullptr);
+        ChangeWindowMessageFilterEx(window,
+                                    TextServiceSettingsChangedMessage(),
+                                    MSGFLT_ALLOW, nullptr);
     }
     return window;
 }
@@ -514,6 +538,8 @@ HWND CreateCallbackWindow(TextService *service) {
 TextService::TextService() { InterlockedIncrement(&g_moduleRefCount); }
 
 TextService::~TextService() {
+    // The mouse hook must not outlive this service.
+    _tap.Reset(false, 0);
     MenuClosed();
     InterlockedDecrement(&g_moduleRefCount);
 }
@@ -624,7 +650,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
         _engineLabel = echo.label;
         _engineName = echo.name;
     }
-    ResetChord();
+    ResetKeyGestures();
     _lightTheme = TaskbarUsesLightTheme();
     ITfLangBarItemMgr *langBarMgr = nullptr;
     if (SUCCEEDED(_threadMgr->QueryInterface(
@@ -666,7 +692,7 @@ STDMETHODIMP TextService::Deactivate() {
         SetWindowLongPtrW(_messageWindow, GWLP_USERDATA, 0);
     }
     TrackContext(nullptr);
-    ResetChord();
+    ResetKeyGestures();
     // The compartment sink goes first so teardown cannot re-enter a
     // half-dismantled service.
     if (_openCloseCompartment != nullptr) {
@@ -739,7 +765,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
     // Presses answered under the old focus must not answer presses in the
     // new one, and their key-ups may never reach this thread.
     DiscardPressCaches();
-    ResetChord();
+    ResetKeyGestures();
     if (focus != nullptr) {
         FocusGained(focus);
     } else {
@@ -996,13 +1022,14 @@ void TextService::ClaimPassthrough(ITfContext *context,
 STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
     (void)foreground;
     // A chord's remaining key-up may never arrive after a focus change.
-    ResetChord();
+    ResetKeyGestures();
     return S_OK;
 }
 
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
                                         LPARAM lparam, BOOL *eaten) {
     ChordKeyDown(wparam);
+    TapKeyDown(wparam, lparam);
     // Modifier presses are never queried; they must not disturb the
     // verdicts of keys still waiting for their down phase.
     if (IsModifierOnlyKey(wparam)) {
@@ -1035,7 +1062,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     // engine is entitled to (an unhandled key's repeats never reach the
     // down phase, so only a fresh query delivers them). A released
     // verdict never answers a test: that press is over, this is a new one.
-    const bool isRepeat = (lparam & (1 << 30)) != 0;
+    const bool isRepeat = IsRepeat(lparam);
     if (KeyVerdict *pending = FindVerdict(wparam, lparam);
         pending != nullptr && !isRepeat && !pending->released) {
         *eaten = pending->handled ? TRUE : FALSE;
@@ -1068,6 +1095,7 @@ STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                                     LPARAM lparam, BOOL *eaten) {
     ChordKeyDown(wparam);
+    TapKeyDown(wparam, lparam);
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
         return S_OK;
@@ -1138,6 +1166,7 @@ void TextService::KeyUp(WPARAM wparam, const char *phase, BOOL *eaten) {
     if (IsChordModifier(wparam)) {
         MenuChordReleaseCheck();
     }
+    TapKeyUp(wparam);
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
             pending.released = true;
@@ -1184,7 +1213,82 @@ bool TextService::ChordKeyUp(WPARAM wparam) {
     return true;
 }
 
-void TextService::ResetChord() { _chordArmed = false; }
+void TextService::ResetKeyGestures() {
+    _chordArmed = false;
+    _tap.Reset((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0, GetTickCount64());
+    UpdateClickWatch();
+}
+
+void TextService::SpoilTap(const char *cause) {
+    if (_tap.Interrupt()) {
+        MACISHTYPE_DEBUG() << "shift tap spoiled by " << cause;
+    }
+    UpdateClickWatch();
+}
+
+void TextService::TapKeyDown(WPARAM wparam, LPARAM lparam) {
+    if (!IsShift(wparam)) {
+        SpoilTap("a key");
+        return;
+    }
+    bool fresh = _tap.Press(IsRepeat(lparam), GetTickCount64());
+    // The other Shift joining in arrives flagged as a repeat, VK_SHIFT being
+    // down already, and whichever of the two goes up first is never
+    // reported: both down is the only sign of it.
+    if (KeyHeld(VK_LSHIFT) && KeyHeld(VK_RSHIFT)) {
+        SpoilTap("the other shift");
+        return;
+    }
+    if (fresh) {
+        // With Ctrl it is our own chord, with Alt or Win a shortcut; with a
+        // mouse button, a drag.
+        if (MenuOpen() || ShortcutModifierHeld() || MouseButtonHeld()) {
+            _tap.Interrupt();
+        } else {
+            // Which Shift it is, from the thread's key state: some hosts
+            // leave the scan code out.
+            _tapSide = KeyHeld(VK_LSHIFT)   ? ShiftSide::Left
+                       : KeyHeld(VK_RSHIFT) ? ShiftSide::Right
+                                            : ShiftSide::Unknown;
+            GetKeyboardState(_tapKeyState);
+            MACISHTYPE_DEBUG() << "shift tap armed";
+        }
+    }
+    UpdateClickWatch();
+}
+
+// The settings are read only here, for a tap that is complete: a Shift
+// press that ends up typing a capital reads no registry.
+void TextService::TapKeyUp(WPARAM wparam) {
+    if (!IsShift(wparam)) {
+        SpoilTap("a key");
+        return;
+    }
+    std::optional<uint64_t> held = _tap.Lift(GetTickCount64());
+    UpdateClickWatch();
+    if (!held || MenuOpen()) {
+        return;
+    }
+    TextServiceSettings settings = ReadTextServiceSettings();
+    if (!ShiftTapSwitches(settings.alphanumericModeKey, _tapSide)) {
+        return;
+    }
+    if (settings.holdLimitMilliseconds != 0 &&
+        *held > settings.holdLimitMilliseconds) {
+        MACISHTYPE_DEBUG() << "shift held too long to tap";
+        return;
+    }
+    BYTE keys[256] = {};
+    GetKeyboardState(keys);
+    for (int key = 0; key < 256; key++) {
+        if (keys[key] != _tapKeyState[key] && !IsShift(key)) {
+            MACISHTYPE_DEBUG() << "shift tap spoiled by key state " << key;
+            return;
+        }
+    }
+    MACISHTYPE_DEBUG() << "shift tap";
+    SwitchMode(!_alphanumeric, "shift");
+}
 
 void TextService::BackfillEndOp() {
     if (_alphanumeric && _composition != nullptr && _pulledRender.empty()) {
@@ -1303,6 +1407,9 @@ std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
         return std::nullopt;
     }
     _openFlyout = flyout;
+    // A Shift held through a click on the taskbar button is not a tap: the
+    // click went to the shell's thread, out of this one's sight.
+    SpoilTap("a flyout");
     return parsed;
 }
 
@@ -1373,30 +1480,42 @@ void TextService::ShowChordHud() {
         return;
     }
     _menuChordActive = true;
-    WatchClicks();
+    _hudClickWatch = true;
+    UpdateClickWatch();
 }
 
 // The HUD has nothing under it to take a click, and the stock's goes away
-// on one in the client all the same: the input area, the title bar. This
+// on one in the client all the same: the input area, the title bar. A tap
+// gives way to a Shift+click (extending a selection) or Shift+wheel. This
 // thread's mouse messages are the TIP's own to look at, so a thread-local
-// hook sees the press and posts the dismissal; the press itself goes
-// through untouched.
-void TextService::WatchClicks() {
-    if (_clickHook != nullptr) {
+// hook sees them; they go through untouched.
+void TextService::UpdateClickWatch() {
+    bool wanted = _hudClickWatch || _tap.Armed();
+    if (wanted == (_clickHook != nullptr)) {
         return;
     }
-    t_clickWatcher = this;
-    _clickHook = SetWindowsHookExW(WH_MOUSE, &TextService::ClickHookProc,
-                                   nullptr, GetCurrentThreadId());
-    if (_clickHook == nullptr) {
-        MACISHTYPE_DEBUG() << "click hook unavailable";
+    if (wanted) {
+        _clickHook = SetWindowsHookExW(WH_MOUSE, &TextService::ClickHookProc,
+                                       nullptr, GetCurrentThreadId());
+        if (_clickHook != nullptr) {
+            t_clickWatcher = this;
+        } else {
+            MACISHTYPE_DEBUG() << "click hook unavailable";
+        }
+        return;
+    }
+    UnhookWindowsHookEx(_clickHook);
+    _clickHook = nullptr;
+    if (t_clickWatcher == this) {
+        t_clickWatcher = nullptr;
     }
 }
 
+// Leaves the hook in place: the next key event takes it down.
 LRESULT CALLBACK TextService::ClickHookProc(int code, WPARAM wparam,
                                             LPARAM lparam) {
-    if (code == HC_ACTION && t_clickWatcher != nullptr &&
-        t_clickWatcher->_messageWindow != nullptr) {
+    TextService *watcher = t_clickWatcher;
+    if (code == HC_ACTION && watcher != nullptr) {
         switch (wparam) {
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
@@ -1406,8 +1525,15 @@ LRESULT CALLBACK TextService::ClickHookProc(int code, WPARAM wparam,
         case WM_NCRBUTTONDOWN:
         case WM_NCMBUTTONDOWN:
         case WM_NCXBUTTONDOWN:
-            PostMessageW(t_clickWatcher->_messageWindow, c_MenuClickMessage, 0,
-                         0);
+            if (watcher->_hudClickWatch && watcher->_messageWindow != nullptr) {
+                PostMessageW(watcher->_messageWindow, c_MenuClickMessage, 0, 0);
+            }
+            [[fallthrough]];
+        case WM_MOUSEWHEEL:
+        case WM_MOUSEHWHEEL:
+            if (watcher->_tap.Interrupt()) {
+                MACISHTYPE_DEBUG() << "shift tap spoiled by the mouse";
+            }
             break;
         default:
             break;
@@ -1421,13 +1547,8 @@ void TextService::OnMenuClick() { DismissMenu("click"); }
 void TextService::MenuClosed() {
     _openFlyout = Flyout::None;
     _menuChordActive = false;
-    if (_clickHook != nullptr) {
-        UnhookWindowsHookEx(_clickHook);
-        _clickHook = nullptr;
-    }
-    if (t_clickWatcher == this) {
-        t_clickWatcher = nullptr;
-    }
+    _hudClickWatch = false;
+    UpdateClickWatch();
 }
 
 void TextService::OnMenuEvent() {
@@ -1472,7 +1593,7 @@ void TextService::MenuKeyDown(WPARAM wparam) {
     // like the rest, and nothing more. That leaves a chord in progress with
     // only the chord itself; Escape could not help anyway, since Ctrl+Esc
     // is the system's and opens Start before anything reaches us.
-    if (KeyHeld(VK_CONTROL) || KeyHeld(VK_MENU) || WinHeld()) {
+    if (ShortcutModifierHeld()) {
         return;
     }
     static constexpr std::pair<WPARAM, const char *> c_Keys[] = {
@@ -1526,7 +1647,13 @@ void TextService::OnThemeChanged() {
 
 void TextService::OnDisplayChanged() {
     if (_button != nullptr) {
-        _button->Refresh();
+        _button->Refresh(TF_LBI_ICON);
+    }
+}
+
+void TextService::OnTextServiceSettingsChanged() {
+    if (_button != nullptr) {
+        _button->Refresh(TF_LBI_TOOLTIP);
     }
 }
 
@@ -1606,7 +1733,7 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     }
     // An external value change is the earliest sign the system hotkey
     // just consumed a key mid-chord.
-    ResetChord();
+    ResetKeyGestures();
     // The flyout showed a mode that is no longer this thread's.
     DismissMenu("compartment");
     BOOL threadFocus = FALSE;

@@ -47,9 +47,9 @@ public:
     // Adopts the displayed state and pings the langbar when it changed.
     void UpdateState(bool alphanumeric, bool lightTheme,
                      const std::wstring &label, const std::wstring &name);
-    // Unconditional icon re-pull, for when the display metrics changed
-    // under an unchanged state.
-    void Refresh();
+    // Has the langbar re-pull the given parts (TF_LBI_*), for when what they
+    // show changed under an unchanged state: the display metrics, a setting.
+    void Refresh(DWORD parts);
     void Detach();
 
 private:
