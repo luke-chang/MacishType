@@ -53,6 +53,14 @@ bool WriteDword(const std::wstring &path, const wchar_t *name, DWORD value,
     });
 }
 
+// A REG_SZ, deleted when it is the default.
+bool WriteString(const std::wstring &path, const wchar_t *name,
+                 const std::wstring &value, bool isDefault) {
+    return Update(path, name, !isDefault, [&](const RegistryKey &key) {
+        return isDefault ? key.DeleteValue(name) : key.WriteString(name, value);
+    });
+}
+
 bool SameJson(const std::string &left, const std::string &right) {
     JsonValue leftValue;
     JsonValue rightValue;
@@ -67,15 +75,18 @@ bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue) {
 }
 
 bool WriteSelectionKeys(AssociatedSelectionKeys keys) {
-    const wchar_t *name = Names::c_AssociatedModeSelectionKeys;
-    bool remove = keys == AssociatedSelectionKeys::FollowEngine;
-    return Update(Names::c_RootPath, name, !remove,
-                  [&](const RegistryKey &key) {
-                      std::wstring stored =
-                          Widen(associatedSelectionKeysName(keys));
-                      return remove ? key.DeleteValue(name)
-                                    : key.WriteString(name, stored);
-                  });
+    return WriteString(Names::c_RootPath, Names::c_AssociatedModeSelectionKeys,
+                       Widen(associatedSelectionKeysName(keys)),
+                       keys == AssociatedSelectionKeys::FollowEngine);
+}
+
+// Sandboxed TIPs read it as soon as they hear of the change, so the key's
+// grant to them comes first.
+bool WriteAlphanumericModeKey(AlphanumericModeKey key) {
+    EnsureTextServiceKey();
+    return WriteString(TextServiceKeyPath(), Names::c_AlphanumericModeKey,
+                       std::wstring(AlphanumericModeKeyName(key)),
+                       key == c_AlphanumericModeKeyDefault);
 }
 
 bool WriteEngineOrder(const std::vector<std::wstring> &shown) {

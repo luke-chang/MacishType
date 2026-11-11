@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
@@ -120,10 +121,25 @@ constexpr AssociatedSelectionKeys c_SelectionKeys[] = {
     AssociatedSelectionKeys::FollowEngine, AssociatedSelectionKeys::Numbers,
     AssociatedSelectionKeys::ShiftNumbers};
 
+// The alphanumeric mode key menu, in its order.
+constexpr std::pair<AlphanumericModeKey, UINT> c_AlphanumericModeKeys[] = {
+    {AlphanumericModeKey::None, IDS_KEY_NONE},
+    {AlphanumericModeKey::Shift, IDS_KEY_SHIFT},
+    {AlphanumericModeKey::LeftShift, IDS_KEY_LEFT_SHIFT},
+    {AlphanumericModeKey::RightShift, IDS_KEY_RIGHT_SHIFT}};
+
 void GeneralPage(Widget &page) {
     const SettingsSnapshot &settings = Settings();
     const AssociatedSelectionKeys *selectionKeys = std::ranges::find(
         c_SelectionKeys, settings.associatedModeSelectionKeys);
+    std::vector<std::wstring> modeKeyLabels;
+    int modeKey = 0;
+    for (const auto &[choice, label] : c_AlphanumericModeKeys) {
+        if (choice == settings.alphanumericModeKey) {
+            modeKey = static_cast<int>(modeKeyLabels.size());
+        }
+        modeKeyLabels.push_back(LoadResourceString(label));
+    }
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
     auto add =
@@ -151,6 +167,19 @@ void GeneralPage(Widget &page) {
     }
     page.Add(std::move(list));
     page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE92E', LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY),
+        LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY_DESCRIPTION),
+        std::make_unique<ComboBox>(
+            std::move(modeKeyLabels), modeKey, [](int index) {
+                bool written = WriteAlphanumericModeKey(
+                    c_AlphanumericModeKeys[index].first);
+                if (written) {
+                    PostMessageW(HWND_BROADCAST,
+                                 TextServiceSettingsChangedMessage(), 0, 0);
+                }
+                SettingsWritten(written);
+            })));
     page.Add(std::make_unique<SettingsCard>(
         L'\xE767', LoadResourceString(IDS_ALERT_SOUND),
         LoadResourceString(IDS_ALERT_SOUND_DESCRIPTION),

@@ -8,6 +8,8 @@
 #include "MacishType/IndexLabels.h"
 #include "MacishType/Manifest.h"
 
+#include "../Common/TextServiceSettings.h"
+
 namespace MacishType::Windows {
 
 // Each writes one setting the user changed. A value equal to its default is
@@ -19,6 +21,7 @@ namespace MacishType::Windows {
 // A root REG_DWORD 0 or 1, such as engineAlertSounds.
 bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue);
 bool WriteSelectionKeys(AssociatedSelectionKeys keys);
+bool WriteAlphanumericModeKey(AlphanumericModeKey key);
 // `shown` is every engine listed, in the order the user gave them.
 bool WriteEngineOrder(const std::vector<std::wstring> &shown);
 bool WriteEngineEnabled(const std::wstring &id, bool enabled);
