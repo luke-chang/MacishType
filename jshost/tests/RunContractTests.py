@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -108,6 +109,101 @@ def run_verbs(cli, engine, commands, extra_args=()):
     return result.stdout
 
 
+def parse_event(line):
+    """The CLI event on one stdout line, or None for a line that is not
+    one."""
+    try:
+        return json.loads(line)
+    except json.JSONDecodeError:
+        return None
+
+
+class CliSession:
+    """Drives the CLI one command at a time, for tests that change files
+    between commands. Each step returns once the CLI has gone quiescent."""
+
+    def __init__(self, cli, engine, extra_args=()):
+        # stderr goes to a file, read once the CLI exits: a pipe nobody reads
+        # until then would stall a build that writes diagnostics there.
+        self.stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+        self.process = subprocess.Popen(
+            [str(cli), *RUNTIME_ARGS, *extra_args, str(engine)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=self.stderr, text=True, encoding="utf-8")
+        # A hung CLI would otherwise block the reads below for good.
+        self.timer = threading.Timer(120, self.process.kill)
+        self.timer.daemon = True
+        self.timer.start()
+        self.events = []
+        try:
+            self._wait_quiescent()
+        except BaseException:
+            self.abandon()
+            raise
+
+    def _record(self, line):
+        event = parse_event(line)
+        if event is not None:
+            self.events.append(event)
+        return event
+
+    def _wait_quiescent(self):
+        for line in iter(self.process.stdout.readline, ""):
+            event = self._record(line)
+            if event is not None and event.get("event") == "quiescent":
+                return
+        self._finish()
+        raise RuntimeError("CLI exited before going quiescent:\n" +
+                           log_text_of(self.events))
+
+    def _finish(self):
+        """Waits for the CLI to exit, keeping what it printed last; one that
+        does not exit cleanly (an assert at teardown) raises, as in
+        run_verbs."""
+        try:
+            self.process.stdin.close()
+        except OSError:
+            pass  # Already gone; what follows reports how it ended.
+        # Through the same buffered reader as _wait_quiescent, so nothing it
+        # already pulled in is skipped.
+        rest = self.process.stdout.read()
+        self.process.wait()
+        self.timer.cancel()
+        for line in rest.splitlines():
+            self._record(line)
+        self.stderr.seek(0)
+        errors = self.stderr.read()
+        self.stderr.close()
+        if self.process.returncode != 0:
+            raise RuntimeError(
+                f"CLI exited {self.process.returncode}:\n"
+                f"{log_text_of(self.events)}\n{errors}")
+
+    def send(self, command):
+        try:
+            self.process.stdin.write(json.dumps(command) + "\n")
+            self.process.stdin.write('{"do":"wait-quiescent"}\n')
+            self.process.stdin.flush()
+        except OSError:
+            # The CLI is gone (BrokenPipeError, or EINVAL on Windows);
+            # _wait_quiescent reports how it ended.
+            pass
+        self._wait_quiescent()
+
+    def close(self):
+        """Ends the session and returns its log text."""
+        self._finish()
+        return log_text_of(self.events)
+
+    def abandon(self):
+        """Stops a CLI that close() never got to; a no-op after close()."""
+        if self.process.poll() is None:
+            self.process.kill()
+            self.process.wait()
+        self.timer.cancel()
+        self.stderr.close()
+
+
 def cli_events(cli, fixture, extra_args=(), allow_failure=False):
     """Runs the CLI against a fixture engine (its name, or the Path of an
     engine folder staged elsewhere) and returns its JSON events."""
@@ -125,13 +221,8 @@ def cli_events(cli, fixture, extra_args=(), allow_failure=False):
         raise RuntimeError(
             f"CLI exited {result.returncode} for {fixture}:\n{result.stdout}"
             f"\n{result.stderr}")
-    events = []
-    for line in result.stdout.splitlines():
-        try:
-            events.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    return events
+    events = [parse_event(line) for line in result.stdout.splitlines()]
+    return [event for event in events if event is not None]
 
 
 def log_entries_of(events):
@@ -257,28 +348,65 @@ def main():
                        for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
 
-    # A fetched file larger than what the engine's heap has left: copying it
-    # in fails, and the engine must get a rejection it can catch instead of
-    # an out-of-memory error surfacing in whatever JS runs next. The file is
-    # generated so the repo does not carry it. With the fixture's 496 MiB
-    # ballast it overflows kRuntimeMemoryLimit (512 MiB) in
-    # jshost/src/EngineHost.cpp, leaving 16 MiB for the engine's own heap;
-    # resize both when that limit changes.
+    # A fetched file larger than what the engine's heap has left: building
+    # its body fails, and the engine must get a rejection it can catch, with
+    # the body unlocked, instead of an out-of-memory error surfacing in
+    # whatever JS runs next. The file is generated so the repo does not
+    # carry it. With the fixture's 496 MiB ballast it overflows
+    # kRuntimeMemoryLimit (512 MiB) in jshost/src/EngineHost.cpp, leaving
+    # 16 MiB for the engine's own heap; resize both when that limit changes.
     with tempfile.TemporaryDirectory() as scratch:
         engine = Path(scratch) / "fetchoomfixture"
         shutil.copytree(FIXTURE_ENGINES / "fetchoomfixture", engine)
+        size = 24 * 1024 * 1024
         with open(engine / "oversized.bin", "wb") as oversized:
-            oversized.truncate(24 * 1024 * 1024)
+            oversized.truncate(size)
         log_text = run_cli(cli, engine, allow_failure=True)
-    failures.check("FetchMemory",
-                   "a fetch the heap cannot hold rejects, and the engine "
-                   "catches it",
-                   "fetchoom rejected Error msg=fetch: cannot load "
-                   "engine:///oversized.bin: InternalError: out of memory"
-                   in log_text, log_text)
-    failures.check("FetchMemory",
-                   "the fetch chain runs to its end with the ballast held",
-                   "fetchoom settled ballast=" in log_text, log_text)
+    for label, kind, article in (("bytes", "ArrayBuffer", "an"),
+                                 ("text", "string", "a")):
+        failures.check("FetchMemory",
+                       f"{article} {kind} the heap cannot hold rejects, and "
+                       f"the engine catches it",
+                       f"fetchoom {label} rejected Error msg=Failed to "
+                       f"construct {kind} for engine:///oversized.bin: "
+                       f"InternalError: out of memory" in log_text, log_text)
+        failures.check("FetchMemory",
+                       f"the {kind} failure unlocks the body, and a retry "
+                       f"succeeds once memory is freed",
+                       f"fetchoom {label} loaded length={size}" in log_text,
+                       log_text)
+
+    # A body is read when a body method asks for it, not at fetch(): the
+    # file changes between the two here. Runner-only, since on fcitx5 an
+    # edit to a fetched file reloads the engine.
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = Path(scratch) / "fetchbodyfixture"
+        shutil.copytree(FIXTURE_ENGINES / "fetchbodyfixture", engine)
+        data = engine / "data.txt"
+        data.write_text("old\n", encoding="utf-8")
+        session = CliSession(cli, engine, ("--activate",))
+        try:
+            data.write_text("new\n", encoding="utf-8")
+            session.send({"do": "key", "key": "r", "code": "KeyR"})
+            data.unlink()
+            session.send({"do": "key", "key": "d", "code": "KeyD"})
+            data.write_text("back\n", encoding="utf-8")
+            session.send({"do": "key", "key": "d", "code": "KeyD"})
+            log_text = session.close()
+        finally:
+            session.abandon()
+    failures.check("FetchBody", "both fetches resolve with the file present",
+                   "fetchbody ready" in log_text, log_text)
+    failures.check("FetchBody",
+                   "a body read after an edit reads the new content",
+                   "fetchbody replaced text=new" in log_text, log_text)
+    failures.check("FetchBody",
+                   "a body read after the file is gone rejects",
+                   "fetchbody deleted rejected Error msg=Body read failed: "
+                   "file not found: engine:///data.txt" in log_text, log_text)
+    failures.check("FetchBody",
+                   "the failed read unlocks the body for a retry",
+                   "fetchbody deleted text=back" in log_text, log_text)
 
     # The load failure's reason reaches the caller, not only the log.
     events = cli_events(cli, "throwfixture", allow_failure=True)
@@ -401,11 +529,8 @@ def main():
     visible = []
     disabled = []
     for line in out.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if event.get("event") == "menu":
+        event = parse_event(line)
+        if event is not None and event.get("event") == "menu":
             visible = [item["key"] for item in event["items"]]
             disabled = [item["key"] for item in event["items"]
                         if item["disabled"]]

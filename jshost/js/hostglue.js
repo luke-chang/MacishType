@@ -5,47 +5,45 @@
 "use strict";
 
 (function () {
-  // Response for the engine-folder fetch(). Matches the macOS bridge:
-  // body methods lock on entry so a second call rejects immediately, but
-  // recoverable failures (UTF-8 decode) unlock so the engine can retry.
-  function makeResponse(url, buffer) {
+  // Response for the engine-folder fetch(). Matches the macOS bridge: the
+  // body is read when a body method asks for it; body methods lock on entry
+  // so a second call rejects immediately, but recoverable failures (read,
+  // UTF-8 decode, allocation) unlock so the engine can retry.
+  function makeResponse(url) {
     let consumed = false;
-    function lockBody() {
+    function readBody(asText) {
       if (consumed) {
         return Promise.reject(new Error("Body has already been consumed"));
       }
-      consumed = true;
-      return null;
+      // Locked inside the executor, which runs at once: a failure to build
+      // the promise leaves the body as it was.
+      return new Promise((resolve, reject) => {
+        const fail = (error) => {
+          consumed = false;
+          reject(error);
+        };
+        consumed = true;
+        try {
+          __MacishTypeHost_readBody(url, asText, resolve, fail);
+        } catch (error) {
+          fail(error);
+        }
+      });
     }
     return {
       ok: true,
       status: 200,
       url,
-      text() {
-        const locked = lockBody();
-        if (locked) return locked;
-        try {
-          return Promise.resolve(__MacishTypeHost_utf8Decode(buffer));
-        } catch (error) {
-          consumed = false;
-          return Promise.reject(new Error("Body is not valid UTF-8"));
-        }
-      },
-      json() {
-        return this.text().then(JSON.parse);
-      },
-      arrayBuffer() {
-        const locked = lockBody();
-        if (locked) return locked;
-        return Promise.resolve(buffer.slice(0));
-      },
+      text: () => readBody(true),
+      json: () => readBody(true).then(JSON.parse),
+      arrayBuffer: () => readBody(false),
     };
   }
 
-  // The host owns fetch scheduling: the native resolves the path now
-  // (invalid paths reject immediately) but reads the file on a worker
-  // thread later, then builds the Response through this hook and resolves
-  // back on the JS thread.
+  // The host owns fetch scheduling: the native checks the path's form now
+  // (malformed paths reject immediately), stats the file on a worker thread,
+  // then builds the Response through this hook and resolves back on the JS
+  // thread.
   globalThis.__MacishTypeHost_makeResponse = makeResponse;
 
   globalThis.__MacishType_fetch = function (input, resolve, reject) {

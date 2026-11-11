@@ -941,21 +941,21 @@ declare global {
    * `arrayBuffer()` synchronously marks the body as consumed, so a
    * second body method call rejects immediately with `Error("Body has
    * already been consumed")`. Recoverable failures (UTF-8 decode fail,
-   * disk read fail, ArrayBuffer alloc fail) un-mark so the engine can
-   * fall back or retry.
+   * disk read fail, failure to build the string or ArrayBuffer) un-mark
+   * so the engine can fall back or retry.
    */
   interface FetchResponse {
-    /** Always `true` — non-2xx is not modeled (file reads either succeed or `fetch()` rejects). */
+    /** Always `true` — non-2xx is not modeled (a file that cannot be reached rejects `fetch()` or the body method instead). */
     readonly ok: boolean;
     /** Always `200`. Present for web parity, not meaningful here. */
     readonly status: number;
     /** Synthetic `engine:///<path>` URL (e.g. `"engine:///dict.json"`). */
     readonly url: string;
-    /** UTF-8 decode of file contents, a leading BOM dropped. Rejects with `Error("Body is not valid UTF-8")` if decode fails. */
+    /** UTF-8 decode of file contents, a leading BOM dropped. Rejects with `Error("Body is not valid UTF-8")` if decode fails, and with an `Error` if the file cannot be read or the string cannot be built. */
     text(): Promise<string>;
     /** Equivalent to `text().then(JSON.parse)`. Rejects with `SyntaxError` on malformed JSON. */
     json(): Promise<unknown>;
-    /** Raw file bytes, a leading BOM included. */
+    /** Raw file bytes, a leading BOM included. Rejects with an `Error` if the file cannot be read or the `ArrayBuffer` cannot be built. */
     arrayBuffer(): Promise<ArrayBuffer>;
   }
 
@@ -977,12 +977,13 @@ declare global {
    * resolving with `ok: false` for these errors.
    *
    * Fetched files are tracked alongside imports — modifying one outside
-   * the engine, or a file becoming readable at a path whose fetch failed,
-   * triggers a module reload. Kick off fetches at module top level so they
-   * begin on engine load and store the result into a module-scoped
-   * variable via `.then(...)`; class methods read via closure. Fetching
-   * inside `activate()` re-reads on every focus, and inside the class
-   * constructor once per input context.
+   * the engine, or a path whose fetch failed coming to resolve to a
+   * regular file inside the engine folder, triggers a module reload. Kick
+   * off fetches at module top level so they begin on engine load and
+   * store the result into a module-scoped variable via `.then(...)`;
+   * class methods read via closure. Fetching inside `activate()` re-reads
+   * on every focus, and inside the class constructor once per input
+   * context.
    *
    * @param init Web-fetch init bag — accepted for signature parity with
    *   the Web fetch API but **completely ignored**. Headers, method,

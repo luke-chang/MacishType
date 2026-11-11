@@ -46,8 +46,8 @@ JavaScriptCore host and does not use it.
 - Single loop thread: every jshost API and every seam callback runs on the
   embedder's loop thread. The only thread-safe entries are
   `HostEventLoop::post` (marshal onto the loop thread) and, defensively,
-  `Logger::write`. The host's one internal worker thread (async fetch) never
-  touches the JS context.
+  `Logger::write`. The host's internal worker threads (async fetch: one for
+  stats, one for body reads) never touch the JS context.
 - No exceptions across the jshost boundary: failures come back as return
   values (`nullptr` / `std::nullopt` / empty path), `std::filesystem` is
   used through `error_code` overloads, and C++ exceptions never cross a

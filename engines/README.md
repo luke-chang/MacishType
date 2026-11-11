@@ -1627,11 +1627,11 @@ const blob = await fetch('./model.bin').then(r => r.arrayBuffer());
 | Constraint | |
 |---|---|
 | Path | Either `./<relative>` (resolved from the engine folder root) or an absolute `engine:///<path>` URL string. Bare names, `file://` URLs, parent-escapes (`../`), query strings, and fragments all reject. |
-| Body | `text()` / `json()` / `arrayBuffer()` — calling any one synchronously locks the body; a second body method call (including a second call to the same method) rejects immediately with `Error("Body has already been consumed")`. Recoverable failures (UTF-8 decode fail / read fail / ArrayBuffer alloc fail) un-lock so engines can fall back or retry. `text()` and `json()` drop a leading UTF-8 BOM; `arrayBuffer()` returns the bytes as stored. |
+| Body | `text()` / `json()` / `arrayBuffer()` — calling any one synchronously locks the body; a second body method call (including a second call to the same method) rejects immediately with `Error("Body has already been consumed")`. Recoverable failures (UTF-8 decode fail / read fail / failure to build the string or ArrayBuffer) un-lock so engines can fall back or retry. `text()` and `json()` drop a leading UTF-8 BOM; `arrayBuffer()` returns the bytes as stored. |
 | Init arg | Declared `init?: unknown` for signature parity with the Web fetch API. Completely ignored at runtime; passing a non-undefined value emits `console.warn`. No headers / method / body / streams / abort. |
-| Threading | `fetch()` returns once a background stat confirms the file is readable — disk reads run inside the body methods, off the main thread. |
-| Hot-reload | Fetched files are watched alongside imports — modifying one outside the engine triggers a full module reload, and so does a file becoming readable at a path whose fetch failed. See example below for the recommended pattern. |
-| Errors | `fetch()` rejects on invalid path / missing file / non-regular file. `text()` / `json()` reject on non-UTF-8 body or malformed JSON. `arrayBuffer()` rejects on read failure or ArrayBuffer construction failure. |
+| Threading | `fetch()` resolves once a background stat confirms a regular file inside the engine folder — disk reads run inside the body methods, off the main thread. |
+| Hot-reload | Fetched files are watched alongside imports — modifying one outside the engine triggers a full module reload, and so does a path whose fetch failed coming to resolve to a regular file inside the engine folder. See example below for the recommended pattern. |
+| Errors | `fetch()` rejects on invalid path / missing file / non-regular file. `text()` / `json()` reject on read failure, non-UTF-8 body, string construction failure, or malformed JSON. `arrayBuffer()` rejects on read failure or ArrayBuffer construction failure. |
 
 The TypeScript return type is named `FetchResponse` (not `Response`)
 to avoid colliding with the full DOM `Response` interface in

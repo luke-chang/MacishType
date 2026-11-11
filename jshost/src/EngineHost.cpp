@@ -61,6 +61,15 @@ uint64_t reverseLookupIdleReleaseMicros() {
     return 30ULL * 1000 * 1000;
 }
 
+// Component-wise containment (path separators differ across platforms): the
+// root must be a proper prefix of the path.
+bool isInsideRoot(const std::filesystem::path &root,
+                  const std::filesystem::path &path) {
+    auto [rootMismatch, pathMismatch] =
+        std::mismatch(root.begin(), root.end(), path.begin(), path.end());
+    return rootMismatch == root.end() && pathMismatch != path.end();
+}
+
 // Calling a fetch's resolve or reject function allocates, so it can fail on
 // a full heap; the failure is dropped rather than left pending for unrelated
 // JS to trip over. Queuing the promise's reactions can fail without the call
@@ -246,22 +255,26 @@ JsEngineHost::JsEngineHost(LoadParams params)
 JsEngineHost::~JsEngineHost() {
     std::erase(coverageSubscribers(), this);
     // Async-fetch teardown, strictly before the JS context dies:
-    // cancel pending event sources, then join the worker (after which no
+    // cancel pending event sources, then join the workers (after which no
     // thread can touch this host), then invalidate the liveness token so a
     // completion closure already queued on the main loop becomes a pure
-    // drop. Every queued fetch is released here, the in-flight batch's
+    // drop. Every queued job is released here, the in-flight batches'
     // included: JS_FreeRuntime asserts that no object outlives it.
     deferredDispatch_.reset();
     deferredSettle_.reset();
     reverseLookupReleaseTimer_.reset();
-    if (fetchWorker_.joinable()) {
-        fetchWorker_.join();
+    for (WorkerLane *lane : {&statLane_, &readLane_}) {
+        if (lane->worker.joinable()) {
+            lane->worker.join();
+        }
     }
     aliveToken_.reset();
     if (ctx_ != nullptr) {
-        pendingFetches_.clear();
-        inFlightFetches_.clear();
-        stagedFetches_.clear();
+        for (WorkerLane *lane : {&statLane_, &readLane_}) {
+            lane->pending.clear();
+            lane->inFlight.clear();
+        }
+        staged_.clear();
         JS_FreeValue(ctx_, makeResponse_);
         JS_FreeValue(ctx_, makeEvent_);
         JS_FreeValue(ctx_, setSettings_);
@@ -1169,15 +1182,16 @@ void JsEngineHost::rejectionTracker(JSContext *ctx, JSValueConst promise,
 
 // Async fetch pipeline ---------------------------------------------------
 //
-// fetch() resolves the path synchronously (spec: invalid paths reject at
-// fetch() time) but the disk read runs on a worker thread and the promise
-// settles — where the engine's .then/JSON.parse runs — on a later main-loop
-// turn, as soon as the bytes arrive. No artificial delay: this mirrors the
-// macOS host (GCD background read, main-thread settle) and the web, where
-// only the I/O is off-thread.
+// The contract's shape, and the macOS host's: fetch() checks the path's form
+// at once (a malformed path rejects at call time) and settles once a stat
+// on the worker thread confirms a regular file inside the engine folder,
+// with a Response that holds no bytes. Each body method reads the file
+// afresh on a second worker, and the read settles — where the engine's
+// .then/JSON.parse runs — on a later main-loop turn of its own. Only the
+// file system work is off-thread.
 //
-// Each fetch moves forward only — pendingFetches_, inFlightFetches_, then
-// stagedFetches_ or, when its read failed, straight to settleFetches — so it
+// Each job moves forward only — its lane's pending and inFlight, then
+// staged_ when it succeeded or straight to its settle when it failed — so it
 // is settled exactly once; its resolve/reject free themselves.
 
 void JsEngineHost::incrementActive() {
@@ -1206,152 +1220,252 @@ void JsEngineHost::decrementActive() {
 
 bool JsEngineHost::hasPendingWork() const {
     return eventLoop_ != nullptr &&
-           (!pendingFetches_.empty() || !inFlightFetches_.empty() ||
-            !stagedFetches_.empty());
+           (!statLane_.idle() || !readLane_.idle() || !staged_.empty());
+}
+
+std::string JsEngineHost::failurePrefix(FileJobKind kind) {
+    return kind == FileJobKind::Stat ? "fetch: " : "Body read failed: ";
+}
+
+void JsEngineHost::queueFileJob(FileJobKind kind, std::string input,
+                                JSValueConst resolve, JSValueConst reject) {
+    auto parsed = parseEnginePath(input);
+    if (auto *pathError = std::get_if<PathError>(&parsed)) {
+        rejectFetch(ctx_, reject, failurePrefix(kind) + pathError->message);
+        return;
+    }
+    auto &path = std::get<EnginePath>(parsed);
+    FileJob job;
+    job.request = {kind, std::move(path.target), std::move(input)};
+    job.url = std::move(path.url);
+    job.resolve = Qjs::Value(ctx_, JS_DupValue(ctx_, resolve));
+    job.reject = Qjs::Value(ctx_, JS_DupValue(ctx_, reject));
+    (kind == FileJobKind::Stat ? statLane_ : readLane_)
+        .pending.push_back(std::move(job));
+    scheduleDispatch();
 }
 
 void JsEngineHost::scheduleDispatch() {
     if (deferredDispatch_ || eventLoop_ == nullptr) {
         return;
     }
-    // Once the running JS returns, so the fetches it makes go out together.
+    // Once the running JS returns, so the jobs it makes go out together.
     deferredDispatch_ = eventLoop_->postDeferred([this]() {
         deferredDispatch_.reset();
-        dispatchToWorker();
+        dispatchToWorker(statLane_);
+        dispatchToWorker(readLane_);
     });
 }
 
-void JsEngineHost::dispatchToWorker() {
-    if (!inFlightFetches_.empty() || pendingFetches_.empty() ||
+JsEngineHost::FileOutcome
+JsEngineHost::performFileRequest(const std::filesystem::path &root,
+                                 const FileRequest &request,
+                                 FetchInterest &interest) {
+    FileOutcome outcome;
+    // Every job stats first; for a read that is a second look, since the
+    // file may have changed after its fetch().
+    auto resolved = statEnginePath(root, request.target, request.input);
+    if (auto *error = std::get_if<PathError>(&resolved)) {
+        outcome.failure = failurePrefix(request.kind) + error->message;
+        if (request.kind == FileJobKind::Stat && !error->target.empty()) {
+            std::lock_guard lock(interest.mutex);
+            interest.failed.insert(std::move(error->target));
+        }
+        return outcome;
+    }
+    const auto &path = std::get<std::filesystem::path>(resolved);
+    if (request.kind == FileJobKind::Stat) {
+        std::string found = path.string();
+        std::lock_guard lock(interest.mutex);
+        interest.found.insert(std::move(found));
+        return outcome;
+    }
+    auto bytes = readFileBytes(path);
+    if (!bytes) {
+        outcome.failure =
+            failurePrefix(request.kind) + "cannot read " + request.input;
+        return outcome;
+    }
+    if (request.kind == FileJobKind::ReadText) {
+        // WHATWG "UTF-8 decode", as Response.text() uses it: a leading BOM
+        // goes.
+        bytes->erase(0, utf8BomLength(*bytes));
+        if (!isStrictUtf8(*bytes)) {
+            outcome.failure = "Body is not valid UTF-8";
+            return outcome;
+        }
+    }
+    outcome.bytes = std::move(*bytes);
+    return outcome;
+}
+
+void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
+    if (!lane.inFlight.empty() || lane.pending.empty() ||
         eventLoop_ == nullptr) {
         return;
     }
-    if (fetchWorker_.joinable()) {
-        // The previous worker already scheduled its completion; reclaim it.
-        fetchWorker_.join();
-    }
-    // The worker gets the paths alone, never the JSContext or other host
-    // state: the JS handles stay in inFlightFetches_, released by the
-    // destructor should the host die before the reads land. It must always
-    // schedule the completion (even on failure), or the batch would stay in
-    // flight for good.
-    inFlightFetches_.swap(pendingFetches_);
-    std::vector<std::filesystem::path> paths;
-    paths.reserve(inFlightFetches_.size());
-    for (auto &fetch : inFlightFetches_) {
-        paths.push_back(std::move(fetch.fileSystemPath));
-    }
-    fetchWorker_ = std::thread([this, alive = std::weak_ptr<char>(aliveToken_),
-                                loop = eventLoop_,
-                                paths = std::move(paths)]() mutable {
-        std::vector<std::optional<std::string>> results;
-        results.reserve(paths.size());
-        for (const auto &path : paths) {
-            try {
-                results.push_back(readFileBytes(path));
-            } catch (...) {
-                results.push_back(std::nullopt);
+    // The worker gets the requests alone, never the JSContext: the JS
+    // handles stay in the lane's inFlight, released by the destructor should
+    // the host die before the batch lands. The only host state it touches is
+    // fetchInterest_, under its mutex. It must always schedule the completion
+    // (even on failure), or the batch would stay in flight for good.
+    lane.inFlight.swap(lane.pending);
+    // Hands a batch's outcomes back on the loop thread; a host that died
+    // first gets a pure drop, no JS_* calls.
+    auto landing = [this, &lane, alive = std::weak_ptr<char>(aliveToken_)](
+                       std::vector<FileOutcome> outcomes) {
+        return [this, &lane, alive,
+                outcomes = std::move(outcomes)]() mutable {
+            if (!alive.expired()) {
+                completeWorkerBatch(lane, std::move(outcomes));
             }
+        };
+    };
+    try {
+        std::vector<FileRequest> requests;
+        requests.reserve(lane.inFlight.size());
+        for (const auto &job : lane.inFlight) {
+            requests.push_back(job.request);
         }
-        loop->post([this, alive = std::move(alive),
-                    results = std::move(results)]() mutable {
-            if (alive.expired()) {
-                // Host died first: pure drop, no JS_* calls.
-                return;
+        lane.worker = std::thread([this, landing, loop = eventLoop_,
+                                   root = canonicalRoot_,
+                                   requests = std::move(requests)]() mutable {
+            std::vector<FileOutcome> outcomes;
+            outcomes.reserve(requests.size());
+            for (const auto &request : requests) {
+                try {
+                    outcomes.push_back(
+                        performFileRequest(root, request, fetchInterest_));
+                } catch (...) {
+                    FileOutcome failed;
+                    failed.failure =
+                        failurePrefix(request.kind) +
+                        (request.kind == FileJobKind::Stat ? "cannot reach "
+                                                           : "cannot read ") +
+                        request.input;
+                    outcomes.push_back(std::move(failed));
+                }
             }
-            completeWorkerBatch(std::move(results));
+            loop->post(landing(std::move(outcomes)));
         });
-    });
+    } catch (...) {
+        // No worker to run the batch: it fails as a landing batch would, on
+        // a later turn, so a rejection handler that retries cannot recurse
+        // back into here.
+        std::vector<FileOutcome> outcomes(lane.inFlight.size());
+        for (size_t i = 0; i < outcomes.size(); i++) {
+            const auto &request = lane.inFlight[i].request;
+            outcomes[i].failure = failurePrefix(request.kind) +
+                                  "no worker thread for " + request.input;
+        }
+        eventLoop_->post(landing(std::move(outcomes)));
+    }
 }
 
-void JsEngineHost::completeWorkerBatch(
-    std::vector<std::optional<std::string>> results) {
-    auto batch = std::move(inFlightFetches_);
-    inFlightFetches_.clear();
-    // Successful reads wait in stagedFetches_ for the deferred settle to
-    // take one at a time. Failures settle right here: a rejection runs no
-    // parse.
-    std::vector<PendingFetch> failures;
-    for (size_t i = 0; i < batch.size(); i++) {
-        batch[i].bytes = std::move(results[i]);
-        if (batch[i].bytes) {
-            stagedFetches_.push_back(std::move(batch[i]));
-        } else {
-            failures.push_back(std::move(batch[i]));
-        }
+void JsEngineHost::completeWorkerBatch(WorkerLane &lane,
+                                       std::vector<FileOutcome> outcomes) {
+    if (lane.worker.joinable()) {
+        // It posted this batch and is exiting; reclaim it.
+        lane.worker.join();
     }
-    if (!failures.empty()) {
-        settleFetches(std::move(failures));
+    auto batch = std::move(lane.inFlight);
+    lane.inFlight.clear();
+    for (size_t i = 0; i < batch.size(); i++) {
+        auto &job = batch[i];
+        auto &outcome = outcomes[i];
+        // A success waits in staged_ for the deferred settle to take one at
+        // a time, since the engine code it resumes can run long (a read's
+        // parse); a failure settles right here.
+        if (!outcome.failure.empty()) {
+            Entry entry(*this, Entry::Budget::Load);
+            rejectFetch(ctx_, job.reject.get(), outcome.failure);
+            continue;
+        }
+        job.bytes = std::move(outcome.bytes);
+        staged_.push_back(std::move(job));
     }
     scheduleDeferredSettle();
     // Anything enqueued while the worker ran.
-    dispatchToWorker();
+    dispatchToWorker(lane);
+}
+
+void JsEngineHost::settleStat(FileJob &job) {
+    // One Entry per settle: each (and the .then chain that drains when it
+    // unwinds) gets its own watchdog window.
+    Entry entry(*this, Entry::Budget::Load);
+    Qjs::Value url(ctx_, JS_NewString(ctx_, job.url.c_str()));
+    Qjs::Value response(ctx_, JS_EXCEPTION);
+    if (!url.isException()) {
+        JSValue argument = url.get();
+        response = Qjs::Value(
+            ctx_, JS_Call(ctx_, makeResponse_, JS_UNDEFINED, 1, &argument));
+    }
+    if (response.isException()) {
+        rejectWithPendingException(job, "fetch: cannot load " + job.url);
+        return;
+    }
+    settleFetch(ctx_, job.resolve.get(), response.get());
+}
+
+void JsEngineHost::settleRead(FileJob &job) {
+    Entry entry(*this, Entry::Budget::Load);
+    bool asText = job.request.kind == FileJobKind::ReadText;
+    // Building the value counts against the runtime's memory limit, so a
+    // file larger than what the engine has left fails here.
+    const std::string &bytes = *job.bytes;
+    Qjs::Value body(ctx_, JS_EXCEPTION);
+    if (asText) {
+        body = Qjs::Value(
+            ctx_, JS_NewStringLen(ctx_, bytes.data(), bytes.size()));
+    } else {
+        const auto *data = reinterpret_cast<const uint8_t *>(bytes.data());
+        body = Qjs::Value(
+            ctx_, JS_NewArrayBufferCopy(ctx_, data, bytes.size()));
+    }
+    // Freed before the engine's handlers run (when `entry` drains), so the
+    // file is not held twice while they parse it.
+    job.bytes.reset();
+    if (body.isException()) {
+        rejectWithPendingException(
+            job, std::string(asText ? "Failed to construct string"
+                                    : "Failed to construct ArrayBuffer") +
+                     " for " + job.url);
+        return;
+    }
+    settleFetch(ctx_, job.resolve.get(), body.get());
+}
+
+void JsEngineHost::rejectWithPendingException(const FileJob &job,
+                                              const std::string &message) {
+    // Taken before logging, which skips its operands when the level is off.
+    Qjs::Value exception(ctx_, JS_GetException(ctx_));
+    std::string cause = Qjs::toString(ctx_, exception.get());
+    MACISHTYPE_ERROR() << engineId_ << ": " << message << ": "
+                       << Qjs::errorText(ctx_, exception.get());
+    rejectFetch(ctx_, job.reject.get(), message + ": " + cause);
 }
 
 void JsEngineHost::scheduleDeferredSettle() {
-    if (deferredSettle_ || eventLoop_ == nullptr || stagedFetches_.empty()) {
+    if (deferredSettle_ || eventLoop_ == nullptr || staged_.empty()) {
         return;
     }
-    // One fetch per turn, each on a turn of its own: a .then chain runs to
+    // One job per turn, each on a turn of its own: a .then chain runs to
     // completion once it starts, so a batch would hold the loop for the sum
     // of its parses.
     deferredSettle_ = eventLoop_->postDeferred([this]() {
         deferredSettle_.reset();
-        if (stagedFetches_.empty()) {
+        if (staged_.empty()) {
             return;
         }
-        std::vector<PendingFetch> one;
-        one.push_back(std::move(stagedFetches_.front()));
-        stagedFetches_.pop_front();
-        settleFetches(std::move(one));
+        FileJob job = std::move(staged_.front());
+        staged_.pop_front();
+        if (job.request.kind == FileJobKind::Stat) {
+            settleStat(job);
+        } else {
+            settleRead(job);
+        }
         scheduleDeferredSettle();
     });
-}
-
-void JsEngineHost::settleFetches(std::vector<PendingFetch> batch) {
-    for (auto &fetch : batch) {
-        // One Entry per fetch: each settle (and the .then/parse chain that
-        // drains when it unwinds) gets its own watchdog window, matching the
-        // per-invokeHook granularity runtime fetches had when synchronous.
-        Entry entry(*this, Entry::Budget::Load);
-        if (!fetch.bytes) {
-            rejectFetch(ctx_, fetch.reject.get(),
-                        "fetch: cannot read " + fetch.url);
-            continue;
-        }
-        // Copying the bytes in counts against the runtime's memory limit, so
-        // a file larger than what the engine has left fails here.
-        Qjs::Value url(ctx_, JS_NewString(ctx_, fetch.url.c_str()));
-        Qjs::Value buffer(ctx_, JS_EXCEPTION);
-        if (!url.isException()) {
-            const auto *data =
-                reinterpret_cast<const uint8_t *>(fetch.bytes->data());
-            buffer = Qjs::Value(
-                ctx_, JS_NewArrayBufferCopy(ctx_, data, fetch.bytes->size()));
-        }
-        // Freed before the engine's handlers run (when `entry` drains), so
-        // the file is not held twice while they parse it.
-        fetch.bytes.reset();
-        Qjs::Value response(ctx_, JS_EXCEPTION);
-        if (!buffer.isException()) {
-            JSValue args[2] = {url.get(), buffer.get()};
-            response = Qjs::Value(
-                ctx_, JS_Call(ctx_, makeResponse_, JS_UNDEFINED, 2, args));
-        }
-        if (response.isException()) {
-            // Taken before logging, which skips its operands when the level
-            // is off.
-            Qjs::Value exception(ctx_, JS_GetException(ctx_));
-            std::string cause = Qjs::toString(ctx_, exception.get());
-            MACISHTYPE_ERROR() << engineId_ << ": fetch cannot load "
-                               << fetch.url << ": "
-                               << Qjs::errorText(ctx_, exception.get());
-            rejectFetch(ctx_, fetch.reject.get(),
-                        "fetch: cannot load " + fetch.url + ": " + cause);
-            continue;
-        }
-        settleFetch(ctx_, fetch.resolve.get(), response.get());
-    }
 }
 
 void JsEngineHost::reportRejections() {
@@ -1365,8 +1479,8 @@ void JsEngineHost::reportRejections() {
 
 // Path containment -------------------------------------------------------
 
-std::variant<JsEngineHost::ResolvedPath, JsEngineHost::PathError>
-JsEngineHost::resolveEnginePath(const std::string &input) const {
+std::variant<JsEngineHost::EnginePath, JsEngineHost::PathError>
+JsEngineHost::parseEnginePath(const std::string &input) const {
     std::string relative;
     if (input.rfind("./", 0) == 0) {
         relative = input.substr(2);
@@ -1385,8 +1499,14 @@ JsEngineHost::resolveEnginePath(const std::string &input) const {
     if (!normalized || normalized->empty()) {
         return PathError{"path escapes the engine folder: " + input};
     }
+    return EnginePath{canonicalRoot_ / *normalized,
+                      std::string(kEngineUrlPrefix) + *normalized};
+}
 
-    auto target = canonicalRoot_ / *normalized;
+std::variant<std::filesystem::path, JsEngineHost::PathError>
+JsEngineHost::statEnginePath(const std::filesystem::path &root,
+                             const std::filesystem::path &target,
+                             const std::string &input) {
     std::error_code errorCode;
     auto fullPath = std::filesystem::canonical(target, errorCode);
     if (errorCode) {
@@ -1394,23 +1514,30 @@ JsEngineHost::resolveEnginePath(const std::string &input) const {
                        errorCode == std::errc::not_a_directory;
         return PathError{missing ? "file not found: " + input
                                  : input + ": " + errorCode.message(),
-                         std::move(target)};
+                         target};
     }
-    if (!isInsideEngineRoot(fullPath)) {
+    if (!isInsideRoot(root, fullPath)) {
         return PathError{"path escapes the engine folder: " + input};
     }
     if (!std::filesystem::is_regular_file(fullPath, errorCode)) {
-        return PathError{"not a regular file: " + input, std::move(target)};
+        return PathError{"not a regular file: " + input, target};
     }
-    return ResolvedPath{fullPath, std::string(kEngineUrlPrefix) + *normalized};
+    return fullPath;
 }
 
-bool JsEngineHost::isInsideEngineRoot(const std::filesystem::path &path) const {
-    // Component-wise containment (path separators differ across platforms):
-    // the root must be a proper prefix of the path.
-    auto [rootMismatch, pathMismatch] = std::mismatch(
-        canonicalRoot_.begin(), canonicalRoot_.end(), path.begin(), path.end());
-    return rootMismatch == canonicalRoot_.end() && pathMismatch != path.end();
+std::variant<JsEngineHost::ResolvedPath, JsEngineHost::PathError>
+JsEngineHost::resolveEnginePath(const std::string &input) const {
+    auto parsed = parseEnginePath(input);
+    if (auto *error = std::get_if<PathError>(&parsed)) {
+        return std::move(*error);
+    }
+    auto &path = std::get<EnginePath>(parsed);
+    auto resolved = statEnginePath(canonicalRoot_, path.target, input);
+    if (auto *error = std::get_if<PathError>(&resolved)) {
+        return std::move(*error);
+    }
+    return ResolvedPath{std::get<std::filesystem::path>(std::move(resolved)),
+                        std::move(path.url)};
 }
 
 std::optional<std::string> JsEngineHost::reloadTrigger(
@@ -1420,11 +1547,21 @@ std::optional<std::string> JsEngineHost::reloadTrigger(
             return path;
         }
     }
-    for (const auto &path : failedFetchTargets_) {
-        std::error_code errorCode;
-        auto resolved = std::filesystem::canonical(path, errorCode);
-        if (!errorCode && isInsideEngineRoot(resolved) &&
-            std::filesystem::is_regular_file(resolved, errorCode)) {
+    std::vector<std::filesystem::path> failed;
+    {
+        std::lock_guard lock(fetchInterest_.mutex);
+        for (const auto &path : changedPaths) {
+            if (fetchInterest_.found.count(path) != 0) {
+                return path;
+            }
+        }
+        // Copied, so the disk checks below do not hold up the workers.
+        failed.assign(fetchInterest_.failed.begin(),
+                      fetchInterest_.failed.end());
+    }
+    for (const auto &path : failed) {
+        if (std::holds_alternative<std::filesystem::path>(
+                statEnginePath(canonicalRoot_, path, path.string()))) {
             return path.string();
         }
     }
@@ -2135,31 +2272,27 @@ JSValue JsEngineHost::nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
                                  "beginFetch: expected (path, resolve, "
                                  "reject)");
     }
-    auto resolved = host->resolveEnginePath(Qjs::toString(ctx, argv[0]));
-    if (auto *pathError = std::get_if<PathError>(&resolved)) {
-        if (!pathError->target.empty()) {
-            host->failedFetchTargets_.insert(pathError->target);
-        }
-        // Path-level failures reject at fetch() time (the spec's "background
-        // stat" semantics); only the disk read is deferred. Call the reject
-        // function directly — the JS wrapper is a thin forwarder with no
-        // try/catch left around this native.
-        rejectFetch(ctx, argv[2], "fetch: " + pathError->message);
-        return JS_UNDEFINED;
+    host->queueFileJob(FileJobKind::Stat, Qjs::toString(ctx, argv[0]),
+                       argv[1], argv[2]);
+    return JS_UNDEFINED;
+}
+
+// A Response's body method, from hostglue: the Response's URL, whether the
+// body is wanted as text, and settle functions whose reject also unlocks the
+// body for a retry.
+JSValue JsEngineHost::nativeReadBody(JSContext *ctx, JSValueConst thisVal,
+                                     int argc, JSValueConst *argv) {
+    (void)thisVal;
+    auto *host = hostOf(ctx);
+    if (argc < 4 || !JS_IsFunction(ctx, argv[2]) ||
+        !JS_IsFunction(ctx, argv[3])) {
+        return JS_ThrowTypeError(ctx,
+                                 "readBody: expected (url, asText, resolve, "
+                                 "reject)");
     }
-    auto &filePath = std::get<ResolvedPath>(resolved);
-    // A fetch alone expresses interest in the file; record it before the
-    // read so a later edit reloads even when the read fails.
-    host->loadedFilePaths_.insert(filePath.fileSystemPath.string());
-    PendingFetch fetch;
-    fetch.fileSystemPath = filePath.fileSystemPath;
-    fetch.url = filePath.url;
-    fetch.resolve = Qjs::Value(ctx, JS_DupValue(ctx, argv[1]));
-    fetch.reject = Qjs::Value(ctx, JS_DupValue(ctx, argv[2]));
-    host->pendingFetches_.push_back(std::move(fetch));
-    // The read waits for the running JS to return, the settle for a later
-    // loop turn: after load returns, for a fetch made during the module load.
-    host->scheduleDispatch();
+    host->queueFileJob(JS_ToBool(ctx, argv[1]) ? FileJobKind::ReadText
+                                               : FileJobKind::ReadBytes,
+                       Qjs::toString(ctx, argv[0]), argv[2], argv[3]);
     return JS_UNDEFINED;
 }
 
@@ -2189,27 +2322,6 @@ JSValue JsEngineHost::nativeAction(JSContext *ctx, JSValueConst thisVal,
     }
     host->actionHandler_(name, argc - 2, argv + 2);
     return JS_UNDEFINED;
-}
-
-JSValue JsEngineHost::nativeUtf8Decode(JSContext *ctx, JSValueConst thisVal,
-                                       int argc, JSValueConst *argv) {
-    (void)thisVal;
-    if (argc < 1) {
-        return JS_ThrowTypeError(ctx, "utf8Decode: missing buffer");
-    }
-    size_t size = 0;
-    uint8_t *data = JS_GetArrayBuffer(ctx, &size, argv[0]);
-    if (data == nullptr) {
-        return JS_EXCEPTION;
-    }
-    // WHATWG "UTF-8 decode", as Response.text() uses it: a leading BOM goes.
-    size_t bom = utf8BomLength(data, size);
-    data += bom;
-    size -= bom;
-    if (!isStrictUtf8(data, size)) {
-        return JS_ThrowTypeError(ctx, "invalid UTF-8");
-    }
-    return JS_NewStringLen(ctx, reinterpret_cast<const char *>(data), size);
 }
 
 // TextDecoder fast path: decodes a whole valid buffer natively; anything
@@ -2370,7 +2482,7 @@ void JsEngineHost::registerBridgeGlobals() {
     define("__MacishType_decodeUTF8", &JsEngineHost::nativeDecodeUtf8, 2);
     define("__MacishType_encodeUTF8", &JsEngineHost::nativeEncodeUtf8, 1);
     define("__MacishTypeHost_beginFetch", &JsEngineHost::nativeBeginFetch, 3);
-    define("__MacishTypeHost_utf8Decode", &JsEngineHost::nativeUtf8Decode, 1);
+    define("__MacishTypeHost_readBody", &JsEngineHost::nativeReadBody, 4);
     define("__MacishTypeHost_indexLabelPositionForKey",
            &JsEngineHost::nativeIndexLabelPositionForKey, 4);
     define("__MacishTypeHost_indexLabelPositionForCharacter",

@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <source_location>
@@ -141,11 +142,11 @@ public:
     void incrementActive();
     void decrementActive();
 
-    // The path that makes a change matter, if any: a loaded file among the
-    // changed paths, or a failed fetch target that resolves to a regular
-    // file inside the engine folder now. The latter is checked on disk
-    // whatever the changed paths are, so the file appearing as a symlink or
-    // inside a moved-in folder counts too.
+    // The path that makes a change matter, if any: among the changed paths,
+    // a loaded file, or a file a fetch found; else a path a fetch failed to
+    // resolve that resolves to a regular file inside the engine folder now.
+    // The latter is checked on disk whatever the changed paths are, so the
+    // file appearing as a symlink or inside a moved-in folder counts too.
     std::optional<std::string>
     reloadTrigger(const std::set<std::string> &changedPaths) const;
 
@@ -234,8 +235,9 @@ public:
     bool flipMenuValue(const std::string &key);
 
     // True while work this host started has yet to finish — currently the
-    // fetch pipeline, whose off-thread read posts nothing until it lands, so
-    // an idle task queue does not mean the engine has its resources.
+    // fetch pipeline, whose off-thread stats and reads post nothing until
+    // they land, so an idle task queue does not mean the engine has its
+    // resources.
     bool hasPendingWork() const;
 
     // Receiver for the event-object mutator dispatcher
@@ -281,25 +283,101 @@ public:
 private:
     explicit JsEngineHost(LoadParams params);
 
-    // One fetch(): path resolved (and reload tracking recorded) at fetch()
-    // time, read on the worker, settled on the main loop. It moves from
-    // pendingFetches_ (unread) to inFlightFetches_ (being read) to
-    // stagedFetches_ (read, awaiting its settle turn); `bytes` is the read,
-    // nullopt when it failed.
-    struct PendingFetch {
+    // engine:///-style paths. parseEnginePath checks the form alone and
+    // returns the unresolved target with its normalized "engine:///…" URL;
+    // statEnginePath resolves a target on disk (realpath containment, a
+    // regular file) without reading host state, so the fetch worker can run
+    // it; resolveEnginePath does both. Errors carry a message suitable for a
+    // thrown Error; failures other than an unsupported form or an escape
+    // also carry the target, for rechecking against the same bar later.
+    struct EnginePath {
+        std::filesystem::path target;
+        std::string url;
+    };
+    struct ResolvedPath {
         std::filesystem::path fileSystemPath;
+        std::string url;
+    };
+    struct PathError {
+        std::string message;
+        std::filesystem::path target = {};
+    };
+    std::variant<EnginePath, PathError>
+    parseEnginePath(const std::string &input) const;
+    static std::variant<std::filesystem::path, PathError>
+    statEnginePath(const std::filesystem::path &root,
+                   const std::filesystem::path &target,
+                   const std::string &input);
+    std::variant<ResolvedPath, PathError>
+    resolveEnginePath(const std::string &input) const;
+
+    // One job for a fetch worker: the stat behind a fetch(), or the read
+    // behind a body method.
+    enum class FileJobKind { Stat, ReadText, ReadBytes };
+    // The part of a job the worker sees: never a JS handle.
+    struct FileRequest {
+        FileJobKind kind = FileJobKind::Stat;
+        std::filesystem::path target;
+        std::string input;
+    };
+    struct FileJob {
+        FileRequest request;
         std::string url;
         Qjs::Value resolve;
         Qjs::Value reject;
+        // A read that landed, while it waits for its settle turn.
         std::optional<std::string> bytes;
+    };
+    // What the worker found: the rejection's message (empty on success),
+    // and for a read the bytes, a text read without its BOM.
+    struct FileOutcome {
+        std::string failure;
+        std::string bytes;
+    };
+    // What fetches found, and the paths they failed to resolve. A worker
+    // records each fetch as soon as its stat resolves, not when the batch
+    // reaches the main loop, so a change made in between is still judged
+    // against it.
+    struct FetchInterest {
+        mutable std::mutex mutex;
+        // Canonical, like loadedFilePaths_.
+        std::set<std::string> found;
+        // Rechecked on every change, until the engine reloads.
+        std::set<std::filesystem::path> failed;
+    };
+    static FileOutcome performFileRequest(const std::filesystem::path &root,
+                                          const FileRequest &request,
+                                          FetchInterest &interest);
+    // How a job's rejection message starts: fetch() for a stat, the body
+    // method for a read.
+    static std::string failurePrefix(FileJobKind kind);
+    // A worker thread and the jobs it serves. Stats and reads have a lane
+    // each, so a stat is never stuck on the worker behind a large read.
+    struct WorkerLane {
+        std::vector<FileJob> pending;
+        // The batch the worker is working through, in order; non-empty while
+        // it runs.
+        std::vector<FileJob> inFlight;
+        std::thread worker;
+        bool idle() const { return pending.empty() && inFlight.empty(); }
     };
 
     // Async-fetch pipeline (all on the main loop except the worker body).
-    // Without an event loop, fetches stay queued.
+    // Without an event loop, jobs stay queued.
+    //
+    // Checks the form of `input`, rejecting a malformed one at once, and
+    // queues the job.
+    void queueFileJob(FileJobKind kind, std::string input,
+                      JSValueConst resolve, JSValueConst reject);
     void scheduleDispatch();
-    void dispatchToWorker();
-    void completeWorkerBatch(std::vector<std::optional<std::string>> results);
-    void settleFetches(std::vector<PendingFetch> batch);
+    void dispatchToWorker(WorkerLane &lane);
+    void completeWorkerBatch(WorkerLane &lane,
+                             std::vector<FileOutcome> outcomes);
+    void settleStat(FileJob &job);
+    void settleRead(FileJob &job);
+    // Rejects `job` with "<message>: <cause>" for the pending exception.
+    void rejectWithPendingException(const FileJob &job,
+                                    const std::string &message);
     void scheduleDeferredSettle();
 
     // Snapshot of a storage file's on-disk identity, recorded after the
@@ -364,23 +442,6 @@ private:
                                          int argc, JSValueConst *argv,
                                          int magic, JSValueConst *funcData);
 
-    // engine:///-style path resolution with realpath containment. Returns
-    // the on-disk path and normalized "engine:///…" URL, or an error
-    // message suitable for a thrown Error. Failures other than an
-    // unsupported form or an escape also carry the path's unresolved
-    // location, for rechecking against the same bar later.
-    struct ResolvedPath {
-        std::filesystem::path fileSystemPath;
-        std::string url;
-    };
-    struct PathError {
-        std::string message;
-        std::filesystem::path target = {};
-    };
-    std::variant<ResolvedPath, PathError>
-    resolveEnginePath(const std::string &input) const;
-    bool isInsideEngineRoot(const std::filesystem::path &path) const;
-
     // Bridge state ------------------------------------------------------
 
     void setCandidateWindowField(const std::string &field, JSValueConst value);
@@ -440,8 +501,8 @@ private:
                                       int argc, JSValueConst *argv);
     static JSValue nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
                                     int argc, JSValueConst *argv);
-    static JSValue nativeUtf8Decode(JSContext *ctx, JSValueConst thisVal,
-                                    int argc, JSValueConst *argv);
+    static JSValue nativeReadBody(JSContext *ctx, JSValueConst thisVal,
+                                  int argc, JSValueConst *argv);
     // Optional TextDecoder/TextEncoder fast paths consumed by globals.js.
     // Decode is strict: invalid UTF-8 returns null so the runtime's state
     // machine keeps the WHATWG replacement/fatal semantics.
@@ -567,10 +628,10 @@ private:
     // Last values pushed as manifest.settings (the updateSettings dedup
     // gate).
     std::string settingsValuesJson_;
-    // Canonical paths of files the engine expressed interest in: manifest,
-    // entry, every imported module, every fetched resource.
+    // Canonical paths of files the engine loaded on the main thread:
+    // manifest, entry, every imported module. Fetches go to fetchInterest_.
     std::set<std::string> loadedFilePaths_;
-    std::set<std::filesystem::path> failedFetchTargets_;
+    FetchInterest fetchInterest_;
     std::map<std::string, StorageFileState> recentSelfWrites_;
     bool storageListening_ = false;
     std::function<void(bool)> storageListeningObserver_;
@@ -625,16 +686,13 @@ private:
     // confined to Intl.cpp.
     IntlCache &intlCache_;
 
-    // Async-fetch pipeline state (owned by the main loop; the worker only
-    // gets the in-flight batch's paths).
+    // Async-fetch pipeline state, owned by the main loop.
     HostEventLoop *eventLoop_ = nullptr;
-    std::vector<PendingFetch> pendingFetches_;
-    // The batch the worker is reading, in order; non-empty while it runs.
-    std::vector<PendingFetch> inFlightFetches_;
-    std::deque<PendingFetch> stagedFetches_;
+    WorkerLane statLane_;
+    WorkerLane readLane_;
+    std::deque<FileJob> staged_;
     HostEventLoop::Handle deferredDispatch_;
     HostEventLoop::Handle deferredSettle_;
-    std::thread fetchWorker_;
     int activeCount_ = 0;
     // Liveness token for worker completion closures scheduled onto the main
     // loop: the closure holds a weak_ptr and becomes a pure drop (zero JS_*

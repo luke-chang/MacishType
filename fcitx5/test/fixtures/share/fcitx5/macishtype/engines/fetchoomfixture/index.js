@@ -1,13 +1,24 @@
 // The ballast leaves too little of the heap for oversized.bin, which the test
 // generates beside this file; it is never written, so its pages stay
-// untouched. The last handler keeps it alive until the fetch settles.
-const ballast = new ArrayBuffer(496 * 1024 * 1024);
+// untouched. Building either body must fail and unlock it: once the ballast
+// is dropped, asking again succeeds.
+let ballast = new ArrayBuffer(496 * 1024 * 1024);
 
-fetch("./oversized.bin")
-  .then((response) => response.arrayBuffer())
-  .then((buffer) => console.log(`fetchoom resolved length=${buffer.byteLength}`))
-  .catch((error) => console.log(`fetchoom rejected ${error.constructor.name} msg=${error.message}`))
-  .finally(() => console.log(`fetchoom settled ballast=${ballast.byteLength}`));
+function attempt(label, read) {
+  return read().then(
+    (body) => console.log(`fetchoom ${label} loaded length=${body.byteLength ?? body.length}`),
+    (error) => console.log(`fetchoom ${label} rejected ${error.constructor.name} msg=${error.message}`));
+}
+
+Promise.all([fetch("./oversized.bin"), fetch("./oversized.bin")])
+  .then(async ([forBytes, forText]) => {
+    await attempt("bytes", () => forBytes.arrayBuffer());
+    await attempt("text", () => forText.text());
+    ballast = null;
+    await attempt("bytes", () => forBytes.arrayBuffer());
+    await attempt("text", () => forText.text());
+  })
+  .catch((error) => console.log(`fetchoom failed ${error.constructor.name} msg=${error.message}`));
 
 export default class {
   handleKey() {
