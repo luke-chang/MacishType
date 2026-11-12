@@ -277,11 +277,10 @@ private:
     long ReadOpenCloseValue();
     void WriteOpenCloseValue(long value);
     void SeedMode();
-    // Ctrl+Shift engine cycling, detectable only while the system's own
-    // layout hotkey is unassigned (otherwise the completing key never
-    // reaches the sink). Bookkeeping runs in both down handlers, firing
-    // in both up handlers — hosts deliver either the test series or the
-    // real series, never reliably both.
+    // Ctrl+Shift engine cycling, off while the system's own layout hotkey
+    // holds the chord: both would act on the same release. Bookkeeping runs
+    // in both down handlers, firing in both up handlers — hosts deliver
+    // either the test series or the real series, never reliably both.
     void ChordKeyDown(WPARAM wparam);
     // True when a completed chord should step the switcher.
     bool ChordKeyUp(WPARAM wparam);

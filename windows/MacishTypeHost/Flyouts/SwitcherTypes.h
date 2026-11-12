@@ -31,7 +31,7 @@ struct SwitcherSnapshot {
     std::vector<SwitcherEntry> entries;
     int selected = 0;
     // The Ctrl+Shift chips beside the header; left out while the shell holds
-    // that chord, since it never reaches us then.
+    // that chord, which turns ours off.
     bool chordHint = true;
     // Where the flyout was asked for, in screen pixels; picks the monitor.
     POINT anchor = {};

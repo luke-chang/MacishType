@@ -1210,7 +1210,7 @@ bool TextService::ChordKeyUp(WPARAM wparam) {
     if (KeyHeld(VK_MENU) || WinHeld()) {
         return false;
     }
-    return true;
+    return !SystemHoldsCtrlShift();
 }
 
 void TextService::ResetKeyGestures() {

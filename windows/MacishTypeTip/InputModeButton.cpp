@@ -388,8 +388,8 @@ std::wstring InputModeButton::ModeText() const {
 
 // Four lines in the shape the system's own input indicator uses. The name
 // line is left out until a reply has named the engine, and the Ctrl+Shift
-// line while the shell holds that chord -- it never reaches us there. The
-// last line names the alphanumeric mode key too.
+// line while the shell holds that chord, which turns ours off. The last
+// line names the alphanumeric mode key too.
 std::wstring InputModeButton::TooltipText() const {
     std::wstring tooltip = c_ProductName;
     if (std::wstring mode = ModeText(); !mode.empty()) {
