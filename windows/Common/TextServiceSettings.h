@@ -14,7 +14,7 @@
 namespace MacishType::Windows {
 
 // Shift is either Shift key.
-enum class AlphanumericModeKey { None, Shift, LeftShift, RightShift };
+enum class AlphanumericModeKey { None, Shift, LeftShift, RightShift, CapsLock };
 
 inline constexpr AlphanumericModeKey c_AlphanumericModeKeyDefault =
     AlphanumericModeKey::Shift;
@@ -26,6 +26,7 @@ inline constexpr std::pair<AlphanumericModeKey, std::wstring_view>
         {AlphanumericModeKey::Shift, L"shift"},
         {AlphanumericModeKey::LeftShift, L"leftShift"},
         {AlphanumericModeKey::RightShift, L"rightShift"},
+        {AlphanumericModeKey::CapsLock, L"capsLock"},
 };
 
 inline constexpr std::wstring_view
@@ -64,6 +65,7 @@ inline constexpr bool ShiftTapSwitches(AlphanumericModeKey setting,
     case AlphanumericModeKey::RightShift:
         return side != ShiftSide::Left;
     case AlphanumericModeKey::None:
+    case AlphanumericModeKey::CapsLock:
         return false;
     }
     return false;

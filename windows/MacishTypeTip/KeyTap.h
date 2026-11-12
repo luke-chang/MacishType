@@ -53,6 +53,9 @@ public:
 
     bool Armed() const { return _state == State::Armed; }
 
+    // A press of the tap key has been heard and its release has not.
+    bool Down() const { return _state != State::Idle; }
+
 private:
     enum class State { Idle, Armed, Spoiled };
 

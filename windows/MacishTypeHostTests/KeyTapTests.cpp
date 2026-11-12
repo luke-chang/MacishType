@@ -21,7 +21,7 @@ void TestTaps(Checks &checks) {
                   "a fresh press starts a tap");
     checks.Expect(tap.Lift(60) == std::optional<uint64_t>(60),
                   "its release reports how long it was held");
-    checks.Expect(!tap.Armed() && !tap.Lift(80),
+    checks.Expect(!tap.Armed() && !tap.Down() && !tap.Lift(80),
                   "a release ends the press");
 
     tap.Press(false, 1000);
@@ -41,8 +41,8 @@ void TestInterruptions(Checks &checks) {
     KeyTap tap;
     checks.Expect(!tap.Interrupt(), "with no tap under way nothing spoils");
     tap.Press(false, 0);
-    checks.Expect(tap.Interrupt() && !tap.Armed(),
-                  "an interruption spoils a tap under way");
+    checks.Expect(tap.Interrupt() && !tap.Armed() && tap.Down(),
+                  "an interruption spoils a tap under way, the key still down");
     checks.Expect(!tap.Lift(100), "a spoiled press releases as no tap");
 
     tap.Press(false, 1000);

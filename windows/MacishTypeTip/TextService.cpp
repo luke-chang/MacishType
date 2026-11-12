@@ -405,7 +405,8 @@ bool IsModifierOnlyKey(WPARAM wparam) {
 // test and down even when they re-dispatch the event.
 LPARAM KeyIdentity(LPARAM lparam) { return lparam & 0x01FF0000; }
 
-// The previous-state flag; WPF never sets it.
+// The previous-state flag: set on an autorepeat and on a release. WPF
+// never sets it on a key-down and always on a key-up.
 bool IsRepeat(LPARAM lparam) { return (lparam & (1 << 30)) != 0; }
 
 // A host that only ever tests would grow the verdict list without bound.
@@ -445,6 +446,61 @@ bool ShortcutModifierHeld() {
 bool MouseButtonHeld() {
     return KeyHeld(VK_LBUTTON) || KeyHeld(VK_RBUTTON) || KeyHeld(VK_MBUTTON) ||
            KeyHeld(VK_XBUTTON1) || KeyHeld(VK_XBUTTON2);
+}
+
+// The key's physical state now, ahead of any messages still queued.
+bool AsyncKeyHeld(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+
+bool CapsLockOn() { return (GetKeyState(VK_CAPITAL) & 0x1) != 0; }
+
+// The thread's own view, which keys still queued are translated by.
+void SetCapsLockOn(bool on) {
+    BYTE keys[256] = {};
+    if (GetKeyboardState(keys)) {
+        keys[VK_CAPITAL] =
+            static_cast<BYTE>((keys[VK_CAPITAL] & 0x80) | (on ? 0x1 : 0x0));
+        SetKeyboardState(keys);
+    }
+}
+
+// The "press the Shift key" choice for turning Caps Lock off, under which
+// Caps Lock only turns it on.
+bool ShiftTurnsCapsLockOff() {
+    constexpr DWORD c_ShiftLock = 0x00010000;
+    DWORD attributes = 0;
+    DWORD size = sizeof(attributes);
+    return RegGetValueW(HKEY_CURRENT_USER, L"Keyboard Layout", L"Attributes",
+                        RRF_RT_REG_DWORD, nullptr, &attributes,
+                        &size) == ERROR_SUCCESS &&
+           (attributes & c_ShiftLock) != 0;
+}
+
+// Under that choice, Shift turning Caps Lock off arrives as a Caps Lock
+// press and release the system adds while Shift is down. Unlike the user's
+// press, which there only turns it on, they leave Caps Lock off. The
+// registry is read only for Caps Lock events under Shift.
+bool ShiftLockEcho(WPARAM wparam) {
+    return wparam == VK_CAPITAL && KeyHeld(VK_SHIFT) && !CapsLockOn() &&
+           ShiftTurnsCapsLockOff();
+}
+
+// A key whose state moved since a tap's press, the tap key's own entries
+// aside; -1 for none. It catches keys the sink never heard of.
+template <typename Own>
+int MovedKey(const BYTE (&atPress)[256], Own own) {
+    BYTE keys[256] = {};
+    GetKeyboardState(keys);
+    for (int key = 0; key < 256; key++) {
+        if (keys[key] != atPress[key] && !own(key)) {
+            return key;
+        }
+    }
+    return -1;
+}
+
+bool HeldTooLong(uint64_t held, const TextServiceSettings &settings) {
+    return settings.holdLimitMilliseconds != 0 &&
+           held > settings.holdLimitMilliseconds;
 }
 
 LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
@@ -539,7 +595,8 @@ TextService::TextService() { InterlockedIncrement(&g_moduleRefCount); }
 
 TextService::~TextService() {
     // The mouse hook must not outlive this service.
-    _tap.Reset(false, 0);
+    _shiftTap.Reset(false, 0);
+    _capsTap.Reset(false, 0);
     MenuClosed();
     InterlockedDecrement(&g_moduleRefCount);
 }
@@ -1028,8 +1085,7 @@ STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
 
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
                                         LPARAM lparam, BOOL *eaten) {
-    ChordKeyDown(wparam);
-    TapKeyDown(wparam, lparam);
+    GestureKeyDown(wparam, lparam);
     // Modifier presses are never queried; they must not disturb the
     // verdicts of keys still waiting for their down phase.
     if (IsModifierOnlyKey(wparam)) {
@@ -1086,16 +1142,15 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam, LPARAM,
-                                      BOOL *eaten) {
-    KeyUp(wparam, "TU", eaten);
+STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam,
+                                      LPARAM lparam, BOOL *eaten) {
+    KeyUp(wparam, lparam, true, eaten);
     return S_OK;
 }
 
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                                     LPARAM lparam, BOOL *eaten) {
-    ChordKeyDown(wparam);
-    TapKeyDown(wparam, lparam);
+    GestureKeyDown(wparam, lparam);
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
         return S_OK;
@@ -1153,20 +1208,25 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM,
+STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM lparam,
                                   BOOL *eaten) {
-    KeyUp(wparam, "KU", eaten);
+    KeyUp(wparam, lparam, false, eaten);
     return S_OK;
 }
 
-void TextService::KeyUp(WPARAM wparam, const char *phase, BOOL *eaten) {
+void TextService::KeyUp(WPARAM wparam, LPARAM lparam, bool test,
+                        BOOL *eaten) {
+    if (HearRestoreKey(wparam, lparam, false) || TakeShiftLockEcho(wparam)) {
+        *eaten = FALSE;
+        return;
+    }
     if (ChordKeyUp(wparam)) {
-        FireChord(phase);
+        FireChord(test ? "TU" : "KU");
     }
     if (IsChordModifier(wparam)) {
         MenuChordReleaseCheck();
     }
-    TapKeyUp(wparam);
+    TapKeyUp(wparam, lparam, test);
     for (KeyVerdict &pending : _pendingVerdicts) {
         if (pending.wparam == wparam) {
             pending.released = true;
@@ -1215,79 +1275,278 @@ bool TextService::ChordKeyUp(WPARAM wparam) {
 
 void TextService::ResetKeyGestures() {
     _chordArmed = false;
-    _tap.Reset((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0, GetTickCount64());
+    uint64_t now = GetTickCount64();
+    _shiftTap.Reset(AsyncKeyHeld(VK_SHIFT), now);
+    _capsTap.Reset(AsyncKeyHeld(VK_CAPITAL), now);
+    _capsReleaseOnlyTaken = false;
     UpdateClickWatch();
 }
 
-void TextService::SpoilTap(const char *cause) {
-    if (_tap.Interrupt()) {
-        MACISHTYPE_DEBUG() << "shift tap spoiled by " << cause;
-    }
-    UpdateClickWatch();
-}
-
-void TextService::TapKeyDown(WPARAM wparam, LPARAM lparam) {
-    if (!IsShift(wparam)) {
-        SpoilTap("a key");
+void TextService::GestureKeyDown(WPARAM wparam, LPARAM lparam) {
+    if (HearRestoreKey(wparam, lparam, true) || TakeShiftLockEcho(wparam)) {
         return;
     }
-    bool fresh = _tap.Press(IsRepeat(lparam), GetTickCount64());
+    ChordKeyDown(wparam);
+    TapKeyDown(wparam, lparam);
+}
+
+void TextService::InterruptTaps(const char *cause, const KeyTap *spare) {
+    if (&_shiftTap != spare && _shiftTap.Interrupt()) {
+        MACISHTYPE_DEBUG() << "shift tap spoiled by " << cause;
+    }
+    if (&_capsTap != spare && _capsTap.Interrupt()) {
+        MACISHTYPE_DEBUG() << "caps lock tap spoiled by " << cause;
+    }
+}
+
+// The system's Caps Lock press and release when Shift turns Caps Lock off
+// are no one's gesture; a Shift tap under way takes the toggle they made as
+// its own.
+bool TextService::TakeShiftLockEcho(WPARAM wparam) {
+    if (!ShiftLockEcho(wparam)) {
+        return false;
+    }
+    BYTE keys[256] = {};
+    if (GetKeyboardState(keys)) {
+        _shiftTapKeyState[VK_CAPITAL] = keys[VK_CAPITAL];
+    }
+    return true;
+}
+
+// Shift and Caps Lock each rule out a tap of the other.
+void TextService::TapKeyDown(WPARAM wparam, LPARAM lparam) {
+    if (wparam == VK_CAPITAL) {
+        InterruptTaps("caps lock", &_capsTap);
+        CapsTapPress(lparam);
+    } else if (IsShift(wparam)) {
+        InterruptTaps("shift", &_shiftTap);
+        ShiftTapPress(lparam);
+    } else {
+        InterruptTaps("a key");
+    }
+    UpdateClickWatch();
+}
+
+void TextService::TapKeyUp(WPARAM wparam, LPARAM lparam, bool test) {
+    if (wparam == VK_CAPITAL) {
+        InterruptTaps("caps lock", &_capsTap);
+        // A release that says its key was not down, with no press heard:
+        // see CapsReleaseOnly. A press that was heard can end in one too,
+        // when the keys sent to put Caps Lock back released it early.
+        if (!_capsTap.Down() && !IsRepeat(lparam)) {
+            CapsReleaseOnly(test);
+        } else {
+            CapsTapRelease();
+        }
+    } else if (IsShift(wparam)) {
+        InterruptTaps("shift", &_shiftTap);
+        ShiftTapRelease();
+    } else {
+        InterruptTaps("a key");
+    }
+    UpdateClickWatch();
+}
+
+void TextService::ShiftTapPress(LPARAM lparam) {
+    bool fresh = _shiftTap.Press(IsRepeat(lparam), GetTickCount64());
     // The other Shift joining in arrives flagged as a repeat, VK_SHIFT being
     // down already, and whichever of the two goes up first is never
     // reported: both down is the only sign of it.
     if (KeyHeld(VK_LSHIFT) && KeyHeld(VK_RSHIFT)) {
-        SpoilTap("the other shift");
+        InterruptTaps("the other shift");
         return;
     }
-    if (fresh) {
-        // With Ctrl it is our own chord, with Alt or Win a shortcut; with a
-        // mouse button, a drag.
-        if (MenuOpen() || ShortcutModifierHeld() || MouseButtonHeld()) {
-            _tap.Interrupt();
-        } else {
-            // Which Shift it is, from the thread's key state: some hosts
-            // leave the scan code out.
-            _tapSide = KeyHeld(VK_LSHIFT)   ? ShiftSide::Left
-                       : KeyHeld(VK_RSHIFT) ? ShiftSide::Right
-                                            : ShiftSide::Unknown;
-            GetKeyboardState(_tapKeyState);
-            MACISHTYPE_DEBUG() << "shift tap armed";
-        }
+    if (!fresh) {
+        return;
     }
-    UpdateClickWatch();
+    // With Ctrl it is our own chord, with Alt or Win a shortcut; with a
+    // mouse button, a drag.
+    if (MenuOpen() || ShortcutModifierHeld() || MouseButtonHeld()) {
+        _shiftTap.Interrupt();
+        return;
+    }
+    // Which Shift it is, from the thread's key state: some hosts leave the
+    // scan code out.
+    _shiftTapSide = KeyHeld(VK_LSHIFT)   ? ShiftSide::Left
+                    : KeyHeld(VK_RSHIFT) ? ShiftSide::Right
+                                         : ShiftSide::Unknown;
+    GetKeyboardState(_shiftTapKeyState);
+    MACISHTYPE_DEBUG() << "shift tap armed";
 }
 
-// The settings are read only here, for a tap that is complete: a Shift
-// press that ends up typing a capital reads no registry.
-void TextService::TapKeyUp(WPARAM wparam) {
-    if (!IsShift(wparam)) {
-        SpoilTap("a key");
+// With Shift it is Caps Lock itself; with the others, a shortcut or a drag.
+bool TextService::CapsTapRuledOut() {
+    return MenuOpen() || KeyHeld(VK_SHIFT) || ShortcutModifierHeld() ||
+           MouseButtonHeld();
+}
+
+void TextService::CapsTapPress(LPARAM lparam) {
+    if (!_capsTap.Press(IsRepeat(lparam), GetTickCount64())) {
         return;
     }
-    std::optional<uint64_t> held = _tap.Lift(GetTickCount64());
-    UpdateClickWatch();
+    if (CapsTapRuledOut()) {
+        _capsTap.Interrupt();
+        return;
+    }
+    bool scanCode = KeyIdentity(lparam) != 0;
+    _capsRestore.Pressed(CapsLockOn(), scanCode);
+    GetKeyboardState(_capsTapKeyState);
+    MACISHTYPE_DEBUG() << "caps lock tap armed"
+                       << (scanCode ? "" : " (no scan code)");
+}
+
+// The settings are read only on a release, for a tap that is complete: a
+// Shift press that ends up typing a capital reads no registry.
+void TextService::ShiftTapRelease() {
+    std::optional<uint64_t> held = _shiftTap.Lift(GetTickCount64());
     if (!held || MenuOpen()) {
         return;
     }
     TextServiceSettings settings = ReadTextServiceSettings();
-    if (!ShiftTapSwitches(settings.alphanumericModeKey, _tapSide)) {
+    if (!ShiftTapSwitches(settings.alphanumericModeKey, _shiftTapSide)) {
         return;
     }
-    if (settings.holdLimitMilliseconds != 0 &&
-        *held > settings.holdLimitMilliseconds) {
+    if (HeldTooLong(*held, settings)) {
         MACISHTYPE_DEBUG() << "shift held too long to tap";
         return;
     }
-    BYTE keys[256] = {};
-    GetKeyboardState(keys);
-    for (int key = 0; key < 256; key++) {
-        if (keys[key] != _tapKeyState[key] && !IsShift(key)) {
-            MACISHTYPE_DEBUG() << "shift tap spoiled by key state " << key;
-            return;
-        }
+    if (int key = MovedKey(_shiftTapKeyState,
+                           [](int candidate) { return IsShift(candidate); });
+        key >= 0) {
+        MACISHTYPE_DEBUG() << "shift tap spoiled by key state " << key;
+        return;
     }
     MACISHTYPE_DEBUG() << "shift tap";
     SwitchMode(!_alphanumeric, "shift");
+}
+
+// Held past the limit, it was Caps Lock itself, and the toggle the press
+// made stands.
+void TextService::CapsTapRelease() {
+    std::optional<uint64_t> held = _capsTap.Lift(GetTickCount64());
+    if (!held || MenuOpen()) {
+        return;
+    }
+    TextServiceSettings settings = ReadTextServiceSettings();
+    if (settings.alphanumericModeKey != AlphanumericModeKey::CapsLock) {
+        return;
+    }
+    if (HeldTooLong(*held, settings)) {
+        MACISHTYPE_DEBUG() << "caps lock held too long to tap";
+        return;
+    }
+    // A Shift sent to put an earlier tap's Caps Lock back moves Shift's
+    // entries; a Shift of the user's would have ruled the tap out already.
+    if (int key = MovedKey(_capsTapKeyState,
+                           [](int candidate) {
+                               return candidate == VK_CAPITAL ||
+                                      IsShift(candidate);
+                           });
+        key >= 0) {
+        MACISHTYPE_DEBUG() << "caps lock tap spoiled by key state " << key;
+        return;
+    }
+    MACISHTYPE_DEBUG() << "caps lock tap";
+    RestoreCapsLock();
+    SwitchMode(!_alphanumeric, "capsLock");
+}
+
+// Where Shift turns Caps Lock off, a press on Caps Lock already on toggles
+// nothing and comes with no key-down at all, only a release that says the
+// key was not down: a tap however long it was held, with nothing to put
+// back. With no press seen, nothing typed while it was down rules it out.
+// A host may show that release to the test sink and then the real one; it
+// switches once.
+void TextService::CapsReleaseOnly(bool test) {
+    if (std::exchange(_capsReleaseOnlyTaken, false) && !test) {
+        return;
+    }
+    if (CapsTapRuledOut()) {
+        return;
+    }
+    if (ReadTextServiceSettings().alphanumericModeKey !=
+            AlphanumericModeKey::CapsLock ||
+        !ShiftTurnsCapsLockOff()) {
+        return;
+    }
+    _capsReleaseOnlyTaken = test;
+    MACISHTYPE_DEBUG() << "caps lock tap, release only";
+    SwitchMode(!_alphanumeric, "capsLock");
+}
+
+// Ahead of the switch, which takes a pipe round trip: keys queued behind
+// the release go by the thread's key state, set here at once, while the
+// keys sent go round the input stream for every other thread and the
+// keyboard light.
+void TextService::RestoreCapsLock() {
+    uint64_t now = GetTickCount64();
+    if (!_capsRestore.MaySend(now)) {
+        MACISHTYPE_ERROR() << "caps lock restore withheld: the keys sent "
+                              "before have not come back";
+        return;
+    }
+    std::optional<CapsLockRestore::Plan> plan =
+        _capsRestore.Undo(CapsLockOn(), ShiftTurnsCapsLockOff());
+    if (!plan) {
+        return;
+    }
+    bool shift = plan->key == CapsLockRestore::Key::Shift;
+    // A Shift sent while the user holds a modifier would release their
+    // Shift or complete a shortcut with the other ones; a Shift already
+    // held turns Caps Lock off by itself.
+    if (shift && (AsyncKeyHeld(VK_SHIFT) || AsyncKeyHeld(VK_CONTROL) ||
+                  AsyncKeyHeld(VK_MENU) || AsyncKeyHeld(VK_LWIN) ||
+                  AsyncKeyHeld(VK_RWIN))) {
+        MACISHTYPE_DEBUG() << "caps lock restore left to the keys held";
+        return;
+    }
+    INPUT inputs[2] = {};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = shift ? VK_SHIFT : VK_CAPITAL;
+    inputs[1] = inputs[0];
+    inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    UINT sent = SendInput(2, inputs, sizeof(INPUT));
+    if (sent == 1) {
+        // The press went alone; the key must not stay down.
+        sent += SendInput(1, &inputs[1], sizeof(INPUT));
+    }
+    if (sent == 0) {
+        MACISHTYPE_ERROR() << "caps lock restore not sent, error "
+                           << GetLastError();
+        return;
+    }
+    _capsRestore.Sent(*plan, now);
+    if (sent != 2) {
+        MACISHTYPE_ERROR() << "caps lock restore release not sent, error "
+                           << GetLastError();
+        return;
+    }
+    SetCapsLockOn(plan->on);
+    MACISHTYPE_DEBUG() << "caps lock restore sent "
+                       << (shift ? "shift" : "caps lock") << ", caps lock "
+                       << (plan->on ? "on" : "off");
+}
+
+bool TextService::HearRestoreKey(WPARAM wparam, LPARAM lparam, bool down) {
+    CapsLockRestore::Key key;
+    if (wparam == VK_CAPITAL) {
+        key = CapsLockRestore::Key::CapsLock;
+    } else if (IsShift(wparam)) {
+        key = CapsLockRestore::Key::Shift;
+    } else {
+        return false;
+    }
+    CapsLockRestore::Verdict verdict = _capsRestore.Hear(
+        key, down, KeyIdentity(lparam) != 0, GetTickCount64());
+    if (!verdict.ours) {
+        return false;
+    }
+    if (verdict.toggleBack) {
+        SetCapsLockOn(!CapsLockOn());
+    }
+    MACISHTYPE_DEBUG() << "caps lock restore key " << (down ? "down" : "up")
+                       << " back";
+    return true;
 }
 
 void TextService::BackfillEndOp() {
@@ -1407,9 +1666,11 @@ std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
         return std::nullopt;
     }
     _openFlyout = flyout;
-    // A Shift held through a click on the taskbar button is not a tap: the
-    // click went to the shell's thread, out of this one's sight.
-    SpoilTap("a flyout");
+    // A Shift or Caps Lock held through a click on the taskbar button is
+    // not a tap: the click went to the shell's thread, out of this one's
+    // sight.
+    InterruptTaps("a flyout");
+    UpdateClickWatch();
     return parsed;
 }
 
@@ -1486,11 +1747,11 @@ void TextService::ShowChordHud() {
 
 // The HUD has nothing under it to take a click, and the stock's goes away
 // on one in the client all the same: the input area, the title bar. A tap
-// gives way to a Shift+click (extending a selection) or Shift+wheel. This
-// thread's mouse messages are the TIP's own to look at, so a thread-local
-// hook sees them; they go through untouched.
+// gives way to a click or wheel with its key held (Shift+click extends a
+// selection). This thread's mouse messages are the TIP's own to look at, so
+// a thread-local hook sees them; they go through untouched.
 void TextService::UpdateClickWatch() {
-    bool wanted = _hudClickWatch || _tap.Armed();
+    bool wanted = _hudClickWatch || _shiftTap.Armed() || _capsTap.Armed();
     if (wanted == (_clickHook != nullptr)) {
         return;
     }
@@ -1531,9 +1792,7 @@ LRESULT CALLBACK TextService::ClickHookProc(int code, WPARAM wparam,
             [[fallthrough]];
         case WM_MOUSEWHEEL:
         case WM_MOUSEHWHEEL:
-            if (watcher->_tap.Interrupt()) {
-                MACISHTYPE_DEBUG() << "shift tap spoiled by the mouse";
-            }
+            watcher->InterruptTaps("the mouse");
             break;
         default:
             break;

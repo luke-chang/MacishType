@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <utility>
 
 #include "../Common/TextServiceSettings.h"
 #include "Guids.h"
@@ -386,6 +387,19 @@ std::wstring InputModeButton::ModeText() const {
     return _alphanumeric ? LoadModeString(IDS_MODE_ALPHANUMERIC) : _name;
 }
 
+namespace {
+
+// The last tooltip line for each alphanumeric mode key.
+constexpr std::pair<AlphanumericModeKey, unsigned int> c_ToggleLines[] = {
+    {AlphanumericModeKey::None, IDS_TOOLTIP_TOGGLE_MODE},
+    {AlphanumericModeKey::Shift, IDS_TOOLTIP_TOGGLE_MODE_SHIFT},
+    {AlphanumericModeKey::LeftShift, IDS_TOOLTIP_TOGGLE_MODE_LEFT_SHIFT},
+    {AlphanumericModeKey::RightShift, IDS_TOOLTIP_TOGGLE_MODE_RIGHT_SHIFT},
+    {AlphanumericModeKey::CapsLock, IDS_TOOLTIP_TOGGLE_MODE_CAPS_LOCK},
+};
+
+} // namespace
+
 // Four lines in the shape the system's own input indicator uses. The name
 // line is left out until a reply has named the engine, and the Ctrl+Shift
 // line while the shell holds that chord, which turns ours off. The last
@@ -401,19 +415,13 @@ std::wstring InputModeButton::TooltipText() const {
         tooltip += LoadModeString(IDS_TOOLTIP_CYCLE_ENGINE);
         tooltip += L"\r\n";
     }
+    AlphanumericModeKey key = ReadTextServiceSettings().alphanumericModeKey;
     unsigned int toggleLine = IDS_TOOLTIP_TOGGLE_MODE;
-    switch (ReadTextServiceSettings().alphanumericModeKey) {
-    case AlphanumericModeKey::Shift:
-        toggleLine = IDS_TOOLTIP_TOGGLE_MODE_SHIFT;
-        break;
-    case AlphanumericModeKey::LeftShift:
-        toggleLine = IDS_TOOLTIP_TOGGLE_MODE_LEFT_SHIFT;
-        break;
-    case AlphanumericModeKey::RightShift:
-        toggleLine = IDS_TOOLTIP_TOGGLE_MODE_RIGHT_SHIFT;
-        break;
-    case AlphanumericModeKey::None:
-        break;
+    for (const auto &[choice, line] : c_ToggleLines) {
+        if (choice == key) {
+            toggleLine = line;
+            break;
+        }
     }
     tooltip += LoadModeString(toggleLine);
     return tooltip;

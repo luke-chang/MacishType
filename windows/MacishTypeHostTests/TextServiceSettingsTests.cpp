@@ -15,9 +15,13 @@ void TestTextServiceSettings(Checks &checks) {
                       ParseAlphanumericModeKey(L"rightShift") ==
                           AlphanumericModeKey::RightShift,
                   "leftShift and rightShift pick one side");
+    checks.Expect(ParseAlphanumericModeKey(L"capsLock") ==
+                      AlphanumericModeKey::CapsLock,
+                  "capsLock picks Caps Lock");
     for (AlphanumericModeKey choice :
          {AlphanumericModeKey::None, AlphanumericModeKey::Shift,
-          AlphanumericModeKey::LeftShift, AlphanumericModeKey::RightShift}) {
+          AlphanumericModeKey::LeftShift, AlphanumericModeKey::RightShift,
+          AlphanumericModeKey::CapsLock}) {
         checks.Expect(ParseAlphanumericModeKey(AlphanumericModeKeyName(
                           choice)) == choice,
                       "every choice is written as a name that reads back");
@@ -39,8 +43,11 @@ void TestTextServiceSettings(Checks &checks) {
     checks.Expect(!ShiftTapSwitches(Key::None, ShiftSide::Left) &&
                       !ShiftTapSwitches(Key::None, ShiftSide::Unknown),
                   "none takes no key");
+    checks.Expect(!ShiftTapSwitches(Key::CapsLock, ShiftSide::Left) &&
+                      !ShiftTapSwitches(Key::CapsLock, ShiftSide::Unknown),
+                  "capsLock takes no Shift key");
     checks.Expect(!ParseAlphanumericModeKey(L"Shift") &&
-                      !ParseAlphanumericModeKey(L"capsLock") &&
+                      !ParseAlphanumericModeKey(L"capslock") &&
                       !ParseAlphanumericModeKey(L""),
                   "other spellings name no choice");
     checks.Expect(TextServiceSettings().alphanumericModeKey ==

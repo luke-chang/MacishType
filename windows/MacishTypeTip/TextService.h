@@ -12,6 +12,7 @@
 #include "../Common/PipeProtocol.h"
 #include "../Common/TextServiceSettings.h"
 #include "../Common/WebKeyEvent.h"
+#include "CapsLockRestore.h"
 #include "DisplayAttribute.h"
 #include "KeyTap.h"
 #include "PipeClient.h"
@@ -284,16 +285,34 @@ private:
     void ChordKeyDown(WPARAM wparam);
     // True when a completed chord should step the switcher.
     bool ChordKeyUp(WPARAM wparam);
-    // The alphanumeric mode key: Shift tapped on its own switches modes the
-    // way Ctrl+Space does. Fed from the same sinks as the chord.
+    // The chord and the tap, for both key-down sinks.
+    void GestureKeyDown(WPARAM wparam, LPARAM lparam);
+    // The alphanumeric mode key: Shift or Caps Lock tapped on its own
+    // switches modes the way Ctrl+Space does. Fed from the same sinks as
+    // the chord.
     void TapKeyDown(WPARAM wparam, LPARAM lparam);
-    void TapKeyUp(WPARAM wparam);
-    // Any other key's press or release, or a flyout opening.
-    void SpoilTap(const char *cause);
+    // `test`: the test sink's phase of the release.
+    void TapKeyUp(WPARAM wparam, LPARAM lparam, bool test);
+    void ShiftTapPress(LPARAM lparam);
+    void ShiftTapRelease();
+    bool CapsTapRuledOut();
+    void CapsTapPress(LPARAM lparam);
+    void CapsTapRelease();
+    void CapsReleaseOnly(bool test);
+    // Rules out each tap under way but `spare`: any other key's press or
+    // release, the mouse, a flyout opening. The mouse hook stays as it is.
+    void InterruptTaps(const char *cause, const KeyTap *spare = nullptr);
+    // A Caps Lock tap switches modes without leaving Caps Lock toggled.
+    void RestoreCapsLock();
+    // True for a key RestoreCapsLock sent, which no sink acts on.
+    bool HearRestoreKey(WPARAM wparam, LPARAM lparam, bool down);
+    // True for a Caps Lock event the system made, which no sink acts on.
+    bool TakeShiftLockEcho(WPARAM wparam);
     // For a chord or tap under way whose key-ups may never arrive.
     void ResetKeyGestures();
     // The body both key-up sinks share.
-    void KeyUp(WPARAM wparam, const char *phase, BOOL *eaten);
+    // `test`: the test sink's phase.
+    void KeyUp(WPARAM wparam, LPARAM lparam, bool test, BOOL *eaten);
     void FireChord(const char *phase);
     // Settles a switch reply: adopt the echoed state, drop the previous
     // engine's per-press caches, queue the finalizing ops.
@@ -466,11 +485,17 @@ private:
     // selection; releasing both modifiers then picks it.
     bool _menuChordActive = false;
     bool _hudClickWatch = false;
-    // A tap under way, with the keyboard state at its press: a key the sink
-    // never heard of (one a system hotkey took) still shows there.
-    KeyTap _tap;
-    ShiftSide _tapSide = ShiftSide::Unknown;
-    BYTE _tapKeyState[256] = {};
+    // Taps under way, each with the keyboard state at its press: a key the
+    // sink never heard of (one a system hotkey took) still shows there.
+    KeyTap _shiftTap;
+    ShiftSide _shiftTapSide = ShiftSide::Unknown;
+    BYTE _shiftTapKeyState[256] = {};
+    KeyTap _capsTap;
+    BYTE _capsTapKeyState[256] = {};
+    // A release-only tap's test phase switched modes, which its real phase
+    // must not do again.
+    bool _capsReleaseOnlyTaken = false;
+    CapsLockRestore _capsRestore;
     // Thread-local mouse hook; see UpdateClickWatch.
     HHOOK _clickHook = nullptr;
     InputModeButton *_button = nullptr;

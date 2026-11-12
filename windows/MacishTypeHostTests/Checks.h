@@ -15,6 +15,7 @@ struct Checks {
     }
 };
 
+void TestCapsLockRestore(Checks &checks);
 void TestEngineOrder(Checks &checks);
 void TestFontCoverageScan(Checks &checks);
 void TestHostStates(Checks &checks);

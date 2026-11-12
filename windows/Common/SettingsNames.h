@@ -75,12 +75,12 @@ inline constexpr wchar_t c_TextServicePath[] = L"TextService";
 
 // REG_SZ under the text service key: the key that, pressed and released on
 // its own, switches between the engine and alphanumeric mode. shift (either
-// Shift key, the default), leftShift, rightShift, or none.
+// Shift key, the default), leftShift, rightShift, capsLock, or none.
 inline constexpr wchar_t c_AlphanumericModeKey[] = L"alphanumericModeKey";
 
 // REG_DWORD under the text service key, in milliseconds: a press of the
-// alphanumeric mode key held longer switches nothing. 0 means no limit.
-// No settings page offers it.
+// alphanumeric mode key held longer switches nothing (a Caps Lock held
+// longer is Caps Lock). 0 means no limit. No settings page offers it.
 inline constexpr wchar_t c_AlphanumericModeKeyHoldLimit[] =
     L"alphanumericModeKeyHoldLimit";
 inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitDefault = 500;

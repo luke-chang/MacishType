@@ -126,7 +126,8 @@ constexpr std::pair<AlphanumericModeKey, UINT> c_AlphanumericModeKeys[] = {
     {AlphanumericModeKey::None, IDS_KEY_NONE},
     {AlphanumericModeKey::Shift, IDS_KEY_SHIFT},
     {AlphanumericModeKey::LeftShift, IDS_KEY_LEFT_SHIFT},
-    {AlphanumericModeKey::RightShift, IDS_KEY_RIGHT_SHIFT}};
+    {AlphanumericModeKey::RightShift, IDS_KEY_RIGHT_SHIFT},
+    {AlphanumericModeKey::CapsLock, IDS_KEY_CAPS_LOCK}};
 
 void GeneralPage(Widget &page) {
     const SettingsSnapshot &settings = Settings();

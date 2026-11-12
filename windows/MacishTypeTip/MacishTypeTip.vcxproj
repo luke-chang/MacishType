@@ -287,6 +287,7 @@
     <ClCompile Include="WebKeymap.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="CapsLockRestore.h" />
     <ClInclude Include="DisplayAttribute.h" />
     <ClInclude Include="Guids.h" />
     <ClInclude Include="InputModeButton.h" />
