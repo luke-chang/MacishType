@@ -1,6 +1,7 @@
 #include "TextService.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -2417,6 +2418,58 @@ CompositionSpan(ITfContextView *view, TfEditCookie cookie, ITfRange *range,
     return CompositionExtent{whole.left, whole.right};
 }
 
+// A rect in a window's client coordinates, in the host's screen space.
+RECT ClientToScreenRect(HWND window, RECT rect) {
+    MapWindowPoints(window, nullptr, reinterpret_cast<POINT *>(&rect), 2);
+    return rect;
+}
+
+struct Caret {
+    RECT rect;
+    HWND window;
+};
+
+// The system caret in the host's coordinate space.
+std::optional<Caret> SystemCaret() {
+    GUITHREADINFO info = {sizeof(info)};
+    if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) ||
+        info.hwndCaret == nullptr) {
+        return std::nullopt;
+    }
+    return Caret{ClientToScreenRect(info.hwndCaret, info.rcCaret),
+                 info.hwndCaret};
+}
+
+constexpr LONG c_MaxCellWidthInLineHeights = 3;
+
+// msftedit's RichEdit in its default IMM mode, reached through CUAS, answers
+// every range, the whole composition included, with the box from the caret
+// to the field's right edge; only the caret in it is real. Such a box starts
+// on the caret and is wider than any code unit or, near the edge, ends on it.
+// Truthful hosts start a cell on the caret only when the cursor precedes it,
+// and hosts answering with the whole run start it at the composition. Only
+// a CUAS context, which is transitory, is asked.
+bool AnswersWithCaretOnly(const RECT &cell) {
+    std::optional<Caret> caret = SystemCaret();
+    if (!caret) {
+        return false;
+    }
+    bool startsOnCaret = std::abs(cell.left - caret->rect.left) <= 1;
+    bool onCaretLine =
+        caret->rect.top < cell.bottom && caret->rect.bottom > cell.top;
+    if (!startsOnCaret || !onCaretLine) {
+        return false;
+    }
+    if (cell.right - cell.left >
+        (cell.bottom - cell.top) * c_MaxCellWidthInLineHeights) {
+        return true;
+    }
+    RECT field = {};
+    GetClientRect(caret->window, &field);
+    field = ClientToScreenRect(caret->window, field);
+    return cell.right >= field.right - 2 && cell.right <= field.right;
+}
+
 // The line rect of a one-code-unit range at anchorAt (collapsed ranges
 // measure unreliably in some apps; the shift clamps anchorAt naturally),
 // converted to physical pixels.
@@ -2462,6 +2515,10 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
     if (!got) {
         MACISHTYPE_DEBUG() << "anchor unmeasurable: GetTextExt hr="
                            << LogHex(extentResult) << " " << LogRect(*extent);
+    } else if (IsTransitoryContext(context) && AnswersWithCaretOnly(*extent)) {
+        MACISHTYPE_DEBUG() << "anchor unmeasurable: caret-only answer "
+                           << LogRect(*extent);
+        got = false;
     }
     if (got) {
         if (pastEnd) {
@@ -2526,14 +2583,11 @@ TextService::MeasureAnchor(ITfContext *context, TfEditCookie cookie,
         return measured;
     }
     // A host with a caret still places a window, emptied composition or
-    // not: console-class hosts answer nothing else.
-    GUITHREADINFO info = {sizeof(info)};
-    if (GetGUIThreadInfo(GetCurrentThreadId(), &info) &&
-        info.hwndCaret != nullptr) {
-        extent = info.rcCaret;
-        MapWindowPoints(info.hwndCaret, nullptr,
-                        reinterpret_cast<POINT *>(&extent), 2);
-        ToPhysical(info.hwndCaret, &extent);
+    // not: console-class hosts answer nothing else, and caret-only answers
+    // carry nothing more, wherever anchorAt points.
+    if (std::optional<Caret> caret = SystemCaret()) {
+        extent = caret->rect;
+        ToPhysical(caret->window, &extent);
         measured.geometry = CandidateGeometry{extent, std::nullopt};
         return measured;
     }
