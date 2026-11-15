@@ -8,17 +8,34 @@
             "binaryDir": "${sourceDir}/build/${presetName}"
         },
         {
-            "name": "linux-release",
+            "name": "linux",
+            "hidden": true,
             "inherits": "base",
             "condition": {
                 "type": "equals",
                 "lhs": "${hostSystemName}",
                 "rhs": "Linux"
-            },
+            }
+        },
+        {
+            "name": "linux-release",
+            "inherits": "linux",
             "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+        },
+        {
+            "name": "linux-sanitize",
+            "inherits": "linux",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "QJS_ENABLE_GC_STRESS": "ON",
+                "CMAKE_C_FLAGS": "-O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+                "CMAKE_CXX_FLAGS": "-O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+            }
         }
     ],
     "buildPresets": [
-        { "name": "linux-release", "configurePreset": "linux-release" }
+        { "name": "linux-release", "configurePreset": "linux-release" },
+        { "name": "linux-sanitize", "configurePreset": "linux-sanitize" }
     ]
 }

@@ -31,7 +31,11 @@ JavaScriptCore host and does not use it.
   interpreter, pinned as the repo's only git submodule
 - [`CMakePresets.json`](CMakePresets.json) — build presets; this directory
   is a standalone CMake project (`cmake --preset linux-release` from
-  here), mirroring how each platform directory is self-sufficient
+  here), mirroring how each platform directory is self-sufficient.
+  `linux-sanitize` builds it with ASan and UBSan, and with quickjs-ng's GC
+  stress (a full GC before each object allocation, for refcount errors), as
+  a Debug build so assertions run; the contract tests take it with `--cli
+  jshost/build/linux-sanitize/macishtype-jshost-cli`
 
 ## Consumers
 

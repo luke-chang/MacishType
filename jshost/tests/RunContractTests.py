@@ -31,6 +31,10 @@ FIXTURES = REPO_ROOT / "fcitx5" / "test" / "fixtures" / "share" / "fcitx5" / "ma
 FIXTURE_ENGINES = FIXTURES / "engines"
 FIXTURE_TABLES = FIXTURES / "tables"
 SH_DIR = REPO_ROOT / "fcitx5" / "test"
+# What a sanitizer build prints for a fault it found (ASan, LSan and TSan,
+# then UBSan). It exits nonzero just as a failed load does.
+SANITIZER_REPORT = re.compile(
+    r"(?:ERROR|WARNING): \w+Sanitizer|: runtime error: ")
 
 # Both shapes used by the .sh suite, for check and for check_absent (which
 # asserts the string is missing):
@@ -218,7 +222,8 @@ def cli_events(cli, fixture, extra_args=(), allow_failure=False):
     ]
     result = subprocess.run(cmd, capture_output=True, text=True,
                             encoding="utf-8", timeout=120)
-    if result.returncode != 0 and not allow_failure:
+    if result.returncode != 0 and (not allow_failure or
+                                   SANITIZER_REPORT.search(result.stderr)):
         raise RuntimeError(
             f"CLI exited {result.returncode} for {fixture}:\n{result.stdout}"
             f"\n{result.stderr}")
@@ -301,12 +306,14 @@ def main():
         if not candidates:
             sys.exit("no built macishtype-jshost-cli found under jshost/build; "
                      "pass --cli")
-        if len(candidates) > 1:
+        # The everyday build; another (a sanitizer build) runs by --cli.
+        release = [c for c in candidates if c.parent.name == "linux-release"]
+        if len(candidates) > 1 and not release:
             listed = "\n  ".join(str(path.relative_to(REPO_ROOT))
                                  for path in candidates)
             sys.exit("multiple macishtype-jshost-cli builds under jshost/build; "
                      f"pass --cli to choose one:\n  {listed}")
-        cli = candidates[0]
+        cli = (release or candidates)[0]
 
     failures = Failures()
 
