@@ -327,12 +327,19 @@ private:
         Qjs::Value reject;
         // A read that landed, while it waits for its settle turn.
         std::optional<std::string> bytes;
+        // The file's size when a worker held the read back, for
+        // dispatchToWorker to wait on.
+        uintmax_t heldBackSize = 0;
     };
     // What the worker found: the rejection's message (empty on success),
     // and for a read the bytes, a text read without its BOM.
     struct FileOutcome {
         std::string failure;
         std::string bytes;
+        // Nonzero, the file's size, for a read that did not fit in the room
+        // left in the read budget: the batch stops there, and the job and
+        // those after it go back to the lane's pending.
+        uintmax_t heldBackSize = 0;
     };
     // What fetches found, and the paths they failed to resolve. A worker
     // records each fetch as soon as its stat resolves, not when the batch
@@ -345,8 +352,10 @@ private:
         // Rechecked on every change, until the engine reloads.
         std::set<std::filesystem::path> failed;
     };
+    // `room` is what the batch has left of the read budget.
     static FileOutcome performFileRequest(const std::filesystem::path &root,
                                           const FileRequest &request,
+                                          uintmax_t room,
                                           FetchInterest &interest);
     // How a job's rejection message starts: fetch() for a stat, the body
     // method for a read.
@@ -691,6 +700,8 @@ private:
     WorkerLane statLane_;
     WorkerLane readLane_;
     std::deque<FileJob> staged_;
+    // The bytes of the reads in staged_, held outside the JS heap.
+    uintmax_t stagedReadBytes_ = 0;
     HostEventLoop::Handle deferredDispatch_;
     HostEventLoop::Handle deferredSettle_;
     int activeCount_ = 0;

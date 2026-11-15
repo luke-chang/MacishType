@@ -13,6 +13,7 @@ Usage:  python3 jshost/tests/RunContractTests.py [--cli PATH]
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -246,6 +247,31 @@ def run_cli(cli, fixture, extra_args=(), allow_failure=False):
     return log_text_of(cli_events(cli, fixture, extra_args, allow_failure))
 
 
+def create_zero_file(path, length):
+    """Creates `path` holding `length` zero bytes, without writing them."""
+    with open(path, "wb") as created:
+        if os.name != "nt":
+            created.truncate(length)
+            return
+        # truncate() goes through the C runtime there, which writes the
+        # zeros out; the file system extends a file without writing them.
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.SetFilePointerEx.argtypes = (
+            wintypes.HANDLE, ctypes.c_longlong,
+            ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD)
+        kernel32.SetFilePointerEx.restype = wintypes.BOOL
+        kernel32.SetEndOfFile.argtypes = (wintypes.HANDLE,)
+        kernel32.SetEndOfFile.restype = wintypes.BOOL
+        handle = msvcrt.get_osfhandle(created.fileno())
+        file_begin = 0
+        if not (kernel32.SetFilePointerEx(handle, length, None, file_begin)
+                and kernel32.SetEndOfFile(handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 class Failures:
     def __init__(self):
         self.count = 0
@@ -351,16 +377,20 @@ def main():
     # A fetched file larger than what the engine's heap has left: building
     # its body fails, and the engine must get a rejection it can catch, with
     # the body unlocked, instead of an out-of-memory error surfacing in
-    # whatever JS runs next. The file is generated so the repo does not
-    # carry it. With the fixture's 496 MiB ballast it overflows
-    # kRuntimeMemoryLimit (512 MiB) in jshost/src/EngineHost.cpp, leaving
-    # 16 MiB for the engine's own heap; resize both when that limit changes.
+    # whatever JS runs next. The files are generated so the repo does not
+    # carry them. With the fixture's 496 MiB ballast oversized.bin
+    # overflows kRuntimeMemoryLimit (512 MiB) in jshost/src/EngineHost.cpp,
+    # leaving 16 MiB for the engine's own heap, and huge.bin is one byte
+    # over the limit itself; resize them when it changes. oversized.bin is
+    # also larger than kFetchReadBudget (64 MiB) there, so reads of it asked
+    # for together go one at a time.
+    memory_limit = 512 * 1024 * 1024
     with tempfile.TemporaryDirectory() as scratch:
         engine = Path(scratch) / "fetchoomfixture"
         shutil.copytree(FIXTURE_ENGINES / "fetchoomfixture", engine)
-        size = 24 * 1024 * 1024
-        with open(engine / "oversized.bin", "wb") as oversized:
-            oversized.truncate(size)
+        size = 72 * 1024 * 1024
+        create_zero_file(engine / "oversized.bin", size)
+        create_zero_file(engine / "huge.bin", memory_limit + 1)
         log_text = run_cli(cli, engine, allow_failure=True)
     for label, kind, article in (("bytes", "ArrayBuffer", "an"),
                                  ("text", "string", "a")):
@@ -375,6 +405,19 @@ def main():
                        f"succeeds once memory is freed",
                        f"fetchoom {label} loaded length={size}" in log_text,
                        log_text)
+    for label, desc in (("huge-bytes", "a file larger than the whole heap "
+                                       "rejects without being read"),
+                        ("huge-text", "that rejection unlocks the body, and "
+                                      "text() rejects the same way")):
+        failures.check("FetchMemory", desc,
+                       f"fetchoom {label} rejected Error msg=Body read failed: "
+                       f"file larger than the engine's memory limit: "
+                       f"engine:///huge.bin" in log_text, log_text)
+    failures.check("FetchMemory",
+                   "reads asked for together, each larger than what the "
+                   "host reads ahead, all load, in call order",
+                   "fetchoom together loaded order=0,1,2,3" in log_text,
+                   log_text)
 
     # A body is read when a body method asks for it, not at fetch(): the
     # file changes between the two here. Runner-only, since on fcitx5 an

@@ -33,6 +33,11 @@ constexpr size_t kStorageMaxValueBytes = 10 * 1024 * 1024;
 // any realistic input-method engine's footprint; raise it if a legitimate
 // engine ever logs an out-of-memory failure.
 constexpr size_t kRuntimeMemoryLimit = 512 * 1024 * 1024;
+// The most each engine's host holds of fetch bodies outside its JS heap:
+// read by a worker, not yet built into JS values. A read that would go past
+// it waits for earlier ones to settle; with nothing held, one read always
+// goes ahead, so a file larger than the budget still loads, on its own.
+constexpr uintmax_t kFetchReadBudget = 64 * 1024 * 1024;
 
 // Upper bound on codes marshaled from one reverseLookup result. A buggy or
 // malicious engine returning a huge-length array (e.g. `new Array(2**32-1)`)
@@ -68,6 +73,12 @@ bool isInsideRoot(const std::filesystem::path &root,
     auto [rootMismatch, pathMismatch] =
         std::mismatch(root.begin(), root.end(), path.begin(), path.end());
     return rootMismatch == root.end() && pathMismatch != path.end();
+}
+
+// Whether a read of `size` bytes may go ahead with `room` left of
+// kFetchReadBudget: it fits, or nothing is held.
+bool fitsReadBudget(uintmax_t size, uintmax_t room) {
+    return size <= room || room == kFetchReadBudget;
 }
 
 // Calling a fetch's resolve or reject function allocates, so it can fail on
@@ -1188,11 +1199,13 @@ void JsEngineHost::rejectionTracker(JSContext *ctx, JSValueConst promise,
 // with a Response that holds no bytes. Each body method reads the file
 // afresh on a second worker, and the read settles — where the engine's
 // .then/JSON.parse runs — on a later main-loop turn of its own. Only the
-// file system work is off-thread.
+// file system work is off-thread. The bytes read wait for that turn outside
+// the JS heap, so kFetchReadBudget bounds them.
 //
-// Each job moves forward only — its lane's pending and inFlight, then
-// staged_ when it succeeded or straight to its settle when it failed — so it
-// is settled exactly once; its resolve/reject free themselves.
+// Each job goes through its lane's pending and inFlight (back to pending
+// when the budget holds a read back), then to staged_ when it succeeded or
+// straight to its settle when it failed — so it is settled exactly once;
+// its resolve/reject free themselves.
 
 void JsEngineHost::incrementActive() {
     // Reuse within the idle window keeps the reverse index (cheap re-lookup).
@@ -1259,7 +1272,7 @@ void JsEngineHost::scheduleDispatch() {
 
 JsEngineHost::FileOutcome
 JsEngineHost::performFileRequest(const std::filesystem::path &root,
-                                 const FileRequest &request,
+                                 const FileRequest &request, uintmax_t room,
                                  FetchInterest &interest) {
     FileOutcome outcome;
     // Every job stats first; for a read that is a second look, since the
@@ -1280,10 +1293,29 @@ JsEngineHost::performFileRequest(const std::filesystem::path &root,
         interest.found.insert(std::move(found));
         return outcome;
     }
+    auto cannotRead = [&request] {
+        return failurePrefix(request.kind) + "cannot read " + request.input;
+    };
+    std::error_code errorCode;
+    uintmax_t size = std::filesystem::file_size(path, errorCode);
+    if (errorCode) {
+        outcome.failure = cannotRead();
+        return outcome;
+    }
+    // The heap could never hold it.
+    if (size > kRuntimeMemoryLimit) {
+        outcome.failure = failurePrefix(request.kind) +
+                          "file larger than the engine's memory limit: " +
+                          request.input;
+        return outcome;
+    }
+    if (!fitsReadBudget(size, room)) {
+        outcome.heldBackSize = size;
+        return outcome;
+    }
     auto bytes = readFileBytes(path);
     if (!bytes) {
-        outcome.failure =
-            failurePrefix(request.kind) + "cannot read " + request.input;
+        outcome.failure = cannotRead();
         return outcome;
     }
     if (request.kind == FileJobKind::ReadText) {
@@ -1302,6 +1334,16 @@ JsEngineHost::performFileRequest(const std::filesystem::path &root,
 void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
     if (!lane.inFlight.empty() || lane.pending.empty() ||
         eventLoop_ == nullptr) {
+        return;
+    }
+    uintmax_t room =
+        kFetchReadBudget - std::min(stagedReadBytes_, kFetchReadBudget);
+    // A read the budget held back waits until settles free room for it, and
+    // at least half the budget, so the worker then reads a run of files
+    // rather than one per settle. A stat is never held back.
+    uintmax_t heldBack = lane.pending.front().heldBackSize;
+    if (heldBack != 0 &&
+        !fitsReadBudget(std::max(heldBack, kFetchReadBudget / 2), room)) {
         return;
     }
     // The worker gets the requests alone, never the JSContext: the JS
@@ -1327,23 +1369,27 @@ void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
         for (const auto &job : lane.inFlight) {
             requests.push_back(job.request);
         }
-        lane.worker = std::thread([this, landing, loop = eventLoop_,
+        lane.worker = std::thread([this, landing, loop = eventLoop_, room,
                                    root = canonicalRoot_,
                                    requests = std::move(requests)]() mutable {
             std::vector<FileOutcome> outcomes;
             outcomes.reserve(requests.size());
             for (const auto &request : requests) {
+                FileOutcome outcome;
                 try {
-                    outcomes.push_back(
-                        performFileRequest(root, request, fetchInterest_));
+                    outcome = performFileRequest(root, request, room,
+                                                 fetchInterest_);
                 } catch (...) {
-                    FileOutcome failed;
-                    failed.failure =
+                    outcome.failure =
                         failurePrefix(request.kind) +
                         (request.kind == FileJobKind::Stat ? "cannot reach "
                                                            : "cannot read ") +
                         request.input;
-                    outcomes.push_back(std::move(failed));
+                }
+                room -= std::min<uintmax_t>(room, outcome.bytes.size());
+                outcomes.push_back(std::move(outcome));
+                if (outcomes.back().heldBackSize != 0) {
+                    break;
                 }
             }
             loop->post(landing(std::move(outcomes)));
@@ -1370,6 +1416,16 @@ void JsEngineHost::completeWorkerBatch(WorkerLane &lane,
     }
     auto batch = std::move(lane.inFlight);
     lane.inFlight.clear();
+    if (uintmax_t heldBack = outcomes.back().heldBackSize; heldBack != 0) {
+        outcomes.pop_back();
+        // Ahead of whatever was queued while the worker ran, in call order.
+        auto first = batch.begin() + outcomes.size();
+        first->heldBackSize = heldBack;
+        lane.pending.insert(lane.pending.begin(),
+                            std::make_move_iterator(first),
+                            std::make_move_iterator(batch.end()));
+        batch.erase(first, batch.end());
+    }
     for (size_t i = 0; i < batch.size(); i++) {
         auto &job = batch[i];
         auto &outcome = outcomes[i];
@@ -1381,6 +1437,7 @@ void JsEngineHost::completeWorkerBatch(WorkerLane &lane,
             rejectFetch(ctx_, job.reject.get(), outcome.failure);
             continue;
         }
+        stagedReadBytes_ += outcome.bytes.size();
         job.bytes = std::move(outcome.bytes);
         staged_.push_back(std::move(job));
     }
@@ -1424,15 +1481,19 @@ void JsEngineHost::settleRead(FileJob &job) {
     }
     // Freed before the engine's handlers run (when `entry` drains), so the
     // file is not held twice while they parse it.
+    stagedReadBytes_ -= bytes.size();
     job.bytes.reset();
     if (body.isException()) {
         rejectWithPendingException(
             job, std::string(asText ? "Failed to construct string"
                                     : "Failed to construct ArrayBuffer") +
                      " for " + job.url);
-        return;
+    } else {
+        settleFetch(ctx_, job.resolve.get(), body.get());
     }
-    settleFetch(ctx_, job.resolve.get(), body.get());
+    // Also before those handlers, so the worker reads what this made room
+    // for while they run.
+    dispatchToWorker(readLane_);
 }
 
 void JsEngineHost::rejectWithPendingException(const FileJob &job,
