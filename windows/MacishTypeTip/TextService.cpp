@@ -2470,6 +2470,33 @@ bool AnswersWithCaretOnly(const RECT &cell) {
     return cell.right >= field.right - 2 && cell.right <= field.right;
 }
 
+// GetText reads no more than its buffer holds, and may read less before the
+// end, so a range is read in chunks, each moving a clone's start past what it
+// read, until a read comes back empty. The cap guards against a store whose
+// start never moves.
+constexpr int c_MaxRangeChunks = 64;
+
+HRESULT RangeLength(ITfRange *range, TfEditCookie cookie, ULONG *length) {
+    *length = 0;
+    ITfRange *rest = nullptr;
+    HRESULT hr = range->Clone(&rest);
+    if (FAILED(hr) || rest == nullptr) {
+        return hr;
+    }
+    wchar_t chunk[256];
+    for (int i = 0; i < c_MaxRangeChunks; ++i) {
+        ULONG read = 0;
+        hr = rest->GetText(cookie, TF_TF_MOVESTART, chunk, ARRAYSIZE(chunk),
+                           &read);
+        if (FAILED(hr) || read == 0) {
+            break;
+        }
+        *length += read;
+    }
+    rest->Release();
+    return hr;
+}
+
 // The line rect of a one-code-unit range at anchorAt (collapsed ranges
 // measure unreliably in some apps; the shift clamps anchorAt naturally),
 // converted to physical pixels.
@@ -2482,9 +2509,8 @@ bool CompositionAnchorExtent(ITfComposition *composition, ITfContext *context,
         MACISHTYPE_DEBUG() << "anchor unmeasurable: no composition range";
         return false;
     }
-    wchar_t text[256] = L"";
     ULONG length = 0;
-    HRESULT textResult = range->GetText(cookie, 0, text, 255, &length);
+    HRESULT textResult = RangeLength(range, cookie, &length);
     if (length == 0) {
         MACISHTYPE_DEBUG() << "anchor unmeasurable: empty composition hr="
                            << LogHex(textResult);
