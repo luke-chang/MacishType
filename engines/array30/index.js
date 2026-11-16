@@ -53,6 +53,8 @@ const GROUP_NAMES = {
 
 // Main table: code -> [char, ...].
 let mainTable = new Map();
+// Its codes, one per line in table order, for wildcard queries.
+let mainCodes = "";
 // Symbol groups: group code -> [symbol, ...].
 let symbolTable = new Map();
 // Short codes: code -> [{ label, value }, ...]; label is the fixed selection key.
@@ -116,6 +118,7 @@ const tablesReady = Promise.all([
     const next = new Map();
     loadTable(text, next);
     mainTable = next;
+    mainCodes = [...next.keys()].join("\n");
     console.info("Array30.txt loaded:", mainTable.size, "codes");
   }),
   loadFile("./ArraySymbol.txt", (text) => {
@@ -241,21 +244,35 @@ function isSymbolPrefix(code) {
   return false;
 }
 
-// Positional wildcard pattern: ? = one key, * = one or more keys.
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// The lines of mainCodes a wildcard pattern selects. A leading "*" with no
+// other wildcard selects codes containing all the given radicals (any order,
+// extras allowed); otherwise ? = one key and * = one or more, by position.
 function wildcardRegex(pattern) {
   let source = "^";
-  for (const char of pattern) {
-    if (char === "?") source += ".";
-    else if (char === "*") source += ".+";
-    else source += char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (pattern.startsWith("*") && !hasWildcard(pattern.slice(1))) {
+    const requiredCounts = new Map();
+    for (const radical of pattern.slice(1)) {
+      requiredCounts.set(radical, (requiredCounts.get(radical) ?? 0) + 1);
+    }
+    for (const [radical, count] of requiredCounts) {
+      source += `(?=(?:.*?${escapeRegExp(radical)}){${count}})`;
+    }
+    source += ".+";
+  } else {
+    for (const char of pattern) {
+      if (char === "?") source += ".";
+      else if (char === "*") source += ".+";
+      else source += escapeRegExp(char);
+    }
   }
-  return new RegExp(source + "$");
+  return new RegExp(source + "$", "gm");
 }
 
-// Wildcard query against the main table. A leading "*" with no other wildcard
-// matches any code containing all the given radicals (any order, extras
-// allowed); otherwise ?/* match by position. Deduped by char, ranked by
-// frequency, capped, and annotated with the matched code's radical readout.
+// Wildcard query against the main table, in one regex pass over mainCodes.
+// Deduped by char, ranked by frequency, filtered to the character-set scope,
+// capped, and annotated with the matched code's radical readout.
 function wildcardMatches(pattern) {
   // A "*" with no radical matches the whole table — a meaningless flood and a
   // full scan; require at least one radical alongside any "*". A "?"-only
@@ -263,47 +280,31 @@ function wildcardMatches(pattern) {
   if (pattern.includes("*") && ![...pattern].some((c) => c !== "*" && c !== "?")) {
     return [];
   }
-  let matches;
-  if (pattern.startsWith("*") && !hasWildcard(pattern.slice(1))) {
-    const requiredCounts = new Map();
-    for (const radical of pattern.slice(1)) {
-      requiredCounts.set(radical, (requiredCounts.get(radical) ?? 0) + 1);
-    }
-    matches = (code) => {
-      for (const [radical, count] of requiredCounts) {
-        let seen = 0;
-        for (const char of code) if (char === radical) seen += 1;
-        if (seen < count) return false;
-      }
-      return true;
-    };
-  } else {
-    const regex = wildcardRegex(pattern);
-    matches = (code) => regex.test(code);
-  }
-
-  const found = [];
+  // Most chars have no frequency: only the others are sorted, and the sort is
+  // stable, so every tie keeps table order.
+  const ranked = [];
+  const unranked = [];
   const seen = new Set();
-  const scope = manifest.settings.characterSetScope;
-  for (const [code, chars] of mainTable) {
-    if (!matches(code)) continue;
-    for (const char of chars) {
+  for (const code of mainCodes.match(wildcardRegex(pattern)) ?? []) {
+    for (const char of mainTable.get(code)) {
       if (seen.has(char)) continue;
       seen.add(char);
-      // Filter before the WILDCARD_LIMIT slice so the cap fills with kept chars.
-      if (!coverageAllows(char, scope)) continue;
-      found.push({ char, code });
+      const frequency = wordFrequency.query(char);
+      if (frequency > 0) ranked.push({ char, code, frequency });
+      else unranked.push({ char, code });
     }
   }
-
-  // Stable sort by frequency keeps common chars above the WILDCARD_LIMIT cap.
-  found.sort(
-    (a, b) => wordFrequency.query(b.char) - wordFrequency.query(a.char)
-  );
-  return found.slice(0, WILDCARD_LIMIT).map(({ char, code }) => ({
-    candidate: char,
-    annotation: radicalReadout(code),
-  }));
+  ranked.sort((left, right) => right.frequency - left.frequency);
+  // Filtered after ranking, so only the chars that can reach the cap are
+  // checked.
+  const scope = manifest.settings.characterSetScope;
+  const candidates = [];
+  for (const { char, code } of ranked.concat(unranked)) {
+    if (!coverageAllows(char, scope)) continue;
+    candidates.push({ candidate: char, annotation: radicalReadout(code) });
+    if (candidates.length === WILDCARD_LIMIT) break;
+  }
+  return candidates;
 }
 
 /** @typedef {import("../utils/MacishType").InputEngine} InputEngine */

@@ -323,20 +323,69 @@ test("Backspace in a symbol group steps back to the group menu", () => {
   assert.ok(back.last("updateCandidates").args[0].some((c) => c.payload === "w0"));
 });
 
-test("leading * matches by containment, not an exact key set", () => {
-  const engine = freshEngine();
-  const event = compose(engine, ["*", "t"]);
-  const candidates = event.last("updateCandidates").args[0];
-  // Containment matches every code containing "t" (hundreds, capped); an
-  // exact-set match would yield only the few codes that are exactly "t".
-  assert.ok(candidates.length > 50, `got ${candidates.length}`);
-  assert.ok(candidates.length <= 200);
-});
+// The main table's rows as fetched, in file order.
+const mainRows = [];
+for (const line of (await (await fetch("./Array30.txt")).text()).split("\n")) {
+  const [code, value] = line.replace(/\r$/, "").split("\t");
+  if (code && value && !code.startsWith("#")) mainRows.push([code, value]);
+}
 
-test("positional wildcard matches by pattern", () => {
-  const engine = freshEngine();
-  const event = compose(engine, ["?", "?"]);
-  assert.ok(event.last("updateCandidates").args[0].length > 0);
+// Wildcard matching spelled out without regexes: a leading "*" alone is
+// containment, anything else is positional.
+function plainWildcardMatch(pattern, code) {
+  const radicals = pattern.slice(1);
+  if (pattern.startsWith("*") && !radicals.includes("?") && !radicals.includes("*")) {
+    const count = (text, radical) => [...text].filter((key) => key === radical).length;
+    return [...radicals].every(
+      (radical) => count(code, radical) >= count(radicals, radical));
+  }
+  const matchFrom = (patternAt, codeAt) => {
+    if (patternAt === pattern.length) return codeAt === code.length;
+    const key = pattern[patternAt];
+    if (key === "*") {
+      for (let next = codeAt + 1; next <= code.length; next++) {
+        if (matchFrom(patternAt + 1, next)) return true;
+      }
+      return false;
+    }
+    return codeAt < code.length && (key === "?" || key === code[codeAt]) &&
+      matchFrom(patternAt + 1, codeAt + 1);
+  };
+  return matchFrom(0, 0);
+}
+
+// The expected candidates: matching rows' chars in table order, ranked by
+// frequency with ties in table order, filtered to what renders, capped at 200.
+function plainWildcard(pattern) {
+  const found = new Set();
+  for (const [code, char] of mainRows) {
+    if (plainWildcardMatch(pattern, code)) found.add(char);
+  }
+  const { fontCoverage, wordFrequency } = manifest.modules;
+  return [...found]
+    .sort((left, right) => wordFrequency.query(right) - wordFrequency.query(left))
+    .filter((char) => fontCoverage.query(char))
+    .slice(0, 200);
+}
+
+test("wildcard results match a plain scan of the table", () => {
+  // Every other code point unrenderable: the cap must fill with kept chars.
+  coverageOf = (codePoint) => codePoint % 2 === 0;
+  try {
+    for (const keys of [["*", "."], ["*", "t", "t"], ["*", "t"], ["t", "?"],
+                        ["t", "*", "."], ["?", "?"]]) {
+      const pattern = keys.join("");
+      const engine = freshEngine();
+      const event = compose(engine, keys);
+      assert.equal(engine.code, pattern);
+      const expected = plainWildcard(pattern);
+      assert.ok(expected.length > 0, pattern);
+      const candidates = event.last("updateCandidates").args[0];
+      assert.deepEqual(candidates.map(({ candidate }) => candidate), expected, pattern);
+    }
+  } finally {
+    coverageOf = () => true;
+  }
 });
 
 test("paging keys navigate only with the right modifiers", () => {
