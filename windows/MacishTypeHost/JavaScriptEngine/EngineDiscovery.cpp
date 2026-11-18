@@ -158,8 +158,23 @@ std::string DeriveLabel(const std::string &name) {
 } // namespace
 
 bool IsEngineFolderName(std::wstring_view name) {
-    return name.size() <= c_MaxFolderNameLength &&
-           MacishType::isValidEngineId(Narrow(name));
+    // A dot first is a hidden folder's (and "." and ".."); a dot or space
+    // last is dropped from Win32 paths, which then name another folder.
+    if (name.empty() || name.size() > c_MaxFolderNameLength ||
+        name.front() == L'.' || name.back() == L'.' || name.back() == L' ') {
+        return false;
+    }
+    // Ids also come from the registry: separators would leave the engines
+    // folder, wildcards would match others.
+    constexpr std::wstring_view c_Reserved = L"<>:\"/\\|?*";
+    if (std::ranges::any_of(name, [&](wchar_t ch) {
+            return ch < L' ' || c_Reserved.find(ch) != std::wstring_view::npos;
+        })) {
+        return false;
+    }
+    // The id is the name in UTF-8, which an unpaired surrogate does not
+    // survive.
+    return Widen(Narrow(name)) == name;
 }
 
 std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id) {
@@ -329,7 +344,8 @@ void LogSkippedEngineFolder(std::wstring_view name,
         break;
     case Kind::BadName:
         MACISHTYPE_NOTICE() << "skipping engine folder with invalid name "
-                               "(want [A-Za-z0-9_-], at most "
+                               "(want no dot first, no dot or space last, "
+                               "valid Unicode, at most "
                             << c_MaxFolderNameLength
                             << " characters): " << Narrow(name);
         break;

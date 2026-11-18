@@ -52,8 +52,10 @@ inline constexpr wchar_t c_ManifestFileName[] = L"manifest.json";
 // The engine's own data, in its folder.
 inline constexpr wchar_t c_StorageFolderName[] = L"_storage";
 
-// Whether `name` can be an engine folder's: the characters an engine id
-// allows, and short enough for the id to name the engine's settings key.
+// Whether `name` can be an engine folder's: a file name that is not a
+// hidden folder's, holds nothing Win32 paths drop or read as separators or
+// wildcards, survives the trip to UTF-8 the id takes, and is short enough
+// for the id to name the engine's settings key.
 bool IsEngineFolderName(std::wstring_view name);
 
 // The folder name JS engine id `id` names; nullopt for any other id.
