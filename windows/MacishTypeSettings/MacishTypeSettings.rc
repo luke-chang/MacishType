@@ -29,8 +29,8 @@ BEGIN
 
     IDS_INPUT_METHODS "輸入法"
     IDS_ENGINES "輸入法引擎"
-    IDS_ENGINES_DESCRIPTION "切換面板依照這個順序排列。拖曳或用「…」調整順序。"
-    IDS_ADD_ENGINE "新增引擎"
+    IDS_ENGINES_DESCRIPTION "切換面板依照這個順序排列。拖曳或用「…」調整順序。要安裝引擎，將它的資料夾複製到引擎目錄即可。"
+    IDS_OPEN_ENGINES_FOLDER "開啟引擎目錄"
     IDS_ENGINE_ORDER "輸入法引擎順序"
     IDS_INPUT "輸入"
     IDS_ALERT_SOUND "允許引擎發出提示音"
@@ -69,7 +69,6 @@ BEGIN
     IDS_ENGINE_SETTINGS "選項"
     IDS_MOVE_UP "上移"
     IDS_MOVE_DOWN "下移"
-    IDS_REMOVE "移除"
 
     IDS_VERSION "版本 %1"
     IDS_BUILD "建置號"
@@ -88,8 +87,8 @@ BEGIN
 
     IDS_INPUT_METHODS "Input methods"
     IDS_ENGINES "Input method engines"
-    IDS_ENGINES_DESCRIPTION "The switcher lists them in this order. Drag them, or use “…”, to reorder."
-    IDS_ADD_ENGINE "Add engine"
+    IDS_ENGINES_DESCRIPTION "The switcher lists them in this order. Drag them, or use “…”, to reorder. To install an engine, copy its folder into the engines folder."
+    IDS_OPEN_ENGINES_FOLDER "Open engines folder"
     IDS_ENGINE_ORDER "Input method engine order"
     IDS_INPUT "Input"
     IDS_ALERT_SOUND "Allow engines to play the alert sound"
@@ -128,7 +127,6 @@ BEGIN
     IDS_ENGINE_SETTINGS "Options"
     IDS_MOVE_UP "Move up"
     IDS_MOVE_DOWN "Move down"
-    IDS_REMOVE "Remove"
 
     IDS_VERSION "Version %1"
     IDS_BUILD "Build"

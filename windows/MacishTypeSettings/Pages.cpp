@@ -1,8 +1,13 @@
 #include "App.h"
 
+#include <shellapi.h>
+
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
+#include "../Common/Log.h"
 #include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
 #include "../Common/Version.h"
@@ -70,6 +75,26 @@ namespace {
 void SaveEngineOrder(const std::vector<std::wstring> &order) {
     SettingsWritten(WriteEngineOrder(order));
     RebuildPane();
+}
+
+void OpenEnginesFolder() {
+    std::filesystem::path directory = EnginesDirectory();
+    if (directory.empty()) {
+        MACISHTYPE_ERROR() << "settings: no local app data folder for the "
+                              "engines";
+        return;
+    }
+    // Opened even so: the folder may be there all the same, and if it is
+    // not, the shell tells the user.
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    if (error) {
+        MACISHTYPE_ERROR() << "settings: cannot create "
+                           << Narrow(directory.wstring()) << ", error "
+                           << error.value();
+    }
+    ShellExecuteW(TheApp().window->Hwnd(), L"open", directory.c_str(), nullptr,
+                  nullptr, SW_SHOWNORMAL);
 }
 
 } // namespace
@@ -143,15 +168,13 @@ void GeneralPage(Widget &page) {
     }
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
-    auto add =
-        std::make_unique<Button>(LoadResourceString(IDS_ADD_ENGINE), true);
+    auto open = std::make_unique<Button>(
+        LoadResourceString(IDS_OPEN_ENGINES_FOLDER), true, OpenEnginesFolder);
     // A settings card keeps its button this wide at least.
-    add->minWidth = 120;
-    // Shown for what is to come; engines are copied in by hand for now.
-    add->enabled = false;
+    open->minWidth = 120;
     page.Add(std::make_unique<SettingsCard>(
         L'\xE8CB', LoadResourceString(IDS_ENGINES),
-        LoadResourceString(IDS_ENGINES_DESCRIPTION), std::move(add)));
+        LoadResourceString(IDS_ENGINES_DESCRIPTION), std::move(open)));
     auto list = std::make_unique<ReorderList>();
     list->name = LoadResourceString(IDS_ENGINE_ORDER);
     list->onReordered = [rows = list.get()] {

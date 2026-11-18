@@ -22,9 +22,7 @@ void EngineOrderRow::OpenMenu() {
     std::vector<PopupItem> items = {
         {LoadResourceString(IDS_ENGINE_SETTINGS), L'\xE713'},
         {LoadResourceString(IDS_MOVE_UP), L'\xE74A', index > 0},
-        {LoadResourceString(IDS_MOVE_DOWN), L'\xE74B', index < last},
-        // Shown for what is to come; engines are removed by hand for now.
-        {LoadResourceString(IDS_REMOVE), L'\xE74D', false}};
+        {LoadResourceString(IDS_MOVE_DOWN), L'\xE74B', index < last}};
     // Copies, since a choice can rebuild the page and the row with it.
     MenuFlyout::Shared().Open(
         MenuButton(), std::move(items), [key = engineId, index](int chosen) {
