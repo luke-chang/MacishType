@@ -791,9 +791,7 @@ declare global {
     error(...args: unknown[]): void;
     trace(...args: unknown[]): void;
   }
-  // eslint-disable-next-line no-var
   var console: Console;
-  // eslint-disable-next-line no-var
   var manifest: Manifest;
 
   /** Web Storage `Storage` minus property access. */
@@ -811,7 +809,6 @@ declare global {
    * key > 200 bytes, or value > 10 MB. Filesystem errors log + return
    * safe defaults (null / no-op).
    */
-  // eslint-disable-next-line no-var
   var localStorage: Storage;
 
   /**
@@ -929,7 +926,6 @@ declare global {
     readonly type: "fontcoveragechange";
   }
 
-  // eslint-disable-next-line no-var
   var navigator: Navigator;
 
   /**
@@ -1018,7 +1014,6 @@ declare global {
    * `"unicode-1-1-utf-8"`, …); any other label throws `RangeError`, since
    * no other encoding is implemented yet.
    */
-  // eslint-disable-next-line no-var
   var TextDecoder: {
     prototype: TextDecoder;
     new (label?: string, options?: { fatal?: boolean; ignoreBOM?: boolean }): TextDecoder;
@@ -1031,7 +1026,6 @@ declare global {
     encode(input?: string): Uint8Array;
   }
 
-  // eslint-disable-next-line no-var
   var TextEncoder: {
     prototype: TextEncoder;
     new (): TextEncoder;
