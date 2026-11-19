@@ -20,6 +20,13 @@
 # Builds target the host architecture unless -Platform says otherwise:
 # '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
 #
+# debug and debug-register leave the built-in engine directory beside the
+# binaries holding exactly the engines -BuiltInEngines names, from the
+# repo's engines\ ('.\make.ps1 debug -BuiltInEngines array30,example', or
+# 'all' for every folder there with a manifest); without it the directory
+# is left empty. The user's own engines stay in
+# %LOCALAPPDATA%\MacishType\engines.
+#
 # The TIP is loaded into whatever app has the input focus, so on Arm64 it
 # is built as Arm64X to also serve apps running under x64 emulation, and
 # every build also produces the x86 copy that 32-bit applications load.
@@ -37,10 +44,14 @@ param(
                  "log-history", "preview", "test-contract", "test-host")]
     [string]$Target = "help",
     [ValidateSet("x64", "ARM64")]
-    [string]$Platform
+    [string]$Platform,
+    [string[]]$BuiltInEngines = @()
 )
 
 $ErrorActionPreference = "Stop"
+# Started with -File, a comma list arrives as one string.
+$BuiltInEngines = @($BuiltInEngines | ForEach-Object { $_ -split "," } |
+                    ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $windowsRoot = $PSScriptRoot
 # The machine's architecture, which the platform defaults to;
 # $env:PROCESSOR_ARCHITECTURE reports the shell's own, which differs in a
@@ -68,6 +79,17 @@ $asideSuffix = ".locked-" + (Get-Date -Format "HHmmss")
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
 $installedTipX86 = Join-Path $binDir "MacishTypeTip.x86.dll"
 $installedHost = Join-Path $binDir "MacishTypeHost.exe"
+# Mirrors EnginesDirectory(EngineLayer::BuiltIn): beside the executables.
+$builtInDir = Join-Path $binDir "engines"
+$engineSources = Join-Path $windowsRoot "..\engines"
+# The names -BuiltInEngines takes: the engine ids fcitx5's PRELOAD_ENGINES
+# takes, since an engine in engines\ is for every platform.
+$c_EngineIdPattern = '^[A-Za-z0-9_-]+$'
+# What an engine folder in the repo holds for its development only, at any
+# depth; the same patterns the fcitx5 install rule in fcitx5/CMakeLists.txt
+# leaves out.
+$c_EngineDevFiles = @("setup.py", "*.test.mjs", "README.md", "_storage",
+                      "__pycache__", ".git*")
 # Mirrors c_TipClsid in MacishTypeTip\Guids.h.
 $c_TipClsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
 # What the TIP declares to the system: the category list, the profile's
@@ -237,6 +259,99 @@ function Update-InstalledBinaries {
         Write-Host "$name updated ($($item.To))"
     }
     return $updated
+}
+
+# Turns 'all' into every folder in engines\ carrying a manifest under such a
+# name, as fcitx5's PRELOAD_ENGINES=all does, then fails before anything is
+# built when a name is no engine id or has no engine in the repo. Names
+# match as fcitx5 matches them, case included: the folder name becomes the
+# engine's id, and only listing the folder gives it in its own case.
+function Resolve-BuiltInEngines {
+    $found = @(Get-ChildItem -LiteralPath $engineSources -Directory -Force |
+        Where-Object { $_.Name -cmatch $c_EngineIdPattern -and
+                       (Test-Path -LiteralPath (Join-Path $_.FullName "manifest.json")) } |
+        ForEach-Object { $_.Name })
+    if ($BuiltInEngines.Count -eq 1 -and $BuiltInEngines[0] -eq "all") {
+        $script:BuiltInEngines = $found
+        Write-Host "BuiltInEngines all: $($found -join ', ')"
+        return
+    }
+    foreach ($name in $BuiltInEngines) {
+        if ($name -cnotmatch $c_EngineIdPattern) {
+            throw "'$name' is not a valid engine id (want [A-Za-z0-9_-])"
+        }
+        if ($found -cnotcontains $name) {
+            throw "no engine named '$name' in $engineSources"
+        }
+    }
+}
+
+# Removes `path` when it is there, a link to a folder by itself at any
+# depth, `path` included: deleting one recursively in Windows PowerShell
+# deletes what it leads to.
+function Remove-EngineTree([string]$path) {
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return }
+    if (-not $item.PSIsContainer) {
+        Remove-Item -LiteralPath $path -Force
+        return
+    }
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        [System.IO.Directory]::Delete($path)
+        return
+    }
+    Get-ChildItem -LiteralPath $path -Force |
+        ForEach-Object { Remove-EngineTree $_.FullName }
+    Remove-Item -LiteralPath $path -Force
+}
+
+# Copies the engine folder `source` into `target`, leaving out what
+# $c_EngineDevFiles names.
+function Copy-EngineFolder([string]$source, [string]$target) {
+    New-Item -ItemType Directory -Force $target | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $source -Force) {
+        $name = $item.Name
+        if ($c_EngineDevFiles | Where-Object { $name -like $_ }) { continue }
+        $destination = Join-Path $target $name
+        if ($item.PSIsContainer) {
+            Copy-EngineFolder $item.FullName $destination
+        } else {
+            Copy-Item -LiteralPath $item.FullName $destination -Force
+        }
+    }
+}
+
+# Runs each chosen engine's setup.py, which brings in what the engine needs
+# that the repo does not hold, such as data tables, in the engine's folder
+# as the fcitx5 install runs it. It runs before anything is deployed, so a
+# failure leaves the installed engines as they were.
+function Invoke-EngineSetup {
+    foreach ($name in $BuiltInEngines) {
+        $source = Join-Path $engineSources $name
+        $setup = Join-Path $source "setup.py"
+        if (-not (Test-Path -LiteralPath $setup)) { continue }
+        Push-Location -LiteralPath $source
+        try { & python $setup }
+        finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { throw "$name setup.py failed" }
+    }
+}
+
+# Fills the built-in engine directory afresh with the engines
+# -BuiltInEngines names. The host does not watch it; this runs while none
+# runs, as a session loading a built-in engine meanwhile would read a
+# folder being replaced.
+function Update-BuiltInEngines {
+    Remove-EngineTree $builtInDir
+    New-Item -ItemType Directory -Force $builtInDir | Out-Null
+    foreach ($name in $BuiltInEngines) {
+        Copy-EngineFolder (Join-Path $engineSources $name) `
+            (Join-Path $builtInDir $name)
+        Write-Host "$name installed as a built-in engine ($builtInDir)"
+    }
+    if ($BuiltInEngines.Count -eq 0) {
+        Write-Host "no built-in engines ($builtInDir)"
+    }
 }
 
 # Steps are joined into one command so a single prompt covers them all; the
@@ -418,12 +533,16 @@ function Restart-HostProcess {
 # copy, which makes the installed manifest match the source and would hide
 # the very change it looks for.
 function Invoke-DebugCycle([bool]$forceRegister) {
+    Resolve-BuiltInEngines
     Invoke-Build
+    Invoke-EngineSetup
     $manifestStale = -not (Test-EventManifestCurrent)
     $register = $forceRegister -or -not (Test-TipInstalled $manifestStale)
     $updated = Update-InstalledBinaries
     if ($register) { Install-Tip $manifestStale }
     else { Write-Host "registration is current; left alone" }
+    Stop-HostProcess
+    Update-BuiltInEngines
     Restart-HostProcess
     if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
         Write-Host "reopen test apps to pick up the new TIP DLL"
@@ -455,7 +574,15 @@ switch ($Target) {
     "debug-remove" {
         Uninstall-Tip
         Remove-InstalledKeyboard
-        Remove-Item -Recurse -Force $binDir -ErrorAction SilentlyContinue
+        # The built-in engines go first, a link among them by itself: the
+        # recursive delete below would follow it in Windows PowerShell. When
+        # they cannot all go, bin stays, and says so below.
+        try {
+            Remove-EngineTree $builtInDir
+            Remove-Item -Recurse -Force $binDir -ErrorAction SilentlyContinue
+        } catch {
+            Write-Host "cannot remove the built-in engines: $_"
+        }
         Write-Host "unregistered and host stopped"
         # Applications that loaded the TIP keep its image mapped until they are
         # reopened, which leaves the renamed copies behind. Everything that
