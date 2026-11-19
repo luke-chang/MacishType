@@ -235,6 +235,12 @@ POINT ContextMenuPanel::Layout(const FlyoutDock &dock) {
     size_t count = _snapshot.items.size();
     _labelTops.assign(count, -M::c_TitleSize / 2 * scale);
     _acceleratorTops.assign(count, -M::c_AcceleratorSize / 2 * scale);
+    auto isToggle = [](const ContextMenuItem &item) {
+        return item.kind == ContextMenuItemKind::Toggle;
+    };
+    _textLeft = std::ranges::any_of(_snapshot.items, isToggle)
+                    ? M::c_CheckColumnTextLeft
+                    : M::c_TextLeft;
     float widest = 0.0f;
     float listHeight = 0.0f;
     for (size_t i = 0; i < count; ++i) {
@@ -248,7 +254,7 @@ POINT ContextMenuPanel::Layout(const FlyoutDock &dock) {
             _labelTops[i] = -(ink.bottom - ink.top) / 2 - ink.top;
         }
         float row =
-            M::c_TextLeft +
+            _textLeft +
             MeasureTextWidth(DWrite(), _titleFormat.Get(), item.label) / scale;
         if (item.accelerator.empty()) {
             row += M::c_TextRightPad;
@@ -373,7 +379,7 @@ void ContextMenuPanel::DrawRow(ID2D1DeviceContext *d2d,
     float labelTop = center + _labelTops[row];
     d2d->DrawTextW(item.label.c_str(), static_cast<UINT32>(item.label.size()),
                    _titleFormat.Get(),
-                   D2D1::RectF(panel.left + M::c_TextLeft * scale, labelTop,
+                   D2D1::RectF(panel.left + _textLeft * scale, labelTop,
                                panel.right, labelTop + M::c_RowHeight * scale),
                    brush);
 
@@ -384,7 +390,7 @@ void ContextMenuPanel::DrawRow(ID2D1DeviceContext *d2d,
             item.accelerator.c_str(),
             static_cast<UINT32>(item.accelerator.size()),
             _acceleratorFormat.Get(),
-            D2D1::RectF(panel.left + M::c_TextLeft * scale, acceleratorTop,
+            D2D1::RectF(panel.left + _textLeft * scale, acceleratorTop,
                         panel.right - M::c_AcceleratorRight * scale,
                         acceleratorTop + M::c_RowHeight * scale),
             brush);

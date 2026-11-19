@@ -89,6 +89,8 @@ private:
     std::vector<float> _labelTops;
     std::vector<float> _acceleratorTops;
     D2D1_RECT_F _checkInk = {};
+    // Logical.
+    float _textLeft = 0.0f;
 
     // The slide in: where the panel is now, device pixels along the way out.
     float _slideOffset = 0.0f;

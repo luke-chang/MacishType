@@ -21,9 +21,11 @@ inline constexpr float c_SeparatorMargin = 1.0f;
 inline constexpr float c_SeparatorHeight =
     c_DividerHeight + 2 * c_SeparatorMargin;
 
-// Columns, from the panel's inner left edge. The check column moves the label
-// from 16 to 44; the mark's ink is centered on 20.
-inline constexpr float c_TextLeft = 44.0f;
+// Columns, from the panel's inner left edge. Labels move right to make room
+// for a check column when any row is a toggle; the mark's ink is centered on
+// c_CheckCenter.
+inline constexpr float c_TextLeft = 16.0f;
+inline constexpr float c_CheckColumnTextLeft = 44.0f;
 inline constexpr float c_CheckCenter = 20.0f;
 inline constexpr float c_CheckSize = 12.0f;
 inline constexpr float c_TextRightPad = 16.0f;
