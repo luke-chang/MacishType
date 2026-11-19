@@ -43,9 +43,9 @@ check "a cursor of 2 ** 32 clamps to the end instead of wrapping to 0" \
     "$huge_cursor" '"cursor": 3'
 check "staging Infinity stages the whole text" \
     "$staged" '"event": "commit", "text": "xyz"'
-# Segment flags: 8 underline, 32 don't-commit, 64 bold.
+# Segment flags: 8 underline, 16 highlight, 32 don't-commit.
 check "an emphasis ending at Infinity covers the whole text" \
-    "$emphasis" '"segments": [["xyz", 104]]'
+    "$emphasis" '"segments": [["xyz", 56]]'
 check "initialHighlight 2 ** 31 clamps to the last candidate" \
     "$high" '"cursor": 2'
 check "initialHighlight -Infinity is negative, so it suspends the highlight" \

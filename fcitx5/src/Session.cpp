@@ -390,7 +390,7 @@ void EngineSession::applyUpdateMarkedText(UpdateMarkedTextAction action) {
             }
             if (action.emphasis && from >= emphasisStart &&
                 from < emphasisEnd) {
-                flags |= fcitx::TextFormatFlag::Bold;
+                flags |= fcitx::TextFormatFlag::HighLight;
             }
             size_t byteFrom = index.byteOffset(from);
             size_t byteTo = index.byteOffset(to);
