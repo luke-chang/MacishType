@@ -6,7 +6,7 @@
 #   .\make.ps1 build             Build Debug version (host architecture)
 #   .\make.ps1 debug             Build, deploy, register when stale, and restart the host
 #   .\make.ps1 debug-register    Same as debug, forcing a re-register (unregister + register)
-#   .\make.ps1 debug-remove      Remove the dev install (unregister, stop the host, delete the service dir)
+#   .\make.ps1 debug-remove      Unregister, stop the host, and delete the service dir
 #   .\make.ps1 restart           Restart the host process
 #   .\make.ps1 release           Build Release version (host architecture)
 #   .\make.ps1 clean             Clean build artifacts
@@ -26,6 +26,11 @@
 # 'all' for every folder there with a manifest); without it the directory
 # is left empty. The user's own engines stay in
 # %LOCALAPPDATA%\MacishType\engines.
+#
+# debug and debug-register also leave a scheduled task of this user's own,
+# through which a TIP in a sandbox or an elevated app has the system start
+# the installed host when it asks through the event log. debug-remove takes
+# it away.
 #
 # The TIP is loaded into whatever app has the input focus, so on Arm64 it
 # is built as Arm64X to also serve apps running under x64 emulation, and
@@ -79,6 +84,11 @@ $asideSuffix = ".locked-" + (Get-Date -Format "HHmmss")
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
 $installedTipX86 = Join-Path $binDir "MacishTypeTip.x86.dll"
 $installedHost = Join-Path $binDir "MacishTypeHost.exe"
+# Mirrors c_HostRequestMessage in MacishTypeTip\HostLaunch.cpp: the line a
+# TIP that cannot start the host itself writes to the event log, and what
+# the task below is triggered by.
+$c_HostRequestMessage = "host requested"
+$c_HostTaskName = "MacishType Host (development)"
 # Mirrors EnginesDirectory(EngineLayer::BuiltIn): beside the executables.
 $builtInDir = Join-Path $binDir "engines"
 $engineSources = Join-Path $windowsRoot "..\engines"
@@ -510,6 +520,59 @@ function Remove-InstalledKeyboard {
     }
 }
 
+# A task of the current user's own, which takes no elevation. It starts the
+# host with the user's ordinary token when a TIP inside a sandbox or an
+# elevated app asks.
+# Every setting here departs from a default that would hurt: a task is
+# stopped after 72 hours, runs below normal (4 is the one priority that
+# leaves the memory priority normal too), stays off on battery power, and
+# skips a trigger while an earlier run, the host itself, is still going.
+# Registering over a task leaves a host it started running.
+function Register-HostTask {
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $query = "<QueryList><Query Id=`"0`" Path=`"$eventChannel`">" +
+             "<Select Path=`"$eventChannel`">" +
+             "*[System[Provider[@Name='MacishType'] and Security[@UserID='$sid']]] and " +
+             "*[EventData[Data[@Name='message']='$c_HostRequestMessage']]" +
+             "</Select></Query></QueryList>"
+    $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <EventTrigger>
+      <Enabled>true</Enabled>
+      <Subscription>$([System.Security.SecurityElement]::Escape($query))</Subscription>
+    </EventTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>$sid</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>$([System.Security.SecurityElement]::Escape($installedHost))</Command>
+    </Exec>
+  </Actions>
+</Task>
+"@
+    Register-ScheduledTask -TaskName $c_HostTaskName -Xml $xml -Force | Out-Null
+}
+
+function Unregister-HostTask {
+    Unregister-ScheduledTask -TaskName $c_HostTaskName -Confirm:$false `
+        -ErrorAction SilentlyContinue
+}
+
 function Stop-HostProcess {
     Get-Process MacishTypeHost -ErrorAction SilentlyContinue | Stop-Process -Force
 }
@@ -541,9 +604,20 @@ function Invoke-DebugCycle([bool]$forceRegister) {
     $updated = Update-InstalledBinaries
     if ($register) { Install-Tip $manifestStale }
     else { Write-Host "registration is current; left alone" }
-    Stop-HostProcess
-    Update-BuiltInEngines
-    Restart-HostProcess
+    # A sandboxed app taking the focus is enough for its TIP to ask the task
+    # for a host, so the task is away while the built-in engines are
+    # replaced; a host an ordinary app starts in that time is stopped again
+    # by Restart-HostProcess. The task comes back even when a step in
+    # between fails, without hiding that failure.
+    Unregister-HostTask
+    try {
+        Stop-HostProcess
+        Update-BuiltInEngines
+        Restart-HostProcess
+    } finally {
+        try { Register-HostTask }
+        catch { Write-Warning "could not register the host task: $_" }
+    }
     if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
         Write-Host "reopen test apps to pick up the new TIP DLL"
     }
@@ -572,6 +646,11 @@ switch ($Target) {
         Invoke-DebugCycle $true
     }
     "debug-remove" {
+        # The task first, so the system starts no host while the rest is
+        # taken away. An application that still has the TIP loaded can
+        # start one after Uninstall-Tip stops the host, and bin then stays,
+        # as reported below.
+        Unregister-HostTask
         Uninstall-Tip
         Remove-InstalledKeyboard
         # The built-in engines go first, a link among them by itself: the

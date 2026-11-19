@@ -34,6 +34,12 @@ public:
     // previous one held for this client is gone.
     uint32_t HostInstance() const { return _hostInstance; }
 
+    // For a process that cannot start the host itself: asks for one when
+    // none is serving, without connecting. Called as the text service comes
+    // up or takes the focus, so the host is there by the time the user
+    // switches to an engine.
+    void RequestIfAbsent();
+
 private:
     bool EnsureConnected();
     bool OpenPipe();
@@ -59,6 +65,9 @@ private:
     // The host the connection was verified with; 0 while not connected.
     DWORD _hostPid = 0;
     ULONGLONG _lastSpawnTick = 0;
+    // The wait from the last revival to the next: the shortest again once a
+    // host is seen serving, 0 after a handshake.
+    ULONGLONG _spawnCooldownMs = 0;
     int _consecutiveFailures = 0;
     // Breaker-open window: calls fail fast until it elapses, then one
     // half-open probe decides.

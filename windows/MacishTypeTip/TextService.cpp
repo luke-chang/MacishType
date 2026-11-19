@@ -730,6 +730,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     } else {
         MACISHTYPE_INFO() << "langbar item mgr unavailable";
     }
+    _pipe.RequestIfAbsent();
     // A document already focused at activation never reports itself
     // through OnSetFocus (Win+Space back into this service is the
     // everyday case), so ask for it.
@@ -825,6 +826,9 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *focus,
     DiscardPressCaches();
     ResetKeyGestures();
     if (focus != nullptr) {
+        // A process that lives on, like the Start menu's search, is
+        // activated once and then only gains the focus.
+        _pipe.RequestIfAbsent();
         FocusGained(focus);
     } else {
         FocusLost();
@@ -899,6 +903,7 @@ STDMETHODIMP TextService::OnSetThreadFocus() {
     if (_focusedDocument != nullptr) {
         EnsureSessionActive();
     }
+    _pipe.RequestIfAbsent();
     return S_OK;
 }
 

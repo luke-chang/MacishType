@@ -86,7 +86,8 @@ EtwLogSink g_sink;
 // by its bytes. Scripts\EtwTail.cs reads them straight out of the raw
 // record, which is why it needs no metadata decoding. A consumer that does
 // decode, such as the event log, splits each one into a <name>_Length
-// property and a <name>, putting the strings at index 1, 3 and 5.
+// property and a <name>, putting the strings at index 1, 3 and 5. The
+// host's scheduled task is triggered by the property named message.
 #define MACISHTYPE_ETW_PAYLOAD                                                 \
     TraceLoggingCountedUtf8String(process.data(), processSize, "process"),     \
         TraceLoggingCountedUtf8String(location, locationSize, "location"),     \

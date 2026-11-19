@@ -49,28 +49,6 @@ struct PendingReply {
     bool ready = false;
 };
 
-// Whether the token is an AppContainer's, a restricted one, or below medium
-// integrity: any of the sandboxes a TIP may be typing in.
-bool IsSandboxedToken(HANDLE token) {
-    DWORD appContainer = 1;
-    DWORD size = 0;
-    if (!GetTokenInformation(token, TokenIsAppContainer, &appContainer,
-                             sizeof(appContainer), &size) ||
-        appContainer != 0 || IsTokenRestricted(token)) {
-        return true;
-    }
-    alignas(TOKEN_MANDATORY_LABEL)
-        BYTE buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
-    if (!GetTokenInformation(token, TokenIntegrityLevel, buffer,
-                             sizeof(buffer), &size)) {
-        return true;
-    }
-    PSID label = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(buffer)->Label.Sid;
-    DWORD integrity =
-        *GetSidSubAuthority(label, *GetSidSubAuthorityCount(label) - 1);
-    return integrity < SECURITY_MANDATORY_MEDIUM_RID;
-}
-
 // Judges the identity that wrote the message last read from `pipe`. A
 // client that withholds its token (an anonymous connection) counts as
 // sandboxed.
@@ -114,8 +92,9 @@ void GrantSandboxedClientQueryAccess() {
 }
 
 // One overlapped pipe instance with the per-user DACL; `first` claims the
-// name. The pipe is local, so remote clients are refused. On failure the
-// last error describes it and the caller emits the one log line.
+// name, and keeps the rights to replace the pipe's descriptor later. The
+// pipe is local, so remote clients are refused. On failure the last error
+// describes it and the caller emits the one log line.
 HANDLE CreatePipeHandle(bool first) {
     std::wstring name = PipeName();
     std::wstring sddl = PipeSecurityDescriptor();
@@ -131,7 +110,7 @@ HANDLE CreatePipeHandle(bool first) {
     SECURITY_ATTRIBUTES attributes = {sizeof(attributes), descriptor, FALSE};
     DWORD openMode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
     if (first) {
-        openMode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        openMode |= FILE_FLAG_FIRST_PIPE_INSTANCE | WRITE_DAC | WRITE_OWNER;
     }
     HANDLE pipe = CreateNamedPipeW(
         name.c_str(), openMode,
@@ -142,6 +121,27 @@ HANDLE CreatePipeHandle(bool first) {
     LocalFree(descriptor);
     SetLastError(error);
     return pipe;
+}
+
+// Replaces the pipe's DACL and label in one step, through the handle that
+// kept the rights to. A failure leaves the descriptor it was made with:
+// low-integrity clients stay out, everyone else is served.
+void ApplyServingDescriptor(HANDLE pipe) {
+    std::wstring sddl = PipeServingSecurityDescriptor();
+    if (sddl.empty()) {
+        return;
+    }
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr) ||
+        !SetKernelObjectSecurity(
+            pipe, DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+            descriptor)) {
+        MACISHTYPE_ERROR() << "pipe server: cannot admit low-integrity "
+                              "clients, error "
+                           << GetLastError();
+    }
+    LocalFree(descriptor);
 }
 
 // Who holds the name when the first instance cannot be claimed: another copy
@@ -261,6 +261,9 @@ bool PipeServer::Start() {
         inst->pipe = pipe;
         _instances.push_back(std::move(inst));
     }
+    // Only now: the serving descriptor leaves nobody the right to add an
+    // instance, this host included.
+    ApplyServingDescriptor(_instances.front()->pipe);
     for (auto &inst : _instances) {
         PipeInstance *raw = inst.get();
         _threads.emplace_back([this, raw]() { InstanceLoop(raw); });

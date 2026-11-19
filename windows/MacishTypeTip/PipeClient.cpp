@@ -1,5 +1,6 @@
 #include "PipeClient.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #include "../Common/JsonReader.h"
@@ -9,6 +10,7 @@
 #include "../Common/PipeProtocol.h"
 #include "../Common/ProcessName.h"
 #include "../Common/StringConvert.h"
+#include "HostLaunch.h"
 
 extern HMODULE g_module; // DllMain.cpp
 
@@ -22,9 +24,12 @@ constexpr auto c_BreakerCooldown = std::chrono::seconds(5);
 // watchdog's budget on the input thread.
 constexpr DWORD c_HandshakeTimeoutMs = 500;
 
-// One spawn attempt per cooldown, so a backend that dies on startup is not
-// respawned on every keystroke.
-constexpr ULONGLONG c_SpawnCooldownMs = 5000;
+// One attempt at reviving the host per cooldown, so a backend that dies on
+// startup is not revived on every keystroke. Each attempt that goes
+// unanswered doubles the wait up to the cap: a host that cannot start must
+// not crowd what explains it out of the event log.
+constexpr ULONGLONG c_SpawnCooldownMinMs = 5000;
+constexpr ULONGLONG c_SpawnCooldownMaxMs = 5 * 60 * 1000;
 
 // Bounded wait for a just-spawned backend's pipe; this blocks the input
 // thread, so keep it short.
@@ -155,16 +160,23 @@ std::filesystem::path PipeClient::HostExecutable() const {
     return directory / L"MacishTypeHost.exe";
 }
 
-// Revive the host when its pipe is absent. AppContainer processes cannot
-// spawn — they stay degraded until a normal process's TIP revives the
-// backend. Concurrent spawns are settled by the pipe's
+// Revive the host when its pipe is absent: directly when
+// SpawnsHostDirectly, otherwise through the task. A request reports no
+// spawn, since the task takes up to a second, too long for the input thread
+// to wait on. Concurrent starts are settled by the pipe's
 // FILE_FLAG_FIRST_PIPE_INSTANCE (losers exit).
 bool PipeClient::SpawnHost() {
     ULONGLONG now = GetTickCount64();
-    if (_lastSpawnTick != 0 && now - _lastSpawnTick < c_SpawnCooldownMs) {
+    if (now - _lastSpawnTick < _spawnCooldownMs) {
         return false;
     }
     _lastSpawnTick = now;
+    _spawnCooldownMs = std::clamp(_spawnCooldownMs * 2, c_SpawnCooldownMinMs,
+                                  c_SpawnCooldownMaxMs);
+    if (!SpawnsHostDirectly()) {
+        RequestHostFromTask();
+        return false;
+    }
     std::wstring exe = HostExecutable().wstring();
     if (exe.empty()) {
         return false;
@@ -178,12 +190,42 @@ bool PipeClient::SpawnHost() {
                         &process)) {
         MACISHTYPE_FAULT() << "host spawn failed, error "
                            << GetLastError();
+        // An application may be barred from starting any process, by a
+        // policy or by its job; the task needs none started from here.
+        RequestHostFromTask();
         return false;
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     MACISHTYPE_NOTICE() << "spawned " << Narrow(exe);
     return true;
+}
+
+// WaitNamedPipe returns at once when the name has no instance, whatever
+// the timeout, and connects to nothing; a timeout means every instance is
+// busy. A connection still held does not answer the question: its host may
+// have exited since, which only the next call would find out, and direct
+// input makes none. Any other error says nothing either way.
+void PipeClient::RequestIfAbsent() {
+    if (SpawnsHostDirectly()) {
+        return;
+    }
+    std::wstring name = PipeName();
+    if (name.empty()) {
+        return;
+    }
+    DWORD error =
+        WaitNamedPipeW(name.c_str(), 1) ? ERROR_SUCCESS : GetLastError();
+    if (error == ERROR_SUCCESS || error == ERROR_SEM_TIMEOUT) {
+        // A host is serving, so the last request was answered: a thread
+        // that stays on direct input never connects, and without this its
+        // wait would only ever grow. The shortest wait stays, so a host
+        // that serves for a moment and then dies is not asked for at every
+        // change of focus.
+        _spawnCooldownMs = std::min(_spawnCooldownMs, c_SpawnCooldownMinMs);
+    } else if (error == ERROR_FILE_NOT_FOUND) {
+        SpawnHost();
+    }
 }
 
 // A connection is trusted only once the serving process proves to be the
@@ -247,7 +289,7 @@ bool PipeClient::EnsureConnected() {
     _hostInstance = parsed.Uint32Field("instance");
     // The cooldown guards against a backend that dies on startup; a
     // completed handshake closes that spawn's case.
-    _lastSpawnTick = 0;
+    _spawnCooldownMs = 0;
     _rejectedServerPid = 0;
     MACISHTYPE_INFO() << "connected to backend "
                       << parsed.StringField("version");

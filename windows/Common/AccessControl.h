@@ -105,4 +105,27 @@ inline GrantResult GrantAccess(HANDLE object, SE_OBJECT_TYPE type,
     return result;
 }
 
+// Whether the token is an AppContainer's, a restricted one, or below medium
+// integrity: any of the sandboxes a TIP may be typing in. A token that
+// cannot be read counts as sandboxed.
+inline bool IsSandboxedToken(HANDLE token) {
+    DWORD appContainer = 1;
+    DWORD size = 0;
+    if (!GetTokenInformation(token, TokenIsAppContainer, &appContainer,
+                             sizeof(appContainer), &size) ||
+        appContainer != 0 || IsTokenRestricted(token)) {
+        return true;
+    }
+    alignas(TOKEN_MANDATORY_LABEL)
+        BYTE buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    if (!GetTokenInformation(token, TokenIntegrityLevel, buffer,
+                             sizeof(buffer), &size)) {
+        return true;
+    }
+    PSID label = reinterpret_cast<TOKEN_MANDATORY_LABEL *>(buffer)->Label.Sid;
+    DWORD integrity =
+        *GetSidSubAuthority(label, *GetSidSubAuthorityCount(label) - 1);
+    return integrity < SECURITY_MANDATORY_MEDIUM_RID;
+}
+
 } // namespace MacishType::Windows

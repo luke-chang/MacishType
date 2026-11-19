@@ -279,6 +279,7 @@
   <ItemGroup>
     <ClCompile Include="DisplayAttribute.cpp" />
     <ClCompile Include="DllMain.cpp" />
+    <ClCompile Include="HostLaunch.cpp" />
     <ClCompile Include="InputModeButton.cpp" />
     <ClCompile Include="InputModeStrings.cpp" />
     <ClCompile Include="PipeClient.cpp" />
@@ -290,6 +291,7 @@
     <ClInclude Include="CapsLockRestore.h" />
     <ClInclude Include="DisplayAttribute.h" />
     <ClInclude Include="Guids.h" />
+    <ClInclude Include="HostLaunch.h" />
     <ClInclude Include="InputModeButton.h" />
     <ClInclude Include="InputModeStrings.h" />
     <ClInclude Include="KeyTap.h" />

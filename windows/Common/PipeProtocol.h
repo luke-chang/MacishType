@@ -544,4 +544,19 @@ inline std::wstring PipeSecurityDescriptor() {
     return L"D:(A;;GA;;;" + sid + L")(A;;0x12019b;;;AC)";
 }
 
+// What the host serves under once it holds every instance. The low label
+// admits the user's low-integrity processes outside an AppContainer, which
+// the default one turns away whatever the DACL says; the user's entry then
+// reaches them in full, so it is cut to the AppContainer one, and the
+// owner's implicit rights are taken away. Nobody is left the right to add
+// an instance, or to rewrite the DACL and lock every client out.
+inline std::wstring PipeServingSecurityDescriptor() {
+    const std::wstring &sid = CurrentUserSid();
+    if (sid.empty()) {
+        return {};
+    }
+    return L"D:(A;;;;;OW)(A;;0x12019b;;;" + sid +
+           L")(A;;0x12019b;;;AC)S:(ML;;NW;;;LW)";
+}
+
 } // namespace MacishType::Windows
