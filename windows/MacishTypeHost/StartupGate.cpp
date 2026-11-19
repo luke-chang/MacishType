@@ -2,13 +2,16 @@
 
 #include <windows.h>
 
+#include <msctf.h>
 #include <objbase.h>
 #include <sddl.h>
+#include <wrl/client.h>
 
 #include <filesystem>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "../Common/Log.h"
 #include "../Common/PipePeer.h"
@@ -19,6 +22,8 @@
 namespace MacishType::Windows {
 
 namespace {
+
+using Microsoft::WRL::ComPtr;
 
 // Whether the text service registered for the input method would take this
 // host, by the rule it applies to a pipe's server: the host executable
@@ -71,16 +76,60 @@ bool HostServes() {
     return WaitNamedPipeW(name.c_str(), 1) || GetLastError() == ERROR_SEM_TIMEOUT;
 }
 
+// TSF lists only the profiles still registered, each flagged enabled when
+// it is in this user's input methods, so an entry the user's list kept for
+// a profile since unregistered does not count. When TSF cannot be asked,
+// the host stays.
+bool QueryInputMethod() {
+    ComPtr<ITfInputProcessorProfileMgr> manager;
+    ComPtr<IEnumTfInputProcessorProfiles> profiles;
+    if (FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr,
+                                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&manager))) ||
+        FAILED(manager->EnumProfiles(0, &profiles))) {
+        return true;
+    }
+    TF_INPUTPROCESSORPROFILE profile;
+    ULONG fetched = 0;
+    HRESULT next = S_OK;
+    while ((next = profiles->Next(1, &profile, &fetched)) == S_OK &&
+           fetched == 1) {
+        if (profile.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR &&
+            IsEqualCLSID(profile.clsid, c_TipClsid) &&
+            (profile.dwFlags & TF_IPP_FLAG_ENABLED) != 0) {
+            return true;
+        }
+    }
+    return FAILED(next);
+}
+
+// On a thread of its own: the main thread never pumps messages, so it must
+// not be left holding whatever TSF sets up on the thread that asks.
+bool UserHasInputMethod() {
+    bool has = true;
+    std::thread([&has] {
+        HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        has = QueryInputMethod();
+        if (SUCCEEDED(initialized)) {
+            CoUninitialize();
+        }
+    }).join();
+    return has;
+}
+
 } // namespace
 
 bool ShouldServe(int argc, wchar_t **argv) {
+    bool logon = false;
     const wchar_t *requester = nullptr;
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (std::wstring_view(argv[i]) == L"--requested-by") {
+    for (int i = 1; i < argc; ++i) {
+        std::wstring_view argument = argv[i];
+        if (argument == L"--logon") {
+            logon = true;
+        } else if (argument == L"--requested-by" && i + 1 < argc) {
             requester = argv[++i];
         }
     }
-    if (requester == nullptr) {
+    if (!logon && requester == nullptr) {
         return true;
     }
     if (HostServes()) {
@@ -91,9 +140,14 @@ bool ShouldServe(int argc, wchar_t **argv) {
         MACISHTYPE_INFO() << "not beside the registered text service; leaving";
         return false;
     }
-    if (IsAnotherUser(requester)) {
+    if (requester != nullptr && IsAnotherUser(requester)) {
         MACISHTYPE_INFO() << "requested by " << Narrow(requester)
                           << ", another user; leaving";
+        return false;
+    }
+    if (logon && !UserHasInputMethod()) {
+        MACISHTYPE_INFO() << "started at logon for a user without the "
+                             "input method; leaving";
         return false;
     }
     return true;

@@ -27,10 +27,11 @@
 # is left empty. The user's own engines stay in
 # %LOCALAPPDATA%\MacishType\engines.
 #
-# debug and debug-register also leave a scheduled task of this user's own,
-# through which a TIP in a sandbox or an elevated app has the system start
-# the installed host when it asks through the event log. debug-remove takes
-# it away.
+# debug and debug-register also leave two ways for the system to start the
+# installed host, both of this user's own: a scheduled task that a TIP in a
+# sandbox or an elevated app asks through the event log, and a start at
+# every logon (HKCU Run), after which the host leaves at once unless this
+# user has the input method. debug-remove takes both away.
 #
 # The TIP is loaded into whatever app has the input focus, so on Arm64 it
 # is built as Arm64X to also serve apps running under x64 emulation, and
@@ -89,6 +90,8 @@ $installedHost = Join-Path $binDir "MacishTypeHost.exe"
 # the task below is triggered by.
 $c_HostRequestMessage = "host requested"
 $c_HostTaskName = "MacishType Host (development)"
+$c_RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$c_RunValueName = "MacishType (development)"
 # Mirrors EnginesDirectory(EngineLayer::BuiltIn): beside the executables.
 $builtInDir = Join-Path $binDir "engines"
 $engineSources = Join-Path $windowsRoot "..\engines"
@@ -601,6 +604,16 @@ function Unregister-HostTask {
         -ErrorAction SilentlyContinue
 }
 
+function Register-LogonStart {
+    Set-ItemProperty -Path $c_RunKey -Name $c_RunValueName `
+        -Value "`"$installedHost`" --logon"
+}
+
+function Unregister-LogonStart {
+    Remove-ItemProperty -Path $c_RunKey -Name $c_RunValueName `
+        -ErrorAction SilentlyContinue
+}
+
 function Stop-HostProcess {
     Get-Process MacishTypeHost -ErrorAction SilentlyContinue | Stop-Process -Force
 }
@@ -649,6 +662,7 @@ function Invoke-DebugCycle([bool]$forceRegister) {
         try { Register-HostTask }
         catch { Write-Warning "could not register the host task: $_" }
     }
+    Register-LogonStart
     if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
         Write-Host "reopen test apps to pick up the new TIP DLL"
     }
@@ -677,11 +691,12 @@ switch ($Target) {
         Invoke-DebugCycle $true
     }
     "debug-remove" {
-        # The task first, so the system starts no host while the rest is
-        # taken away. An application that still has the TIP loaded can
-        # start one after Uninstall-Tip stops the host, and bin then stays,
-        # as reported below.
+        # The task and the logon start first, so the system starts no host
+        # while the rest is taken away. An application that still has the
+        # TIP loaded can start one after Uninstall-Tip stops the host, and
+        # bin then stays, as reported below.
         Unregister-HostTask
+        Unregister-LogonStart
         Uninstall-Tip
         Remove-InstalledKeyboard
         # The built-in engines go first, a link among them by itself: the
