@@ -100,15 +100,16 @@ $c_EngineIdPattern = '^[A-Za-z0-9_-]+$'
 # leaves out.
 $c_EngineDevFiles = @("setup.py", "*.test.mjs", "README.md", "_storage",
                       "__pycache__", ".git*")
-# Mirrors c_TipClsid in MacishTypeTip\Guids.h.
+# Mirrors c_TipClsid in Common\TipClsid.h.
 $c_TipClsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
 # What the TIP declares to the system: the category list, the profile's
-# fields and the CLSID keys all come out of these three files, so the
+# fields and the CLSID keys all come out of these files, so the
 # registry holds something else once any of them changed. The stamp is
 # written beside the binaries it was built from, so what gets deployed and
 # what the stamp describes cannot drift apart.
 $c_RegistrationSources = @("MacishTypeTip\DllMain.cpp",
                           "MacishTypeTip\Guids.h",
+                          "Common\TipClsid.h",
                           "MacishTypeTip\Resource.h")
 $builtStamp = Join-Path $tipOutDir "MacishTypeTip.registration"
 $registeredStamp = Join-Path $binDir "registered.stamp"
@@ -527,7 +528,10 @@ function Remove-InstalledKeyboard {
 # stopped after 72 hours, runs below normal (4 is the one priority that
 # leaves the memory priority normal too), stays off on battery power, and
 # skips a trigger while an earlier run, the host itself, is still going.
-# Registering over a task leaves a host it started running.
+# The host is handed the user who asked and leaves for another one's
+# request: a task of one user's own never sees another user's, but passing
+# it here runs the check a task for every user needs. Registering over a
+# task leaves a host it started running.
 function Register-HostTask {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $query = "<QueryList><Query Id=`"0`" Path=`"$eventChannel`">" +
@@ -542,6 +546,9 @@ function Register-HostTask {
     <EventTrigger>
       <Enabled>true</Enabled>
       <Subscription>$([System.Security.SecurityElement]::Escape($query))</Subscription>
+      <ValueQueries>
+        <Value name="writer">Event/System/Security/@UserID</Value>
+      </ValueQueries>
     </EventTrigger>
   </Triggers>
   <Principals>
@@ -561,6 +568,7 @@ function Register-HostTask {
   <Actions Context="Author">
     <Exec>
       <Command>$([System.Security.SecurityElement]::Escape($installedHost))</Command>
+      <Arguments>--requested-by `$(writer)</Arguments>
     </Exec>
   </Actions>
 </Task>

@@ -2,10 +2,7 @@
 
 #include <guiddef.h>
 
-// {197ce696-e657-45ad-98fb-6c1467eaa92d}
-inline constexpr CLSID c_TipClsid = {
-    0x197ce696, 0xe657, 0x45ad,
-    {0x98, 0xfb, 0x6c, 0x14, 0x67, 0xea, 0xa9, 0x2d}};
+#include "../Common/TipClsid.h"
 
 // {78649aca-a815-44d6-a0a4-7a8816ab4e54}
 inline constexpr GUID c_ProfileGuid = {

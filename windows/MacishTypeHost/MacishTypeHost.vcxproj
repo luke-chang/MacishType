@@ -190,6 +190,7 @@
     <ClCompile Include="ReloadPolicy.cpp" />
     <ClCompile Include="SettingsApp.cpp" />
     <ClCompile Include="SettingsWatcher.cpp" />
+    <ClCompile Include="StartupGate.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AlertSound.h" />
@@ -231,6 +232,7 @@
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SettingsApp.h" />
     <ClInclude Include="SettingsWatcher.h" />
+    <ClInclude Include="StartupGate.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />

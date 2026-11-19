@@ -47,6 +47,7 @@
 #include "SettingsApp.h"
 #include "SettingsStore.h"
 #include "SettingsWatcher.h"
+#include "StartupGate.h"
 #include "UIThread.h"
 
 namespace {
@@ -1243,13 +1244,16 @@ std::string Dispatch(BackendState &state, const std::string &request,
 
 } // namespace
 
-int wmain() {
+int wmain(int argc, wchar_t **argv) {
     // A process holds its working directory open, and the host outlives
     // whoever started it: an inherited one would keep that folder from being
     // renamed or removed.
     SetCurrentDirectoryW(ModuleDirectory().c_str());
     InstallEtwLogSink();
     RouteCrtReportsToLog();
+    if (!ShouldServe(argc, argv)) {
+        return 0;
+    }
     InstallJsHostServices();
 
     MACISHTYPE_INFO() << "MacishTypeHost " << VersionFull()

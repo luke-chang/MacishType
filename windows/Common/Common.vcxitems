@@ -30,6 +30,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)SettingsWatch.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)StringConvert.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)TextServiceSettings.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)TipClsid.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Version.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)VersionStamp.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WebKeyEvent.h" />
