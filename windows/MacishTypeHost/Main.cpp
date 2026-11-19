@@ -22,6 +22,7 @@
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
+#include "../Common/ModulePath.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
@@ -1243,6 +1244,10 @@ std::string Dispatch(BackendState &state, const std::string &request,
 } // namespace
 
 int wmain() {
+    // A process holds its working directory open, and the host outlives
+    // whoever started it: an inherited one would keep that folder from being
+    // renamed or removed.
+    SetCurrentDirectoryW(ModuleDirectory().c_str());
     InstallEtwLogSink();
     RouteCrtReportsToLog();
     InstallJsHostServices();
