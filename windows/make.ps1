@@ -521,6 +521,26 @@ function Remove-InstalledKeyboard {
     }
 }
 
+# The profile is registered as not enabled by default; the user's own value
+# that adding it to the list writes is what enables it, and unregistering
+# leaves that value alone. An entry listed while the profile was registered
+# enabled by default may lack it, and stays out of the switcher until
+# InstallLayoutOrTip writes it, which leaves the list as it is. Nothing is
+# added for a user who does not list it.
+function Enable-ListedKeyboard {
+    $listed = @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips } |
+        Where-Object { $_ -like "*$c_TipClsid*" })
+    if ($listed.Count -eq 0) { return }
+    Add-Type -Namespace MacishType -Name InputMethods -MemberDefinition @"
+[DllImport("input.dll", CharSet = CharSet.Unicode)]
+public static extern bool InstallLayoutOrTip(string profile, uint flags);
+"@
+    foreach ($tip in $listed) {
+        [void][MacishType.InputMethods]::InstallLayoutOrTip($tip, 0)
+    }
+    Write-Host "enabled in the keyboard list"
+}
+
 # A task of the current user's own, which takes no elevation. It starts the
 # host with the user's ordinary token when a TIP inside a sandbox or an
 # elevated app asks.
@@ -610,7 +630,10 @@ function Invoke-DebugCycle([bool]$forceRegister) {
     $manifestStale = -not (Test-EventManifestCurrent)
     $register = $forceRegister -or -not (Test-TipInstalled $manifestStale)
     $updated = Update-InstalledBinaries
-    if ($register) { Install-Tip $manifestStale }
+    if ($register) {
+        Install-Tip $manifestStale
+        Enable-ListedKeyboard
+    }
     else { Write-Host "registration is current; left alone" }
     # A sandboxed app taking the focus is enough for its TIP to ask the task
     # for a host, so the task is away while the built-in engines are

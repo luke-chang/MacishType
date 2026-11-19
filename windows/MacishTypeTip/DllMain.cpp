@@ -156,11 +156,15 @@ HRESULT registerProfile() {
         return hr;
     }
     std::wstring iconPath = modulePath();
+    // Not enabled by default: that would put the profile in the input
+    // switcher of every user of the language, though not in their keyboard
+    // list in Settings, so they could not remove it there either. Adding it
+    // to a user's list enables it for that user.
     hr = profileMgr->RegisterProfile(
         c_TipClsid, c_ProfileLangId, c_ProfileGuid, c_ProfileDescription,
         static_cast<ULONG>(wcslen(c_ProfileDescription)), iconPath.c_str(),
         static_cast<ULONG>(iconPath.size()), c_ProfileIconIndex, nullptr, 0,
-        TRUE, 0);
+        FALSE, 0);
     profileMgr->Release();
     return hr;
 }
