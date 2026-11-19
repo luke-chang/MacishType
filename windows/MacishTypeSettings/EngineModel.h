@@ -54,7 +54,7 @@ const Engine *FindEngine(const std::vector<Engine> &engines,
 void LoadEngines();
 // Whether the engine folders or their manifests changed since the engines
 // were read; true takes the change as seen, so RereadEngines must follow.
-// False when the folders cannot be listed in full.
+// An engine directory that cannot be listed in full counts as unchanged.
 bool EngineFoldersChanged();
 // Reads the engines again, keeping what the host said of each. With
 // `hostRunning`, also keeps those the host keeps although their folder no

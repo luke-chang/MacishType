@@ -261,9 +261,9 @@ struct BackendState {
                const std::set<std::string> &paths) {
             reloads.FolderChanged(folder, change, paths);
         },
-        [this](const std::wstring &folder,
-               const std::set<std::string> &paths) {
-            if (InputEngine *engine = engines.FindJsEngineInFolder(folder)) {
+        [this](const std::wstring &folder, const std::set<std::string> &paths) {
+            if (InputEngine *engine =
+                    engines.FindJsEngine(EngineLayer::User, folder)) {
                 engines.HandleStorageChanges(*engine, paths);
             }
         },

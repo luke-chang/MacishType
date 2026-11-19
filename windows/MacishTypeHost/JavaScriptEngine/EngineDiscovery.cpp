@@ -9,7 +9,7 @@
 #include <system_error>
 
 #include "../../Common/Log.h"
-#include "../../Common/RegistryKey.h"
+#include "../../Common/ModulePath.h"
 #include "../../Common/StringConvert.h"
 
 namespace MacishType::Windows {
@@ -17,9 +17,6 @@ namespace MacishType::Windows {
 namespace {
 
 constexpr char c_DefaultLanguageCode[] = "zh_TW";
-// A longer name makes an id too long to name the engine's settings key.
-constexpr size_t c_MaxFolderNameLength =
-    RegistryKey::c_MaxKeyNameLength - (std::size(c_JsEngineIdPrefix) - 1);
 
 std::filesystem::path KnownFolder(const KNOWNFOLDERID &id) {
     PWSTR path = nullptr;
@@ -31,11 +28,32 @@ std::filesystem::path KnownFolder(const KNOWNFOLDERID &id) {
     return result;
 }
 
-// Everything in EnginesDirectory(). A listing that fails partway ends there
-// rather than throwing; `complete` says whether it ran in full.
-std::vector<std::filesystem::path> EngineEntries(bool *complete = nullptr) {
+// %LOCALAPPDATA%\MacishType; empty when the known folder cannot be
+// resolved.
+std::filesystem::path LocalDataFolder() {
+    std::filesystem::path local = KnownFolder(FOLDERID_LocalAppData);
+    return local.empty() ? local : local / L"MacishType";
+}
+
+// JsEngineInfo::storageRoot for a built-in engine in folder `folder`.
+std::filesystem::path BuiltInStorageRoot(const std::string &folder) {
+    std::filesystem::path local = LocalDataFolder();
+    if (local.empty()) {
+        return {};
+    }
+    std::filesystem::path directory = local / L"storage";
+    std::error_code error;
+    std::filesystem::path resolved =
+        std::filesystem::weakly_canonical(directory, error);
+    return (error ? directory : resolved) / Widen(folder);
+}
+
+// Everything in EnginesDirectory(layer). A listing that fails partway ends
+// there rather than throwing; `complete` says whether it ran in full.
+std::vector<std::filesystem::path> EngineEntries(EngineLayer layer,
+                                                 bool *complete = nullptr) {
     std::vector<std::filesystem::path> entries;
-    std::filesystem::path directory = EnginesDirectory();
+    std::filesystem::path directory = EnginesDirectory(layer);
     if (directory.empty()) {
         if (complete != nullptr) {
             *complete = false;
@@ -58,10 +76,10 @@ std::vector<std::filesystem::path> EngineEntries(bool *complete = nullptr) {
     return entries;
 }
 
-// The engine in `folder`; nullopt, with `error` saying why, when its
-// manifest does not parse.
+// The engine in `folder` of `layer`; nullopt, with `error` saying why,
+// when its manifest does not parse.
 std::optional<JsEngineInfo>
-ReadJsEngine(const std::filesystem::path &folder,
+ReadJsEngine(EngineLayer layer, const std::filesystem::path &folder,
              const std::vector<std::string> &languages, std::string *error) {
     auto manifest = MacishType::parseManifest(folder / c_ManifestFileName,
                                               languages, error);
@@ -73,12 +91,16 @@ ReadJsEngine(const std::filesystem::path &folder,
         manifest->languageCode = c_DefaultLanguageCode;
     }
     JsEngineInfo info;
+    info.layer = layer;
     info.folder = Narrow(folder.filename().wstring());
     info.root = folder;
     std::error_code canonicalError;
     info.canonicalRoot = std::filesystem::canonical(folder, canonicalError);
     if (canonicalError) {
         info.canonicalRoot = folder;
+    }
+    if (layer == EngineLayer::BuiltIn) {
+        info.storageRoot = BuiltInStorageRoot(info.folder);
     }
     info.manifest = std::move(*manifest);
     return info;
@@ -102,18 +124,19 @@ bool FolderThere(const std::filesystem::path &folder,
     return std::filesystem::is_directory(status);
 }
 
-EngineFolderContent ReadFolder(const std::filesystem::path &folder,
+EngineFolderContent ReadFolder(EngineLayer layer,
+                               const std::filesystem::path &folder,
                                const std::vector<std::string> &languages) {
     using Kind = EngineFolderContent::Kind;
     EngineFolderContent content;
     if (!FolderThere(folder, content)) {
         return content;
     }
-    if (!IsEngineFolderName(folder.filename().wstring())) {
+    if (!IsEngineFolderName(layer, folder.filename().wstring())) {
         content.kind = Kind::BadName;
         return content;
     }
-    content.info = ReadJsEngine(folder, languages, &content.error);
+    content.info = ReadJsEngine(layer, folder, languages, &content.error);
     if (!content.info) {
         content.kind = Kind::BadManifest;
     } else if (content.info->manifest.intendedLanguage != c_HostLanguage) {
@@ -157,38 +180,8 @@ std::string DeriveLabel(const std::string &name) {
 
 } // namespace
 
-bool IsEngineFolderName(std::wstring_view name) {
-    // A dot first is a hidden folder's (and "." and ".."); a dot or space
-    // last is dropped from Win32 paths, which then name another folder.
-    if (name.empty() || name.size() > c_MaxFolderNameLength ||
-        name.front() == L'.' || name.back() == L'.' || name.back() == L' ') {
-        return false;
-    }
-    // Ids also come from the registry: separators would leave the engines
-    // folder, wildcards would match others.
-    constexpr std::wstring_view c_Reserved = L"<>:\"/\\|?*";
-    if (std::ranges::any_of(name, [&](wchar_t ch) {
-            return ch < L' ' || c_Reserved.find(ch) != std::wstring_view::npos;
-        })) {
-        return false;
-    }
-    // The id is the name in UTF-8, which an unpaired surrogate does not
-    // survive.
-    return Widen(Narrow(name)) == name;
-}
-
-std::optional<std::wstring_view> JsEngineFolderName(std::wstring_view id) {
-    const std::wstring prefix = Widen(c_JsEngineIdPrefix);
-    if (id.size() <= prefix.size() ||
-        !SameIgnoringCase(id.substr(0, prefix.size()), prefix) ||
-        !IsEngineFolderName(id.substr(prefix.size()))) {
-        return std::nullopt;
-    }
-    return id.substr(prefix.size());
-}
-
 std::string JsEngineId(const JsEngineInfo &info) {
-    return c_JsEngineIdPrefix + info.folder;
+    return JsEngineIdOf(info.layer, info.folder);
 }
 
 std::string JsEngineName(const JsEngineInfo &info) {
@@ -207,19 +200,17 @@ std::string JsEngineLabel(const JsEngineInfo &info) {
     return label.empty() ? std::string("JS") : label;
 }
 
-std::filesystem::path EnginesDirectory() {
-    std::filesystem::path local = KnownFolder(FOLDERID_LocalAppData);
-    if (local.empty()) {
-        return {};
-    }
-    return local / L"MacishType" / L"engines";
+std::filesystem::path EnginesDirectory(EngineLayer layer) {
+    std::filesystem::path base =
+        layer == EngineLayer::BuiltIn ? ModuleDirectory() : LocalDataFolder();
+    return base.empty() ? base : base / L"engines";
 }
 
-std::vector<std::wstring> EngineFolderNames(bool *complete) {
+std::vector<std::wstring> EngineFolderNames(EngineLayer layer, bool *complete) {
     std::vector<std::wstring> names;
-    for (const std::filesystem::path &entry : EngineEntries(complete)) {
+    for (const std::filesystem::path &entry : EngineEntries(layer, complete)) {
         std::wstring name = entry.filename().wstring();
-        if (!IsEngineFolderName(name)) {
+        if (!IsEngineFolderName(layer, name)) {
             continue;
         }
         EngineFolderContent content;
@@ -236,26 +227,31 @@ std::vector<JsEngineInfo>
 DiscoverJsEngines(const std::vector<std::string> &languages) {
     using Kind = EngineFolderContent::Kind;
     std::vector<JsEngineInfo> engines;
-    for (const std::filesystem::path &entry : EngineEntries()) {
-        EngineFolderContent content = ReadFolder(entry, languages);
-        if (content.kind == Kind::Found) {
-            engines.push_back(std::move(*content.info));
-        } else if (content.kind != Kind::Missing) {
-            LogSkippedEngineFolder(entry.filename().wstring(), content);
+    for (EngineLayer layer : c_EngineLayers) {
+        for (const std::filesystem::path &entry : EngineEntries(layer)) {
+            EngineFolderContent content = ReadFolder(layer, entry, languages);
+            if (content.kind == Kind::Found) {
+                engines.push_back(std::move(*content.info));
+            } else if (content.kind != Kind::Missing) {
+                LogSkippedEngineFolder(layer, entry.filename().wstring(),
+                                       content);
+            }
         }
     }
     std::sort(engines.begin(), engines.end(),
               [](const JsEngineInfo &left, const JsEngineInfo &right) {
-                  return DiscoveredBefore(left.folder, right.folder);
+                  return DiscoveredBefore(left.layer, left.folder, right.layer,
+                                          right.folder);
               });
     return engines;
 }
 
-EngineFolderContent ReadEngineFolder(std::wstring_view name,
-                                     const std::vector<std::string> &languages) {
+EngineFolderContent
+ReadEngineFolder(EngineLayer layer, std::wstring_view name,
+                 const std::vector<std::string> &languages) {
     using Kind = EngineFolderContent::Kind;
     EngineFolderContent content;
-    std::filesystem::path directory = EnginesDirectory();
+    std::filesystem::path directory = EnginesDirectory(layer);
     if (directory.empty()) {
         content.kind = Kind::Unreadable;
         content.error = "Cannot resolve the engines folder";
@@ -263,7 +259,7 @@ EngineFolderContent ReadEngineFolder(std::wstring_view name,
     }
     // No other name is a folder discovery takes, and some would be
     // patterns to the search below.
-    if (!IsEngineFolderName(name)) {
+    if (!IsEngineFolderName(layer, name)) {
         return content;
     }
     // The folder's own spelling, without listing the others.
@@ -282,19 +278,19 @@ EngineFolderContent ReadEngineFolder(std::wstring_view name,
         return content;
     }
     FindClose(search);
-    return ReadFolder(directory / data.cFileName, languages);
+    return ReadFolder(layer, directory / data.cFileName, languages);
 }
 
-bool EngineFolderPresent(std::wstring_view name) {
-    std::filesystem::path directory = EnginesDirectory();
+bool EngineFolderPresent(EngineLayer layer, std::wstring_view name) {
+    std::filesystem::path directory = EnginesDirectory(layer);
     EngineFolderContent content;
     return directory.empty() ||
            FolderThere(directory / std::wstring(name), content) ||
            content.kind != EngineFolderContent::Kind::Missing;
 }
 
-bool EngineFolderGone(std::wstring_view name) {
-    std::filesystem::path directory = EnginesDirectory();
+bool EngineFolderGone(EngineLayer layer, std::wstring_view name) {
+    std::filesystem::path directory = EnginesDirectory(layer);
     if (directory.empty()) {
         return false;
     }
@@ -310,10 +306,15 @@ bool EngineFolderGone(std::wstring_view name) {
     return !error;
 }
 
-std::filesystem::path EngineManifestPath(std::wstring_view name) {
+std::filesystem::path EngineManifestPath(EngineLayer layer,
+                                         std::wstring_view name) {
+    std::filesystem::path directory = EnginesDirectory(layer);
+    if (directory.empty()) {
+        return {};
+    }
     std::error_code error;
-    std::filesystem::path folder = std::filesystem::canonical(
-        EnginesDirectory() / std::wstring(name), error);
+    std::filesystem::path folder =
+        std::filesystem::canonical(directory / std::wstring(name), error);
     return error ? std::filesystem::path() : folder / c_ManifestFileName;
 }
 
@@ -331,31 +332,34 @@ std::optional<std::string> PathAmong(const std::filesystem::path &file,
     return std::nullopt;
 }
 
-void LogSkippedEngineFolder(std::wstring_view name,
+void LogSkippedEngineFolder(EngineLayer layer, std::wstring_view name,
                             const EngineFolderContent &content) {
     using Kind = EngineFolderContent::Kind;
+    const char *noun = layer == EngineLayer::BuiltIn ? "built-in engine folder"
+                                                     : "engine folder";
     switch (content.kind) {
     case Kind::Missing:
-        MACISHTYPE_INFO() << "no engine folder named " << Narrow(name);
+        MACISHTYPE_INFO() << "no " << noun << " named " << Narrow(name);
         break;
     case Kind::Unreadable:
-        MACISHTYPE_NOTICE() << "skipping engine folder " << Narrow(name)
+        MACISHTYPE_NOTICE() << "skipping " << noun << " " << Narrow(name)
                             << ": " << content.error;
         break;
     case Kind::BadName:
-        MACISHTYPE_NOTICE() << "skipping engine folder with invalid name "
-                               "(want no dot first, no dot or space last, "
-                               "valid Unicode, at most "
-                            << c_MaxFolderNameLength
+        MACISHTYPE_NOTICE() << "skipping " << noun
+                            << " with invalid name (want no dot first, no "
+                               "dot or space last, valid Unicode, at most "
+                            << MaxEngineFolderNameLength(layer)
                             << " characters): " << Narrow(name);
         break;
     case Kind::BadManifest:
         MACISHTYPE_NOTICE()
-            << "skipping engine folder without a valid manifest.json: "
-            << Narrow(name);
+            << "skipping " << noun
+            << " without a valid manifest.json: " << Narrow(name);
         break;
     case Kind::OtherLanguage:
-        MACISHTYPE_INFO() << "engine " << content.info->folder << " targets "
+        MACISHTYPE_INFO() << "engine " << JsEngineId(*content.info)
+                          << " targets "
                           << content.info->manifest.intendedLanguage
                           << ", no profile for it";
         break;

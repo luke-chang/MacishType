@@ -9,6 +9,7 @@ int main() {
     MacishType::Windows::Checks checks;
 
     MacishType::Windows::TestCapsLockRestore(checks);
+    MacishType::Windows::TestEngineId(checks);
     MacishType::Windows::TestEngineOrder(checks);
     MacishType::Windows::TestFontCoverageScan(checks);
     MacishType::Windows::TestHostStates(checks);

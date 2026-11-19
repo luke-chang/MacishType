@@ -129,7 +129,7 @@ EngineWatcher::EngineWatcher(EventLoop *loop, FolderListener folderChanged,
 EngineWatcher::~EngineWatcher() = default;
 
 bool EngineWatcher::Start() {
-    _directory = EnginesDirectory();
+    _directory = EnginesDirectory(EngineLayer::User);
     if (_directory.empty()) {
         MACISHTYPE_ERROR() << "cannot watch the engine folders: no local "
                               "app data folder";
@@ -299,7 +299,8 @@ void EngineWatcher::RetryRoot() {
 void EngineWatcher::SyncLinks() {
     bool complete = false;
     std::set<std::wstring, LessIgnoringCase> links;
-    for (const std::wstring &name : EngineFolderNames(&complete)) {
+    for (const std::wstring &name :
+         EngineFolderNames(EngineLayer::User, &complete)) {
         if (IsLinkToFolder(_directory / name)) {
             links.insert(name);
         }
@@ -360,7 +361,7 @@ void EngineWatcher::RouteRootEntry(const std::filesystem::path &prefix,
                                    DWORD action, const std::wstring &name) {
     std::vector<std::wstring> parts = PathParts(name);
     std::wstring folder = parts.front();
-    if (!IsEngineFolderName(folder)) {
+    if (!IsEngineFolderName(EngineLayer::User, folder)) {
         return;
     }
     if (parts.size() > 1) {
@@ -419,7 +420,8 @@ bool EngineWatcher::IsEngineRoot(const std::filesystem::path &directory) const {
     return _root != nullptr &&
            SameIgnoringCase(directory.parent_path().wstring(),
                             _root->prefix.wstring()) &&
-           IsEngineFolderName(directory.filename().wstring());
+           IsEngineFolderName(EngineLayer::User,
+                              directory.filename().wstring());
 }
 
 void EngineWatcher::Schedule(const std::wstring &folder,

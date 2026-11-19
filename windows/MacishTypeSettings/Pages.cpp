@@ -78,7 +78,7 @@ void SaveEngineOrder(const std::vector<std::wstring> &order) {
 }
 
 void OpenEnginesFolder() {
-    std::filesystem::path directory = EnginesDirectory();
+    std::filesystem::path directory = EnginesDirectory(EngineLayer::User);
     if (directory.empty()) {
         MACISHTYPE_ERROR() << "settings: no local app data folder for the "
                               "engines";

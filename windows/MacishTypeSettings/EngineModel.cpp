@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <utility>
 #include <variant>
 
@@ -32,16 +33,19 @@ struct FolderStamp {
 
     bool operator==(const FolderStamp &) const = default;
 };
-std::vector<FolderStamp> g_folders;
+// Both engine directories', each on its own: the host does not watch the
+// built-in one, but an install or a debug build changes it while the app
+// may be open.
+std::map<EngineLayer, std::vector<FolderStamp>> g_folders;
 
-// nullopt when the folders cannot be listed in full.
-std::optional<std::vector<FolderStamp>> ReadFolderStamps() {
+// nullopt when the folders of `layer` cannot be listed in full.
+std::optional<std::vector<FolderStamp>> ReadFolderStamps(EngineLayer layer) {
     bool complete = false;
-    std::vector<std::wstring> names = EngineFolderNames(&complete);
+    std::vector<std::wstring> names = EngineFolderNames(layer, &complete);
     if (!complete) {
         return std::nullopt;
     }
-    std::filesystem::path directory = EnginesDirectory();
+    std::filesystem::path directory = EnginesDirectory(layer);
     std::vector<FolderStamp> stamps;
     for (std::wstring &name : names) {
         FolderStamp &stamp = stamps.emplace_back();
@@ -52,8 +56,8 @@ std::optional<std::vector<FolderStamp>> ReadFolderStamps() {
             stamp.written =
                 (uint64_t{data.ftLastWriteTime.dwHighDateTime} << 32) |
                 data.ftLastWriteTime.dwLowDateTime;
-            stamp.size = (uint64_t{data.nFileSizeHigh} << 32) |
-                         data.nFileSizeLow;
+            stamp.size =
+                (uint64_t{data.nFileSizeHigh} << 32) | data.nFileSizeLow;
         }
         stamp.name = std::move(name);
     }
@@ -103,8 +107,9 @@ void Arrange(std::vector<Engine> &engines) {
                              return left.native;
                          }
                          return left.js && right.js &&
-                                DiscoveredBefore(left.js->folder,
-                                                 right.js->folder);
+                                DiscoveredBefore(
+                                    left.js->layer, left.js->folder,
+                                    right.js->layer, right.js->folder);
                      });
     ArrangeByEngineOrder(
         engines, g_settings.engineOrder,
@@ -153,19 +158,26 @@ const Engine *FindEngine(const std::vector<Engine> &engines,
 
 void LoadEngines() {
     g_settings = ReadSettingsSnapshot().value_or(SettingsSnapshot());
-    g_folders = ReadFolderStamps().value_or(std::vector<FolderStamp>());
+    for (EngineLayer layer : c_EngineLayers) {
+        g_folders[layer] =
+            ReadFolderStamps(layer).value_or(std::vector<FolderStamp>());
+    }
     std::vector<Engine> engines = ReadEngines();
     Arrange(engines);
     Engines() = std::move(engines);
 }
 
 bool EngineFoldersChanged() {
-    std::optional<std::vector<FolderStamp>> folders = ReadFolderStamps();
-    if (!folders || *folders == g_folders) {
-        return false;
+    bool changed = false;
+    for (EngineLayer layer : c_EngineLayers) {
+        std::optional<std::vector<FolderStamp>> folders =
+            ReadFolderStamps(layer);
+        if (folders && *folders != g_folders[layer]) {
+            g_folders[layer] = std::move(*folders);
+            changed = true;
+        }
     }
-    g_folders = std::move(*folders);
-    return true;
+    return changed;
 }
 
 void RereadEngines(bool hostRunning) {
@@ -179,7 +191,9 @@ void RereadEngines(bool hostRunning) {
         // The host keeps an engine whose manifest stops parsing or whose
         // folder it cannot read, as it last read it, and reports it failed.
         using Kind = EngineFolderContent::Kind;
-        Kind kind = ReadEngineFolder(Widen(before.js->folder), languages).kind;
+        Kind kind = ReadEngineFolder(before.js->layer, Widen(before.js->folder),
+                                     languages)
+                        .kind;
         if (kind == Kind::BadManifest || kind == Kind::Unreadable) {
             engines.push_back(before);
         }

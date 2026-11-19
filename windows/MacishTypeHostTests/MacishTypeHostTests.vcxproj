@@ -139,6 +139,7 @@
     <ClCompile Include="..\MacishTypeSettings\HostStates.cpp" />
     <ClCompile Include="..\MacishTypeSettings\SettingsEdits.cpp" />
     <ClCompile Include="CapsLockRestoreTests.cpp" />
+    <ClCompile Include="EngineIdTests.cpp" />
     <ClCompile Include="EngineOrderTests.cpp" />
     <ClCompile Include="FontCoverageScanTests.cpp" />
     <ClCompile Include="HostStatesTests.cpp" />

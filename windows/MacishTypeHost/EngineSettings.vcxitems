@@ -16,6 +16,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)EngineOrder.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ExampleEngine\ExampleEngineInfo.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineDiscovery.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineId.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\EngineSettingsValues.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JavaScriptEngine\PreferredLanguages.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)SettingsStore.h" />

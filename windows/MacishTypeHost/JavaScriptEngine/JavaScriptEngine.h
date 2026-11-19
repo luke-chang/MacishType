@@ -51,6 +51,7 @@ public:
     // folder cannot be read. That keeps EnsureLoaded from loading again.
     // Every session on the engine must be gone first.
     void Unload(std::string error);
+    EngineLayer Layer() const { return _info.layer; }
     const std::string &Folder() const { return _info.folder; }
 
     // The changed path that calls for a reload, if any: the manifest

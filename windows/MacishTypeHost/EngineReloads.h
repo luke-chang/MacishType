@@ -7,6 +7,7 @@
 
 #include "EngineFolderChange.h"
 #include "EventLoop.h"
+#include "JavaScriptEngine/EngineId.h"
 #include "SettingsStore.h"
 
 namespace MacishType::Windows {
@@ -51,17 +52,17 @@ public:
     // Rediscovers the JS engines (EngineCatalog::LoadJsEngines); none is
     // stale after. Every session on them must be gone first.
     void Rediscover();
-    // The watcher saw engine folder `folder` change.
+    // The watcher saw folder `folder` of the user's engine directory change.
     void FolderChanged(const std::wstring &folder, EngineFolderChange change,
                        const std::set<std::string> &paths);
     // Fetches that failed for the user's engine in folder `folder` resolve
     // now, `path` the first of them (JavaScriptEngine's `fetchRecovered`):
     // what the engine reads changed.
     void FetchRecovered(const std::wstring &folder, const std::string &path);
-    // The watch on the engine folders lost track of what changed: every
-    // engine whose folder is gone goes, and every folder there is read as
-    // if everything in it changed. So is the folder of an engine a failed
-    // listing leaves out, which may still be there.
+    // The watch on the user's engine directory lost track of what changed:
+    // every engine of the user's whose folder is gone goes, and every
+    // folder there is read as if everything in it changed. So is the folder
+    // of an engine a failed listing leaves out, which may still be there.
     void Rescan();
     // The active session ended. A stale engine it used may reload, on a
     // later turn: the caller may still hold the engine.
@@ -69,8 +70,8 @@ public:
     // Reloads each stale engine whose reload no longer waits.
     void ReloadPending();
     // What the engines missed while automatic reloads were off: a stale
-    // engine reloads as it would have, and one never tried reads its
-    // folder again.
+    // engine reloads as it would have, and one of the user's never tried
+    // reads its folder again.
     void AutomaticTurnedOn();
     // Reloads each engine whose counter moved since the last one served. A
     // counter the read missed (the app writing while it listed, or deleting
@@ -93,12 +94,12 @@ private:
     // engine is `engine`; `what` changed, for the log.
     void CarryOut(const std::wstring &folder, const InputEngine *engine,
                   const FolderChangeFacts &facts, const std::string &what);
-    // Reads engine folder `folder` again, ending the sessions on its engine
-    // first; loads what replaces it at once when `loadTried` and it had
-    // been tried. Runs from a posted task, never inside a call into the
+    // Reads folder `folder` of `layer` again, ending the sessions on its
+    // engine first; loads what replaces it at once when `loadTried` and it
+    // had been tried. Runs from a posted task, never inside a call into the
     // engine, or from the runtime's report of a fetch recovery, after which
     // jshost touches nothing of that runtime.
-    void Reload(std::wstring_view folder, bool loadTried);
+    void Reload(EngineLayer layer, std::wstring_view folder, bool loadTried);
     bool Waits(const InputEngine &engine) const;
 
     EventLoop *_loop;

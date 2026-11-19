@@ -11,6 +11,7 @@
 #include "MacishType/Intl.h"
 
 #include "ExampleEngine/ExampleEngine.h"
+#include "JavaScriptEngine/EngineId.h"
 
 namespace MacishType::Windows {
 
@@ -20,8 +21,9 @@ struct JsEngineInfo;
 struct SettingsSnapshot;
 
 // The engines this host runs, in discovery order (the native engine first,
-// then the JS engines by folder name), and the rotation the user steps
-// through. It knows nothing of the sessions running on them.
+// then the built-in JS engines and the user's, each by folder name), and
+// the rotation the user steps through. It knows nothing of the sessions
+// running on them.
 class EngineCatalog {
 public:
     // What hears that fetches of the user's engine in folder `folder` that
@@ -45,11 +47,12 @@ public:
     // which keeps the list of stale engines in step.
     void LoadJsEngines(const SettingsSnapshot &settings);
 
-    // The JS engine in folder `folder`, matched as the file system matches
-    // names; null when no engine has it.
-    InputEngine *FindJsEngineInFolder(std::wstring_view folder) const;
-    // Rereads folder `folder` and brings its engine in line. What it finds
-    // replaces the engine in place, unloaded unless `loadTried` and the
+    // The JS engine in folder `folder` of `layer`, matched as the file
+    // system matches names; null when no engine has it.
+    InputEngine *FindJsEngine(EngineLayer layer,
+                              std::wstring_view folder) const;
+    // Rereads folder `folder` of `layer` and brings its engine in line. What it
+    // finds replaces the engine in place, unloaded unless `loadTried` and the
     // engine had been tried, as a session would have it. A manifest that
     // no longer parses, or a folder that cannot be read, fails the reload:
     // the engine keeps its old identity but stays unloaded until a later
@@ -57,8 +60,8 @@ public:
     // no engine has is taken in, unloaded like a discovered one. Every
     // session on the engine must be gone first. Returns whether the
     // rotation changed. Called through EngineReloads, as LoadJsEngines is.
-    bool RefreshJsEngine(std::wstring_view folder, bool loadTried,
-                         const SettingsSnapshot &settings);
+    bool RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
+                         bool loadTried, const SettingsSnapshot &settings);
 
     // What JavaScriptEngine::ReloadTrigger says of `engine`; nullopt for
     // the native engine.
@@ -69,10 +72,11 @@ public:
                               const std::set<std::string> &changedPaths);
     // JavaScriptEngine::HasRuntime; false for the native engine.
     bool HasRuntime(const InputEngine &engine) const;
-    // The folders of the JS engines never tried, in discovery order.
-    std::vector<std::wstring> UntriedEngines() const;
-    // The folders of the JS engines, in discovery order.
-    std::vector<std::wstring> JsEngineFolders() const;
+    // The folders of the JS engines of `layer` never tried, in discovery
+    // order.
+    std::vector<std::wstring> UntriedEngines(EngineLayer layer) const;
+    // The folders of the JS engines of `layer`, in discovery order.
+    std::vector<std::wstring> EngineFolders(EngineLayer layer) const;
 
     // Gives every engine its settings and arranges the rotation: the
     // engines engineOrder names first, the rest in discovery order, leaving

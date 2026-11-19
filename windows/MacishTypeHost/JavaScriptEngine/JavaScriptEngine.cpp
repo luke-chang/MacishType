@@ -239,8 +239,9 @@ bool JavaScriptEngine::EnsureLoaded() {
     std::string error;
     _host = MacishType::JsEngineHost::load(
         {
-            .engineId = _info.folder,
+            .engineId = _id,
             .engineRoot = _info.root,
+            .storageRoot = _info.storageRoot,
             .settingsValuesJson = _settingsJson,
             .manifest = _info.manifest,
             .languages = _languages,
@@ -266,7 +267,7 @@ bool JavaScriptEngine::EnsureLoaded() {
 bool JavaScriptEngine::RereadManifest() {
     using Kind = EngineFolderContent::Kind;
     EngineFolderContent content =
-        ReadEngineFolder(Widen(_info.folder), _languages);
+        ReadEngineFolder(_info.layer, Widen(_info.folder), _languages);
     switch (content.kind) {
     case Kind::Found:
         // The id stays as it was taken in, whatever case the folder's name

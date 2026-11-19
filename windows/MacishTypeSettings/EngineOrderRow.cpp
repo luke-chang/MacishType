@@ -4,10 +4,21 @@
 
 namespace MacishType::Windows {
 
+namespace {
+
+// Whether `engine` came with MacishType: the native one, or a JS one from
+// the built-in engine directory.
+bool BuiltIn(const Engine &engine) {
+    return engine.native ||
+           (engine.js && engine.js->layer == EngineLayer::BuiltIn);
+}
+
+} // namespace
+
 EngineOrderRow::EngineOrderRow(const Engine &engine)
     : engineId(engine.id), _title(DisplayName(engine)),
-      _kind(LoadResourceString(engine.native ? IDS_BUILT_IN
-                                             : IDS_JAVASCRIPT_ENGINE)),
+      _kind(LoadResourceString(BuiltIn(engine) ? IDS_BUILT_IN
+                                               : IDS_JAVASCRIPT_ENGINE)),
       _dimmed(!engine.enabled) {
     name = _title.text;
     Add(std::make_unique<RowMenuButton>(

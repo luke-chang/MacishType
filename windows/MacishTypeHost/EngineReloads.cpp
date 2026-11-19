@@ -15,11 +15,13 @@ namespace MacishType::Windows {
 
 namespace {
 
-// For an engine whose folder went while no host was running to see it.
+// For an engine of the user's whose folder went while no host was running
+// to see it. A built-in engine's settings stay, as the native engine's do.
 void ForgetEnginesWithoutFolders() {
     for (const std::wstring &id : EngineIdsInSettings()) {
-        std::optional<std::wstring_view> folder = JsEngineFolderName(id);
-        if (folder && EngineFolderGone(*folder)) {
+        std::optional<JsEngineRef> engine = ParseJsEngineId(id);
+        if (engine && engine->layer == EngineLayer::User &&
+            EngineFolderGone(EngineLayer::User, engine->folder)) {
             ForgetEngineSettings(id);
         }
     }
@@ -46,17 +48,18 @@ void EngineReloads::Rediscover() {
 void EngineReloads::FolderChanged(const std::wstring &folder,
                                   EngineFolderChange change,
                                   const std::set<std::string> &paths) {
-    InputEngine *engine = _engines->FindJsEngineInFolder(folder);
+    InputEngine *engine = _engines->FindJsEngine(EngineLayer::User, folder);
     FolderChangeFacts facts = Facts(engine, change);
     std::string what;
     if (engine == nullptr) {
         facts.manifestChanged =
             change == EngineFolderChange::Files &&
-            PathAmong(EngineManifestPath(folder), paths).has_value();
+            PathAmong(EngineManifestPath(EngineLayer::User, folder), paths)
+                .has_value();
     } else if (change == EngineFolderChange::Everything) {
         what = "anything in its folder may have changed";
         facts.readChanged = true;
-        facts.folderPresent = EngineFolderPresent(folder);
+        facts.folderPresent = EngineFolderPresent(EngineLayer::User, folder);
     } else if (change == EngineFolderChange::Files) {
         if (std::optional<std::string> trigger =
                 _engines->ReloadTrigger(*engine, paths)) {
@@ -74,10 +77,10 @@ void EngineReloads::FetchRecovered(const std::wstring &folder,
     // settings forgotten; anything else caught midway, such as a manifest
     // being replaced, fails this reload only, and the change that completes
     // it reloads again.
-    if (!EngineFolderPresent(folder)) {
+    if (!EngineFolderPresent(EngineLayer::User, folder)) {
         return;
     }
-    InputEngine *engine = _engines->FindJsEngineInFolder(folder);
+    InputEngine *engine = _engines->FindJsEngine(EngineLayer::User, folder);
     FolderChangeFacts facts = Facts(engine, EngineFolderChange::Files);
     facts.readChanged = true;
     CarryOut(folder, engine, facts, path + " now resolves");
@@ -127,15 +130,17 @@ void EngineReloads::CarryOut(const std::wstring &folder,
         if (!what.empty()) {
             MACISHTYPE_INFO() << engine->Id() << ": " << what;
         }
-        Reload(folder, false);
+        Reload(EngineLayer::User, folder, false);
         return;
     }
 }
 
 void EngineReloads::Rescan() {
     bool complete = false;
-    std::vector<std::wstring> folders = EngineFolderNames(&complete);
-    for (const std::wstring &folder : _engines->JsEngineFolders()) {
+    std::vector<std::wstring> folders =
+        EngineFolderNames(EngineLayer::User, &complete);
+    for (const std::wstring &folder :
+         _engines->EngineFolders(EngineLayer::User)) {
         if (std::none_of(folders.begin(), folders.end(),
                          [&folder](const std::wstring &present) {
                              return SameIgnoringCase(present, folder);
@@ -160,21 +165,24 @@ void EngineReloads::SessionLeft() {
 void EngineReloads::ReloadPending() {
     // This pass covers any one still due.
     _pendingPass = {};
-    // A copy, as each reload takes its engine off; by id is discovery order.
+    // A copy, as each reload takes its engine off. Only the user's engines
+    // go stale, so by id is discovery order.
     for (const std::string &id : std::set<std::string>(_stale)) {
         std::wstring wideId = Widen(id);
-        std::optional<std::wstring_view> folder = JsEngineFolderName(wideId);
+        std::optional<JsEngineRef> stale = ParseJsEngineId(wideId);
         InputEngine *engine =
-            folder ? _engines->FindJsEngineInFolder(*folder) : nullptr;
+            stale ? _engines->FindJsEngine(stale->layer, stale->folder)
+                  : nullptr;
         if (engine != nullptr && !Waits(*engine)) {
-            Reload(*folder, false);
+            Reload(stale->layer, stale->folder, false);
         }
     }
 }
 
 void EngineReloads::AutomaticTurnedOn() {
-    for (const std::wstring &folder : _engines->UntriedEngines()) {
-        Reload(folder, false);
+    for (const std::wstring &folder :
+         _engines->UntriedEngines(EngineLayer::User)) {
+        Reload(EngineLayer::User, folder, false);
     }
     ReloadPending();
 }
@@ -191,9 +199,8 @@ void EngineReloads::ServeRequests() {
             continue;
         }
         served = counter;
-        if (std::optional<std::wstring_view> folder =
-                JsEngineFolderName(name)) {
-            Reload(*folder, true);
+        if (std::optional<JsEngineRef> engine = ParseJsEngineId(name)) {
+            Reload(engine->layer, engine->folder, true);
         } else {
             MACISHTYPE_INFO() << Narrow(name) << " names no JS engine";
         }
@@ -206,13 +213,14 @@ void EngineReloads::ServeRequests() {
     }
 }
 
-void EngineReloads::Reload(std::wstring_view folder, bool loadTried) {
-    if (InputEngine *engine = _engines->FindJsEngineInFolder(folder)) {
+void EngineReloads::Reload(EngineLayer layer, std::wstring_view folder,
+                           bool loadTried) {
+    if (InputEngine *engine = _engines->FindJsEngine(layer, folder)) {
         MACISHTYPE_INFO() << engine->Id() << ": reloading";
         _stale.erase(engine->Id());
         _hooks.endSessions(*engine);
     }
-    if (_engines->RefreshJsEngine(folder, loadTried, *_settings)) {
+    if (_engines->RefreshJsEngine(layer, folder, loadTried, *_settings)) {
         _hooks.rotationChanged();
     }
     _hooks.folderRead();

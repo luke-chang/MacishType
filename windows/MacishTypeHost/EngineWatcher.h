@@ -17,8 +17,8 @@
 
 namespace MacishType::Windows {
 
-// Watches EnginesDirectory(): one recursive watch over it, and one more
-// for each link to a folder in it, whose target the first does not see
+// Watches the user's engine directory: one recursive watch over it, and one
+// more for each link to a folder in it, whose target the first does not see
 // into. A changed path is the watched folder's canonical form joined with
 // the name reported, in UTF-8, as jshost records the files an engine
 // loaded. Dot folders are left out, and an engine's own _storage goes to

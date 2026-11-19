@@ -15,24 +15,27 @@ namespace MacishType::Windows {
 
 namespace {
 
-// The engine in folder `folder`, matched as the file system matches names.
+// The engine in folder `folder` of `layer`, matched as the file system
+// matches names.
 template <typename Engines>
-auto FindInFolder(Engines &engines, std::wstring_view folder) {
-    return std::find_if(engines.begin(), engines.end(),
-                        [folder](const auto &engine) {
-                            return SameIgnoringCase(Widen(engine->Folder()),
-                                                    folder);
-                        });
+auto FindInFolder(Engines &engines, EngineLayer layer,
+                  std::wstring_view folder) {
+    return std::find_if(
+        engines.begin(), engines.end(), [layer, folder](const auto &engine) {
+            return engine->Layer() == layer &&
+                   SameIgnoringCase(Widen(engine->Folder()), folder);
+        });
 }
 
-// The folders of the engines `predicate` holds for, in discovery order.
+// The folders of the engines of `layer` `predicate` holds for, in
+// discovery order.
 template <typename Predicate>
 std::vector<std::wstring>
 FoldersOf(const std::vector<std::unique_ptr<JavaScriptEngine>> &engines,
-          Predicate predicate) {
+          EngineLayer layer, Predicate predicate) {
     std::vector<std::wstring> folders;
     for (const auto &engine : engines) {
-        if (predicate(*engine)) {
+        if (engine->Layer() == layer && predicate(*engine)) {
             folders.push_back(Widen(engine->Folder()));
         }
     }
@@ -61,27 +64,30 @@ void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
     _statusChanged();
 }
 
-InputEngine *EngineCatalog::FindJsEngineInFolder(
-    std::wstring_view folder) const {
-    auto found = FindInFolder(_jsEngines, folder);
+InputEngine *EngineCatalog::FindJsEngine(EngineLayer layer,
+                                         std::wstring_view folder) const {
+    auto found = FindInFolder(_jsEngines, layer, folder);
     return found != _jsEngines.end() ? found->get() : nullptr;
 }
 
-bool EngineCatalog::RefreshJsEngine(std::wstring_view folder, bool loadTried,
+bool EngineCatalog::RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
+                                    bool loadTried,
                                     const SettingsSnapshot &settings) {
     using Kind = EngineFolderContent::Kind;
-    auto slot = FindInFolder(_jsEngines, folder);
-    EngineFolderContent content = ReadEngineFolder(folder, _languages);
-    // A folder surely gone takes the user's settings along, whether its
-    // engine is listed or was dropped before for another reason.
-    if (content.kind == Kind::Missing && EngineFolderGone(folder)) {
-        ForgetEngineSettings(Widen(c_JsEngineIdPrefix) + std::wstring(folder));
+    auto slot = FindInFolder(_jsEngines, layer, folder);
+    EngineFolderContent content = ReadEngineFolder(layer, folder, _languages);
+    // A folder of the user's surely gone takes their settings along,
+    // whether its engine is listed or was dropped before for another
+    // reason. A built-in engine's settings stay, as the native engine's do.
+    if (layer == EngineLayer::User && content.kind == Kind::Missing &&
+        EngineFolderGone(layer, folder)) {
+        ForgetEngineSettings(Widen(JsEngineIdOf(layer, Narrow(folder))));
     }
     std::vector<std::string> before = RotationIds();
     JavaScriptEngine *loading = nullptr;
     if (slot == _jsEngines.end()) {
         if (content.kind != Kind::Found) {
-            LogSkippedEngineFolder(folder, content);
+            LogSkippedEngineFolder(layer, folder, content);
             return false;
         }
         std::unique_ptr<JavaScriptEngine> engine =
@@ -159,14 +165,17 @@ bool EngineCatalog::HasRuntime(const InputEngine &engine) const {
     return jsEngine != nullptr && jsEngine->HasRuntime();
 }
 
-std::vector<std::wstring> EngineCatalog::UntriedEngines() const {
-    return FoldersOf(_jsEngines, [](const JavaScriptEngine &engine) {
+std::vector<std::wstring>
+EngineCatalog::UntriedEngines(EngineLayer layer) const {
+    return FoldersOf(_jsEngines, layer, [](const JavaScriptEngine &engine) {
         return engine.LoadStatus().state == EngineLoadStatus::State::NotTried;
     });
 }
 
-std::vector<std::wstring> EngineCatalog::JsEngineFolders() const {
-    return FoldersOf(_jsEngines, [](const JavaScriptEngine &) { return true; });
+std::vector<std::wstring>
+EngineCatalog::EngineFolders(EngineLayer layer) const {
+    return FoldersOf(_jsEngines, layer,
+                     [](const JavaScriptEngine &) { return true; });
 }
 
 bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {
@@ -215,10 +224,14 @@ JavaScriptEngine *EngineCatalog::JsEngine(const InputEngine &engine) const {
 std::unique_ptr<JavaScriptEngine>
 EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
     std::wstring folder = Widen(info.folder);
-    JavaScriptEngine::FetchRecoveryHook recovered =
-        [this, folder](const std::string &path) {
+    // Only the user's engines have their folders watched, so only their
+    // failed fetches are ever rechecked.
+    JavaScriptEngine::FetchRecoveryHook recovered;
+    if (info.layer == EngineLayer::User) {
+        recovered = [this, folder](const std::string &path) {
             _fetchRecovered(folder, path);
         };
+    }
     auto engine = std::make_unique<JavaScriptEngine>(
         std::move(info), _jsHostLoop, _intl, _languages, _statusChanged,
         std::move(recovered));
@@ -237,7 +250,8 @@ std::vector<std::string> EngineCatalog::RotationIds() const {
 void EngineCatalog::Relist(const SettingsSnapshot &settings) {
     std::sort(_jsEngines.begin(), _jsEngines.end(),
               [](const auto &left, const auto &right) {
-                  return DiscoveredBefore(left->Folder(), right->Folder());
+                  return DiscoveredBefore(left->Layer(), left->Folder(),
+                                          right->Layer(), right->Folder());
               });
     _engines.assign({&_example});
     for (const auto &engine : _jsEngines) {
