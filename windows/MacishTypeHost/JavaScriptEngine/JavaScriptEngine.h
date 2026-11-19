@@ -23,18 +23,23 @@ class JsEngineState;
 // The manifest was read at discovery, so identity and configuration never
 // wait for the runtime; that loads on the engine's first session or a
 // reload, and `statusChanged` hears whenever LoadStatus changes.
-// `fetchRecovered`, given for an engine whose folder is watched, hears when
-// fetches that failed resolve now: the first of their paths, each the
-// canonical engine folder joined with the relative path the fetch asked
-// for. It may destroy the engine.
+// `watchStorage`, given for an engine whose storage no folder watch covers,
+// hears the storage root once the runtime has storage listeners, and an
+// empty path once it has none or is unloaded. `fetchRecovered`, given for
+// an engine whose folder is watched, hears when fetches that failed resolve
+// now: the first of their paths, each the canonical engine folder joined
+// with the relative path the fetch asked for. It may destroy the engine.
 class JavaScriptEngine : public InputEngine {
 public:
+    using StorageWatchHook =
+        std::function<void(const std::filesystem::path &root)>;
     using FetchRecoveryHook = std::function<void(const std::string &path)>;
 
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
                      MacishType::IntlCache *intl,
                      std::vector<std::string> languages,
                      std::function<void()> statusChanged,
+                     StorageWatchHook watchStorage,
                      FetchRecoveryHook fetchRecovered);
     ~JavaScriptEngine() override;
     JavaScriptEngine(const JavaScriptEngine &) = delete;
@@ -51,6 +56,9 @@ public:
     // folder cannot be read. That keeps EnsureLoaded from loading again.
     // Every session on the engine must be gone first.
     void Unload(std::string error);
+    // Tells `watchStorage` to stop, for the catalog to call before it drops
+    // the engine: a destructor cannot, the watcher going first at shutdown.
+    void StopStorageWatch() { SetStorageListening(false); }
     EngineLayer Layer() const { return _info.layer; }
     const std::string &Folder() const { return _info.folder; }
 
@@ -64,7 +72,7 @@ public:
     // resolve count as found from then on, and later reach `fetchRecovered`.
     std::optional<std::string>
     ReloadTrigger(const std::set<std::string> &changedPaths);
-    // Files changed in the engine's _storage, for its storage listeners.
+    // Files changed in the engine's storage, for its storage listeners.
     void HandleStorageChanges(const std::set<std::string> &changedPaths);
 
     // Whether the module loaded. An instance that failed to construct
@@ -117,6 +125,9 @@ private:
     // Records how the last load or instance went, telling the catalog when
     // that changed.
     void SetLoadStatus(EngineLoadStatus status);
+    // Records whether the runtime has storage listeners, telling
+    // `_watchStorage` when that changed.
+    void SetStorageListening(bool listening);
     JsEngineState *Instance(EngineState &state) const;
     void ReportUnavailable();
     // `argument` is consumed.
@@ -147,6 +158,7 @@ private:
     bool _reportedUnavailable = false;
     // Whether the runtime has storage listeners, as it last reported.
     bool _storageListening = false;
+    StorageWatchHook _watchStorage;
     FetchRecoveryHook _fetchRecovered;
     // Set by Unload: only a manifest change can mend such a failure.
     bool _manifestFailed = false;

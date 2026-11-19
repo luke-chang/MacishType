@@ -47,15 +47,20 @@ FoldersOf(const std::vector<std::unique_ptr<JavaScriptEngine>> &engines,
 EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
                              MacishType::IntlCache *intl,
                              std::function<void()> statusChanged,
+                             StorageWatchHook watchStorage,
                              FetchRecoveryHook fetchRecovered)
     : _jsHostLoop(jsHostLoop), _intl(intl),
       _statusChanged(std::move(statusChanged)),
+      _watchStorage(std::move(watchStorage)),
       _fetchRecovered(std::move(fetchRecovered)),
       _languages(PreferredLanguages()) {}
 
 EngineCatalog::~EngineCatalog() = default;
 
 void EngineCatalog::LoadJsEngines(const SettingsSnapshot &settings) {
+    for (const auto &engine : _jsEngines) {
+        engine->StopStorageWatch();
+    }
     _jsEngines.clear();
     for (JsEngineInfo &info : DiscoverJsEngines(_languages)) {
         _jsEngines.push_back(Admit(std::move(info), settings));
@@ -129,6 +134,7 @@ bool EngineCatalog::RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
         if (replacement && loadTried && tried) {
             loading = replacement.get();
         }
+        current.StopStorageWatch();
         if (replacement) {
             *slot = std::move(replacement);
         } else {
@@ -224,6 +230,12 @@ JavaScriptEngine *EngineCatalog::JsEngine(const InputEngine &engine) const {
 std::unique_ptr<JavaScriptEngine>
 EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
     std::wstring folder = Widen(info.folder);
+    JavaScriptEngine::StorageWatchHook watch;
+    if (!info.storageRoot.empty()) {
+        watch = [this, folder](const std::filesystem::path &root) {
+            _watchStorage(folder, root);
+        };
+    }
     // Only the user's engines have their folders watched, so only their
     // failed fetches are ever rechecked.
     JavaScriptEngine::FetchRecoveryHook recovered;
@@ -234,7 +246,7 @@ EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
     }
     auto engine = std::make_unique<JavaScriptEngine>(
         std::move(info), _jsHostLoop, _intl, _languages, _statusChanged,
-        std::move(recovered));
+        std::move(watch), std::move(recovered));
     engine->ApplyUserSettings(settings.Engine(Widen(engine->Id())));
     return engine;
 }

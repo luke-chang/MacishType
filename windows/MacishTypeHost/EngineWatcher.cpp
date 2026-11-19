@@ -75,8 +75,9 @@ std::wstring LongName(const std::filesystem::path &prefix,
 } // namespace
 
 struct EngineWatcher::Watch {
-    Watch(EngineWatcher *owner, EventLoop *loop, std::wstring folderName)
-        : folder(std::move(folderName)),
+    Watch(EngineWatcher *owner, EventLoop *loop, WatchKind watchKind,
+          std::wstring folderName)
+        : kind(watchKind), folder(std::move(folderName)),
           signal(loop, [owner, this] { owner->OnSignaled(*this); }) {}
     // The request still out has to complete before its buffer goes, and
     // the signal must stop first: a wait taking the completion would leave
@@ -100,13 +101,14 @@ struct EngineWatcher::Watch {
         HANDLE event = overlapped.hEvent;
         overlapped = OVERLAPPED{};
         overlapped.hEvent = event;
-        pending = ReadDirectoryChangesW(directory, buffer.data(),
-                                        c_BufferBytes, TRUE, c_NotifyFilter,
-                                        nullptr, &overlapped,
-                                        nullptr) != FALSE;
+        pending =
+            ReadDirectoryChangesW(directory, buffer.data(), c_BufferBytes,
+                                  kind != WatchKind::Storage, c_NotifyFilter,
+                                  nullptr, &overlapped, nullptr) != FALSE;
         return pending;
     }
 
+    WatchKind kind;
     // The engine folder the changes belong to; empty for the directory's
     // own watch, whose names start with the folder.
     std::wstring folder;
@@ -144,15 +146,43 @@ bool EngineWatcher::Start() {
     return true;
 }
 
+void EngineWatcher::WatchBuiltInStorage(const std::wstring &folder,
+                                        const std::filesystem::path &root) {
+    if (root.empty()) {
+        auto found = _storageWatches.find(folder);
+        if (found != _storageWatches.end()) {
+            if (found->second.watch) {
+                Retire(std::move(found->second.watch));
+            }
+            _storageWatches.erase(found);
+        }
+        return;
+    }
+    StorageWatch &entry = _storageWatches[folder];
+    entry.root = root;
+    DWORD error = 0;
+    if (!OpenStorage(folder, entry, &error)) {
+        MACISHTYPE_ERROR() << "cannot watch the storage of built-in engine "
+                           << Narrow(folder) << ", error " << error
+                           << "; retrying";
+        RetryStorageLater(folder, entry);
+    }
+}
+
 std::unique_ptr<EngineWatcher::Watch>
-EngineWatcher::Open(const std::filesystem::path &path, std::wstring folder,
-                    DWORD *error) {
-    auto watch = std::make_unique<Watch>(this, _loop, std::move(folder));
-    std::error_code canonicalError;
-    watch->prefix = std::filesystem::canonical(path, canonicalError);
-    if (canonicalError) {
-        *error = static_cast<DWORD>(canonicalError.value());
-        return nullptr;
+EngineWatcher::Open(const std::filesystem::path &path, WatchKind kind,
+                    std::wstring folder, DWORD *error) {
+    auto watch = std::make_unique<Watch>(this, _loop, kind, std::move(folder));
+    // jshost names the key files from the storage root as it was given.
+    if (kind == WatchKind::Storage) {
+        watch->prefix = path;
+    } else {
+        std::error_code canonicalError;
+        watch->prefix = std::filesystem::canonical(path, canonicalError);
+        if (canonicalError) {
+            *error = static_cast<DWORD>(canonicalError.value());
+            return nullptr;
+        }
     }
     watch->directory =
         CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
@@ -174,12 +204,20 @@ EngineWatcher::Open(const std::filesystem::path &path, std::wstring folder,
 bool EngineWatcher::StartRoot(DWORD *error) {
     std::error_code createError;
     std::filesystem::create_directories(_directory, createError);
-    _root = Open(_directory, {}, error);
+    _root = Open(_directory, WatchKind::Directory, {}, error);
     if (!_root) {
         return false;
     }
     SyncLinks();
     return true;
+}
+
+bool EngineWatcher::OpenStorage(const std::wstring &folder, StorageWatch &entry,
+                                DWORD *error) {
+    std::error_code createError;
+    std::filesystem::create_directories(entry.root, createError);
+    entry.watch = Open(entry.root, WatchKind::Storage, folder, error);
+    return entry.watch != nullptr;
 }
 
 void EngineWatcher::OnSignaled(Watch &watch) {
@@ -220,7 +258,18 @@ void EngineWatcher::OnSignaled(Watch &watch) {
     // stay good to the end.
     const std::wstring &folder = watch.folder;
     const std::filesystem::path &prefix = watch.prefix;
-    if (folder.empty()) {
+    switch (watch.kind) {
+    case WatchKind::Storage:
+        if (overflowed) {
+            RedeliverStorage(watch);
+        }
+        for (const auto &entry : entries) {
+            std::wstring name = LongName(prefix, entry.second);
+            ScheduleStorage(EngineLayer::BuiltIn, folder,
+                            Narrow((prefix / name).wstring()));
+        }
+        break;
+    case WatchKind::Directory:
         if (overflowed) {
             SyncLinks();
             ScheduleRescan();
@@ -228,29 +277,29 @@ void EngineWatcher::OnSignaled(Watch &watch) {
         for (const auto &[action, name] : entries) {
             RouteRootEntry(prefix, action, LongName(prefix, name));
         }
-        if (!reissued) {
-            Lost(watch, issueError);
+        break;
+    case WatchKind::Link: {
+        // A link whose target moved away reports nothing of it; this watch
+        // then follows a folder the engine no longer has.
+        std::error_code resolveError;
+        std::filesystem::path resolved =
+            std::filesystem::canonical(_directory / folder, resolveError);
+        if (resolveError || resolved != prefix) {
+            MACISHTYPE_INFO() << "engine folder " << Narrow(folder)
+                              << " no longer leads to the folder watched";
+            CloseLink(folder);
+            Schedule(folder, EngineFolderChange::Everything);
+            return;
         }
-        return;
+        if (overflowed) {
+            Schedule(folder, EngineFolderChange::Everything);
+        }
+        for (const auto &[action, reported] : entries) {
+            std::wstring name = LongName(prefix, reported);
+            RouteInFolder(folder, PathParts(name), action, prefix / name);
+        }
+        break;
     }
-    // A link whose target moved away reports nothing of it; this watch
-    // then follows a folder the engine no longer has.
-    std::error_code resolveError;
-    std::filesystem::path resolved =
-        std::filesystem::canonical(_directory / folder, resolveError);
-    if (resolveError || resolved != prefix) {
-        MACISHTYPE_INFO() << "engine folder " << Narrow(folder)
-                          << " no longer leads to the folder watched";
-        CloseLink(folder);
-        Schedule(folder, EngineFolderChange::Everything);
-        return;
-    }
-    if (overflowed) {
-        Schedule(folder, EngineFolderChange::Everything);
-    }
-    for (const auto &[action, reported] : entries) {
-        std::wstring name = LongName(prefix, reported);
-        RouteInFolder(folder, PathParts(name), action, prefix / name);
     }
     if (!reissued) {
         Lost(watch, issueError);
@@ -258,7 +307,20 @@ void EngineWatcher::OnSignaled(Watch &watch) {
 }
 
 void EngineWatcher::Lost(Watch &watch, DWORD error) {
-    if (watch.folder.empty()) {
+    if (watch.kind == WatchKind::Storage) {
+        std::wstring folder = watch.folder;
+        MACISHTYPE_ERROR() << "lost the watch on the storage of built-in "
+                              "engine "
+                           << Narrow(folder) << ", error " << error
+                           << "; retrying";
+        auto found = _storageWatches.find(folder);
+        if (found != _storageWatches.end()) {
+            Retire(std::move(found->second.watch));
+            RetryStorageLater(folder, found->second);
+        }
+        return;
+    }
+    if (watch.kind == WatchKind::Directory) {
         MACISHTYPE_ERROR() << "lost the engine folder watch, error " << error
                            << "; retrying";
         // The links may have gone with the directory; the retry watches
@@ -296,6 +358,37 @@ void EngineWatcher::RetryRoot() {
     ScheduleRescan();
 }
 
+void EngineWatcher::RetryStorage(const std::wstring &folder) {
+    auto found = _storageWatches.find(folder);
+    if (found == _storageWatches.end()) {
+        return;
+    }
+    DWORD error = 0;
+    if (!OpenStorage(folder, found->second, &error)) {
+        RetryStorageLater(folder, found->second);
+        return;
+    }
+    MACISHTYPE_NOTICE() << "storage watch of built-in engine " << Narrow(folder)
+                        << " restored";
+    RedeliverStorage(*found->second.watch);
+}
+
+void EngineWatcher::RetryStorageLater(const std::wstring &folder,
+                                      StorageWatch &entry) {
+    entry.retry = _loop->PostDelayed(c_RetryDelay,
+                                     [this, folder] { RetryStorage(folder); });
+}
+
+void EngineWatcher::RedeliverStorage(const Watch &watch) {
+    std::error_code error;
+    std::filesystem::directory_iterator file(watch.prefix, error);
+    for (; !error && file != std::filesystem::directory_iterator();
+         file.increment(error)) {
+        ScheduleStorage(EngineLayer::BuiltIn, watch.folder,
+                        Narrow(file->path().wstring()));
+    }
+}
+
 void EngineWatcher::SyncLinks() {
     bool complete = false;
     std::set<std::wstring, LessIgnoringCase> links;
@@ -324,7 +417,8 @@ void EngineWatcher::WatchLink(const std::wstring &folder) {
         return;
     }
     DWORD error = 0;
-    std::unique_ptr<Watch> watch = Open(_directory / folder, folder, &error);
+    std::unique_ptr<Watch> watch =
+        Open(_directory / folder, WatchKind::Link, folder, &error);
     if (!watch) {
         MACISHTYPE_INFO() << "cannot watch where engine folder "
                           << Narrow(folder) << " leads, error " << error;
@@ -386,7 +480,7 @@ void EngineWatcher::RouteInFolder(const std::wstring &folder,
     if (SameIgnoringCase(parts.front(), c_StorageFolderName)) {
         // Key files sit right in it.
         if (parts.size() == 2) {
-            ScheduleStorage(folder, Narrow(path.wstring()));
+            ScheduleStorage(EngineLayer::User, folder, Narrow(path.wstring()));
         }
         return;
     }
@@ -446,13 +540,15 @@ void EngineWatcher::Schedule(const std::wstring &folder,
     });
 }
 
-void EngineWatcher::ScheduleStorage(const std::wstring &folder,
+void EngineWatcher::ScheduleStorage(EngineLayer layer,
+                                    const std::wstring &folder,
                                     const std::string &path) {
-    PendingStorage &pending = _pendingStorage[folder];
+    StorageKey key(layer, folder);
+    PendingStorage &pending = _pendingStorage[key];
     pending.paths.insert(path);
-    pending.settle = _loop->PostDelayed(c_SettleDelay, [this, folder] {
-        auto settled = _pendingStorage.extract(folder);
-        _storageChanged(folder, settled.mapped().paths);
+    pending.settle = _loop->PostDelayed(c_SettleDelay, [this, key] {
+        auto settled = _pendingStorage.extract(key);
+        _storageChanged(key.first, key.second, settled.mapped().paths);
     });
 }
 

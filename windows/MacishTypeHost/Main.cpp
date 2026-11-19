@@ -233,6 +233,9 @@ struct BackendState {
     // so they are destroyed first.
     EngineCatalog engines{
         &jsHostLoop, &intl, [this] { EngineStatesChanged(*this); },
+        [this](const std::wstring &folder, const std::filesystem::path &root) {
+            engineWatcher.WatchBuiltInStorage(folder, root);
+        },
         [this](const std::wstring &folder, const std::string &path) {
             reloads.FetchRecovered(folder, path);
         }};
@@ -261,9 +264,9 @@ struct BackendState {
                const std::set<std::string> &paths) {
             reloads.FolderChanged(folder, change, paths);
         },
-        [this](const std::wstring &folder, const std::set<std::string> &paths) {
-            if (InputEngine *engine =
-                    engines.FindJsEngine(EngineLayer::User, folder)) {
+        [this](EngineLayer layer, const std::wstring &folder,
+               const std::set<std::string> &paths) {
+            if (InputEngine *engine = engines.FindJsEngine(layer, folder)) {
                 engines.HandleStorageChanges(*engine, paths);
             }
         },

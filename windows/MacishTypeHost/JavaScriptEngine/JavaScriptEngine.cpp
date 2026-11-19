@@ -139,10 +139,12 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    MacishType::IntlCache *intl,
                                    std::vector<std::string> languages,
                                    std::function<void()> statusChanged,
+                                   StorageWatchHook watchStorage,
                                    FetchRecoveryHook fetchRecovered)
     : _id(JsEngineId(info)), _intl(intl),
       _languages(std::move(languages)), _hostLoop(loop),
       _statusChanged(std::move(statusChanged)),
+      _watchStorage(std::move(watchStorage)),
       _fetchRecovered(std::move(fetchRecovered)) {
     Adopt(std::move(info));
 }
@@ -258,7 +260,7 @@ bool JavaScriptEngine::EnsureLoaded() {
     MACISHTYPE_INFO() << Id() << ": engine loaded";
     // Replays the listeners the entry module registered as it evaluated.
     _host->setStorageListeningObserver(
-        [this](bool listening) { _storageListening = listening; });
+        [this](bool listening) { SetStorageListening(listening); });
     _host->setFetchRecoveryObserver(_fetchRecovered);
     SetLoadStatus({EngineLoadStatus::State::Loaded});
     return true;
@@ -298,6 +300,7 @@ bool JavaScriptEngine::RereadManifest() {
 }
 
 void JavaScriptEngine::Unload(std::string error) {
+    SetStorageListening(false);
     _host.reset();
     _manifestFailed = true;
     SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
@@ -334,6 +337,17 @@ void JavaScriptEngine::HandleStorageChanges(
     const std::set<std::string> &changedPaths) {
     if (_host != nullptr && _storageListening) {
         _host->handleStorageChanges(changedPaths);
+    }
+}
+
+void JavaScriptEngine::SetStorageListening(bool listening) {
+    if (listening == _storageListening) {
+        return;
+    }
+    _storageListening = listening;
+    if (_watchStorage) {
+        _watchStorage(listening ? _host->storageRoot()
+                                : std::filesystem::path());
     }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -26,6 +27,13 @@ struct SettingsSnapshot;
 // running on them.
 class EngineCatalog {
 public:
+    // What hears that the engine in folder `folder`, whose storage is
+    // outside the user's engine directory (a built-in one's), has storage
+    // listeners, with its storage `root`, or with an empty `root` that it
+    // has none, was unloaded, or goes. The user's engines need no such
+    // watch: the engine directory's own covers their storage.
+    using StorageWatchHook = std::function<void(
+        const std::wstring &folder, const std::filesystem::path &root)>;
     // What hears that fetches of the user's engine in folder `folder` that
     // failed resolve now, with `path` as JavaScriptEngine's `fetchRecovered`
     // has it.
@@ -36,6 +44,7 @@ public:
     // differently: one loaded or failed, or the engines were rediscovered.
     EngineCatalog(JsHostEventLoop *jsHostLoop, MacishType::IntlCache *intl,
                   std::function<void()> statusChanged,
+                  StorageWatchHook watchStorage,
                   FetchRecoveryHook fetchRecovered);
     ~EngineCatalog();
     EngineCatalog(const EngineCatalog &) = delete;
@@ -112,6 +121,7 @@ private:
     JsHostEventLoop *_jsHostLoop;
     MacishType::IntlCache *_intl;
     std::function<void()> _statusChanged;
+    StorageWatchHook _watchStorage;
     FetchRecoveryHook _fetchRecovered;
     // Read once: a reload keeps them.
     std::vector<std::string> _languages;
