@@ -57,13 +57,15 @@ extension JavaScriptEngine {
         }
 
         // Sync path validation. `syntheticInput` captures the parsed URL on
-        // the engine:/// branch, so the stat callback can build displayURL
+        // the engine:/// branch, so the vet callback can build displayURL
         // without re-parsing or force-unwrapping.
         let target: URL
+        let relative: String
         let syntheticInput: URL?
         if path.hasPrefix("./") {
             syntheticInput = nil
-            target = folder.appendingPathComponent(String(path.dropFirst(2)))
+            relative = String(path.dropFirst(2))
+            target = folder.appendingPathComponent(relative)
         } else if path.hasPrefix("engine:///"), let url = URL(string: path) {
             if url.query != nil || url.fragment != nil {
                 Self.rejectWith(
@@ -76,6 +78,7 @@ extension JavaScriptEngine {
                 return
             }
             syntheticInput = url
+            relative = String(url.path.dropFirst())
             target = realURL
         } else {
             Self.rejectWith(
@@ -83,8 +86,11 @@ extension JavaScriptEngine {
                 message: "fetch: path must start with './' or 'engine:///' (got '\(path)')")
             return
         }
-        guard Self.isContained(url: target, in: rootPath) else {
-            Self.rejectWith(reject, message: "fetch: path '\(path)' escapes engine folder")
+        // A `..` climb out is refused here and never watched for: no change
+        // in the folder can bring it back inside.
+        guard !Self.climbsOutOfFolder(relative) else {
+            Self.rejectWith(
+                reject, message: "fetch: \(Self.fetchFailure(FetchRefusal.escapesFolder, path: path))")
             return
         }
         guard let token = registerFetchReject(reject) else {
@@ -92,30 +98,24 @@ extension JavaScriptEngine {
             return
         }
 
-        // Stat on background — engine folder may sit on network volume /
-        // sleeping disk / iCloud stub; can't block the main thread.
+        // Vet on background — resolving the path hits the disk, and the
+        // engine folder may sit on network volume / sleeping disk / iCloud
+        // stub; can't block the main thread.
         // resolve/reject retain their JSContext, so they're callable even if
-        // engine teardown happens before the read completes.
-        Self.statFile(url: target) { [weak self] result in
+        // engine teardown happens before the vet completes.
+        Self.vetInBackground(target, inFolder: rootPath) { [weak self] result in
             // Engine gone (theoretical): settle as before. Claim lost:
             // teardown took it over; drop the result.
             if let self, !self.claimFetchReject(token) { return }
-            guard case .success(.regular) = result else {
+            let resolvedPath: String
+            do {
+                resolvedPath = try result.get()
+            } catch {
                 self?.recordFailedFetch(target)
-                switch result {
-                case .success(.symbolicLink):
-                    Self.rejectWith(
-                        reject, message: "fetch: not reachable '\(path)': unresolvable symbolic link")
-                case .success:
-                    Self.rejectWith(reject, message: "fetch: '\(path)' is not a regular file")
-                case .failure(let error):
-                    Self.rejectWith(
-                        reject,
-                        message: "fetch: not reachable '\(path)': \(error.localizedDescription)")
-                }
+                Self.rejectWith(reject, message: "fetch: \(Self.fetchFailure(error, path: path))")
                 return
             }
-            self?.recordLoadedFile(target)
+            self?.recordLoadedFile(canonicalPath: resolvedPath)
             let displayURL = syntheticInput
                 ?? Self.syntheticURL(forRelativePath: String(path.dropFirst(2)))
             guard let ctx = resolve.context else { return }
@@ -300,27 +300,64 @@ extension JavaScriptEngine {
         }
     }
 
-    private static func statFile(
-        url: URL,
-        completion: @escaping (Result<URLFileResourceType, Error>) -> Void
+    private static func vetInBackground(
+        _ url: URL, inFolder rootPath: String,
+        completion: @escaping (Result<String, Error>) -> Void
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try resolvedFileType(of: url) }
+            let result = Result { try vetFetchTarget(url, inFolder: rootPath) }
             DispatchQueue.main.async { completion(result) }
         }
     }
 
-    /// What `url` names once symlinks resolve, as `Data(contentsOf:)` reads it;
-    /// `resourceValues` alone reports a link itself. A link that doesn't
-    /// resolve (dangling or looping) stays `.symbolicLink`.
-    nonisolated static func resolvedFileType(of url: URL) throws -> URLFileResourceType {
-        try url.resolvingSymlinksInPath()
-            .resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType ?? .unknown
+    /// Whether `relative` climbs above the folder through `..`, read as text.
+    nonisolated static func climbsOutOfFolder(_ relative: String) -> Bool {
+        var depth = 0
+        for segment in relative.split(separator: "/") where segment != "." {
+            depth += segment == ".." ? -1 : 1
+            if depth < 0 { return true }
+        }
+        return false
+    }
+
+    nonisolated enum FetchRefusal: Error {
+        case escapesFolder
+        case unresolvableLink
+        case notRegularFile
     }
 
     /// The bar a fetch has to clear: a regular file inside the engine folder.
+    /// Returns the canonical path; throws `FetchRefusal`, or the file system's
+    /// error for a missing file. Containment goes first, so a thrown error
+    /// never names a file outside the folder. A link that doesn't resolve
+    /// (dangling or looping) canonicalizes to itself and reads as one.
+    @discardableResult
+    nonisolated static func vetFetchTarget(_ url: URL, inFolder rootPath: String) throws -> String {
+        let resolvedPath = canonicalPath(for: url)
+        guard isContained(canonicalPath: resolvedPath, in: rootPath) else {
+            throw FetchRefusal.escapesFolder
+        }
+        let type = try URL(fileURLWithPath: resolvedPath)
+            .resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType
+        switch type {
+        case .regular?: return resolvedPath
+        case .symbolicLink?: throw FetchRefusal.unresolvableLink
+        default: throw FetchRefusal.notRegularFile
+        }
+    }
+
     nonisolated static func isFetchable(_ url: URL, inFolder rootPath: String) -> Bool {
-        (try? resolvedFileType(of: url)) == .regular && isContained(url: url, in: rootPath)
+        (try? vetFetchTarget(url, inFolder: rootPath)) != nil
+    }
+
+    /// The reason a fetch rejects with; `path` is as the engine passed it.
+    private nonisolated static func fetchFailure(_ error: Error, path: String) -> String {
+        switch error {
+        case FetchRefusal.escapesFolder: "path '\(path)' escapes engine folder"
+        case FetchRefusal.unresolvableLink: "not reachable '\(path)': unresolvable symbolic link"
+        case FetchRefusal.notRegularFile: "'\(path)' is not a regular file"
+        default: "not reachable '\(path)': \(error.localizedDescription)"
+        }
     }
 
     /// Read + UTF-8 decode on background, deliver Result on main.

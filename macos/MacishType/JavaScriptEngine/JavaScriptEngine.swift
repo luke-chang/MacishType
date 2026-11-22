@@ -1179,7 +1179,7 @@ class JavaScriptEngine: InputEngine {
     ///
     /// Import paths are recorded post-read-success (an import failing
     /// reading faults the whole load, leaving no half-watched file).
-    /// Fetched paths are recorded post-stat-success, before the body is
+    /// Fetched paths are recorded post-vet-success, before the body is
     /// (or isn't) consumed — fetch alone is enough to express "I care
     /// about this file" and should drive hot-reload on later edits.
     /// Note: settings-preview `reloadManifest()` may populate the
@@ -1954,7 +1954,11 @@ class JavaScriptEngine: InputEngine {
     }
 
     func recordLoadedFile(_ url: URL) {
-        loadedFilePaths.insert(Self.canonicalPath(for: url))
+        recordLoadedFile(canonicalPath: Self.canonicalPath(for: url))
+    }
+
+    func recordLoadedFile(canonicalPath: String) {
+        loadedFilePaths.insert(canonicalPath)
     }
 
     func recordFailedFetch(_ url: URL) {
@@ -1974,10 +1978,13 @@ class JavaScriptEngine: InputEngine {
     /// Trailing-slash prefix match so `/foo` doesn't accept `/foobar`,
     /// plus exact-match for the root itself.
     nonisolated static func isContained(url target: URL, in rootPath: String) -> Bool {
-        let normalizedTarget = canonicalPath(for: target)
-        if normalizedTarget == rootPath { return true }
+        isContained(canonicalPath: canonicalPath(for: target), in: rootPath)
+    }
+
+    nonisolated static func isContained(canonicalPath path: String, in rootPath: String) -> Bool {
+        if path == rootPath { return true }
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        return normalizedTarget.hasPrefix(prefix)
+        return path.hasPrefix(prefix)
     }
 
     private func jsInstance(for context: InputEngineContext) -> JSValue? {

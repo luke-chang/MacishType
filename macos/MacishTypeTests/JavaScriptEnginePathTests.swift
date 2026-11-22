@@ -103,6 +103,30 @@ struct JavaScriptEnginePathTests {
         #expect(candidates.filter {
             JavaScriptEngine.isFetchable(engine.appendingPathComponent($0), inFolder: root)
         } == ["real.json", "link.json"])
+
+        func vet(_ path: String) throws -> String {
+            try JavaScriptEngine.vetFetchTarget(engine.appendingPathComponent(path), inFolder: root)
+        }
+        #expect(try vet("link.json") == JavaScriptEngine.canonicalPath(
+            for: engine.appendingPathComponent("real.json")))
+        #expect(throws: JavaScriptEngine.FetchRefusal.escapesFolder) { try vet("escape.json") }
+        // Missing, but outside: the escape is what gets reported.
+        #expect(throws: JavaScriptEngine.FetchRefusal.escapesFolder) {
+            try vet("../outside/absent.json")
+        }
+        #expect(throws: JavaScriptEngine.FetchRefusal.unresolvableLink) { try vet("dangling.json") }
+        #expect(throws: JavaScriptEngine.FetchRefusal.unresolvableLink) { try vet("loop.json") }
+        #expect(throws: JavaScriptEngine.FetchRefusal.notRegularFile) { try vet("folder.json") }
+        #expect(throws: CocoaError.self) { try vet("absent.json") }
+    }
+
+    @Test func aDotDotClimbOutIsSeenWithoutTheDisk() {
+        #expect(JavaScriptEngine.climbsOutOfFolder("../x.json"))
+        #expect(JavaScriptEngine.climbsOutOfFolder("a/../../x.json"))
+        #expect(JavaScriptEngine.climbsOutOfFolder("./../engine/x.json"))
+        #expect(!JavaScriptEngine.climbsOutOfFolder("a/../x.json"))
+        #expect(!JavaScriptEngine.climbsOutOfFolder("a/./b//x.json"))
+        #expect(!JavaScriptEngine.climbsOutOfFolder("..x/y..json"))
     }
 
     @Test func parentReferencesInMissingPathsFollowSymlinks() throws {
