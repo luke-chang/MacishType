@@ -127,15 +127,49 @@ void unregisterComServer() {
     RegDeleteTreeW(HKEY_LOCAL_MACHINE, keyPath.c_str());
 }
 
-// The COM server is registered once per registry view, but the language
-// profile is a single node both views share, and RegisterProfile stamps it
-// with the calling module's path. The 32-bit copy on a 64-bit system would
-// therefore only overwrite the native copy's values with its own; it leaves
-// the profile alone and registers just the COM server. Every other case
-// registers, a 32-bit system included, where this is the only copy there
-// is -- a redundant write costs less than no profile at all. The test is on
-// the process because a 32-bit DLL can only be loaded by the 32-bit
-// regsvr32, which is the one running under WOW64.
+// Deletes the key at `path` once, after its subkeys, it holds nothing.
+// TSF's unregister calls take the profile and the categories away but leave
+// the keys they sat in. A registered category is itself a key that holds
+// nothing, so this only follows unregistering all of them.
+bool deleteIfEmpty(HKEY root, const std::wstring &path) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, path.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        return false;
+    }
+    std::vector<std::wstring> children;
+    wchar_t name[256];
+    for (DWORD index = 0;; ++index) {
+        DWORD length = ARRAYSIZE(name);
+        if (RegEnumKeyExW(key, index, name, &length, nullptr, nullptr,
+                          nullptr, nullptr) != ERROR_SUCCESS) {
+            break;
+        }
+        children.emplace_back(name, length);
+    }
+    for (const std::wstring &child : children) {
+        deleteIfEmpty(root, path + L"\\" + child);
+    }
+    DWORD subkeys = 0;
+    DWORD values = 0;
+    const LSTATUS status =
+        RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, &subkeys, nullptr,
+                         nullptr, &values, nullptr, nullptr, nullptr, nullptr);
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS && subkeys == 0 && values == 0 &&
+           RegDeleteKeyW(root, path.c_str()) == ERROR_SUCCESS;
+}
+
+// The COM server is registered once per registry view, but the text
+// service's TSF node, language profile and categories alike, is one both
+// views share, and RegisterProfile stamps it with the calling module's path.
+// The 32-bit copy on a 64-bit system would therefore only overwrite the
+// native copy's values with its own, and unregistered by itself would take
+// the native copy's categories away; it leaves the node alone and registers
+// just the COM server. Every other case registers, a 32-bit system
+// included, where this is the only copy there is -- a redundant write costs
+// less than no profile at all. The test is on the process because a 32-bit
+// DLL can only be loaded by the 32-bit regsvr32, which is the one running
+// under WOW64.
 bool isWowCopy() {
     USHORT process = IMAGE_FILE_MACHINE_UNKNOWN;
     USHORT native = IMAGE_FILE_MACHINE_UNKNOWN;
@@ -190,6 +224,15 @@ const GUID *c_Categories[] = {
     &GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
 };
 
+bool isDeclared(const GUID &category) {
+    for (const GUID *declared : c_Categories) {
+        if (IsEqualGUID(category, *declared)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // What the registry holds for the text service rather than c_Categories:
 // a category an earlier build declared and this one does not stays
 // registered otherwise, and TSF goes on treating it as declared.
@@ -226,6 +269,14 @@ HRESULT registerCategories(bool doRegister) {
                                                c_TipClsid);
             if (FAILED(hr)) {
                 break;
+            }
+        }
+        // Registering over an earlier build takes the categories only it
+        // declared away, as unregistering it first would.
+        for (const GUID &category : registeredCategories(categoryMgr)) {
+            if (SUCCEEDED(hr) && !isDeclared(category)) {
+                categoryMgr->UnregisterCategory(c_TipClsid, category,
+                                                c_TipClsid);
             }
         }
     } else {
@@ -278,26 +329,28 @@ STDAPI DllRegisterServer() {
     HRESULT hr = registerComServer();
     if (SUCCEEDED(hr) && !wowCopy) {
         hr = registerProfile();
-    }
-    if (SUCCEEDED(hr)) {
-        hr = registerCategories(true);
+        if (SUCCEEDED(hr)) {
+            hr = registerCategories(true);
+        }
     }
     if (FAILED(hr)) {
         MACISHTYPE_ERROR() << "DllRegisterServer failed hr=" << LogHex(hr);
         DllUnregisterServer();
     } else {
         MACISHTYPE_NOTICE() << "DllRegisterServer done " << VersionFull()
-                            << (wowCopy ? " (profile left to the native copy)"
+                            << (wowCopy ? " (TSF node left to the native copy)"
                                         : "");
     }
     return hr;
 }
 
 STDAPI DllUnregisterServer() {
-    registerCategories(false);
-    // The shared profile is the native copy's in both directions.
+    // The shared node is the native copy's in both directions.
     if (!isWowCopy()) {
+        registerCategories(false);
         unregisterProfile();
+        deleteIfEmpty(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\CTF\\TIP\\" +
+                                              guidString(c_TipClsid));
     }
     unregisterComServer();
     MACISHTYPE_NOTICE() << "DllUnregisterServer done";
