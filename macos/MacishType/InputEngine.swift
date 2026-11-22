@@ -766,6 +766,16 @@ class InputEngine: ObservableObject {
             .standardizedFileURL.path
     }
 
+    /// `canonicalPath(for:)` that resolves only the folder of `path`, not its
+    /// last entry. FSEvents reports a change under the entry's own name, and a
+    /// link there to an unresponsive volume can't stall the main thread.
+    nonisolated static func canonicalPath(ofChangedEntry path: String) -> String {
+        let folder = URL(
+            fileURLWithPath: (path as NSString).deletingLastPathComponent, isDirectory: true)
+        return (canonicalPath(for: folder) as NSString)
+            .appendingPathComponent((path as NSString).lastPathComponent)
+    }
+
     // MARK: - Output Conversion
 
     /// Whether the Traditional -> Simplified output toggle applies. Reads the

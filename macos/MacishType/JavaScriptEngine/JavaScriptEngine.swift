@@ -89,11 +89,11 @@ class JavaScriptEngine: InputEngine {
         let state = Self.statState(url.path)
         // A failed stat records nothing; that echo may dispatch once.
         guard state != .removed else { return }
-        recentSelfWrites[Self.canonicalPath(for: url)] = state
+        recentSelfWrites[Self.canonicalPath(ofChangedEntry: url.path)] = state
     }
 
     private func recordSelfRemoval(_ url: URL) {
-        recentSelfWrites[Self.canonicalPath(for: url)] = .removed
+        recentSelfWrites[Self.canonicalPath(ofChangedEntry: url.path)] = .removed
     }
 
     nonisolated private static let manifestFileName = "manifest.json"
@@ -913,7 +913,7 @@ class JavaScriptEngine: InputEngine {
     /// `localStorage_` prefix (atomic-write temp files, foreign
     /// files) are skipped via decodeFilename returning nil.
     func handleStorageEvent(path: String) {
-        let canonical = Self.canonicalPath(for: URL(fileURLWithPath: path))
+        let canonical = Self.canonicalPath(ofChangedEntry: path)
         if let expected = recentSelfWrites[canonical] {
             if Self.statState(path) == expected { return }  // our own echo
             recentSelfWrites[canonical] = nil  // external write took over

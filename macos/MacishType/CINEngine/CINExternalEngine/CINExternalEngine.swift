@@ -201,7 +201,7 @@ final class CINExternalEngine: CINEngine {
         // target are reported under its own name.
         let targetName = (target as NSString).lastPathComponent
         for path in paths where (path as NSString).lastPathComponent == targetName
-            && Self.canonicalPath(for: URL(fileURLWithPath: path)) == target {
+            && Self.canonicalPath(ofChangedEntry: path) == target {
             // Notify on every change, independent of the stale guard, so
             // repeated edits while a reload is pending still surface.
             notifyExternalModified(changedFile: path)

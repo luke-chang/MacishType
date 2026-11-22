@@ -319,7 +319,7 @@ class JSExternalEngine: JavaScriptEngine {
                 sawNonStorage = true
                 continue
             }
-            let canonical = Self.canonicalPath(for: URL(fileURLWithPath: path))
+            let canonical = Self.canonicalPath(ofChangedEntry: path)
             if maybeStorage, let storagePrefix,
                canonical.hasPrefix(storagePrefix) {
                 handleStorageEvent(path: path)

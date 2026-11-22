@@ -69,6 +69,26 @@ struct JavaScriptEnginePathTests {
             url: viaLink, in: JavaScriptEngine.canonicalPath(for: real)))
     }
 
+    @Test func aChangedEntryCanonicalizesWithoutFollowingIt() throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let engine = try makeDirectory("engine", in: base)
+        try Data().write(to: engine.appendingPathComponent("real.json"))
+        try FileManager.default.createSymbolicLink(
+            atPath: engine.appendingPathComponent("link.json").path, withDestinationPath: "real.json")
+
+        let reported = try reportedForm(of: engine).path
+        func changed(_ name: String) -> String {
+            JavaScriptEngine.canonicalPath(ofChangedEntry: reported + "/" + name)
+        }
+        for name in ["real.json", "gone.json"] {
+            #expect(changed(name)
+                == JavaScriptEngine.canonicalPath(for: engine.appendingPathComponent(name)))
+        }
+        // Named as itself, not as where it points.
+        #expect(changed("link.json") == JavaScriptEngine.canonicalPath(for: engine) + "/link.json")
+    }
+
     @Test func aSymlinkedEntryValidates() throws {
         let base = newTemporaryBase()
         defer { try? FileManager.default.removeItem(at: base) }
