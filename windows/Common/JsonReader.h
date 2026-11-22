@@ -1,8 +1,9 @@
 #pragma once
 
+#include <charconv>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,20 +50,30 @@ struct JsonValue {
                    ? value->boolean
                    : fallback;
     }
+    // A number the type cannot hold gives the fallback too: converting it
+    // would be undefined.
     int IntField(std::string_view name, int fallback = 0) const {
-        const JsonValue *value = Field(name);
-        return value != nullptr && value->type == Type::Number
-                   ? static_cast<int>(value->number)
-                   : fallback;
+        return NumberField<int>(name, fallback);
     }
     // For 32-bit-significant values (renderId, window handles) that can
-    // exceed INT_MAX; double->int would be undefined for those.
+    // exceed INT_MAX.
     uint32_t Uint32Field(std::string_view name,
                          uint32_t fallback = 0) const {
+        return NumberField<uint32_t>(name, fallback);
+    }
+
+private:
+    template <typename Integer>
+    Integer NumberField(std::string_view name, Integer fallback) const {
+        using Limits = std::numeric_limits<Integer>;
         const JsonValue *value = Field(name);
-        return value != nullptr && value->type == Type::Number
-                   ? static_cast<uint32_t>(value->number)
-                   : fallback;
+        // Conversion truncates, so the bounds are one past each end.
+        if (value == nullptr || value->type != Type::Number ||
+            !(value->number > static_cast<double>(Limits::min()) - 1.0 &&
+              value->number < static_cast<double>(Limits::max()) + 1.0)) {
+            return fallback;
+        }
+        return static_cast<Integer>(value->number);
     }
 };
 
@@ -80,6 +91,44 @@ struct JsonParser {
                 *cursor == '\r')) {
             cursor++;
         }
+    }
+
+    // Where the number at the cursor ends by JSON's grammar; from_chars
+    // alone would also take nan, inf, leading zeros, ".5" and "1.". Null
+    // when there is no number there.
+    const char *NumberEnd() const {
+        const char *at = cursor;
+        auto digits = [&at, this] {
+            const char *start = at;
+            while (at < end && *at >= '0' && *at <= '9') {
+                at++;
+            }
+            return at != start;
+        };
+        if (at < end && *at == '-') {
+            at++;
+        }
+        if (at < end && *at == '0') {
+            at++;
+        } else if (!digits()) {
+            return nullptr;
+        }
+        if (at < end && *at == '.') {
+            at++;
+            if (!digits()) {
+                return nullptr;
+            }
+        }
+        if (at < end && (*at == 'e' || *at == 'E')) {
+            at++;
+            if (at < end && (*at == '+' || *at == '-')) {
+                at++;
+            }
+            if (!digits()) {
+                return nullptr;
+            }
+        }
+        return at;
     }
 
     bool Literal(const char *word) {
@@ -286,10 +335,13 @@ struct JsonParser {
             break;
         default: {
             out->type = JsonValue::Type::Number;
-            char *parsedEnd = nullptr;
-            out->number = strtod(cursor, &parsedEnd);
-            ok = parsedEnd != cursor;
-            cursor = parsedEnd;
+            const char *numberEnd = NumberEnd();
+            if (numberEnd != nullptr) {
+                const std::from_chars_result parsed =
+                    std::from_chars(cursor, numberEnd, out->number);
+                ok = parsed.ec == std::errc() && parsed.ptr == numberEnd;
+                cursor = numberEnd;
+            }
             break;
         }
         }

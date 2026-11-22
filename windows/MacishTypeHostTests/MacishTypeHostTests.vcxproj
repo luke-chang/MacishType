@@ -143,6 +143,7 @@
     <ClCompile Include="EngineOrderTests.cpp" />
     <ClCompile Include="FontCoverageScanTests.cpp" />
     <ClCompile Include="HostStatesTests.cpp" />
+    <ClCompile Include="JsonReaderTests.cpp" />
     <ClCompile Include="KeyTapTests.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="ReloadPolicyTests.cpp" />

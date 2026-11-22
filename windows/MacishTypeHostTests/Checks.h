@@ -20,6 +20,7 @@ void TestEngineId(Checks &checks);
 void TestEngineOrder(Checks &checks);
 void TestFontCoverageScan(Checks &checks);
 void TestHostStates(Checks &checks);
+void TestJsonReader(Checks &checks);
 void TestKeyTap(Checks &checks);
 void TestReloadPolicy(Checks &checks);
 void TestSettingsEdits(Checks &checks);
