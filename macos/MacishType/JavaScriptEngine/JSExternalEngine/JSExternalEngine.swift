@@ -315,8 +315,8 @@ class JSExternalEngine: JavaScriptEngine {
         var sawNonStorage = false
         for path in paths {
             let maybeStorage = path.contains("/_storage/")
-            sawNonStorage = sawNonStorage || !maybeStorage
             if !maybeStorage, !trackedNames.contains((path as NSString).lastPathComponent) {
+                sawNonStorage = true
                 continue
             }
             let canonical = Self.canonicalPath(for: URL(fileURLWithPath: path))
@@ -325,6 +325,9 @@ class JSExternalEngine: JavaScriptEngine {
                 handleStorageEvent(path: path)
                 continue
             }
+            // Only the engine's own `_storage/` is storage; a nested folder of
+            // that name is ordinary engine content.
+            sawNonStorage = true
             // Keep scanning — the batch may still carry storage events.
             if trackedHit == nil, loadedFilePaths.contains(canonical) {
                 trackedHit = path
