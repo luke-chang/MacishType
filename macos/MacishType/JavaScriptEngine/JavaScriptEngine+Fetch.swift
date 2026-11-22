@@ -119,21 +119,21 @@ extension JavaScriptEngine {
             let displayURL = syntheticInput
                 ?? Self.syntheticURL(forRelativePath: String(path.dropFirst(2)))
             guard let ctx = resolve.context else { return }
+            let file = FetchedFile(url: target, rootPath: rootPath, path: path)
             resolve.call(withArguments: [
-                Self.makeFetchResponse(
-                    in: ctx, engine: self, realURL: target, displayURL: displayURL)
+                Self.makeFetchResponse(in: ctx, engine: self, file: file, displayURL: displayURL)
             ])
         }
     }
 
     /// Response with lazy body — actual disk read happens inside body
-    /// method closures, not at fetch() time. `realURL` is the file URL
-    /// used for I/O; `displayURL` is the synthetic engine:/// URL exposed
-    /// to JS via `Response.url` (keeps the user's filesystem path private).
+    /// method closures, not at fetch() time. `file` is what they read;
+    /// `displayURL` is the synthetic engine:/// URL exposed to JS via
+    /// `Response.url` (keeps the user's filesystem path private).
     /// Body-consumed flag uses lock-on-entry semantics (sync mark before
     /// dispatch) with unmark on recoverable failure for fallback / retry.
     private static func makeFetchResponse(
-        in ctx: JSContext, engine: JavaScriptEngine?, realURL: URL, displayURL: URL
+        in ctx: JSContext, engine: JavaScriptEngine?, file: FetchedFile, displayURL: URL
     ) -> JSValue {
         let response = JSValue(newObjectIn: ctx)!
         response.setObject(true, forKeyedSubscript: "ok" as NSString)
@@ -143,14 +143,14 @@ extension JavaScriptEngine {
         let state = FetchBodyState()
 
         let textFn: @convention(block) () -> JSValue = { [weak engine] in
-            Self.textBody(state: state, engine: engine, url: realURL) { text, resolve, _ in
+            Self.textBody(state: state, engine: engine, file: file) { text, resolve, _ in
                 resolve.call(withArguments: [text])
             }
         }
         response.setObject(textFn, forKeyedSubscript: "text" as NSString)
 
         let jsonFn: @convention(block) () -> JSValue = { [weak engine] in
-            Self.textBody(state: state, engine: engine, url: realURL) { text, resolve, _ in
+            Self.textBody(state: state, engine: engine, file: file) { text, resolve, _ in
                 // Promise.resolve(text).then(JSON.parse) — outer adopts inner
                 // so SyntaxError surfaces as rejection, web-aligned.
                 guard let ctx = resolve.context else { return }
@@ -178,7 +178,7 @@ extension JavaScriptEngine {
                     }
                     token = registered
                 }
-                Self.readRaw(url: realURL) { result in
+                Self.readRaw(file) { result in
                     if let engine, let token, !engine.claimFetchReject(token) { return }
                     switch result {
                     case .success(let data):
@@ -191,9 +191,7 @@ extension JavaScriptEngine {
                         resolve.call(withArguments: [buffer])
                     case .failure(let error):
                         state.consumed = false
-                        Self.rejectWith(
-                            reject,
-                            message: "Body read failed: \(error.localizedDescription)")
+                        Self.rejectWith(reject, message: file.failureMessage(error))
                     }
                 }
             }
@@ -267,7 +265,7 @@ extension JavaScriptEngine {
     private static func textBody(
         state: FetchBodyState,
         engine: JavaScriptEngine?,
-        url: URL,
+        file: FetchedFile,
         onText: @escaping (String, JSValue, JSValue) -> Void
     ) -> JSValue {
         let ctx = JSContext.current()!
@@ -284,7 +282,7 @@ extension JavaScriptEngine {
                 }
                 token = registered
             }
-            Self.readAndDecode(url: url) { result in
+            Self.readAndDecode(file) { result in
                 if let engine, let token, !engine.claimFetchReject(token) { return }
                 switch result {
                 case .success(let text):
@@ -293,7 +291,7 @@ extension JavaScriptEngine {
                     state.consumed = false
                     let message = error is InvalidUTF8
                         ? "Body is not valid UTF-8"
-                        : "Body read failed: \(error.localizedDescription)"
+                        : file.failureMessage(error)
                     Self.rejectWith(reject, message: message)
                 }
             }
@@ -350,7 +348,30 @@ extension JavaScriptEngine {
         (try? vetFetchTarget(url, inFolder: rootPath)) != nil
     }
 
-    /// The reason a fetch rejects with; `path` is as the engine passed it.
+    /// What a body method reads: the file fetch() vetted, the folder to vet it
+    /// against again, and the path the engine passed to fetch().
+    nonisolated struct FetchedFile {
+        let url: URL
+        let rootPath: String
+        let path: String
+
+        /// The file, or a folder on its path, may have been replaced since
+        /// fetch() vetted it.
+        func read() throws -> Data {
+            let resolvedPath = try JavaScriptEngine.vetFetchTarget(url, inFolder: rootPath)
+            return try Data(contentsOf: URL(fileURLWithPath: resolvedPath))
+        }
+
+        func failureMessage(_ error: Error) -> String {
+            let reason = error is FetchRefusal
+                ? JavaScriptEngine.fetchFailure(error, path: path)
+                : error.localizedDescription
+            return "Body read failed: \(reason)"
+        }
+    }
+
+    /// The reason a fetch, or a body read the vet refuses, rejects with;
+    /// `path` is as the engine passed it.
     private nonisolated static func fetchFailure(_ error: Error, path: String) -> String {
         switch error {
         case FetchRefusal.escapesFolder: "path '\(path)' escapes engine folder"
@@ -361,16 +382,18 @@ extension JavaScriptEngine {
     }
 
     /// Read + UTF-8 decode on background, deliver Result on main.
-    /// UTF-8 failure surfaces as `.failure(InvalidUTF8())`; disk read
-    /// failure surfaces as `.failure(realError)`.
+    /// UTF-8 failure surfaces as `.failure(InvalidUTF8())`; any other as the
+    /// error `FetchedFile.read()` threw.
     ///
     /// The contract has `text()` and `json()` drop one leading BOM, which
     /// `String(data:encoding: .utf8)` does; not every UTF-8 decode does.
-    private static func readAndDecode(url: URL, completion: @escaping (Result<String, Error>) -> Void) {
+    private static func readAndDecode(
+        _ file: FetchedFile, completion: @escaping (Result<String, Error>) -> Void
+    ) {
         DispatchQueue.global(qos: .userInitiated).async {
             let result: Result<String, Error>
             do {
-                let data = try Data(contentsOf: url)
+                let data = try file.read()
                 if let text = String(data: data, encoding: .utf8) {
                     result = .success(text)
                 } else {
@@ -384,9 +407,9 @@ extension JavaScriptEngine {
     }
 
     /// Read raw bytes on background, deliver Result on main.
-    private static func readRaw(url: URL, completion: @escaping (Result<Data, Error>) -> Void) {
+    private static func readRaw(_ file: FetchedFile, completion: @escaping (Result<Data, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try Data(contentsOf: url) }
+            let result = Result { try file.read() }
             DispatchQueue.main.async { completion(result) }
         }
     }

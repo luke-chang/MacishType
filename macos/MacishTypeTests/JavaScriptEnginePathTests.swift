@@ -120,6 +120,25 @@ struct JavaScriptEnginePathTests {
         #expect(throws: CocoaError.self) { try vet("absent.json") }
     }
 
+    @Test func aBodyReadVetsTheFetchedFileAgain() throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let engine = try makeDirectory("engine", in: base)
+        let fetched = engine.appendingPathComponent("table.json")
+        try Data("table".utf8).write(to: fetched)
+        let file = JavaScriptEngine.FetchedFile(
+            url: fetched, rootPath: JavaScriptEngine.canonicalPath(for: engine), path: "./table.json")
+        #expect(try file.read() == Data("table".utf8))
+
+        let secret = try makeDirectory("outside", in: base).appendingPathComponent("table.json")
+        try Data("secret".utf8).write(to: secret)
+        try FileManager.default.removeItem(at: fetched)
+        try FileManager.default.createSymbolicLink(at: fetched, withDestinationURL: secret)
+        #expect(throws: JavaScriptEngine.FetchRefusal.escapesFolder) { try file.read() }
+        #expect(file.failureMessage(JavaScriptEngine.FetchRefusal.escapesFolder)
+            == "Body read failed: path './table.json' escapes engine folder")
+    }
+
     @Test func aDotDotClimbOutIsSeenWithoutTheDisk() {
         #expect(JavaScriptEngine.climbsOutOfFolder("../x.json"))
         #expect(JavaScriptEngine.climbsOutOfFolder("a/../../x.json"))
