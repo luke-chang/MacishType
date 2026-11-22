@@ -1,4 +1,4 @@
-// Shared VERSIONINFO for the host and the TIP. The including .rc defines
+// The VERSIONINFO of every binary whose .rc includes this. That .rc defines
 // MACISHTYPE_FILE_DESCRIPTION and MACISHTYPE_FILETYPE and includes Version.h.
 #pragma code_page(65001)
 

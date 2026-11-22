@@ -16,6 +16,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)AccessControl.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)CrtReports.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)EtwLogSink.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)HostRequest.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)HostLocale.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonReader.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonWriter.h" />
@@ -31,6 +32,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)StringConvert.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)TextServiceSettings.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)TipClsid.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)TipProfile.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Version.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)VersionStamp.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WebKeyEvent.h" />

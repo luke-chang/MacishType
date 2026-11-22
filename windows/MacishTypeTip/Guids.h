@@ -2,12 +2,7 @@
 
 #include <guiddef.h>
 
-#include "../Common/TipClsid.h"
-
-// {78649aca-a815-44d6-a0a4-7a8816ab4e54}
-inline constexpr GUID c_ProfileGuid = {
-    0x78649aca, 0xa815, 0x44d6,
-    {0xa0, 0xa4, 0x7a, 0x88, 0x16, 0xab, 0x4e, 0x54}};
+#include "../Common/TipProfile.h"
 
 // {3a3eabdb-c4f1-4e16-a2ae-0a869f4c4cb2} — composing-text display attribute.
 inline constexpr GUID c_DisplayAttributeGuid = {

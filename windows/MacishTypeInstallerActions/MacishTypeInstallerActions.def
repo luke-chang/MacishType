@@ -1,0 +1,11 @@
+EXPORTS
+    PrepareTransaction
+    StopHosts
+    MoveImagesAside
+    DeployImages
+    RestoreImages
+    SweepImages
+    RegisterHostTask
+    UnregisterHostTask
+    RequestRestartIfHeld
+    EnableListedKeyboard

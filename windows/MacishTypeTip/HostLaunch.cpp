@@ -5,17 +5,12 @@
 #include <atomic>
 
 #include "../Common/AccessControl.h"
+#include "../Common/HostRequest.h"
 #include "../Common/Log.h"
 
 namespace MacishType::Windows {
 
 namespace {
-
-// A scheduled task triggered by this exact text in the event log channel
-// starts the host; each script that registers one holds its own copy of
-// the string. Every sandbox a text service runs in can write to the
-// channel.
-constexpr char c_HostRequestMessage[] = "host requested";
 
 // Every request starts a host of its own, and the task takes over a second
 // to answer, so the threads of one process ask once between them.

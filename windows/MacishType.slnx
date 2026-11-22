@@ -18,6 +18,10 @@
   <Project Path="MacishTypeHostTests/MacishTypeHostTests.vcxproj" Id="76c0107f-0457-4d8e-91a8-e8b7ec62f0f9">
     <Build Project="false" />
   </Project>
+  <Project Path="MacishTypeInstallerActions/MacishTypeInstallerActions.vcxproj" Id="606d3aa4-bbe0-414b-a96a-83d36fb83db3">
+    <Platform Solution="*|ARM64" Project="x64" />
+    <Build Project="false" />
+  </Project>
   <Project Path="MacishTypeSettings/MacishTypeSettings.vcxproj" Id="ccc8baf3-22b3-400a-a199-a04d667a6130" />
   <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
     <Platform Solution="*|ARM64" Project="ARM64EC" />

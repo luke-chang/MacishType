@@ -1,0 +1,399 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One x64 package for x64 and Arm64 machines alike.
+
+     The images applications and the system load (both text service DLLs,
+     the host and the settings app) are installed under payload\, which
+     nothing loads, and a custom action copies them into place: Windows
+     Installer never sees a file an application holds, so it never asks for
+     applications to be closed. Every running application holds the text
+     service.
+
+     Windows Installer refuses RemoveExistingProducts after any action that
+     writes the installation script (error 2613), so every deferred action
+     here is sequenced after it.
+
+     Each rollback action is sequenced ahead of what it undoes, and a
+     rollback runs them last to first. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="MacishType"
+           Manufacturer="Luke Chang"
+           Version="$(var.ProductVersion)"
+           ProductCode="$(var.ProductCode)"
+           UpgradeCode="{433869AF-14D5-4B51-AFF9-E47E6375CB5F}"
+           Language="!(loc.ProductLanguage)"
+           Scope="perMachine"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="!(loc.PackageDescription)" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- A build installed over another of the same version replaces it. A
+         product is registered in the language of whoever installed it, which
+         the language transform sets, so finding it takes no language. -->
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  AllowSameVersionUpgrades="yes"
+                  IgnoreLanguage="yes"
+                  DowngradeErrorMessage="!(loc.NewerVersionInstalled)" />
+
+    <!-- An upgrade replaces the live images where they are, which is not
+         necessarily the default directory. -->
+    <Property Id="INSTALLDIR" Secure="yes">
+      <RegistrySearch Id="InstallDir" Root="HKLM" Key="Software\MacishType"
+                      Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+
+    <!-- With the Restart Manager on, Windows Installer would offer to close
+         every application that holds a file of ours. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.WindowsRoot)Resources\AppIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://luke-chang.github.io/MacishType/" />
+
+    <!-- Windows Installer's own VersionNT and WindowsBuild stopped at
+         Windows 8.1; the build number in the registry is the one value
+         that tells Windows 11 apart. -->
+    <Property Id="CURRENTBUILDNUMBER" Secure="yes">
+      <RegistrySearch Id="CurrentBuildNumber" Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR CURRENTBUILDNUMBER &gt;= $(var.MinimumWindowsBuild)"
+            Message="!(loc.RequiresWindows11)" />
+
+    <!-- An x64 package reads as x64 on Arm64 too; this is the machine's
+         own architecture. -->
+    <Property Id="NATIVEARCHITECTURE" Secure="yes">
+      <RegistrySearch Id="NativeArchitecture" Root="HKLM"
+                      Key="SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+                      Name="PROCESSOR_ARCHITECTURE" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR NATIVEARCHITECTURE = &quot;AMD64&quot; OR NATIVEARCHITECTURE = &quot;ARM64&quot;"
+            Message="!(loc.UnsupportedProcessor)" />
+
+    <Binary Id="InstallerActions" SourceFile="$(var.ActionsDll)" />
+
+    <!-- The token the copies this transaction moves aside are named with. -->
+    <CustomAction Id="PrepareTransaction" BinaryRef="InstallerActions" DllEntry="PrepareTransaction"
+                  Execute="immediate" Return="check" />
+
+    <!-- Removal. -->
+    <CustomAction Id="UnregisterTipNativeOnRemove" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.dll&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RollbackUnregisterTipNativeOnRemove" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]MacishTypeTip.dll&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="UnregisterTipWowOnRemove" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.x86.dll&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RollbackUnregisterTipWowOnRemove" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]MacishTypeTip.x86.dll&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+
+    <CustomAction Id="UnregisterHostTask" BinaryRef="InstallerActions" DllEntry="UnregisterHostTask"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RollbackUnregisterHostTask" BinaryRef="InstallerActions" DllEntry="RegisterHostTask"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RollbackUnregisterHostTask" Value="[INSTALLDIR]"
+                 Before="RollbackUnregisterHostTask" Sequence="execute" />
+
+    <CustomAction Id="StopHosts" BinaryRef="InstallerActions" DllEntry="StopHosts"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="StopHosts" Value="[INSTALLDIR]" Before="StopHosts" Sequence="execute" />
+
+    <CustomAction Id="MoveImagesAside" BinaryRef="InstallerActions" DllEntry="MoveImagesAside"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="MoveImagesAside" Value="[INSTALLDIR]|[MacishTypeTransaction]"
+                 Before="MoveImagesAside" Sequence="execute" />
+    <CustomAction Id="RollbackMoveImagesAside" BinaryRef="InstallerActions" DllEntry="RestoreImages"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RollbackMoveImagesAside" Value="[INSTALLDIR]|[MacishTypeTransaction]"
+                 Before="RollbackMoveImagesAside" Sequence="execute" />
+
+    <!-- Installation. -->
+    <CustomAction Id="DeployImages" BinaryRef="InstallerActions" DllEntry="DeployImages"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <SetProperty Id="DeployImages" Value="[INSTALLDIR]|[MacishTypeTransaction]|[Installed]"
+                 Before="DeployImages" Sequence="execute" />
+    <CustomAction Id="RollbackDeployImages" BinaryRef="InstallerActions" DllEntry="RestoreImages"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RollbackDeployImages" Value="[INSTALLDIR]|[MacishTypeTransaction]"
+                 Before="RollbackDeployImages" Sequence="execute" />
+
+    <!-- An upgrade or a repair has the text service it replaces unregister
+         itself, from the copy DeployImages moved aside (the name mirrors
+         AsidePath in Images.cpp), right before this one registers: that build takes away what it registered, whatever
+         this build declares, and every user's own enabling of the input
+         method stays. An image left as it was has no such copy, and the
+         same build registers over itself. A rollback unregisters the new
+         text service while it is still there, and registers the earlier one
+         again once its file is back. -->
+    <CustomAction Id="ReregisterTipNative" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]MacishTypeTip.dll&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="ReregisterTipWow" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]MacishTypeTip.x86.dll&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RollbackRegisterTipNative" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.dll&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RollbackRegisterTipWow" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.x86.dll&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="UnregisterTipNative" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.dll.locked-[MacishTypeTransaction]&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="UnregisterTipWow" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.x86.dll.locked-[MacishTypeTransaction]&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RegisterTipNative" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]MacishTypeTip.dll&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="RegisterTipWow" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]MacishTypeTip.x86.dll&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- The installation goes on without the task: a machine where it
+         cannot be registered would otherwise never take the input method,
+         and all the task adds is a host for the applications that cannot
+         start one themselves, while none is running. -->
+    <CustomAction Id="RegisterHostTask" BinaryRef="InstallerActions" DllEntry="RegisterHostTask"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RegisterHostTask" Value="[INSTALLDIR]" Before="RegisterHostTask" Sequence="execute" />
+    <CustomAction Id="RollbackRegisterHostTask" BinaryRef="InstallerActions" DllEntry="UnregisterHostTask"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+
+    <!-- What only a transaction that went through may do. Windows Installer
+         runs no commit action while rollback is disabled, so each has a
+         twin that runs in place then. -->
+    <CustomAction Id="SweepImages" BinaryRef="InstallerActions" DllEntry="SweepImages"
+                  Execute="commit" Impersonate="no" Return="ignore" />
+    <SetProperty Id="SweepImages" Value="[INSTALLDIR]|[REMOVE]" Before="SweepImages" Sequence="execute" />
+    <CustomAction Id="SweepImagesNow" BinaryRef="InstallerActions" DllEntry="SweepImages"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="SweepImagesNow" Value="[INSTALLDIR]|[REMOVE]" Before="SweepImagesNow" Sequence="execute" />
+
+    <!-- As the user who started the installation. -->
+    <CustomAction Id="EnableListedKeyboard" BinaryRef="InstallerActions" DllEntry="EnableListedKeyboard"
+                  Execute="commit" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="EnableListedKeyboardNow" BinaryRef="InstallerActions" DllEntry="EnableListedKeyboard"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <!-- A text service that an application still holds once the copies
+         moved aside are swept leaves the installation unfinished until a
+         restart. Windows Installer then prompts for one, restarts on its own
+         without a user interface, or returns 3010 when told not to restart
+         (/norestart). -->
+    <CustomAction Id="RequestRestartIfHeld" BinaryRef="InstallerActions" DllEntry="RequestRestartIfHeld"
+                  Execute="immediate" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="PrepareTransaction" Before="InstallInitialize" />
+
+      <!-- The removal an upgrade runs of the earlier version takes the task
+           away and ends the hosts, no more: the images stay for the new
+           version to replace, and the text service stays registered. -->
+      <Custom Action="RollbackUnregisterTipNativeOnRemove" After="RemoveExistingProducts"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="RollbackUnregisterTipWowOnRemove" After="RollbackUnregisterTipNativeOnRemove"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="UnregisterTipNativeOnRemove" After="RollbackUnregisterTipWowOnRemove"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="UnregisterTipWowOnRemove" After="UnregisterTipNativeOnRemove"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <!-- The task goes ahead of the hosts and comes back after them: an
+           application in a sandbox asks it for a host by merely taking the
+           focus. Only an installed product's task comes back on rollback:
+           an upgrade's goes with the earlier version's own removal, which
+           restores it, and any other is a leftover pointing at no host. -->
+      <Custom Action="RollbackUnregisterHostTask" After="UnregisterTipWowOnRemove"
+              Condition="Installed" />
+      <Custom Action="UnregisterHostTask" After="RollbackUnregisterHostTask" />
+      <Custom Action="StopHosts" After="UnregisterHostTask" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RollbackMoveImagesAside" After="StopHosts"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="MoveImagesAside" After="RollbackMoveImagesAside"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+
+      <Custom Action="ReregisterTipNative" After="InstallFiles"
+              Condition="(NOT (REMOVE=&quot;ALL&quot;)) AND (Installed OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="ReregisterTipWow" After="ReregisterTipNative"
+              Condition="(NOT (REMOVE=&quot;ALL&quot;)) AND (Installed OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="RollbackDeployImages" After="ReregisterTipWow" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="DeployImages" After="RollbackDeployImages" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+
+      <!-- After the event channel: registering is the first thing the text
+           service logs. -->
+      <Custom Action="RollbackRegisterTipNative" After="Wix4ConfigureEventManifestRegister_X64"
+              Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="RollbackRegisterTipWow" After="RollbackRegisterTipNative"
+              Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="UnregisterTipNative" After="RollbackRegisterTipWow"
+              Condition="(NOT (REMOVE=&quot;ALL&quot;)) AND (Installed OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="UnregisterTipWow" After="UnregisterTipNative"
+              Condition="(NOT (REMOVE=&quot;ALL&quot;)) AND (Installed OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="RegisterTipNative" After="UnregisterTipWow" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="RegisterTipWow" After="RegisterTipNative" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="RollbackRegisterHostTask" After="RegisterTipWow" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="RegisterHostTask" After="RollbackRegisterHostTask" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+
+      <Custom Action="SweepImages" After="RegisterHostTask" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="SweepImagesNow" After="SweepImages"
+              Condition="RollbackDisabled AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="EnableListedKeyboard" After="SweepImagesNow" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="EnableListedKeyboardNow" After="EnableListedKeyboard"
+              Condition="RollbackDisabled AND (NOT (REMOVE=&quot;ALL&quot;))" />
+
+      <Custom Action="RequestRestartIfHeld" After="InstallFinalize" Condition="NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLDIR" Name="MacishType">
+        <Directory Id="PayloadDir" Name="payload" />
+        <Directory Id="ScriptsDir" Name="js" />
+        <Directory Id="TablesDir" Name="tables" />
+        <Directory Id="EnginesDir" Name="engines" />
+        <Directory Id="LicensesDir" Name="licenses" />
+      </Directory>
+    </StandardDirectory>
+    <!-- The Start menu entries, in a folder of their own. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuDir" Name="MacishType" />
+    </StandardDirectory>
+
+    <!-- Both architectures' copies of an image install under one name;
+         their conditions exclude each other, so each takes a GUID of its
+         own rather than the one its path would give both. -->
+    <ComponentGroup Id="Images" Directory="PayloadDir">
+      <Component Id="TipX64" Guid="{D7DD81AD-6C43-4D3C-B979-079CABBFD512}"
+                 Condition="NATIVEARCHITECTURE = &quot;AMD64&quot;">
+        <File Id="TipX64" Name="MacishTypeTip.dll" ShortName="mttip.dll" KeyPath="yes"
+              Source="$(var.BuildRoot)x64\$(var.Configuration)\MacishTypeTip.dll" />
+      </Component>
+      <!-- Arm64X, linked from the Arm64EC configuration: it serves x64
+           applications under emulation too. -->
+      <Component Id="TipArm64" Guid="{39CAC109-86D4-4AEE-A3DD-9DA61F9ED510}"
+                 Condition="NATIVEARCHITECTURE = &quot;ARM64&quot;">
+        <File Id="TipArm64" Name="MacishTypeTip.dll" ShortName="mttip.dll" KeyPath="yes"
+              Source="$(var.BuildRoot)ARM64EC\$(var.Configuration)\MacishTypeTip.dll" />
+      </Component>
+      <Component Id="HostX64" Guid="{FDC1C86A-0B5C-4603-AC26-AA9BA5ABAC0E}"
+                 Condition="NATIVEARCHITECTURE = &quot;AMD64&quot;">
+        <File Id="HostX64" Name="MacishTypeHost.exe" ShortName="mthost.exe" KeyPath="yes"
+              Source="$(var.BuildRoot)x64\$(var.Configuration)\MacishTypeHost.exe" />
+      </Component>
+      <Component Id="HostArm64" Guid="{A63FC8EE-F1E0-454F-9F5D-19CAD15BDFDF}"
+                 Condition="NATIVEARCHITECTURE = &quot;ARM64&quot;">
+        <File Id="HostArm64" Name="MacishTypeHost.exe" ShortName="mthost.exe" KeyPath="yes"
+              Source="$(var.BuildRoot)ARM64\$(var.Configuration)\MacishTypeHost.exe" />
+      </Component>
+      <Component Id="SettingsX64" Guid="{F5749616-C880-4072-8CC2-6C86C318842A}"
+                 Condition="NATIVEARCHITECTURE = &quot;AMD64&quot;">
+        <File Id="SettingsX64" Name="MacishTypeSettings.exe" ShortName="mtset.exe" KeyPath="yes"
+              Source="$(var.BuildRoot)x64\$(var.Configuration)\MacishTypeSettings.exe" />
+      </Component>
+      <Component Id="SettingsArm64" Guid="{0719BF40-55B7-40B5-AD53-9A93BC5FBAA2}"
+                 Condition="NATIVEARCHITECTURE = &quot;ARM64&quot;">
+        <File Id="SettingsArm64" Name="MacishTypeSettings.exe" ShortName="mtset.exe" KeyPath="yes"
+              Source="$(var.BuildRoot)ARM64\$(var.Configuration)\MacishTypeSettings.exe" />
+      </Component>
+      <!-- What 32-bit applications load, on either architecture. -->
+      <Component Id="TipX86">
+        <File Id="TipX86" Name="MacishTypeTip.x86.dll" KeyPath="yes"
+              Source="$(var.BuildRoot)Win32\$(var.Configuration)\MacishTypeTip.x86.dll" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Runtime" Directory="INSTALLDIR">
+      <!-- The channel's description lives in the host's resources. -->
+      <Component Id="EventManifest">
+        <File Id="EventManifest" Name="MacishType.man" KeyPath="yes"
+              Source="$(var.WindowsRoot)MacishType.man">
+          <util:EventManifest MessageFile="[INSTALLDIR]MacishTypeHost.exe"
+                              ResourceFile="[INSTALLDIR]MacishTypeHost.exe" />
+        </File>
+      </Component>
+      <!-- At every logon of every user; the host leaves at once for one
+           who has not added the input method. -->
+      <Component Id="LogonStart">
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="MacishTypeHost" Type="string" KeyPath="yes"
+                       Value="&quot;[INSTALLDIR]MacishTypeHost.exe&quot; --logon" />
+      </Component>
+      <Component Id="InstallLocation">
+        <RegistryValue Root="HKLM" Key="Software\MacishType" Name="InstallDir"
+                       Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+      </Component>
+      <Component Id="SettingsShortcut">
+        <RegistryValue Root="HKLM" Key="Software\MacishType" Name="SettingsShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="SettingsShortcut" Directory="ProgramMenuDir"
+                  Name="!(loc.SettingsShortcutName)"
+                  Target="[INSTALLDIR]MacishTypeSettings.exe"
+                  WorkingDirectory="INSTALLDIR" />
+        <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
+      </Component>
+      <Component Id="GlobalsScript" Directory="ScriptsDir">
+        <File Id="GlobalsScript" Name="globals.js" KeyPath="yes"
+              Source="$(var.RepoRoot)shared\js\globals.js" />
+      </Component>
+      <Component Id="HostGlueScript" Directory="ScriptsDir">
+        <File Id="HostGlueScript" Name="hostglue.js" KeyPath="yes"
+              Source="$(var.RepoRoot)jshost\js\hostglue.js" />
+      </Component>
+      <Component Id="AssociatedDictionary" Directory="TablesDir">
+        <File Id="AssociatedDictionary" KeyPath="yes"
+              Source="$(var.RepoRoot)tables\AssociatedDictionary.zh-Hant.txt" />
+      </Component>
+      <Component Id="SymbolNames" Directory="TablesDir">
+        <File Id="SymbolNames" KeyPath="yes"
+              Source="$(var.RepoRoot)tables\SymbolNames.zh-Hant.txt" />
+      </Component>
+      <Component Id="WordFrequency" Directory="TablesDir">
+        <File Id="WordFrequency" KeyPath="yes"
+              Source="$(var.RepoRoot)tables\WordFrequency.zh-Hant.txt" />
+      </Component>
+      <Component Id="License" Directory="LicensesDir">
+        <File Id="License" Name="MacishType.LICENSE.txt" KeyPath="yes"
+              Source="$(var.RepoRoot)LICENSE" />
+      </Component>
+      <Component Id="McBopomofoLicense" Directory="LicensesDir">
+        <File Id="McBopomofoLicense" KeyPath="yes"
+              Source="$(var.RepoRoot)tables\McBopomofo.LICENSE.txt" />
+      </Component>
+      <Component Id="CldrLicense" Directory="LicensesDir">
+        <File Id="CldrLicense" KeyPath="yes"
+              Source="$(var.RepoRoot)tables\CLDR.LICENSE.txt" />
+      </Component>
+      <Component Id="QuickJsLicense" Directory="LicensesDir">
+        <File Id="QuickJsLicense" Name="quickjs-ng.LICENSE.txt" KeyPath="yes"
+              Source="$(var.WindowsRoot)vcpkg_installed\x64-windows-static\x64-windows-static\share\quickjs-ng\copyright" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- The engines the package was built with, each a folder the host
+         loads as a built-in engine. -->
+    <ComponentGroup Id="Engines" Directory="EnginesDir">
+      <?if $(var.EnginesStage) != "" ?>
+      <Files Include="$(var.EnginesStage)\**" />
+      <?endif?>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="MacishType" Level="1">
+      <ComponentGroupRef Id="Images" />
+      <ComponentGroupRef Id="Runtime" />
+      <ComponentGroupRef Id="Engines" />
+    </Feature>
+
+    <?if $(var.TestHooks) = "true" ?>
+    <!-- Fails the transaction at its end when WIXFAILWHENDEFERRED=1 is on
+         the command line, to walk the rollbacks. -->
+    <util:FailWhenDeferred />
+    <?endif?>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <UIRef Id="InstallerUI" />
+  </Package>
+</Wix>

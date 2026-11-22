@@ -25,7 +25,6 @@ using MacishType::Windows::LogHex;
 using MacishType::Windows::TextService;
 using MacishType::Windows::VersionFull;
 
-constexpr LANGID c_ProfileLangId = 0x0404; // zh-TW
 constexpr wchar_t c_ProfileDescription[] = L"MacishType";
 // A negative icon index selects a resource id rather than an ordinal.
 constexpr ULONG c_ProfileIconIndex = static_cast<ULONG>(-IDI_PROFILE);

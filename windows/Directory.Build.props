@@ -13,6 +13,11 @@
     <IntDir>$(SolutionDir)build\obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
     <MacishTypeRepoRoot>$([System.IO.Path]::GetFullPath('$(SolutionDir)..'))</MacishTypeRepoRoot>
   </PropertyGroup>
+  <!-- The installer project restores NuGet packages, which writes beside
+       the project file unless told where its intermediate files go. -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)'=='.wixproj'">
+    <BaseIntermediateOutputPath>$(SolutionDir)build\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
   <!-- Selects the -static triplet, which has to match the RuntimeLibrary in
        Directory.Build.targets. The overlay adds /guard:ehcont to what the
        ports are built with, so the mitigation covers them too; see

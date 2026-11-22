@@ -1,0 +1,45 @@
+<!-- Built by `make.ps1 package`, which builds the binaries of every platform
+     first and hands this project what it cannot know: the version, a
+     product code both languages share, the license as rich text, and where
+     the engines were staged. Not part of the solution, which builds one
+     platform at a time. -->
+<Project Sdk="WixToolset.Sdk/7.0.1">
+  <PropertyGroup>
+    <!-- The Open Source Maintenance Fee EULA, accepted by the author. -->
+    <AcceptEula>wix7</AcceptEula>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>en-US;zh-TW</Cultures>
+    <OutDir>$(SolutionDir)build\package\$(Configuration)\</OutDir>
+    <MinimumWindowsBuild Condition="'$(MinimumWindowsBuild)'==''">22000</MinimumWindowsBuild>
+    <TestHooks Condition="'$(TestHooks)'==''">false</TestHooks>
+    <DefineConstants>
+      $(DefineConstants);
+      ProductVersion=$(ProductVersion);
+      ProductCode=$(ProductCode);
+      MinimumWindowsBuild=$(MinimumWindowsBuild);
+      TestHooks=$(TestHooks);
+      RepoRoot=$(MacishTypeRepoRoot)\;
+      WindowsRoot=$(SolutionDir);
+      BuildRoot=$(SolutionDir)build\;
+      ActionsDll=$(SolutionDir)build\x64\$(Configuration)\MacishTypeInstallerActions.dll;
+      EnginesStage=$(EnginesStage);
+      LicenseRtf=$(LicenseRtf)
+    </DefineConstants>
+    <!-- ICE30: each architecture's copy of an image installs under one
+         name, and the check does not read the conditions that keep them
+         apart. ICE61: a build may replace another of its own version.
+         ICE43 and ICE57: both take a Start menu shortcut for one user's
+         own and want its component keyed under HKCU, which a package for
+         the whole machine has no use for. -->
+    <SuppressIces>ICE30;ICE43;ICE57;ICE61</SuppressIces>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="7.0.1" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="7.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- For the build order only; the package names the DLL by path. -->
+    <ProjectReference Include="..\MacishTypeInstallerActions\MacishTypeInstallerActions.vcxproj"
+                      SetPlatform="Platform=x64" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

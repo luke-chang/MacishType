@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="zh-TW" Codepage="950" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="ProductLanguage" Value="1028" />
+  <String Id="PackageDescription" Value="MacishType 輸入法" />
+  <String Id="SettingsShortcutName" Value="MacishType 設定" />
+  <String Id="RequiresWindows11" Value="MacishType 需要 Windows 11 或更新的版本。" />
+  <String Id="UnsupportedProcessor" Value="MacishType 只支援 x64 與 Arm64 處理器。" />
+  <String Id="NewerVersionInstalled" Value="這台電腦已經安裝了較新版本的 MacishType。" />
+  <!-- The Util extension's own, which it carries in no Chinese: what it
+       reports when it cannot write the event manifest. -->
+  <String Id="msierrXmlFileFailedRead" Value="設定 XML 檔案時發生錯誤。" />
+  <String Id="msierrXmlFileFailedOpen" Value="無法開啟 XML 檔案 [3]，系統錯誤：[2]" />
+  <String Id="msierrXmlFileFailedSelect" Value="在 XML 檔案 [4] 裡找不到節點 [3]，系統錯誤：[2]" />
+  <String Id="msierrXmlFileFailedSave" Value="無法把變更存入 XML 檔案 [3]，系統錯誤：[2]" />
+</WixLocalization>

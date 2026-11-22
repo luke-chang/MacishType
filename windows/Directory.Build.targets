@@ -86,7 +86,7 @@
        the package one value. git's stderr is dropped because ConsoleOutput
        would otherwise fold it into the hash. -->
   <Target Name="MacishTypeWriteBuildInfo"
-          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings'"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings' or '$(MSBuildProjectName)'=='MacishTypeInstallerActions'"
           BeforeTargets="ClCompile;ResourceCompile">
     <Exec Condition="'$(MacishTypeVersionStamp)'==''"
           Command="git -C &quot;$(MacishTypeRepoRoot)&quot; rev-parse --short=7 HEAD 2&gt;nul"

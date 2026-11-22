@@ -9,6 +9,7 @@
 #   .\make.ps1 debug-remove      Unregister, stop the host, and delete the service dir
 #   .\make.ps1 restart           Restart the host process
 #   .\make.ps1 release           Build Release version (host architecture)
+#   .\make.ps1 package           Build the installer package (Release, every architecture)
 #   .\make.ps1 clean             Clean build artifacts
 #   .\make.ps1 clean-resources   Remove downloaded external resources and cache/stamp
 #   .\make.ps1 log               Follow the live log at every level (starts a trace session)
@@ -33,6 +34,14 @@
 # every logon (HKCU Run), after which the host leaves at once unless this
 # user has the input method. debug-remove takes both away.
 #
+# package builds the Release binaries of x64 and Arm64 under one version
+# stamp and wraps them in a single installer, MacishType-v*.msi beside this
+# script, which carries the engines -BuiltInEngines names as built-in ones
+# ('.\make.ps1 package -BuiltInEngines array30') and then ends in
+# .with-engines.msi. It installs nothing.
+# -TestHooks adds a way to fail an installation at its end, for walking the
+# rollbacks; such a package is not for release.
+#
 # The TIP is loaded into whatever app has the input focus, so on Arm64 it
 # is built as Arm64X to also serve apps running under x64 emulation, and
 # every build also produces the x86 copy that 32-bit applications load.
@@ -46,12 +55,13 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet("help", "prepare", "update-resources", "build", "debug",
                  "debug-register", "debug-remove", "restart", "release",
-                 "install", "clean", "clean-resources", "log",
+                 "package", "install", "clean", "clean-resources", "log",
                  "log-history", "preview", "test-contract", "test-host")]
     [string]$Target = "help",
     [ValidateSet("x64", "ARM64")]
     [string]$Platform,
-    [string[]]$BuiltInEngines = @()
+    [string[]]$BuiltInEngines = @(),
+    [switch]$TestHooks
 )
 
 $ErrorActionPreference = "Stop"
@@ -85,7 +95,7 @@ $asideSuffix = ".locked-" + (Get-Date -Format "HHmmss")
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
 $installedTipX86 = Join-Path $binDir "MacishTypeTip.x86.dll"
 $installedHost = Join-Path $binDir "MacishTypeHost.exe"
-# Mirrors c_HostRequestMessage in MacishTypeTip\HostLaunch.cpp: the line a
+# Mirrors c_HostRequestMessage in Common\HostRequest.h: the line a
 # TIP that cannot start the host itself writes to the event log, and what
 # the task below is triggered by.
 $c_HostRequestMessage = "host requested"
@@ -113,6 +123,7 @@ $c_TipClsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
 $c_RegistrationSources = @("MacishTypeTip\DllMain.cpp",
                           "MacishTypeTip\Guids.h",
                           "Common\TipClsid.h",
+                          "Common\TipProfile.h",
                           "MacishTypeTip\Resource.h")
 $builtStamp = Join-Path $tipOutDir "MacishTypeTip.registration"
 $registeredStamp = Join-Path $binDir "registered.stamp"
@@ -178,16 +189,24 @@ function Test-RegistrationCurrent {
     return (Get-Content $builtStamp -Raw) -eq (Get-Content $registeredStamp -Raw)
 }
 
+# $Properties are further MSBuild properties, each as "Name=Value" with no
+# trailing backslash, which would swallow the quote closing the argument.
 function Invoke-Build([string]$configuration = "Debug",
                       [string]$project = "MacishType.slnx",
-                      [switch]$SkipResources) {
+                      [switch]$SkipResources,
+                      [string]$BuildPlatform = $Platform,
+                      [string[]]$Properties = @(),
+                      [switch]$Restore) {
     if (-not $SkipResources) { Invoke-ExternalResources "--prepare" }
     # The machine's own MSBuild runs the compilers natively; the x86 one
     # in Bin picks x86-hosted ones, and switching rebuilds everything.
     $msbuildDir = if ($hostArch -eq "ARM64") { "arm64" } else { "amd64" }
     $msbuild = Join-Path (Find-VsRoot) "MSBuild\Current\Bin\$msbuildDir\MSBuild.exe"
-    & $msbuild (Join-Path $windowsRoot $project) /m /v:m /nologo `
-        /p:Configuration=$configuration /p:Platform=$Platform
+    $arguments = @((Join-Path $windowsRoot $project), "/m", "/v:m", "/nologo",
+                   "/p:Configuration=$configuration", "/p:Platform=$BuildPlatform")
+    foreach ($property in $Properties) { $arguments += "/p:$property" }
+    if ($Restore) { $arguments += "/restore" }
+    & $msbuild $arguments
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
     Write-RegistrationStamp
 }
@@ -668,12 +687,129 @@ function Invoke-DebugCycle([bool]$forceRegister) {
     }
 }
 
+# The stamp Directory.Build.targets gives a build on its own: the day, the
+# commit, and the time when the tree holds uncommitted changes. Worked out
+# here so that every build of a package carries the same one.
+function Get-VersionStamp {
+    $repo = Join-Path $windowsRoot ".."
+    $hash = "unknown"
+    $dirty = ""
+    try {
+        $found = & git -C $repo rev-parse --short=7 HEAD
+        if ($LASTEXITCODE -eq 0 -and $found) {
+            $hash = $found
+            & git -C $repo diff --quiet HEAD
+            if ($LASTEXITCODE -eq 1) { $dirty = ".dirty." + (Get-Date -Format "HHmm") }
+        }
+    } catch { }
+    return (Get-Date -Format "yyyyMMdd") + "." + $hash + $dirty
+}
+
+function Get-ProductVersion {
+    $header = Get-Content (Join-Path $windowsRoot "Common\Version.h") -Raw
+    if ($header -notmatch '#define MACISHTYPE_VERSION "(\d+\.\d+\.\d+)"') {
+        throw "no version in Common\Version.h"
+    }
+    return $Matches[1]
+}
+
+# Windows Installer shows rich text only, so its license page gets the
+# repository's license as that, each paragraph on one line the way the macOS
+# package shows it. Anything outside ASCII goes in as a Unicode escape, which
+# takes a signed 16-bit number.
+function Write-LicenseRtf([string]$target) {
+    $license = (Get-Content (Join-Path $windowsRoot "..\LICENSE") -Raw -Encoding UTF8).
+        Replace("`r", "").Trim()
+    $rtf = New-Object System.Text.StringBuilder
+    [void]$rtf.Append("{\rtf1\ansi\deff0{\fonttbl{\f0\fnil Segoe UI;}}\f0\fs18 ")
+    $separator = ""
+    foreach ($paragraph in ($license -split "\n{2,}")) {
+        [void]$rtf.Append($separator)
+        $separator = "\par\par`r`n"
+        foreach ($unit in ($paragraph -replace "\s*\n\s*", " ").ToCharArray()) {
+            $code = [int]$unit
+            if ($unit -eq "\" -or $unit -eq "{" -or $unit -eq "}") { [void]$rtf.Append("\$unit") }
+            elseif ($code -lt 128) { [void]$rtf.Append($unit) }
+            else {
+                if ($code -gt 32767) { $code -= 65536 }
+                [void]$rtf.Append("\u$code`?")
+            }
+        }
+    }
+    [void]$rtf.Append("}")
+    Set-Content -Path $target -Value $rtf.ToString() -Encoding ascii
+}
+
+# wix.exe of the version the installer project builds with, out of the
+# package the build restored.
+function Find-Wix {
+    $project = Get-Content (Join-Path $windowsRoot "MacishTypeInstaller\MacishTypeInstaller.wixproj") -Raw
+    if ($project -notmatch 'Sdk="WixToolset\.Sdk/([^"]+)"') { throw "no WiX version in the installer project" }
+    $packages = $env:NUGET_PACKAGES
+    if (-not $packages) { $packages = Join-Path $env:USERPROFILE ".nuget\packages" }
+    $toolDir = if ($hostArch -eq "ARM64") { "arm64" } else { "x64" }
+    $wix = Join-Path $packages "wixtoolset.sdk\$($Matches[1])\tools\net472\$toolDir\wix.exe"
+    if (-not (Test-Path $wix)) { throw "wix.exe is not at $wix" }
+    return $wix
+}
+
+function Invoke-Package {
+    Resolve-BuiltInEngines
+    $stamp = Get-VersionStamp
+    $version = Get-ProductVersion
+    Invoke-ExternalResources "--prepare"
+    # Each native build chains the x86 TIP's, so that takes the stamp too.
+    foreach ($name in @("x64", "ARM64")) {
+        Invoke-Build "Release" -SkipResources -BuildPlatform $name `
+            -Properties @("MacishTypeVersionStamp=$stamp")
+    }
+    Invoke-EngineSetup
+
+    $packageRoot = Join-Path $windowsRoot "build\package"
+    $stage = Join-Path $packageRoot "stage"
+    Remove-EngineTree $stage
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    $license = Join-Path $stage "License.rtf"
+    Write-LicenseRtf $license
+    # Both languages are built from one product code: the transform between
+    # them would otherwise turn one product into another.
+    $properties = @("MacishTypeVersionStamp=$stamp", "ProductVersion=$version",
+                    "ProductCode={$([guid]::NewGuid().ToString().ToUpper())}",
+                    "LicenseRtf=$license")
+    if ($BuiltInEngines.Count -gt 0) {
+        $engines = Join-Path $stage "engines"
+        foreach ($name in $BuiltInEngines) {
+            Copy-EngineFolder (Join-Path $engineSources $name) (Join-Path $engines $name)
+        }
+        $properties += "EnginesStage=$engines"
+    }
+    if ($TestHooks) { $properties += "TestHooks=true" }
+    Invoke-Build "Release" "MacishTypeInstaller\MacishTypeInstaller.wixproj" -SkipResources `
+        -BuildPlatform "x64" -Properties $properties -Restore
+
+    # Named and placed like the macOS package: beside the platform's sources.
+    $name = "MacishType-v$version-" + ($stamp -replace '^(\d+)\.', '$1-')
+    if ($TestHooks) { $name += "-test" }
+    if ($BuiltInEngines.Count -gt 0) { $name += ".with-engines" }
+    $package = Join-Path $windowsRoot "$name.msi"
+    & (Join-Path $windowsRoot "Scripts\EmbedLanguageTransform.ps1") `
+        -BasePackage (Join-Path $packageRoot "Release\en-US\MacishTypeInstaller.msi") `
+        -LocalizedPackage (Join-Path $packageRoot "Release\zh-TW\MacishTypeInstaller.msi") `
+        -Language 1028 -Output $package -Wix (Find-Wix)
+    Write-Host "package: $package"
+    if ($BuiltInEngines.Count -eq 0) { Write-Host "no built-in engines in it" }
+    else { Write-Host "built-in engines: $($BuiltInEngines -join ', ')" }
+}
+
 switch ($Target) {
     "build" {
         Invoke-Build
     }
     "release" {
         Invoke-Build "Release"
+    }
+    "package" {
+        Invoke-Package
     }
     "prepare" {
         Invoke-ExternalResources "--prepare"
