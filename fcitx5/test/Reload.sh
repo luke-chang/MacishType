@@ -121,7 +121,9 @@ expect_count "each tracked edit reloaded once, the untracked one never" \
 # and logs what it got on every load. The shell edits the dotfile, makes
 # each unreadable file readable in turn, and edits files in directories that
 # became reachable; every step must reload the engine exactly once. Moving a
-# directory out again and editing it there must not.
+# directory out again and editing it there must not. Last, two targets turn
+# up at once while the engine is active, deferring the reload; a file the
+# engine never read, written while it waits, must not defer it again.
 fixture="$data_home/fcitx5/macishtype/engines/reloadmissing"
 mkdir -p "$fixture"
 printf '{ "entry": "index.js", "name": "Reload Missing Test" }\n' \
@@ -129,8 +131,8 @@ printf '{ "entry": "index.js", "name": "Reload Missing Test" }\n' \
 cat > "$fixture/index.js" <<'JS'
 const names = [
   '.hidden.txt', 'late.txt', 'later/sub.txt', 'linked.txt', 'moved/data.txt',
-  'blocked/x.txt', 'folder.txt', 'private.txt', 'locked/x.txt',
-  'nosearch/sub/x.txt',
+  'blocked/x.txt', 'folder.txt', 'escaped.txt', 'private.txt',
+  'locked/x.txt', 'nosearch/sub/x.txt', 'deferred/a.txt', 'deferred/b.txt',
 ];
 Promise.all(names.map((name) => fetch(`./${name}`)
   .then((response) => response.text())
@@ -143,6 +145,10 @@ printf 'one\n' > "$fixture/.hidden.txt"
 printf 'file\n' > "$fixture/blocked"
 # A directory where the fetch expects a file.
 mkdir "$fixture/folder.txt"
+# A symlink out of the folder, to a file that exists: a dangling one would
+# fail as missing rather than as an escape.
+printf 'outside\n' > "$data_home/outside.txt"
+ln -s "$data_home/outside.txt" "$fixture/escaped.txt"
 
 # Permissions do not stop root (the CI container), so the steps that lift
 # them only run where they bite.
@@ -164,7 +170,7 @@ else
     chmod 644 "$fixture/nosearch"
 fi
 rm -f "$data_home/probe"
-loads=$((9 + permission_steps))
+loads=$((10 + permission_steps))
 
 log_file=/tmp/fcitx5-macishtype-reload-missing.log
 # The shell polls this log before fcitx5 starts and truncates it.
@@ -181,13 +187,19 @@ while [ "$i" -lt "$loads" ]; do
         "waitlog:$((i + 1)):fetch state:" switchim:keyboard-us
     i=$((i + 1))
 done
+# The last step keeps the engine active until the shell has seen the watcher
+# pass over the file the engine never read.
+set -- "$@" switchim:macishtype-reloadmissing \
+    "waitfile:$data_home/cue" switchim:keyboard-us \
+    "waitlog:$loads:reloading: reloadmissing" \
+    switchim:macishtype-reloadmissing "waitlog:$((loads + 1)):fetch state:"
 ISOLATED_LOG="$log_file" ISOLATED_DATA_HOME="$data_home" \
     "$root/test/Isolated.sh" reloadmissing "$@" > "$client_out" &
 client=$!
 
 hidden=one late=missing sub=missing linked=missing moved=missing
-blocked=missing folder=missing private=missing locked=missing
-nosearch=missing
+blocked=missing folder=missing escaped=missing private=missing
+locked=missing nosearch=missing deferred=missing
 
 # $1 description, $2 load count; the expected state comes from the
 # variables above.
@@ -197,8 +209,10 @@ check_state() {
     expected="fetch state: .hidden.txt=$hidden late.txt=$late"
     expected="$expected later/sub.txt=$sub linked.txt=$linked"
     expected="$expected moved/data.txt=$moved blocked/x.txt=$blocked"
-    expected="$expected folder.txt=$folder private.txt=$private"
+    expected="$expected folder.txt=$folder escaped.txt=$escaped"
+    expected="$expected private.txt=$private"
     expected="$expected locked/x.txt=$locked nosearch/sub/x.txt=$nosearch"
+    expected="$expected deferred/a.txt=$deferred deferred/b.txt=$deferred"
     case "$state" in
     *"$expected")
         echo "PASS: $1" ;;
@@ -249,27 +263,50 @@ rmdir "$fixture/folder.txt"
 printf 'folder\n' > "$fixture/folder.txt"
 folder=folder
 check_state "a file replacing a fetched directory reloads" 9
+# Removed first: writing to the symlink would land outside the folder.
+rm "$fixture/escaped.txt"
+printf 'inside\n' > "$fixture/escaped.txt"
+escaped=inside
+check_state "a file replacing a symlink out of the folder reloads" 10
 if [ "$permission_steps" -gt 0 ]; then
     chmod 644 "$fixture/private.txt"
     private=private
-    check_state "making an unreadable fetched file readable reloads" 10
+    check_state "making an unreadable fetched file readable reloads" 11
     chmod 755 "$fixture/locked"
     locked=locked
-    check_state "opening a directory that blocked a fetch reloads" 11
+    check_state "opening a directory that blocked a fetch reloads" 12
     printf 'edited\n' > "$fixture/locked/x.txt"
     locked=edited
-    check_state "editing a file in an opened directory reloads" 12
+    check_state "editing a file in an opened directory reloads" 13
     chmod 755 "$fixture/nosearch"
     nosearch=nosearch
-    check_state "making a listable directory enterable reloads" 13
+    check_state "making a listable directory enterable reloads" 14
     printf 'edited\n' > "$fixture/nosearch/sub/x.txt"
     nosearch=edited
-    check_state "editing below a directory made enterable reloads" 14
+    check_state "editing below a directory made enterable reloads" 15
 else
     echo "SKIP: permission steps (permissions do not apply to this user)"
 fi
+deferral='reload deferred while a session has it active: reloadmissing'
+ignored='Ignoring untracked file change(s) in reloadmissing'
+wait_for "$client_out" '"to": "macishtype-reloadmissing"' "$loads"
+deferrals="$(log_count "$deferral")"
+ignores="$(log_count "$ignored")"
+mkdir "$data_home/staging/deferred"
+printf 'deferred\n' > "$data_home/staging/deferred/a.txt"
+printf 'deferred\n' > "$data_home/staging/deferred/b.txt"
+mv "$data_home/staging/deferred" "$fixture/deferred"
+wait_for "$log_file" "$deferral" $((deferrals + 1))
+printf 'not read by the engine\n' > "$fixture/notes.txt"
+wait_for "$log_file" "$ignored" $((ignores + 1))
+: > "$data_home/cue"
+deferred=deferred
+check_state "targets turning up under an active session reload once" \
+    $((loads + 1))
 wait $client
 
 expect_count "each step reloaded exactly once" \
-    "$(log_count 'reloading: reloadmissing')" $((loads - 1))
+    "$(log_count 'reloading: reloadmissing')" "$loads"
+expect_count "an unread file written while the reload waits does not count" \
+    "$(log_count "$deferral")" $((deferrals + 1))
 echo "Hot reload checks passed."

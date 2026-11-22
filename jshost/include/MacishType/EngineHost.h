@@ -145,10 +145,12 @@ public:
     // The path that makes a change matter, if any: among the changed paths,
     // a loaded file, or a file a fetch found; else a path a fetch failed to
     // resolve that resolves to a regular file inside the engine folder now.
-    // The latter is checked on disk whatever the changed paths are, so the
-    // file appearing as a symlink or inside a moved-in folder counts too.
+    // Failed paths are checked on disk whatever the changed paths are, so the
+    // file appearing as a symlink or inside a moved-in folder counts too, and
+    // each one that resolves counts as found from then on: while the reload
+    // waits, edits to it trigger again and unrelated changes do not.
     std::optional<std::string>
-    reloadTrigger(const std::set<std::string> &changedPaths) const;
+    reloadTrigger(const std::set<std::string> &changedPaths);
 
     // Engine-private persistence directory (one file per localStorage
     // key), as LoadParams::storageRoot resolved it.
@@ -288,8 +290,7 @@ private:
     // statEnginePath resolves a target on disk (realpath containment, a
     // regular file) without reading host state, so the fetch worker can run
     // it; resolveEnginePath does both. Errors carry a message suitable for a
-    // thrown Error; failures other than an unsupported form or an escape
-    // also carry the target, for rechecking against the same bar later.
+    // thrown Error.
     struct EnginePath {
         std::filesystem::path target;
         std::string url;
@@ -300,7 +301,6 @@ private:
     };
     struct PathError {
         std::string message;
-        std::filesystem::path target = {};
     };
     std::variant<EnginePath, PathError>
     parseEnginePath(const std::string &input) const;
@@ -349,7 +349,8 @@ private:
         mutable std::mutex mutex;
         // Canonical, like loadedFilePaths_.
         std::set<std::string> found;
-        // Rechecked on every change, until the engine reloads.
+        // Rechecked on every change, until it resolves or the engine
+        // reloads.
         std::set<std::filesystem::path> failed;
     };
     // `room` is what the batch has left of the read budget.

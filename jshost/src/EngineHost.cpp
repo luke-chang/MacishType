@@ -1280,9 +1280,11 @@ JsEngineHost::performFileRequest(const std::filesystem::path &root,
     auto resolved = statEnginePath(root, request.target, request.input);
     if (auto *error = std::get_if<PathError>(&resolved)) {
         outcome.failure = failurePrefix(request.kind) + error->message;
-        if (request.kind == FileJobKind::Stat && !error->target.empty()) {
+        // Any of these can pass once the folder changes, a symlink out of it
+        // included.
+        if (request.kind == FileJobKind::Stat) {
             std::lock_guard lock(interest.mutex);
-            interest.failed.insert(std::move(error->target));
+            interest.failed.insert(request.target);
         }
         return outcome;
     }
@@ -1574,14 +1576,13 @@ JsEngineHost::statEnginePath(const std::filesystem::path &root,
         bool missing = errorCode == std::errc::no_such_file_or_directory ||
                        errorCode == std::errc::not_a_directory;
         return PathError{missing ? "file not found: " + input
-                                 : input + ": " + errorCode.message(),
-                         target};
+                                 : input + ": " + errorCode.message()};
     }
     if (!isInsideRoot(root, fullPath)) {
         return PathError{"path escapes the engine folder: " + input};
     }
     if (!std::filesystem::is_regular_file(fullPath, errorCode)) {
-        return PathError{"not a regular file: " + input, target};
+        return PathError{"not a regular file: " + input};
     }
     return fullPath;
 }
@@ -1602,31 +1603,48 @@ JsEngineHost::resolveEnginePath(const std::string &input) const {
 }
 
 std::optional<std::string> JsEngineHost::reloadTrigger(
-    const std::set<std::string> &changedPaths) const {
+    const std::set<std::string> &changedPaths) {
+    std::optional<std::string> trigger;
     for (const auto &path : changedPaths) {
         if (loadedFilePaths_.count(path) != 0) {
-            return path;
+            trigger = path;
+            break;
         }
     }
     std::vector<std::filesystem::path> failed;
     {
         std::lock_guard lock(fetchInterest_.mutex);
-        for (const auto &path : changedPaths) {
-            if (fetchInterest_.found.count(path) != 0) {
-                return path;
+        if (!trigger) {
+            for (const auto &path : changedPaths) {
+                if (fetchInterest_.found.count(path) != 0) {
+                    trigger = path;
+                    break;
+                }
             }
         }
         // Copied, so the disk checks below do not hold up the workers.
         failed.assign(fetchInterest_.failed.begin(),
                       fetchInterest_.failed.end());
     }
-    for (const auto &path : failed) {
-        if (std::holds_alternative<std::filesystem::path>(
-                statEnginePath(canonicalRoot_, path, path.string()))) {
-            return path.string();
+    std::vector<std::pair<std::filesystem::path, std::string>> recovered;
+    for (auto &path : failed) {
+        auto resolved = statEnginePath(canonicalRoot_, path, path.string());
+        if (auto *found = std::get_if<std::filesystem::path>(&resolved)) {
+            recovered.emplace_back(std::move(path), found->string());
         }
     }
-    return std::nullopt;
+    if (recovered.empty()) {
+        return trigger;
+    }
+    if (!trigger) {
+        trigger = recovered.front().first.string();
+    }
+    std::lock_guard lock(fetchInterest_.mutex);
+    for (auto &[path, canonical] : recovered) {
+        fetchInterest_.failed.erase(path);
+        fetchInterest_.found.insert(std::move(canonical));
+    }
+    return trigger;
 }
 
 char *JsEngineHost::moduleNormalize(JSContext *ctx, const char *baseName,
