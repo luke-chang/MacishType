@@ -1174,7 +1174,8 @@ class JavaScriptEngine: InputEngine {
 
     /// Canonical absolute paths of files the engine has expressed interest
     /// in — manifest.json, entry script, every imported module, and every
-    /// successfully-stat'd fetched resource. Cleared on teardown. Consumed by
+    /// fetched resource that passed the vet, at fetch time or once a failed
+    /// fetch target recovered. Cleared on teardown. Consumed by
     /// file-watching subclasses (e.g. `JSExternalEngine`) to scope reloads.
     ///
     /// Import paths are recorded post-read-success (an import failing
@@ -1188,11 +1189,20 @@ class JavaScriptEngine: InputEngine {
     private(set) var loadedFilePaths: Set<String> = []
 
     /// Fetch targets that failed, rechecked against the same bar the fetch
-    /// had (`isFetchable`) rather than by path: one becoming fetchable as a
+    /// had (`vetFetchTarget`) rather than by path: one becoming fetchable as a
     /// symlink, inside a moved-in folder, or in other letter case reloads the
-    /// engine too, while one that stays unfetchable never does. Cleared on
-    /// teardown.
+    /// engine too, while one that stays unfetchable never does. Each one that
+    /// passes moves to `loadedFilePaths`. Cleared on teardown.
     private var failedFetchTargets: Set<URL> = []
+
+    /// The recheck pass out, if any. A target behind an unresponsive network
+    /// volume stalls it, and with it this engine's later rechecks, until it
+    /// returns or the engine reloads; never the main thread. Cleared on
+    /// teardown, so a pass an earlier load started lands on nothing.
+    private var fetchRecheckPass: UUID?
+    private var fetchRecheckPending = false
+
+    var hasFetchRechecksOutstanding: Bool { fetchRecheckPass != nil || fetchRecheckPending }
 
     // JSModuleLoaderDelegate is an ObjC protocol requiring NSObjectProtocol
     // conformance; InputEngine isn't NSObject-derived. Use a small NSObject
@@ -1775,6 +1785,8 @@ class JavaScriptEngine: InputEngine {
         moduleSourceByIdentifier.removeAll()
         loadedFilePaths.removeAll()
         failedFetchTargets.removeAll()
+        fetchRecheckPass = nil
+        fetchRecheckPending = false
         moduleLoader.invalidateRootCache()
         cachedEngineFolderRoot = nil
         // self.manifest intentionally NOT cleared — see its doc comment.
@@ -1965,15 +1977,57 @@ class JavaScriptEngine: InputEngine {
         failedFetchTargets.insert(url)
     }
 
-    /// Removed once found, so later watcher batches don't report it again.
-    func claimRecoveredFetchTarget() -> URL? {
-        guard let rootPath = engineFolderRootPath(),
-              let recovered = failedFetchTargets.first(where: {
-                  Self.isFetchable($0, inFolder: rootPath)
-              }) else { return nil }
-        failedFetchTargets.remove(recovered)
-        return recovered
+    /// Rechecks every failed fetch target in one background pass; a request
+    /// made while one runs folds into a single rerun. A target that is
+    /// fetchable now moves to the loaded files, so while a reload waits, edits
+    /// to the file it resolves to count again and unrelated changes don't.
+    func recheckFailedFetchTargets() {
+        guard !failedFetchTargets.isEmpty else { return }
+        guard fetchRecheckPass == nil else {
+            fetchRecheckPending = true
+            return
+        }
+        guard let rootPath = engineFolderRootPath() else { return }
+        let pass = UUID()
+        fetchRecheckPass = pass
+        let failures = failedFetchTargets
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let found = failures.compactMap { target in
+                (try? JavaScriptEngine.vetFetchTarget(target, inFolder: rootPath))
+                    .map { (target: target, canonicalPath: $0) }
+            }
+            DispatchQueue.main.async {
+                self?.landFetchRecheck(found, pass: pass)
+            }
+        }
     }
+
+    private func landFetchRecheck(
+        _ found: [(target: URL, canonicalPath: String)], pass: UUID
+    ) {
+        guard pass == fetchRecheckPass else {
+            fetchRecheckFinished(recovered: [])
+            return
+        }
+        fetchRecheckPass = nil
+        var recovered: [URL] = []
+        for (target, canonicalPath) in found where failedFetchTargets.remove(target) != nil {
+            recordLoadedFile(canonicalPath: canonicalPath)
+            recovered.append(target)
+        }
+        if fetchRecheckPending {
+            fetchRecheckPending = false
+            recheckFailedFetchTargets()
+        }
+        fetchRecheckFinished(recovered: recovered.sorted {
+            $0.path(percentEncoded: false) < $1.path(percentEncoded: false)
+        })
+    }
+
+    /// Called on the main thread after each pass, with the targets it
+    /// recovered, sorted by path; a pass an earlier load started recovers
+    /// nothing.
+    func fetchRecheckFinished(recovered: [URL]) {}
 
     /// Trailing-slash prefix match so `/foo` doesn't accept `/foobar`,
     /// plus exact-match for the root itself.

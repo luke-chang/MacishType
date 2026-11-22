@@ -344,10 +344,6 @@ extension JavaScriptEngine {
         }
     }
 
-    nonisolated static func isFetchable(_ url: URL, inFolder rootPath: String) -> Bool {
-        (try? vetFetchTarget(url, inFolder: rootPath)) != nil
-    }
-
     /// What a body method reads: the file fetch() vetted, the folder to vet it
     /// against again, and the path the engine passed to fetch().
     nonisolated struct FetchedFile {

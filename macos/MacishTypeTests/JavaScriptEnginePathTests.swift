@@ -98,15 +98,13 @@ struct JavaScriptEnginePathTests {
         }
 
         let root = JavaScriptEngine.canonicalPath(for: engine)
-        let candidates = ["real.json", "link.json", "escape.json", "dangling.json", "loop.json",
-                          "folder.json", "absent.json", "real.json/x.json"]
-        #expect(candidates.filter {
-            JavaScriptEngine.isFetchable(engine.appendingPathComponent($0), inFolder: root)
-        } == ["real.json", "link.json"])
-
         func vet(_ path: String) throws -> String {
             try JavaScriptEngine.vetFetchTarget(engine.appendingPathComponent(path), inFolder: root)
         }
+        let candidates = ["real.json", "link.json", "escape.json", "dangling.json", "loop.json",
+                          "folder.json", "absent.json", "real.json/x.json"]
+        #expect(candidates.filter { (try? vet($0)) != nil } == ["real.json", "link.json"])
+
         #expect(try vet("link.json") == JavaScriptEngine.canonicalPath(
             for: engine.appendingPathComponent("real.json")))
         #expect(throws: JavaScriptEngine.FetchRefusal.escapesFolder) { try vet("escape.json") }
@@ -159,5 +157,136 @@ struct JavaScriptEnginePathTests {
         let escape = engine.appendingPathComponent("link/../x.js")
         #expect(!JavaScriptEngine.isContained(
             url: escape, in: JavaScriptEngine.canonicalPath(for: engine)))
+    }
+
+    @MainActor
+    @Test(.timeLimit(.minutes(1)))
+    func everyRecoveredFetchTargetIsWatchedFromThenOn() async throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = try makeDirectory("engine", in: base)
+        let engine = FolderEngine(folder: folder)
+        var passes = engine.passes.makeAsyncIterator()
+        let targets = ["a.json", "b.json", "c.json"].map { folder.appendingPathComponent($0) }
+        targets.forEach(engine.recordFailedFetch)
+        engine.recheckFailedFetchTargets()
+        #expect(await passes.next() == [])
+
+        for target in targets.prefix(2) {
+            try Data().write(to: target)
+        }
+        engine.recheckFailedFetchTargets()
+        #expect(await passes.next() == Array(targets.prefix(2)))
+        #expect(engine.loadedFilePaths
+            == Set(targets.prefix(2).map { JavaScriptEngine.canonicalPath(for: $0) }))
+        engine.recheckFailedFetchTargets()
+        #expect(await passes.next() == [])
+        #expect(!engine.outstandingAtLastPass)
+    }
+
+    @MainActor
+    @Test(.timeLimit(.minutes(1)))
+    func aPassOutAtTeardownLandsOnNothing() async throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = try makeDirectory("engine", in: base)
+        let engine = FolderEngine(folder: folder)
+        var passes = engine.passes.makeAsyncIterator()
+        let target = folder.appendingPathComponent("a.json")
+        try Data().write(to: target)
+        engine.recordFailedFetch(target)
+
+        engine.recheckFailedFetchTargets()
+        engine.unload()
+        #expect(await passes.next() == [])
+        #expect(engine.loadedFilePaths.isEmpty)
+        // The next load may name another folder.
+        #expect(engine.cachedEngineFolderRoot == nil)
+
+        engine.recordFailedFetch(target)
+        engine.recheckFailedFetchTargets()
+        #expect(await passes.next() == [target])
+    }
+
+    @MainActor
+    @Test(.timeLimit(.minutes(1)))
+    func aPassFromAnEarlierLoadDoesNotHoldUpTheNextOne() async throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = try makeDirectory("engine", in: base)
+        let engine = FolderEngine(folder: folder)
+        var passes = engine.passes.makeAsyncIterator()
+        let target = folder.appendingPathComponent("a.json")
+        try Data().write(to: target)
+        engine.recordFailedFetch(target)
+
+        engine.recheckFailedFetchTargets()
+        engine.unload()
+        engine.recordFailedFetch(target)
+        engine.recheckFailedFetchTargets()
+        let landed = [await passes.next(), await passes.next()]
+        #expect(Set(landed) == [[], [target]])
+    }
+
+    @MainActor
+    @Test(.timeLimit(.minutes(1)))
+    func requestsDuringAPassFoldIntoOneRerun() async throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = try makeDirectory("engine", in: base)
+        let engine = FolderEngine(folder: folder)
+        var passes = engine.passes.makeAsyncIterator()
+        engine.recordFailedFetch(folder.appendingPathComponent("a.json"))
+
+        for _ in 0..<3 {
+            engine.recheckFailedFetchTargets()
+        }
+        #expect(await passes.next() == [])
+        #expect(await passes.next() == [])
+        #expect(!engine.outstandingAtLastPass)
+    }
+
+    /// The fetch that failed never got its file, whatever the engine has
+    /// fetched since.
+    @MainActor
+    @Test(.timeLimit(.minutes(1)))
+    func aFailedPathRecoversEvenWhenItsFileIsLoaded() async throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = try makeDirectory("engine", in: base)
+        let engine = FolderEngine(folder: folder)
+        var passes = engine.passes.makeAsyncIterator()
+        let loaded = folder.appendingPathComponent("a.json")
+        let linked = folder.appendingPathComponent("b.json")
+        [loaded, linked].forEach(engine.recordFailedFetch)
+        try Data().write(to: loaded)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: loaded)
+        // A later fetch of a.json found it.
+        engine.recordLoadedFile(canonicalPath: JavaScriptEngine.canonicalPath(for: loaded))
+
+        engine.recheckFailedFetchTargets()
+        #expect(await passes.next() == [loaded, linked])
+    }
+}
+
+/// `JavaScriptEngine` is abstract; this one has only a folder.
+private final class FolderEngine: JavaScriptEngine {
+    let folder: URL
+    /// What each pass recovered, in the order the passes landed.
+    let (passes, landed) = AsyncStream.makeStream(of: [URL].self)
+    /// Whether another pass was still out when the latest one landed.
+    private(set) var outstandingAtLastPass = false
+
+    init(folder: URL) {
+        self.folder = folder
+        super.init()
+    }
+
+    override var engineID: String { "StubFolder" }
+    override var engineFolderURL: URL? { folder }
+
+    override func fetchRecheckFinished(recovered: [URL]) {
+        outstandingAtLastPass = hasFetchRechecksOutstanding
+        landed.yield(recovered)
     }
 }

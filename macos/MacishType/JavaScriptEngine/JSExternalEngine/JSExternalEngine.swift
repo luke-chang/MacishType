@@ -332,8 +332,8 @@ class JSExternalEngine: JavaScriptEngine {
         }
         // Storage writes, the most frequent batches, can't make a failed fetch
         // target fetchable.
-        if trackedHit == nil, sawNonStorage {
-            trackedHit = claimRecoveredFetchTarget()?.path
+        if sawNonStorage {
+            recheckFailedFetchTargets()
         }
         if let trackedHit {
             // Notify on every change, independent of the loaded→stale guard, so
@@ -341,5 +341,11 @@ class JSExternalEngine: JavaScriptEngine {
             notifyExternalModified(changedFile: trackedHit)
             markStale(reason: "tracked file changed: \(trackedHit)")
         }
+    }
+
+    override func fetchRecheckFinished(recovered: [URL]) {
+        guard let path = recovered.first?.path(percentEncoded: false) else { return }
+        notifyExternalModified(changedFile: path)
+        markStale(reason: "failed fetch target resolves now: \(path)")
     }
 }
