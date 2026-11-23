@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 #include "MacishType/EventData.h"
 #include "MacishType/FontCoverage.h"
@@ -33,10 +34,12 @@ constexpr size_t kStorageMaxValueBytes = 10 * 1024 * 1024;
 // any realistic input-method engine's footprint; raise it if a legitimate
 // engine ever logs an out-of-memory failure.
 constexpr size_t kRuntimeMemoryLimit = 512 * 1024 * 1024;
-// The most each engine's host holds of fetch bodies outside its JS heap:
-// read by a worker, not yet built into JS values. A read that would go past
-// it waits for earlier ones to settle; with nothing held, one read always
-// goes ahead, so a file larger than the budget still loads, on its own.
+// The most a host holds of fetch bodies outside its JS heap: read by a
+// worker, not yet built into JS values. A read that would go past it waits
+// for earlier ones to settle; with nothing held, one read always goes ahead,
+// so a file larger than the budget still loads, on its own. A read still
+// running when its host is destroyed finishes on its worker and is dropped,
+// outside the next host's budget.
 constexpr uintmax_t kFetchReadBudget = 64 * 1024 * 1024;
 
 // Upper bound on codes marshaled from one reverseLookup result. A buggy or
@@ -259,27 +262,27 @@ JsEngineHost::JsEngineHost(LoadParams params)
       languages_(std::move(params.languages)),
       menuStore_(std::move(params.menuStore)),
       toggleDelegates_(std::move(params.toggleDelegates)),
-      intlCache_(params.intl), eventLoop_(params.eventLoop) {
+      intlCache_(params.intl), eventLoop_(params.eventLoop),
+      loopLink_(std::make_shared<LoopLink>(params.eventLoop)) {
     associatedTablePath_ = associatedDictionaryPath(manifest_.intendedLanguage);
 }
 
 JsEngineHost::~JsEngineHost() {
     std::erase(coverageSubscribers(), this);
-    // Async-fetch teardown, strictly before the JS context dies:
-    // cancel pending event sources, then join the workers (after which no
-    // thread can touch this host), then invalidate the liveness token so a
-    // completion closure already queued on the main loop becomes a pure
-    // drop. Every queued job is released here, the in-flight batches'
-    // included: JS_FreeRuntime asserts that no object outlives it.
+    // Async-fetch teardown, strictly before the JS context dies: cancel
+    // pending event sources, then cut the workers off the loop, so a
+    // completion closure already queued becomes a pure drop and none comes
+    // after it. They are not waited for: one stuck on an unresponsive file
+    // system must not hold up the loop. Every queued job is released here,
+    // the in-flight batches' included: JS_FreeRuntime asserts that no object
+    // outlives it.
     deferredDispatch_.reset();
     deferredSettle_.reset();
     reverseLookupReleaseTimer_.reset();
-    for (WorkerLane *lane : {&statLane_, &readLane_}) {
-        if (lane->worker.joinable()) {
-            lane->worker.join();
-        }
+    {
+        std::lock_guard lock(loopLink_->mutex);
+        loopLink_->loop = nullptr;
     }
-    aliveToken_.reset();
     if (ctx_ != nullptr) {
         for (WorkerLane *lane : {&statLane_, &readLane_}) {
             lane->pending.clear();
@@ -1350,17 +1353,19 @@ void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
     }
     // The worker gets the requests alone, never the JSContext: the JS
     // handles stay in the lane's inFlight, released by the destructor should
-    // the host die before the batch lands. The only host state it touches is
-    // fetchInterest_, under its mutex. It must always schedule the completion
-    // (even on failure), or the batch would stay in flight for good.
+    // the host die before the batch lands. It is detached and may outlive
+    // the host, so it touches no host state: only its copies, the shared
+    // fetchInterest_ (under its mutex) and the loop link. It must always
+    // schedule the completion (even on failure), or the batch would stay in
+    // flight for good.
     lane.inFlight.swap(lane.pending);
     // Hands a batch's outcomes back on the loop thread; a host that died
     // first gets a pure drop, no JS_* calls.
-    auto landing = [this, &lane, alive = std::weak_ptr<char>(aliveToken_)](
+    auto landing = [this, &lane, link = loopLink_](
                        std::vector<FileOutcome> outcomes) {
-        return [this, &lane, alive,
+        return [this, &lane, link,
                 outcomes = std::move(outcomes)]() mutable {
-            if (!alive.expired()) {
+            if (link->loop != nullptr) {
                 completeWorkerBatch(lane, std::move(outcomes));
             }
         };
@@ -1371,16 +1376,16 @@ void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
         for (const auto &job : lane.inFlight) {
             requests.push_back(job.request);
         }
-        lane.worker = std::thread([this, landing, loop = eventLoop_, room,
-                                   root = canonicalRoot_,
-                                   requests = std::move(requests)]() mutable {
+        std::thread([landing, link = loopLink_, interest = fetchInterest_,
+                     room, root = canonicalRoot_,
+                     requests = std::move(requests)]() mutable {
             std::vector<FileOutcome> outcomes;
             outcomes.reserve(requests.size());
             for (const auto &request : requests) {
                 FileOutcome outcome;
                 try {
-                    outcome = performFileRequest(root, request, room,
-                                                 fetchInterest_);
+                    outcome =
+                        performFileRequest(root, request, room, *interest);
                 } catch (...) {
                     outcome.failure =
                         failurePrefix(request.kind) +
@@ -1394,8 +1399,8 @@ void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
                     break;
                 }
             }
-            loop->post(landing(std::move(outcomes)));
-        });
+            postToLoop(*link, landing(std::move(outcomes)));
+        }).detach();
     } catch (...) {
         // No worker to run the batch: it fails as a landing batch would, on
         // a later turn, so a rejection handler that retries cannot recurse
@@ -1410,12 +1415,16 @@ void JsEngineHost::dispatchToWorker(WorkerLane &lane) {
     }
 }
 
+void JsEngineHost::postToLoop(LoopLink &link,
+                              std::function<void()> callback) {
+    std::lock_guard lock(link.mutex);
+    if (link.loop != nullptr) {
+        link.loop->post(std::move(callback));
+    }
+}
+
 void JsEngineHost::completeWorkerBatch(WorkerLane &lane,
                                        std::vector<FileOutcome> outcomes) {
-    if (lane.worker.joinable()) {
-        // It posted this batch and is exiting; reclaim it.
-        lane.worker.join();
-    }
     auto batch = std::move(lane.inFlight);
     lane.inFlight.clear();
     if (uintmax_t heldBack = outcomes.back().heldBackSize; heldBack != 0) {
@@ -1613,18 +1622,18 @@ std::optional<std::string> JsEngineHost::reloadTrigger(
     }
     std::vector<std::filesystem::path> failed;
     {
-        std::lock_guard lock(fetchInterest_.mutex);
+        std::lock_guard lock(fetchInterest_->mutex);
         if (!trigger) {
             for (const auto &path : changedPaths) {
-                if (fetchInterest_.found.count(path) != 0) {
+                if (fetchInterest_->found.count(path) != 0) {
                     trigger = path;
                     break;
                 }
             }
         }
         // Copied, so the disk checks below do not hold up the workers.
-        failed.assign(fetchInterest_.failed.begin(),
-                      fetchInterest_.failed.end());
+        failed.assign(fetchInterest_->failed.begin(),
+                      fetchInterest_->failed.end());
     }
     std::vector<std::pair<std::filesystem::path, std::string>> recovered;
     for (auto &path : failed) {
@@ -1639,10 +1648,10 @@ std::optional<std::string> JsEngineHost::reloadTrigger(
     if (!trigger) {
         trigger = recovered.front().first.string();
     }
-    std::lock_guard lock(fetchInterest_.mutex);
+    std::lock_guard lock(fetchInterest_->mutex);
     for (auto &[path, canonical] : recovered) {
-        fetchInterest_.failed.erase(path);
-        fetchInterest_.found.insert(std::move(canonical));
+        fetchInterest_->failed.erase(path);
+        fetchInterest_->found.insert(std::move(canonical));
     }
     return trigger;
 }

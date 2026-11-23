@@ -52,6 +52,12 @@ JavaScriptCore host and does not use it.
   `HostEventLoop::post` (marshal onto the loop thread) and, defensively,
   `Logger::write`. The host's internal worker threads (async fetch: one for
   stats, one for body reads) never touch the JS context.
+- Worker threads are detached, never joined: one stuck on an unresponsive
+  file system (NFS, FUSE) must not hold up the loop, not even when its host
+  is destroyed. So a worker may outlive its host and the embedder alike. It
+  touches only what it carries (copies, and state it shares ownership of),
+  never logs or calls another seam, and reaches the loop only through
+  `HostEventLoop::post`, which the host's destructor cuts off.
 - No exceptions across the jshost boundary: failures come back as return
   values (`nullptr` / `std::nullopt` / empty path), `std::filesystem` is
   used through `error_code` overloads, and C++ exceptions never cross a

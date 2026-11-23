@@ -41,7 +41,10 @@ public:
     virtual Handle postDeferred(std::function<void()> callback) = 0;
 
     // Thread-safe fire-and-forget marshal onto the loop thread. Not
-    // cancelable; callers guard liveness with their own tokens.
+    // cancelable; callers guard liveness with their own tokens. It must not
+    // wait for the loop thread: jshost may call it under a lock the loop
+    // thread takes while destroying a host. Once a host is destroyed, nothing
+    // calls it on that host's behalf.
     virtual void post(std::function<void()> callback) = 0;
 
 private:

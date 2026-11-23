@@ -13,7 +13,6 @@
 #include <source_location>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <variant>
 #include <vector>
 
@@ -361,16 +360,26 @@ private:
     // How a job's rejection message starts: fetch() for a stat, the body
     // method for a read.
     static std::string failurePrefix(FileJobKind kind);
-    // A worker thread and the jobs it serves. Stats and reads have a lane
-    // each, so a stat is never stuck on the worker behind a large read.
+    // The jobs a worker thread serves. Stats and reads have a lane each, so a
+    // stat is never stuck on the worker behind a large read.
     struct WorkerLane {
         std::vector<FileJob> pending;
         // The batch the worker is working through, in order; non-empty while
         // it runs.
         std::vector<FileJob> inFlight;
-        std::thread worker;
         bool idle() const { return pending.empty() && inFlight.empty(); }
     };
+    // How a detached thread reaches the loop. The destructor clears `loop`
+    // under the mutex, so nothing is posted once the host is gone, and a
+    // closure already queued finds it cleared (the loop thread is its only
+    // writer) and drops without touching the host.
+    struct LoopLink {
+        explicit LoopLink(HostEventLoop *eventLoop) : loop(eventLoop) {}
+        std::mutex mutex;
+        HostEventLoop *loop;
+    };
+    // Any thread.
+    static void postToLoop(LoopLink &link, std::function<void()> callback);
 
     // Async-fetch pipeline (all on the main loop except the worker body).
     // Without an event loop, jobs stay queued.
@@ -641,7 +650,9 @@ private:
     // Canonical paths of files the engine loaded on the main thread:
     // manifest, entry, every imported module. Fetches go to fetchInterest_.
     std::set<std::string> loadedFilePaths_;
-    FetchInterest fetchInterest_;
+    // Shared with the workers, which may outlive the host.
+    std::shared_ptr<FetchInterest> fetchInterest_ =
+        std::make_shared<FetchInterest>();
     std::map<std::string, StorageFileState> recentSelfWrites_;
     bool storageListening_ = false;
     std::function<void(bool)> storageListeningObserver_;
@@ -706,10 +717,7 @@ private:
     HostEventLoop::Handle deferredDispatch_;
     HostEventLoop::Handle deferredSettle_;
     int activeCount_ = 0;
-    // Liveness token for worker completion closures scheduled onto the main
-    // loop: the closure holds a weak_ptr and becomes a pure drop (zero JS_*
-    // calls) when the host died first.
-    std::shared_ptr<char> aliveToken_ = std::make_shared<char>('\0');
+    std::shared_ptr<LoopLink> loopLink_;
 
     // The runtime scripts' hooks, taken once at load.
     JSValue makeResponse_ = JS_UNDEFINED;
