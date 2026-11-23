@@ -13,9 +13,9 @@ namespace MacishType::Fcitx5 {
 
 // inotify watcher over engine folders. File changes fire the callback once
 // per engine after a short debounce, carrying the affected canonical paths
-// so the reload policy can scope its reaction; `_storage/` and dot folders
-// are ignored. Watches the resolved folder, so symlinked engine folders
-// (the dev workflow) see edits at the link target.
+// so the reload policy can scope its reaction; the engine folder's own
+// `_storage/` and dot folders are ignored. Watches the resolved folder, so
+// symlinked engine folders (the dev workflow) see edits at the link target.
 class EngineWatcher {
 public:
     using Callback = std::function<void(
@@ -66,6 +66,10 @@ private:
                             const std::filesystem::path &directory,
                             bool skipWatched = false);
     void unwatchDirectoryTree(const std::filesystem::path &directory);
+    // Whether `name` inside `directory` is an engine folder's own storage,
+    // whichever engine's walk reaches it.
+    bool isEngineStorage(const std::filesystem::path &directory,
+                         const std::string &name) const;
     void handleEvents();
     void scheduleCallback(const std::string &engineId,
                           const std::filesystem::path &changedPath,
@@ -78,6 +82,9 @@ private:
     int inotifyFd_ = -1;
     std::unique_ptr<fcitx::EventSourceIO> ioSource_;
     std::map<int, Watch> watches_;
+    // Every canonical engine folder watchEngine has resolved, earlier ones
+    // too: their watches stay live when an engine moves to another folder.
+    std::set<std::filesystem::path> engineRoots_;
     std::map<std::string, int> storageWatchDescriptors_;
     // Debounce timers and their accumulated paths, keyed by engine id
     // with a reload/storage prefix so the two streams stay separate.

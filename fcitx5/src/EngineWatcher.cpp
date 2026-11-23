@@ -28,7 +28,7 @@ constexpr std::string_view kStorageName = "_storage";
 
 // Dot folders such as `.git` would exhaust the inotify budget.
 bool isUnwatchedDirectoryName(const std::string &name) {
-    return name.empty() || name[0] == '.' || name == kStorageName;
+    return name.empty() || name[0] == '.';
 }
 
 // Engine files keep any name, since reloads are scoped to the files the
@@ -36,7 +36,7 @@ bool isUnwatchedDirectoryName(const std::string &name) {
 // with a tilde, so those are editor droppings.
 bool isIgnoredName(bool engineFile, const std::string &name) {
     if (engineFile) {
-        return name.empty() || name == kStorageName;
+        return name.empty();
     }
     return name.empty() || name[0] == '.' || name.back() == '~';
 }
@@ -78,7 +78,13 @@ void EngineWatcher::watchEngine(const std::string &engineId,
     if (errorCode) {
         return;
     }
+    engineRoots_.insert(canonicalRoot);
     watchDirectoryTree(engineId, canonicalRoot);
+}
+
+bool EngineWatcher::isEngineStorage(const std::filesystem::path &directory,
+                                    const std::string &name) const {
+    return name == kStorageName && engineRoots_.count(directory) != 0;
 }
 
 void EngineWatcher::watchStorage(const std::string &engineId,
@@ -157,8 +163,9 @@ void EngineWatcher::watchDirectoryTree(const std::string &engineId,
         if (entry.is_symlink(errorCode)) {
             continue;
         }
-        if (!entry.is_directory(errorCode) ||
-            isUnwatchedDirectoryName(entry.path().filename().string())) {
+        auto name = entry.path().filename().string();
+        if (!entry.is_directory(errorCode) || isUnwatchedDirectoryName(name) ||
+            isEngineStorage(directory, name)) {
             continue;
         }
         if (skipWatched) {
@@ -223,7 +230,8 @@ void EngineWatcher::handleEvents() {
             }
             std::string name = event->len > 0 ? event->name : "";
             const auto &[engineId, directory, kind] = watch->second;
-            if (isIgnoredName(kind == WatchKind::Engine, name)) {
+            if (isIgnoredName(kind == WatchKind::Engine, name) ||
+                isEngineStorage(directory, name)) {
                 continue;
             }
             if (kind == WatchKind::Root) {
