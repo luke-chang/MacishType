@@ -7,6 +7,7 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 #include "MacishType/EventData.h"
 #include "MacishType/FontCoverage.h"
@@ -1236,7 +1237,8 @@ void JsEngineHost::decrementActive() {
 
 bool JsEngineHost::hasPendingWork() const {
     return eventLoop_ != nullptr &&
-           (!statLane_.idle() || !readLane_.idle() || !staged_.empty());
+           (!statLane_.idle() || !readLane_.idle() || !staged_.empty() ||
+            recheckOut_->load());
 }
 
 std::string JsEngineHost::failurePrefix(FileJobKind kind) {
@@ -1613,47 +1615,112 @@ JsEngineHost::resolveEnginePath(const std::string &input) const {
 
 std::optional<std::string> JsEngineHost::reloadTrigger(
     const std::set<std::string> &changedPaths) {
-    std::optional<std::string> trigger;
+    recheckFailedFetches();
     for (const auto &path : changedPaths) {
         if (loadedFilePaths_.count(path) != 0) {
-            trigger = path;
-            break;
+            return path;
         }
+    }
+    std::lock_guard lock(fetchInterest_->mutex);
+    for (const auto &path : changedPaths) {
+        if (fetchInterest_->found.count(path) != 0) {
+            return path;
+        }
+    }
+    return std::nullopt;
+}
+
+void JsEngineHost::setFetchRecoveryObserver(
+    std::function<void(const std::string &path)> observer) {
+    fetchRecoveryObserver_ = std::move(observer);
+}
+
+void JsEngineHost::recheckFailedFetches() {
+    if (eventLoop_ == nullptr) {
+        return;
+    }
+    if (recheckOut_->load()) {
+        recheckAgain_ = true;
+        return;
     }
     std::vector<std::filesystem::path> failed;
     {
         std::lock_guard lock(fetchInterest_->mutex);
-        if (!trigger) {
-            for (const auto &path : changedPaths) {
-                if (fetchInterest_->found.count(path) != 0) {
-                    trigger = path;
-                    break;
-                }
-            }
-        }
-        // Copied, so the disk checks below do not hold up the workers.
         failed.assign(fetchInterest_->failed.begin(),
                       fetchInterest_->failed.end());
     }
-    std::vector<std::pair<std::filesystem::path, std::string>> recovered;
-    for (auto &path : failed) {
-        auto resolved = statEnginePath(canonicalRoot_, path, path.string());
-        if (auto *found = std::get_if<std::filesystem::path>(&resolved)) {
-            recovered.emplace_back(std::move(path), found->string());
-        }
+    if (failed.empty()) {
+        return;
     }
-    if (recovered.empty()) {
-        return trigger;
+    // Runs as a closure of its own, not inside a member function: the
+    // observer may destroy the host, so it gets a copy, and only a host still
+    // linked to the loop is touched after it.
+    // A flag per recheck, so one written off as lost cannot clear the next.
+    auto out = std::make_shared<std::atomic<bool>>(true);
+    auto landing = [this, link = loopLink_, out](RecoveredFetches recovered) {
+        return [this, link, out, recovered = std::move(recovered)]() mutable {
+            if (link->loop == nullptr) {
+                return;
+            }
+            out->store(false);
+            auto first = claimRecoveredFetches(std::move(recovered));
+            if (first && fetchRecoveryObserver_) {
+                auto observer = fetchRecoveryObserver_;
+                observer(*first);
+            }
+            if (link->loop != nullptr && std::exchange(recheckAgain_, false)) {
+                recheckFailedFetches();
+            }
+        };
+    };
+    recheckOut_ = out;
+    // This one copied the paths after any change that asked for more, a
+    // recheck written off as lost included.
+    recheckAgain_ = false;
+    try {
+        // Detached, like the fetch workers, and bound by the same rules.
+        std::thread([landing, link = loopLink_, out, root = canonicalRoot_,
+                     failed = std::move(failed)]() {
+            RecoveredFetches recovered;
+            // An exception must not leave the thread, and whatever resolved
+            // before one still lands.
+            try {
+                for (const auto &path : failed) {
+                    auto resolved = statEnginePath(root, path, path.string());
+                    if (auto *found =
+                            std::get_if<std::filesystem::path>(&resolved)) {
+                        recovered.emplace_back(path, found->string());
+                    }
+                }
+            } catch (...) {
+            }
+            try {
+                postToLoop(*link, landing(std::move(recovered)));
+            } catch (...) {
+                // Nothing will land: the next change starts afresh instead of
+                // waiting on this one.
+                out->store(false);
+            }
+        }).detach();
+    } catch (...) {
+        // No thread: the next change asks again.
+        out->store(false);
     }
-    if (!trigger) {
-        trigger = recovered.front().first.string();
-    }
+}
+
+std::optional<std::string>
+JsEngineHost::claimRecoveredFetches(RecoveredFetches recovered) {
+    std::optional<std::string> first;
     std::lock_guard lock(fetchInterest_->mutex);
     for (auto &[path, canonical] : recovered) {
-        fetchInterest_->failed.erase(path);
-        fetchInterest_->found.insert(std::move(canonical));
+        if (fetchInterest_->failed.erase(path) != 0) {
+            fetchInterest_->found.insert(std::move(canonical));
+            if (!first) {
+                first = path.string();
+            }
+        }
     }
-    return trigger;
+    return first;
 }
 
 char *JsEngineHost::moduleNormalize(JSContext *ctx, const char *baseName,

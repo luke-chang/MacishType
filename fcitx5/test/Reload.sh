@@ -327,7 +327,9 @@ printf 'deferred\n' > "$data_home/staging/deferred/b.txt"
 mv "$data_home/staging/deferred" "$fixture/deferred"
 wait_for "$log_file" "$deferral" $((deferrals + 1))
 printf 'not read by the engine\n' > "$fixture/notes.txt"
-wait_for "$log_file" "$ignored" $((ignores + 1))
+# The move itself names no file the engine read, so it was ignored too, before
+# the recheck behind it found the targets.
+wait_for "$log_file" "$ignored" $((ignores + 2))
 : > "$data_home/cue"
 deferred=deferred
 check_state "targets turning up under an active session reload once" \

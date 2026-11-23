@@ -257,10 +257,16 @@ private:
     // no such record, and the next load reads every file afresh anyway, so
     // only the manifest, the entry and the icon candidates count. (A failed
     // engine takes any change, through reconcileEngineFolder.) Returns the
-    // path that triggers the reload.
+    // path that triggers the reload; a failed fetch that resolves now is
+    // found later, off the main loop, and comes through the host's fetch
+    // recovery observer instead.
     std::optional<std::string>
     reloadTrigger(const EngineInfo &engine,
                   const std::set<std::string> &changedPaths);
+    // A change to `path`, which the engine reads: reloads it, or leaves that
+    // to the user's Update, as AutoReloadEngines says.
+    void handleEngineEdit(const std::string &engineId,
+                          const std::string &path);
     // Whether a context has an active session on the engine.
     bool engineInUse(const std::string &engineId) const;
     // Reloads now, or once no context has the engine activated, or at its

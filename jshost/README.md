@@ -51,7 +51,8 @@ JavaScriptCore host and does not use it.
   embedder's loop thread. The only thread-safe entries are
   `HostEventLoop::post` (marshal onto the loop thread) and, defensively,
   `Logger::write`. The host's internal worker threads (async fetch: one for
-  stats, one for body reads) never touch the JS context.
+  stats, one for body reads; and one at a time rechecking the paths fetches
+  failed to resolve) never touch the JS context.
 - Worker threads are detached, never joined: one stuck on an unresponsive
   file system (NFS, FUSE) must not hold up the loop, not even when its host
   is destroyed. So a worker may outlive its host and the embedder alike. It

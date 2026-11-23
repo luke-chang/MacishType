@@ -242,17 +242,9 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
                     fileName(notableChange(*engine, changedPaths)));
                 return;
             }
-            auto trigger = reloadTrigger(*engine, changedPaths);
-            if (!trigger) {
-                return;
+            if (auto trigger = reloadTrigger(*engine, changedPaths)) {
+                handleEngineEdit(engineId, *trigger);
             }
-            auto file = fileName(*trigger);
-            if (!*config_.autoReloadEngines) {
-                deferToUpdate(engineId, file);
-                return;
-            }
-            noteEngineChange(engineId, EngineChange::Updated, file);
-            reloadWhenIdle(engineId, file, true);
         },
         [this](const std::string &engineId,
                const std::set<std::string> &changedPaths) {
@@ -1181,6 +1173,19 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
             }
         });
 
+    // The watcher callback's folder check applies here too: a recovery that
+    // lands after an rm -rf, before the root reconcile, must not reload.
+    loadedHost->setFetchRecoveryObserver(
+        [this, engineId = engine.id](const std::string &path) {
+            const auto *found = engineById(engineId);
+            std::error_code errorCode;
+            if (found == nullptr ||
+                !std::filesystem::is_directory(found->root, errorCode)) {
+                return;
+            }
+            handleEngineEdit(engineId, path);
+        });
+
     return loadedHost;
 }
 
@@ -1371,6 +1376,17 @@ bool InputMethodEngine::engineInUse(const std::string &engineId) const {
                        [&engineId](const auto &entry) {
                            return entry.second->engineId() == engineId;
                        });
+}
+
+void InputMethodEngine::handleEngineEdit(const std::string &engineId,
+                                         const std::string &path) {
+    auto file = fileName(path);
+    if (!*config_.autoReloadEngines) {
+        deferToUpdate(engineId, file);
+        return;
+    }
+    noteEngineChange(engineId, EngineChange::Updated, file);
+    reloadWhenIdle(engineId, file, true);
 }
 
 void InputMethodEngine::reloadWhenIdle(const std::string &engineId,

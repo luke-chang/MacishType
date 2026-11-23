@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -141,15 +142,24 @@ public:
     void incrementActive();
     void decrementActive();
 
-    // The path that makes a change matter, if any: among the changed paths,
-    // a loaded file, or a file a fetch found; else a path a fetch failed to
-    // resolve that resolves to a regular file inside the engine folder now.
-    // Failed paths are checked on disk whatever the changed paths are, so the
-    // file appearing as a symlink or inside a moved-in folder counts too, and
-    // each one that resolves counts as found from then on: while the reload
-    // waits, edits to it trigger again and unrelated changes do not.
+    // The path that makes a change matter now, if any: among the changed
+    // paths, a loaded file or a file a fetch found. Each call also rechecks,
+    // off the loop thread, the paths fetches failed to resolve, whatever the
+    // changed paths are, so a file appearing as a symlink or inside a
+    // moved-in folder counts too. One that resolves to a regular file inside
+    // the engine folder goes to the fetch recovery observer and counts as
+    // found from then on: while the reload waits, edits to it trigger again
+    // and unrelated changes do not. One recheck runs at a time, and calls
+    // during it fold into one more after it, so a path that hangs (an
+    // unresponsive network mount) holds up this host's later rechecks, never
+    // the loop.
     std::optional<std::string>
     reloadTrigger(const std::set<std::string> &changedPaths);
+
+    // Told on the loop thread, with the first by path, when a recheck finds
+    // failed fetch paths that resolve now. It may destroy the host.
+    void setFetchRecoveryObserver(
+        std::function<void(const std::string &path)> observer);
 
     // Engine-private persistence directory (one file per localStorage
     // key), as LoadParams::storageRoot resolved it.
@@ -236,9 +246,9 @@ public:
     bool flipMenuValue(const std::string &key);
 
     // True while work this host started has yet to finish — currently the
-    // fetch pipeline, whose off-thread stats and reads post nothing until
-    // they land, so an idle task queue does not mean the engine has its
-    // resources.
+    // fetch pipeline and the recheck of failed fetches, whose off-thread work
+    // posts nothing until it lands, so an idle task queue does not mean the
+    // engine has its resources.
     bool hasPendingWork() const;
 
     // Receiver for the event-object mutator dispatcher
@@ -349,9 +359,18 @@ private:
         // Canonical, like loadedFilePaths_.
         std::set<std::string> found;
         // Rechecked on every change, until it resolves or the engine
-        // reloads.
+        // reloads (see reloadTrigger).
         std::set<std::filesystem::path> failed;
     };
+    // Failed fetch paths a recheck found resolving, each with the canonical
+    // path it resolves to.
+    using RecoveredFetches =
+        std::vector<std::pair<std::filesystem::path, std::string>>;
+    void recheckFailedFetches();
+    // Moves each of `recovered` that is still failed to found; returns the
+    // first.
+    std::optional<std::string>
+    claimRecoveredFetches(RecoveredFetches recovered);
     // `room` is what the batch has left of the read budget.
     static FileOutcome performFileRequest(const std::filesystem::path &root,
                                           const FileRequest &request,
@@ -718,6 +737,13 @@ private:
     HostEventLoop::Handle deferredSettle_;
     int activeCount_ = 0;
     std::shared_ptr<LoopLink> loopLink_;
+    // Whether a recheck of the failed fetch paths is out (its thread clears
+    // the flag when it cannot post what it found), and whether another was
+    // asked for meanwhile.
+    std::shared_ptr<std::atomic<bool>> recheckOut_ =
+        std::make_shared<std::atomic<bool>>(false);
+    bool recheckAgain_ = false;
+    std::function<void(const std::string &)> fetchRecoveryObserver_;
 
     // The runtime scripts' hooks, taken once at load.
     JSValue makeResponse_ = JS_UNDEFINED;
