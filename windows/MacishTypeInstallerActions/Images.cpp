@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "../Common/StringConvert.h"
+#include "Holders.h"
+#include "Shell.h"
 
 namespace MacishType::Windows {
 
@@ -164,7 +166,8 @@ void DeleteAtBoot(const InstallSession &session, const std::wstring &path) {
 
 // Deletes `path` now, or at the next boot while something holds it.
 // Whether it is still there.
-bool DeleteNowOrAtBoot(const InstallSession &session, const std::wstring &path) {
+bool DeleteNowOrAtBoot(const InstallSession &session,
+                       const std::wstring &path) {
     if (DeleteFileW(path.c_str())) {
         session.Log(L"deleted: " + path);
         return false;
@@ -403,15 +406,61 @@ void Sweep(const InstallSession &session, const std::wstring &directory,
 }
 
 bool TextServiceHeld(const InstallSession &session,
-                     const std::wstring &directory) {
-    bool held = false;
+                     const std::wstring &directory, bool shellRestarts) {
+    std::vector<std::wstring> asides;
     for (const wchar_t *image : c_TextServiceImages) {
-        for (const std::wstring &aside : AsidePaths(directory, image)) {
-            session.Log(L"still held: " + aside);
-            held = true;
+        for (std::wstring &aside : AsidePaths(directory, image)) {
+            session.Log(L"still there: " + aside);
+            asides.push_back(std::move(aside));
         }
     }
+    if (asides.empty()) {
+        return false;
+    }
+    const Holders holders = HoldersOf(asides);
+    bool held = !holders.complete;
+    if (!holders.complete) {
+        session.Log(L"Restart Manager cannot tell every holder");
+    }
+    for (const Holder &holder : holders.processes) {
+        // A setup window, this installation's or another's, holds it while
+        // the input method is the one in use, and lets go when it closes.
+        const bool letsGo =
+            IsInstaller(holder) ||
+            (shellRestarts && RestartedWithShell(holder) &&
+             IsOurs(holder.session, holder.owner));
+        held = held || !letsGo;
+        session.Log((letsGo ? L"held until it ends: " : L"held by ") +
+                    holder.name + L" " +
+                    std::to_wstring(holder.process.dwProcessId));
+    }
     return held;
+}
+
+std::vector<Holder> ShellHolders(const std::wstring &directory,
+                                 bool inPlace) {
+    std::vector<std::wstring> paths;
+    for (const wchar_t *image : c_TextServiceImages) {
+        if (inPlace) {
+            paths.push_back(directory + image);
+        }
+        for (std::wstring &aside : AsidePaths(directory, image)) {
+            paths.push_back(std::move(aside));
+        }
+    }
+    std::vector<Holder> found;
+    if (paths.empty()) {
+        return found;
+    }
+    // Another user's shell is not this user's to restart.
+    Holders holders = HoldersOf(paths);
+    for (Holder &holder : holders.processes) {
+        if (RestartedWithShell(holder) &&
+            IsOurs(holder.session, holder.owner)) {
+            found.push_back(std::move(holder));
+        }
+    }
+    return found;
 }
 
 } // namespace MacishType::Windows

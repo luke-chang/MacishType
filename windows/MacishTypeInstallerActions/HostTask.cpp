@@ -9,6 +9,7 @@
 
 #include "../Common/HostRequest.h"
 #include "../Common/StringConvert.h"
+#include "ComApartment.h"
 
 namespace MacishType::Windows {
 
@@ -38,33 +39,6 @@ public:
 private:
     BSTR _text;
 };
-
-// The thread a custom action runs on may have joined an apartment of
-// either kind already; either serves.
-class ComApartment {
-public:
-    ComApartment() : _result(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
-    ~ComApartment() {
-        if (SUCCEEDED(_result)) {
-            CoUninitialize();
-        }
-    }
-    ComApartment(const ComApartment &) = delete;
-    ComApartment &operator=(const ComApartment &) = delete;
-
-    bool Usable() const {
-        return SUCCEEDED(_result) || _result == RPC_E_CHANGED_MODE;
-    }
-
-private:
-    HRESULT _result;
-};
-
-std::wstring HresultText(HRESULT result) {
-    wchar_t text[16] = L"";
-    swprintf_s(text, L"0x%08lX", static_cast<unsigned long>(result));
-    return text;
-}
 
 std::wstring XmlText(std::wstring_view text) {
     std::wstring escaped;
@@ -187,7 +161,7 @@ std::wstring PrincipalOf(IRegisteredTask *task) {
 
 bool RegisterTask(const InstallSession &session,
                   const std::wstring &directory) {
-    ComApartment apartment;
+    ComApartment apartment(COINIT_MULTITHREADED);
     if (!apartment.Usable()) {
         session.Log(L"could not start COM for the task scheduler");
         return false;
@@ -232,7 +206,7 @@ bool RegisterTask(const InstallSession &session,
 }
 
 bool UnregisterTask(const InstallSession &session) {
-    ComApartment apartment;
+    ComApartment apartment(COINIT_MULTITHREADED);
     if (!apartment.Usable()) {
         session.Log(L"could not start COM for the task scheduler");
         return false;

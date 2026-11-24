@@ -6,6 +6,14 @@
   <String Id="RequiresWindows11" Value="MacishType 需要 Windows 11 或更新的版本。" />
   <String Id="UnsupportedProcessor" Value="MacishType 只支援 x64 與 Arm64 處理器。" />
   <String Id="NewerVersionInstalled" Value="這台電腦已經安裝了較新版本的 MacishType。" />
+  <String Id="OptionsDlgTitle" Value="{\WixUI_Font_Title}選項" />
+  <String Id="OptionsDlgDescription" Value="選擇安裝程式要替你設定哪些項目。" />
+  <String Id="UpgradeOptionsDlgDescription" Value="Windows 的部分元件還在使用舊版的 MacishType。" />
+  <String Id="OptionsAddKeyboard" Value="把 MacishType 加入我的鍵盤清單" />
+  <String Id="OptionsAddKeyboardNote" Value="語言清單裡沒有「中文（繁體，台灣）」時，會一併加入。" />
+  <String Id="OptionsSetDefault" Value="設為我的預設輸入法" />
+  <String Id="OptionsRestartExplorer" Value="安裝後重新啟動桌面" />
+  <String Id="OptionsRestartExplorerNote" Value="不必重新登入，桌面與開始功能表就能立即使用新版。工作列會短暫消失，開著的資料夾視窗會關閉。" />
   <!-- The Util extension's own, which it carries in no Chinese: what it
        reports when it cannot write the event manifest. -->
   <String Id="msierrXmlFileFailedRead" Value="設定 XML 檔案時發生錯誤。" />

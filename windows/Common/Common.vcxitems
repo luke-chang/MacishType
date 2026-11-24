@@ -33,6 +33,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)TextServiceSettings.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)TipClsid.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)TipProfile.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)ToggleHotkeys.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Version.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)VersionStamp.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)WebKeyEvent.h" />

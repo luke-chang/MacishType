@@ -100,4 +100,9 @@ inline constexpr wchar_t c_RequestsPath[] = L"Runtime\\Requests";
 // The bound the counters stay below.
 inline constexpr uint64_t c_RequestLimit = uint64_t{1} << 53;
 
+// What the installer changed in the user's own Windows settings, for its
+// removal to put back. Nothing else reads it; writing it wakes the
+// settings watches, which find no setting changed.
+inline constexpr wchar_t c_InstallerPath[] = L"Installer";
+
 } // namespace MacishType::Windows::SettingsNames

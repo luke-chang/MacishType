@@ -8,4 +8,9 @@ EXPORTS
     RegisterHostTask
     UnregisterHostTask
     RequestRestartIfHeld
-    EnableListedKeyboard
+    DetectOptions
+    ApplyUserChoices
+    RemoveFromKeyboardList
+    RestoreKeyboardList
+    RevertUserChoices
+    RestartUserShell

@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The dialogs, all of them the UI extension's own:
+<!-- The dialogs, the UI extension's own but for the two options pages:
 
-       first install and upgrade   WelcomeDlg, LicenseAgreementDlg, VerifyReadyDlg
+       first install     WelcomeDlg, LicenseAgreementDlg, OptionsDlg, VerifyReadyDlg
+       upgrade           WelcomeDlg, LicenseAgreementDlg, [UpgradeOptionsDlg], VerifyReadyDlg
        started again once installed   MaintenanceWelcomeDlg, MaintenanceTypeDlg, VerifyReadyDlg
 
+     An upgrade has nothing of the user's to set up again; its options page
+     appears only while File Explorer or another part of the user's shell
+     holds the text service it replaces, and setup is not elevated.
      FilesInUse has to be there: Windows Installer looks the dialog up by
      name whenever it finds a file in use, and fails with error 2803 without
      it. -->
@@ -24,17 +28,88 @@
       <DialogRef Id="ResumeDlg" />
       <DialogRef Id="UserExit" />
 
+      <Dialog Id="OptionsDlg" Width="370" Height="270" Title="!(loc.LicenseAgreementDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
+                 Text="!(loc.LicenseAgreementDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="270" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.OptionsDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.OptionsDlgDescription)" />
+
+        <Control Id="AddKeyboard" Type="CheckBox" X="20" Y="54" Width="330" Height="14"
+                 Property="ADDKEYBOARD" CheckBoxValue="1" Text="!(loc.OptionsAddKeyboard)" />
+        <Control Id="AddKeyboardNote" Type="Text" X="33" Y="69" Width="317" Height="18" NoPrefix="yes"
+                 Text="!(loc.OptionsAddKeyboardNote)" />
+        <Control Id="SetDefault" Type="CheckBox" X="33" Y="88" Width="317" Height="14"
+                 Property="SETDEFAULTIME" CheckBoxValue="1" Text="!(loc.OptionsSetDefault)"
+                 Hidden="yes" ShowCondition="CANSETDEFAULT"
+                 DisableCondition="NOT ADDKEYBOARD" EnableCondition="ADDKEYBOARD" />
+
+        <Control Id="RestartExplorer" Type="CheckBox" X="20" Y="110" Width="330" Height="14"
+                 Property="RESTARTEXPLORER" CheckBoxValue="1" Text="!(loc.OptionsRestartExplorer)"
+                 Hidden="yes" ShowCondition="EXPLORERHOLDSTIP" />
+        <Control Id="RestartExplorerNote" Type="Text" X="33" Y="125" Width="317" Height="26" NoPrefix="yes"
+                 Text="!(loc.OptionsRestartExplorerNote)" Hidden="yes" ShowCondition="EXPLORERHOLDSTIP" />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes"
+                 Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes"
+                 Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="UpgradeOptionsDlg" Width="370" Height="270" Title="!(loc.LicenseAgreementDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
+                 Text="!(loc.LicenseAgreementDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="270" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.OptionsDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.UpgradeOptionsDlgDescription)" />
+
+        <Control Id="RestartExplorer" Type="CheckBox" X="20" Y="54" Width="330" Height="14"
+                 CheckBoxPropertyRef="RESTARTEXPLORER" Text="!(loc.OptionsRestartExplorer)" />
+        <Control Id="RestartExplorerNote" Type="Text" X="33" Y="69" Width="317" Height="26" NoPrefix="yes"
+                 Text="!(loc.OptionsRestartExplorerNote)" />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes"
+                 Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes"
+                 Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg"
                Condition="NOT Installed" />
 
       <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="OptionsDlg"
+               Condition="LicenseAccepted = &quot;1&quot; AND NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="UpgradeOptionsDlg"
+               Condition="LicenseAccepted = &quot;1&quot; AND WIX_UPGRADE_DETECTED AND EXPLORERHOLDSTIP" />
       <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg"
-               Condition="LicenseAccepted = &quot;1&quot;" />
+               Condition="LicenseAccepted = &quot;1&quot; AND WIX_UPGRADE_DETECTED AND NOT EXPLORERHOLDSTIP" />
 
+      <Publish Dialog="OptionsDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="UpgradeOptionsDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <Publish Dialog="UpgradeOptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="OptionsDlg"
+               Order="1" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="UpgradeOptionsDlg"
+               Order="1" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND EXPLORERHOLDSTIP" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg"
-               Order="1" Condition="NOT Installed" />
+               Order="1" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND NOT EXPLORERHOLDSTIP" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg"
                Order="2" Condition="Installed" />
 

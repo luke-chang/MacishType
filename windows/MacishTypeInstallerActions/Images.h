@@ -1,7 +1,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
+#include "Holders.h"
 #include "InstallSession.h"
 
 // The images applications and the system load: both text service DLLs, the
@@ -46,9 +48,18 @@ void Restore(const InstallSession &session, const std::wstring &directory,
 void Sweep(const InstallSession &session, const std::wstring &directory,
            bool removal);
 
-// Whether an application still holds a text service DLL that was moved
-// aside, judged after Sweep, which leaves only the copies something holds.
+// Whether something besides a setup window still holds a text
+// service DLL that was moved aside, judged after Sweep, which leaves only
+// the copies something held. With `shellRestarts`, the shell's processes
+// RestartShell ends do not count either. When Restart Manager cannot tell
+// for every holder, the answer is yes.
 bool TextServiceHeld(const InstallSession &session,
-                     const std::wstring &directory);
+                     const std::wstring &directory, bool shellRestarts);
+
+// The processes of this user's in this session that RestartShell ends,
+// holding a text service DLL in `directory`: one moved aside, or with
+// `inPlace` also one in place.
+std::vector<Holder> ShellHolders(const std::wstring &directory,
+                                 bool inPlace);
 
 } // namespace MacishType::Windows

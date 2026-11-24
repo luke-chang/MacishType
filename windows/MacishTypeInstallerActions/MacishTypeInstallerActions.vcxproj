@@ -57,7 +57,7 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>MacishTypeInstallerActions.def</ModuleDefinitionFile>
-      <AdditionalDependencies>msi.lib;taskschd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>msi.lib;rstrtmgr.lib;taskschd.lib;userenv.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -73,21 +73,28 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>MacishTypeInstallerActions.def</ModuleDefinitionFile>
-      <AdditionalDependencies>msi.lib;taskschd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>msi.lib;rstrtmgr.lib;taskschd.lib;userenv.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Actions.cpp" />
+    <ClCompile Include="Holders.cpp" />
     <ClCompile Include="HostTask.cpp" />
     <ClCompile Include="Images.cpp" />
     <ClCompile Include="InstallSession.cpp" />
     <ClCompile Include="KeyboardList.cpp" />
+    <ClCompile Include="Shell.cpp" />
+    <ClCompile Include="UserRecord.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ComApartment.h" />
+    <ClInclude Include="Holders.h" />
     <ClInclude Include="HostTask.h" />
     <ClInclude Include="Images.h" />
     <ClInclude Include="InstallSession.h" />
     <ClInclude Include="KeyboardList.h" />
+    <ClInclude Include="Shell.h" />
+    <ClInclude Include="UserRecord.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="MacishTypeInstallerActions.rc" />

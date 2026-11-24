@@ -47,6 +47,14 @@
          every application that holds a file of ours. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
 
+    <!-- The options pages' choices, "1" when chosen. Only the first
+         installation's page starts with one ticked, so a quiet installation
+         makes none it is not given on the command line. RESTARTEXPLORER
+         acts only with the full user interface. -->
+    <Property Id="ADDKEYBOARD" Secure="yes" />
+    <Property Id="SETDEFAULTIME" Secure="yes" />
+    <Property Id="RESTARTEXPLORER" Secure="yes" />
+
     <Icon Id="AppIcon.ico" SourceFile="$(var.WindowsRoot)Resources\AppIcon.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://luke-chang.github.io/MacishType/" />
@@ -78,7 +86,20 @@
     <CustomAction Id="PrepareTransaction" BinaryRef="InstallerActions" DllEntry="PrepareTransaction"
                   Execute="immediate" Return="check" />
 
-    <!-- Removal. -->
+    <!-- What the options pages offer: CANSETDEFAULT and EXPLORERHOLDSTIP,
+         read as the user the installation is for. -->
+    <CustomAction Id="DetectOptions" BinaryRef="InstallerActions" DllEntry="DetectOptions"
+                  Execute="immediate" Return="ignore" />
+
+    <!-- Removal. The user's own entries leave the keyboard list while the
+         text service is still registered: once it is not, they stay.
+         Every action run as the user is terminal server aware: on a
+         multi-session machine, Windows Installer otherwise runs it as
+         LocalSystem in a per-machine installation. -->
+    <CustomAction Id="RemoveFromKeyboardList" BinaryRef="InstallerActions" DllEntry="RemoveFromKeyboardList"
+                  Execute="deferred" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
+    <CustomAction Id="RollbackRemoveFromKeyboardList" BinaryRef="InstallerActions" DllEntry="RestoreKeyboardList"
+                  Execute="rollback" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
     <CustomAction Id="UnregisterTipNativeOnRemove" Directory="INSTALLDIR"
                   ExeCommand="&quot;[System64Folder]regsvr32.exe&quot; /s /u &quot;[INSTALLDIR]MacishTypeTip.dll&quot;"
                   Execute="deferred" Impersonate="no" Return="ignore" />
@@ -175,11 +196,31 @@
                   Execute="deferred" Impersonate="no" Return="ignore" />
     <SetProperty Id="SweepImagesNow" Value="[INSTALLDIR]|[REMOVE]" Before="SweepImagesNow" Sequence="execute" />
 
-    <!-- As the user who started the installation. -->
-    <CustomAction Id="EnableListedKeyboard" BinaryRef="InstallerActions" DllEntry="EnableListedKeyboard"
-                  Execute="commit" Impersonate="yes" Return="ignore" />
-    <CustomAction Id="EnableListedKeyboardNow" BinaryRef="InstallerActions" DllEntry="EnableListedKeyboard"
-                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <!-- As the user who started the installation: the choices, and the
+         enabling value of entries the keyboard list holds already. A removal
+         takes the input method off the list and puts back the default
+         input method; a language added with it stays, as when the user
+         takes a keyboard off the list. -->
+    <CustomAction Id="ApplyUserChoices" BinaryRef="InstallerActions" DllEntry="ApplyUserChoices"
+                  Execute="commit" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
+    <SetProperty Id="ApplyUserChoices" Value="[ADDKEYBOARD]|[SETDEFAULTIME]"
+                 Before="ApplyUserChoices" Sequence="execute" />
+    <CustomAction Id="ApplyUserChoicesNow" BinaryRef="InstallerActions" DllEntry="ApplyUserChoices"
+                  Execute="deferred" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
+    <SetProperty Id="ApplyUserChoicesNow" Value="[ADDKEYBOARD]|[SETDEFAULTIME]"
+                 Before="ApplyUserChoicesNow" Sequence="execute" />
+    <CustomAction Id="RevertUserChoices" BinaryRef="InstallerActions" DllEntry="RevertUserChoices"
+                  Execute="commit" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
+    <CustomAction Id="RevertUserChoicesNow" BinaryRef="InstallerActions" DllEntry="RevertUserChoices"
+                  Execute="deferred" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
+
+    <!-- In the user interface once the installation went through: there it
+         runs as the user, on their own desktop, where a shell its user ends
+         is started again by Windows. RequestRestartIfHeld counts on it
+         then, so it asks for the restart itself while anything still holds
+         the text service replaced. -->
+    <CustomAction Id="RestartUserShell" BinaryRef="InstallerActions" DllEntry="RestartUserShell"
+                  Execute="immediate" Return="ignore" />
 
     <!-- A text service that an application still holds once the copies
          moved aside are swept leaves the installation unfinished until a
@@ -189,13 +230,26 @@
     <CustomAction Id="RequestRestartIfHeld" BinaryRef="InstallerActions" DllEntry="RequestRestartIfHeld"
                   Execute="immediate" Return="ignore" />
 
+    <!-- The one choice ticked to begin with, only where the page shows, and
+         ahead of DetectOptions, which clears a "0" from the command line. -->
+    <SetProperty Action="TickAddKeyboard" Id="ADDKEYBOARD" Value="1" After="CostFinalize" Sequence="ui"
+                 Condition="UILevel = 5 AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT ADDKEYBOARD" />
+    <InstallUISequence>
+      <Custom Action="DetectOptions" After="TickAddKeyboard" />
+      <Custom Action="RestartUserShell" After="ExecuteAction" Condition="UILevel = 5 AND RESTARTEXPLORER" />
+    </InstallUISequence>
+
     <InstallExecuteSequence>
       <Custom Action="PrepareTransaction" Before="InstallInitialize" />
 
       <!-- The removal an upgrade runs of the earlier version takes the task
            away and ends the hosts, no more: the images stay for the new
            version to replace, and the text service stays registered. -->
-      <Custom Action="RollbackUnregisterTipNativeOnRemove" After="RemoveExistingProducts"
+      <Custom Action="RollbackRemoveFromKeyboardList" After="RemoveExistingProducts"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="RemoveFromKeyboardList" After="RollbackRemoveFromKeyboardList"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="RollbackUnregisterTipNativeOnRemove" After="RemoveFromKeyboardList"
               Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="RollbackUnregisterTipWowOnRemove" After="RollbackUnregisterTipNativeOnRemove"
               Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
@@ -242,9 +296,13 @@
       <Custom Action="SweepImages" After="RegisterHostTask" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="SweepImagesNow" After="SweepImages"
               Condition="RollbackDisabled AND (NOT UPGRADINGPRODUCTCODE)" />
-      <Custom Action="EnableListedKeyboard" After="SweepImagesNow" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
-      <Custom Action="EnableListedKeyboardNow" After="EnableListedKeyboard"
+      <Custom Action="ApplyUserChoices" After="SweepImagesNow" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="ApplyUserChoicesNow" After="ApplyUserChoices"
               Condition="RollbackDisabled AND (NOT (REMOVE=&quot;ALL&quot;))" />
+      <Custom Action="RevertUserChoices" After="ApplyUserChoicesNow"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="RevertUserChoicesNow" After="RevertUserChoices"
+              Condition="RollbackDisabled AND (REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
 
       <Custom Action="RequestRestartIfHeld" After="InstallFinalize" Condition="NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

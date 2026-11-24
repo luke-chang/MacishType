@@ -5,6 +5,7 @@
 #include <msi.h>
 #include <msiquery.h>
 
+#include <cwchar>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,12 @@ private:
 
 inline std::wstring ErrorText(DWORD error) {
     return L"error " + std::to_wstring(error);
+}
+
+inline std::wstring HresultText(HRESULT result) {
+    wchar_t text[16] = L"";
+    swprintf_s(text, L"0x%08lX", static_cast<unsigned long>(result));
+    return text;
 }
 
 } // namespace MacishType::Windows
