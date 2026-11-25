@@ -452,6 +452,8 @@
     <?endif?>
 
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.WindowsRoot)Resources\InstallerBanner.png" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.WindowsRoot)Resources\InstallerDialog.png" />
     <UIRef Id="InstallerUI" />
   </Package>
 </Wix>
