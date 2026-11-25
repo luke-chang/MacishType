@@ -7,6 +7,8 @@
 #include "../Common/AccessControl.h"
 #include "../Common/HostRequest.h"
 #include "../Common/Log.h"
+#include "../Common/PipeProtocol.h"
+#include "../Common/VersionStamp.h"
 
 namespace MacishType::Windows {
 
@@ -54,6 +56,10 @@ void RequestHostFromTask() {
         !lastRequest.compare_exchange_strong(last, now)) {
         return;
     }
+    // The task matches the request line exactly, so which text service asks
+    // goes on a line of its own.
+    MACISHTYPE_NOTICE() << "text service " << VersionFull() << ", protocol "
+                        << c_ProtocolVersion << " asks the task for a host";
     MACISHTYPE_NOTICE() << c_HostRequestMessage;
 }
 

@@ -82,9 +82,10 @@
        relinks nothing and a dirty tree pays one small translation unit and
        a relink per minute. Without git on PATH (a bare VS install) the hash
        reads "unknown" instead of failing the build. MacishTypeVersionStamp
-       set on the command line wins, so packaging can hand the binaries and
-       the package one value. git's stderr is dropped because ConsoleOutput
-       would otherwise fold it into the hash. -->
+       set on the command line wins; make.ps1 sets it so the binaries of one
+       build, and the package made from them, share one value. git's stderr
+       is dropped because ConsoleOutput would otherwise fold it into the
+       hash. -->
   <Target Name="MacishTypeWriteBuildInfo"
           Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings' or '$(MSBuildProjectName)'=='MacishTypeInstallerActions'"
           BeforeTargets="ClCompile;ResourceCompile">

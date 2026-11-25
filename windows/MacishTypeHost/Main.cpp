@@ -205,6 +205,11 @@ struct BackendState {
         int clients = 0;
     };
     std::map<DWORD, ProcessWatch> processes;
+    // Client processes already logged as running a TIP of another build.
+    // Never pruned: only processes that loaded the TIP before it was
+    // replaced qualify, replacing it ends this host too, and a pid reused
+    // later belongs to a process that loads the current TIP.
+    std::set<DWORD> mismatchedPids;
     // ICU handles for grapheme segmentation, shared by every session on
     // the loop thread.
     MacishType::IntlCache intl;
@@ -1054,8 +1059,17 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (parsed.IntField("protocol") != c_ProtocolVersion) {
             return R"({"ok":false,"error":"protocol-mismatch"})";
         }
-        MACISHTYPE_INFO() << "hello from " << parsed.StringField("exe")
-                          << " pid " << clientPid;
+        const std::string &exe = parsed.StringField("exe");
+        MACISHTYPE_INFO() << "hello from " << exe << " pid " << clientPid;
+        const std::string &tipVersion = parsed.StringField("version");
+        if (tipVersion != VersionFull() &&
+            state.mismatchedPids.insert(clientPid).second) {
+            MACISHTYPE_NOTICE()
+                << exe << " pid " << clientPid << " runs text service "
+                << (tipVersion.empty() ? "of unknown version"
+                                       : tipVersion.c_str())
+                << ", host is " << VersionFull();
+        }
         return std::string(R"({"ok":true,"version":")") + VersionFull() +
                R"(","instance":)" + std::to_string(state.instance) + "}";
     }

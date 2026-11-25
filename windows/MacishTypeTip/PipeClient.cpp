@@ -10,6 +10,7 @@
 #include "../Common/PipeProtocol.h"
 #include "../Common/ProcessName.h"
 #include "../Common/StringConvert.h"
+#include "../Common/VersionStamp.h"
 #include "HostLaunch.h"
 
 extern HMODULE g_module; // DllMain.cpp
@@ -197,7 +198,8 @@ bool PipeClient::SpawnHost() {
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    MACISHTYPE_NOTICE() << "spawned " << Narrow(exe);
+    MACISHTYPE_NOTICE() << "spawned " << Narrow(exe) << " for text service "
+                        << VersionFull() << ", protocol " << c_ProtocolVersion;
     return true;
 }
 
@@ -277,7 +279,8 @@ bool PipeClient::EnsureConnected() {
         return false;
     }
     std::string hello = R"({"method":"hello","protocol":)" +
-                        std::to_string(c_ProtocolVersion) + R"(,"exe":")" +
+                        std::to_string(c_ProtocolVersion) +
+                        R"(,"version":")" + VersionFull() + R"(","exe":")" +
                         ProcessFileName() + R"("})";
     auto reply = Transact(hello, c_HandshakeTimeoutMs);
     JsonValue parsed;

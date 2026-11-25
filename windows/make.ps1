@@ -198,6 +198,10 @@ function Invoke-Build([string]$configuration = "Debug",
                       [string[]]$Properties = @(),
                       [switch]$Restore) {
     if (-not $SkipResources) { Invoke-ExternalResources "--prepare" }
+    # The caller's stamp, as packaging passes one, or one for this build.
+    if (-not ($Properties -like "MacishTypeVersionStamp=*")) {
+        $Properties += "MacishTypeVersionStamp=$(Get-VersionStamp)"
+    }
     # The machine's own MSBuild runs the compilers natively; the x86 one
     # in Bin picks x86-hosted ones, and switching rebuilds everything.
     $msbuildDir = if ($hostArch -eq "ARM64") { "arm64" } else { "amd64" }
@@ -689,9 +693,12 @@ function Invoke-DebugCycle([bool]$forceRegister) {
 
 # The stamp Directory.Build.targets gives a build on its own: the day, the
 # commit, and the time when the tree holds uncommitted changes. Worked out
-# here so that every build of a package carries the same one.
+# here so that a build, or a package, carries one stamp throughout: each
+# project would otherwise read the clock as it compiles, and the host logs a
+# TIP whose stamp differs from its own as one an upgrade replaced.
 function Get-VersionStamp {
     $repo = Join-Path $windowsRoot ".."
+    $now = Get-Date
     $hash = "unknown"
     $dirty = ""
     try {
@@ -699,10 +706,10 @@ function Get-VersionStamp {
         if ($LASTEXITCODE -eq 0 -and $found) {
             $hash = $found
             & git -C $repo diff --quiet HEAD
-            if ($LASTEXITCODE -eq 1) { $dirty = ".dirty." + (Get-Date -Format "HHmm") }
+            if ($LASTEXITCODE -eq 1) { $dirty = ".dirty." + $now.ToString("HHmm") }
         }
     } catch { }
-    return (Get-Date -Format "yyyyMMdd") + "." + $hash + $dirty
+    return $now.ToString("yyyyMMdd") + "." + $hash + $dirty
 }
 
 function Get-ProductVersion {

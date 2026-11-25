@@ -16,8 +16,13 @@
 // treated as naming none), and a request naming a callback window that is
 // not the caller's own (another process's, or one gone) gets
 // {"ok":false,"error":"denied"}.
-//   {"method":"hello","protocol":1,"exe":"chrome.exe"}
+//   {"method":"hello","protocol":1,"version":"0.4.0+20260911.302eff0",
+//    "exe":"chrome.exe"}
 //     -> {"ok":true,"version":"0.4.0+20260911.302eff0","instance":987654}
+//     version is the TIP's build stamp, the reply's the host's. A TIP whose
+//     stamp differs, or that names none, is served all the same: it is a
+//     process still running a TIP an upgrade replaced, and the host logs
+//     it once per process.
 //     instance names the host process; a TIP that sees it change drops
 //     the context ids it holds (they belonged to the previous host).
 //   {"method":"activate","context":0,"callback":123456,"engine":"..."}
