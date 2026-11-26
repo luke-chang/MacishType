@@ -12,6 +12,7 @@ namespace MacishType::Windows {
 
 namespace {
 
+// make.ps1's install holds its own copy of the shell's parts.
 constexpr wchar_t c_Explorer[] = L"explorer.exe";
 constexpr const wchar_t *c_ShellParts[] = {
     L"SearchHost.exe",

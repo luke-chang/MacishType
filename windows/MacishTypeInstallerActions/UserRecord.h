@@ -9,7 +9,8 @@
 
 // The hive of the user a custom action runs as, and the installer's record
 // in it: what an installation changed in that user's own Windows settings,
-// for the removal to put back.
+// for the removal to put back. Each value is a multi-string; make.ps1's
+// install and uninstall write and read the same.
 
 namespace MacishType::Windows {
 

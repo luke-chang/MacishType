@@ -23,6 +23,7 @@ constexpr wchar_t c_UserProfileKey[] =
 constexpr wchar_t c_InputMethodOverride[] = L"InputMethodOverride";
 
 // The override SetDefault replaced, for RestoreDefault to put back.
+// make.ps1's install and uninstall write and read the same record.
 constexpr wchar_t c_DefaultRecord[] = L"inputMethodOverride";
 // The override when a removal began, while it named the text service.
 constexpr wchar_t c_RemovalDefaultRecord[] =

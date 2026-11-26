@@ -211,7 +211,9 @@ extern "C" UINT __stdcall RequestRestartIfHeld(MSIHANDLE install) {
 // "0" is cleared, since a check box and a condition both read any value as
 // chosen, and so is RESTARTEXPLORER where the page does not offer it: the
 // shell holds nothing, or cannot be restarted and RequestRestartIfHeld is
-// to count it as a holder.
+// to count it as a holder. make.ps1's install asks the same on the console
+// and applies the answers as ApplyUserChoices does, from its own copy of
+// these rules; its uninstall puts them back as RevertUserChoices does.
 extern "C" UINT __stdcall DetectOptions(MSIHANDLE install) {
     return Run(install, [](const InstallSession &session) {
         for (const wchar_t *choice :

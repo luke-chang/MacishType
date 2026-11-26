@@ -13,7 +13,11 @@
      here is sequenced after it.
 
      Each rollback action is sequenced ahead of what it undoes, and a
-     rollback runs them last to first. -->
+     rollback runs them last to first.
+
+     make.ps1's install lays out the same without Windows Installer, from
+     its own copies of the upgrade code and the logon start, but makes no
+     Start menu entry. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="MacishType"

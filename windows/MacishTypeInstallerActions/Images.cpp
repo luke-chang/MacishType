@@ -19,7 +19,8 @@ constexpr wchar_t c_HostImage[] = L"MacishTypeHost.exe";
 constexpr const wchar_t *c_TextServiceImages[] = {c_TipImage, c_TipX86Image};
 // The host comes first: the hosts still running are ended as soon as its
 // image is the one to stay, so any host an application starts after that
-// runs it.
+// runs it. make.ps1's install and uninstall hold their own copy of the list
+// and of how a copy moved aside is named and left to the next boot.
 constexpr const wchar_t *c_Images[] = {
     c_HostImage,
     c_TipImage,

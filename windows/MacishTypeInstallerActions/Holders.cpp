@@ -81,7 +81,8 @@ std::optional<FILETIME> StartOf(DWORD pid) {
 
 // The application a WebView2 process serves: up through its WebView2
 // parents to the first process of another kind. A parent must have started
-// first, or its identifier went to a later process.
+// first, or its identifier went to a later process. make.ps1's install holds
+// its own copy of this walk.
 std::wstring WebViewHost(DWORD pid,
                          const std::unordered_map<DWORD, Entry> &tree) {
     DWORD child = pid;

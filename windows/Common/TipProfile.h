@@ -7,7 +7,8 @@
 #include "TipClsid.h"
 
 // The language profile the text service registers; a user's keyboard list
-// names it as "0404:{CLSID}{profile}".
+// names it as "0404:{CLSID}{profile}". make.ps1 holds its own copy of the
+// language and reads the profile back from the registration.
 inline constexpr LANGID c_ProfileLangId = 0x0404; // zh-TW
 
 // {78649aca-a815-44d6-a0a4-7a8816ab4e54}

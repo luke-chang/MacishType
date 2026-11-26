@@ -17,6 +17,7 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+// make.ps1's install holds its own copy of the name and of TaskXml.
 constexpr wchar_t c_TaskName[] = L"MacishType Host";
 // Mirror the provider and the channel MacishType.man declares.
 constexpr wchar_t c_Provider[] = L"MacishType";

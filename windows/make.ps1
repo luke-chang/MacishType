@@ -4,19 +4,21 @@
 #   .\make.ps1 prepare           Sync external resources to lock state (incremental; auto-run by builds)
 #   .\make.ps1 update-resources  Bump pinned upstream SHAs in lock and re-prepare
 #   .\make.ps1 build             Build Debug version (host architecture)
+#   .\make.ps1 test-contract     Build JsHostCli and run the jshost contract tests
+#   .\make.ps1 test-host         Build and run the host's unit tests
 #   .\make.ps1 debug             Build, deploy, register when stale, and restart the host
 #   .\make.ps1 debug-register    Same as debug, forcing a re-register (unregister + register)
 #   .\make.ps1 debug-remove      Unregister, stop the host, and delete the service dir
 #   .\make.ps1 restart           Restart the host process
 #   .\make.ps1 release           Build Release version (host architecture)
+#   .\make.ps1 install           Production install into Program Files (elevated), as the package does
+#   .\make.ps1 uninstall         Remove the production install and this user's settings (elevated)
 #   .\make.ps1 package           Build the installer package (Release, every architecture)
 #   .\make.ps1 clean             Clean build artifacts
 #   .\make.ps1 clean-resources   Remove downloaded external resources and cache/stamp
 #   .\make.ps1 log               Follow the live log at every level (starts a trace session)
 #   .\make.ps1 log-history       Show recent log history (notice and above; no elevation)
 #   .\make.ps1 preview           Build and run CandidateWindow preview app
-#   .\make.ps1 test-contract     Build JsHostCli and run the jshost contract tests
-#   .\make.ps1 test-host         Build and run the host's unit tests
 #
 # Builds target the host architecture unless -Platform says otherwise:
 # '.\make.ps1 build -Platform x64' cross-builds an x64 TIP.
@@ -34,10 +36,21 @@
 # every logon (HKCU Run), after which the host leaves at once unless this
 # user has the input method. debug-remove takes both away.
 #
-# The development install and the package register the same text service,
-# so only one of them can be installed at a time: debug, debug-register,
-# debug-remove and restart refuse while anything but the development install
-# is registered, and say what to remove first.
+# install builds the Release binaries of the host architecture and lays them
+# out in Program Files as the package does: the same registrations, the task
+# for every user and the start at every logon (HKLM Run), but no Start menu
+# entry. -BuiltInEngines works as for debug. Before it elevates, it asks
+# what the package's options page asks, in the package's words: adding the
+# input method to this user's keyboard list, making it the default and
+# restarting File Explorer. With no console to answer on, it does only what
+# -AddKeyboard, -SetDefault and -RestartExplorer say. uninstall takes all of
+# it away, puts back what those options changed and deletes this user's
+# MacishType settings; the files in %LOCALAPPDATA%\MacishType stay.
+#
+# The development install, the package and install register the same text
+# service, so only one of them can be in place at a time: debug,
+# debug-register, debug-remove, restart, install and uninstall refuse while
+# another one is, and say what to remove first.
 #
 # package builds the Release binaries of x64 and Arm64 under one version
 # stamp and wraps them in a single installer, MacishType-v*.msi beside this
@@ -60,13 +73,20 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet("help", "prepare", "update-resources", "build", "debug",
                  "debug-register", "debug-remove", "restart", "release",
-                 "package", "install", "clean", "clean-resources", "log",
-                 "log-history", "preview", "test-contract", "test-host")]
+                 "package", "install", "uninstall", "clean", "clean-resources",
+                 "log", "log-history", "preview", "test-contract", "test-host")]
     [string]$Target = "help",
     [ValidateSet("x64", "ARM64")]
     [string]$Platform,
     [string[]]$BuiltInEngines = @(),
-    [switch]$TestHooks
+    [switch]$TestHooks,
+    [switch]$AddKeyboard,
+    [switch]$SetDefault,
+    [switch]$RestartExplorer,
+    # The machine-wide part of install or uninstall, which they start
+    # elevated themselves.
+    [ValidateSet("", "Machine")]
+    [string]$Phase = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -82,22 +102,33 @@ $hostArch = (Get-ItemProperty $sysEnv).PROCESSOR_ARCHITECTURE
 if (-not $Platform) {
     $Platform = if ($hostArch -eq "ARM64") { "ARM64" } else { "x64" }
 }
-$outDir = Join-Path $windowsRoot "build\$Platform\Debug"
+# install and uninstall work on a Release build laid out in Program Files,
+# as the package lays it out; every other target on the development install.
+# What differs between the two is picked here and below, once.
+$programFilesLayout = $Target -eq "install" -or $Target -eq "uninstall"
+$installConfiguration = if ($programFilesLayout) { "Release" } else { "Debug" }
+$outDir = Join-Path $windowsRoot "build\$Platform\$installConfiguration"
 # The Arm64X TIP lands under the Arm64EC configuration it is linked
 # from; everything else comes from the plain platform directory.
 $tipOutDir = $outDir
 if ($Platform -eq "ARM64") {
-    $tipOutDir = Join-Path $windowsRoot "build\ARM64EC\Debug"
+    $tipOutDir = Join-Path $windowsRoot "build\ARM64EC\$installConfiguration"
 }
 # The TIP project chains an x86 copy off every native build, because
 # 32-bit applications cannot load the native one.
-$x86TipOutDir = Join-Path $windowsRoot "build\Win32\Debug"
+$x86TipOutDir = Join-Path $windowsRoot "build\Win32\$installConfiguration"
 $dataDir = Join-Path $env:LOCALAPPDATA "MacishType"
 $developmentDir = Join-Path $dataDir "bin"
-$binDir = $developmentDir
+# ProgramW6432 names the 64-bit Program Files whatever this shell's bitness.
+$programFilesDir = if ($env:ProgramW6432) { Join-Path $env:ProgramW6432 "MacishType" }
+if ($programFilesLayout -and -not $programFilesDir) {
+    throw "ProgramW6432 is not set, so Program Files cannot be found"
+}
+$binDir = if ($programFilesLayout) { $programFilesDir } else { $developmentDir }
 # What this run renames an image it replaces to, so that Install-Tip finds
-# the TIP it replaced.
-$asideSuffix = ".locked-" + (Get-Date -Format "HHmmss")
+# the TIP it replaced: a token like the package's, which no copy an earlier
+# run left behind can carry.
+$asideSuffix = ".locked-" + [guid]::NewGuid().ToString().ToUpperInvariant()
 $installedTip = Join-Path $binDir "MacishTypeTip.dll"
 $installedTipX86 = Join-Path $binDir "MacishTypeTip.x86.dll"
 $installedHost = Join-Path $binDir "MacishTypeHost.exe"
@@ -105,9 +136,6 @@ $installedHost = Join-Path $binDir "MacishTypeHost.exe"
 # TIP that cannot start the host itself writes to the event log, and what
 # the task below is triggered by.
 $c_HostRequestMessage = "host requested"
-$c_HostTaskName = "MacishType Host (development)"
-$c_RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-$c_RunValueName = "MacishType (development)"
 # Mirrors EnginesDirectory(EngineLayer::BuiltIn): beside the executables.
 $builtInDir = Join-Path $binDir "engines"
 $engineSources = Join-Path $windowsRoot "..\engines"
@@ -134,30 +162,73 @@ $c_RegistrationSources = @("MacishTypeTip\DllMain.cpp",
                           "Common\TipProfile.h",
                           "MacishTypeTip\Resource.h")
 $builtStamp = Join-Path $tipOutDir "MacishTypeTip.registration"
-$registeredStamp = Join-Path $binDir "registered.stamp"
 $sourceManifest = Join-Path $windowsRoot "MacishType.man"
 $installedManifest = Join-Path $binDir "MacishType.man"
 $eventChannel = ([xml](Get-Content $sourceManifest)).instrumentationManifest.
     instrumentation.events.provider.channels.channel.name
 if (-not $eventChannel) { throw "no channel declared in $sourceManifest" }
+$eventLogFile = Join-Path $env:SystemRoot `
+    ("System32\winevt\Logs\" + $eventChannel.Replace("/", "%4") + ".evtx")
 $externalResources = Join-Path $windowsRoot "..\scripts\ExternalResources.py"
 $wevtutil = Join-Path $env:SystemRoot "System32\wevtutil.exe"
 $nativeRegsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
 $wowRegsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
-# Access the service dir hands out, granted and compared by SID because
-# account names localize with the OS language. AppContainer hosts like Edge
-# load the TIP from here, so they need execute; the event log service only
-# reads the event manifest resources out of the host exe. Without the latter
-# the publisher metadata is unreadable, and the service reaches into a user
-# profile at all only because it holds SeChangeNotifyPrivilege, which skips
-# the checks on the directories above. Granting its own service SID rather
-# than LOCAL SERVICE keeps every other service hosted there out; service SIDs
-# are derived from the service name, so this one is the same on every machine.
-$binDirReaders = @(
-    @{ Sid = "S-1-15-2-1"; Rights = "(OI)(CI)(RX)" },
-    @{ Sid = "S-1-5-80-880578595-1860270145-482643319-2788375705-1540778122"
-       Rights = "(OI)(CI)(R)" }
-)
+if ($programFilesLayout) {
+    # Mirror c_TaskName and TaskXml in MacishTypeInstallerActions\HostTask.cpp
+    # and the LogonStart component in MacishTypeInstaller\Package.wxs: one
+    # task for every user, started for whoever asks.
+    $c_HostTaskName = "MacishType Host"
+    $hostTaskPrincipal = "<Principal id=`"Users`"><GroupId>S-1-5-32-545</GroupId>" +
+                         "<RunLevel>LeastPrivilege</RunLevel></Principal>"
+    $hostTaskContext = "Users"
+    $hostTaskRequester = ""
+    $c_RunKey = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run"
+    $c_RunValueName = "MacishTypeHost"
+    # Program Files grants both reads below already. The package registers on
+    # every install, keeping no stamp, and carries no symbols.
+    $binDirReaders = @()
+    $registeredStamp = $null
+    $copySymbols = $false
+    # The licenses the package installs, under the names it gives them; the
+    # quickjs-ng one comes from the static triplet the host links.
+    $licenses = Join-Path $binDir "licenses"
+    $triplet = $Platform.ToLowerInvariant() + "-windows-static"
+    $layoutResources = @(
+        @{ Name = "LICENSE"; From = (Join-Path $windowsRoot ".."); To = $licenses; As = "MacishType.LICENSE.txt" },
+        @{ Name = "McBopomofo.LICENSE.txt"; From = (Join-Path $windowsRoot "..\tables"); To = $licenses; Prepared = $true },
+        @{ Name = "CLDR.LICENSE.txt"; From = (Join-Path $windowsRoot "..\tables"); To = $licenses; Prepared = $true },
+        @{ Name = "copyright"; From = (Join-Path $windowsRoot "vcpkg_installed\$triplet\$triplet\share\quickjs-ng"); To = $licenses; As = "quickjs-ng.LICENSE.txt" }
+    )
+} else {
+    # A task of this user's own, which takes no elevation.
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $c_HostTaskName = "MacishType Host (development)"
+    $hostTaskPrincipal = "<Principal id=`"Author`"><UserId>$sid</UserId>" +
+                         "<LogonType>InteractiveToken</LogonType>" +
+                         "<RunLevel>LeastPrivilege</RunLevel></Principal>"
+    $hostTaskContext = "Author"
+    $hostTaskRequester = " and Security[@UserID='$sid']"
+    $c_RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    $c_RunValueName = "MacishType (development)"
+    # Access the service dir hands out, granted and compared by SID because
+    # account names localize with the OS language. AppContainer hosts like
+    # Edge load the TIP from here, so they need execute; the event log service
+    # only reads the event manifest resources out of the host exe. Without the
+    # latter the publisher metadata is unreadable, and the service reaches
+    # into a user profile at all only because it holds
+    # SeChangeNotifyPrivilege, which skips the checks on the directories
+    # above. Granting its own service SID rather than LOCAL SERVICE keeps
+    # every other service hosted there out; service SIDs are derived from the
+    # service name, so this one is the same on every machine.
+    $binDirReaders = @(
+        @{ Sid = "S-1-15-2-1"; Rights = "(OI)(CI)(RX)" },
+        @{ Sid = "S-1-5-80-880578595-1860270145-482643319-2788375705-1540778122"
+           Rights = "(OI)(CI)(R)" }
+    )
+    $registeredStamp = Join-Path $binDir "registered.stamp"
+    $copySymbols = $true
+    $layoutResources = @()
+}
 
 # Usage strings adapt to how the script was started: through a `make`
 # wrapper function in the user's profile, or directly.
@@ -199,7 +270,7 @@ function Test-RegistrationCurrent {
 
 # $Properties are further MSBuild properties, each as "Name=Value" with no
 # trailing backslash, which would swallow the quote closing the argument.
-function Invoke-Build([string]$configuration = "Debug",
+function Invoke-Build([string]$configuration = $installConfiguration,
                       [string]$project = "MacishType.slnx",
                       [switch]$SkipResources,
                       [string]$BuildPlatform = $Platform,
@@ -245,18 +316,12 @@ function Test-SameFile([string]$left, [string]$right) {
 # so an unchanged TIP never demands reopening test apps. Returns the names
 # that were actually updated.
 function Update-InstalledBinaries {
+    Assert-InstallSources
     New-Item -ItemType Directory -Force $binDir | Out-Null
     Get-ChildItem "$binDir\*.locked-*" -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
     $updated = @()
-    $payload = @(
-        @{ Name = "MacishTypeTip.dll";      From = $tipOutDir },
-        @{ Name = "MacishTypeTip.x86.dll";  From = $x86TipOutDir },
-        @{ Name = "MacishTypeHost.exe";     From = $outDir },
-        @{ Name = "MacishTypeSettings.exe"; From = $outDir },
-        @{ Name = "MacishType.man";         From = $windowsRoot }
-    )
-    foreach ($item in $payload) {
+    foreach ($item in Get-InstalledPayload) {
         $name = $item.Name
         $from = $item.From
         $source = Join-Path $from $name
@@ -271,12 +336,41 @@ function Update-InstalledBinaries {
         }
         Copy-Item $source $binDir -Force
         $pdb = Join-Path $from ([System.IO.Path]::ChangeExtension($name, "pdb"))
-        if (Test-Path $pdb) { Copy-Item $pdb $binDir -Force }
+        if ($copySymbols -and (Test-Path $pdb)) { Copy-Item $pdb $binDir -Force }
         Write-Host "$name updated ($binDir)"
         $updated += $name
     }
     # No rename trick for the runtime scripts and tables: they are read once
     # and closed, never image-mapped like the binaries above.
+    foreach ($item in Get-InstalledResources) {
+        $source = Join-Path $item.From $item.Name
+        $installed = Join-Path $item.To $item.As
+        if (Test-SameFile $installed $source) {
+            Write-Host "$($item.As) is unchanged"
+            continue
+        }
+        New-Item -ItemType Directory -Force $item.To | Out-Null
+        Copy-Item $source $installed -Force
+        Write-Host "$($item.As) updated ($($item.To))"
+    }
+    return $updated
+}
+
+# The images Update-InstalledBinaries puts in place, each from where its
+# build leaves it, the host first (mirrors c_Images in
+# MacishTypeInstallerActions\Images.cpp), and the event manifest.
+function Get-InstalledPayload {
+    return @(
+        @{ Name = "MacishTypeHost.exe";     From = $outDir },
+        @{ Name = "MacishTypeTip.dll";      From = $tipOutDir },
+        @{ Name = "MacishTypeTip.x86.dll";  From = $x86TipOutDir },
+        @{ Name = "MacishTypeSettings.exe"; From = $outDir },
+        @{ Name = "MacishType.man";         From = $windowsRoot }
+    )
+}
+
+# The other files it puts in place, each under the name As gives it.
+function Get-InstalledResources {
     $resources = @(
         @{ Name = "globals.js";  From = (Join-Path $windowsRoot "..\shared\js"); To = (Join-Path $binDir "js") },
         @{ Name = "hostglue.js"; From = (Join-Path $windowsRoot "..\jshost\js"); To = (Join-Path $binDir "js") }
@@ -286,24 +380,21 @@ function Update-InstalledBinaries {
                         "WordFrequency.zh-Hant.txt")) {
         $resources += @{ Name = $name; From = (Join-Path $windowsRoot "..\tables"); To = (Join-Path $binDir "tables"); Prepared = $true }
     }
+    $resources += $layoutResources
     foreach ($item in $resources) {
-        $name = $item.Name
-        $source = Join-Path $item.From $name
-        if (-not (Test-Path $source)) {
-            # Builds prepare the tables, so a missing one is not a first run.
-            if ($item.Prepared) { throw "$name is missing; run '$usage prepare'" }
-            throw "$name is missing from $($item.From)"
-        }
-        $installed = Join-Path $item.To $name
-        if (Test-SameFile $installed $source) {
-            Write-Host "$name is unchanged"
-            continue
-        }
-        New-Item -ItemType Directory -Force $item.To | Out-Null
-        Copy-Item $source $item.To -Force
-        Write-Host "$name updated ($($item.To))"
+        if (-not $item.As) { $item.As = $item.Name }
     }
-    return $updated
+    return $resources
+}
+
+# Fails before anything is put in place when a file to install is missing.
+function Assert-InstallSources {
+    foreach ($item in @(Get-InstalledPayload) + @(Get-InstalledResources)) {
+        if (Test-Path -LiteralPath (Join-Path $item.From $item.Name)) { continue }
+        # Builds prepare the tables, so a missing one is not a first run.
+        if ($item.Prepared) { throw "$($item.Name) is missing; run '$usage prepare'" }
+        throw "$($item.Name) is missing from $($item.From)"
+    }
 }
 
 # Turns 'all' into every folder in engines\ carrying a manifest under such a
@@ -334,7 +425,7 @@ function Resolve-BuiltInEngines {
 # Removes `path` when it is there, a link to a folder by itself at any
 # depth, `path` included: deleting one recursively in Windows PowerShell
 # deletes what it leads to.
-function Remove-EngineTree([string]$path) {
+function Remove-Tree([string]$path) {
     $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
     if (-not $item) { return }
     if (-not $item.PSIsContainer) {
@@ -346,7 +437,7 @@ function Remove-EngineTree([string]$path) {
         return
     }
     Get-ChildItem -LiteralPath $path -Force |
-        ForEach-Object { Remove-EngineTree $_.FullName }
+        ForEach-Object { Remove-Tree $_.FullName }
     Remove-Item -LiteralPath $path -Force
 }
 
@@ -387,7 +478,7 @@ function Invoke-EngineSetup {
 # runs, as a session loading a built-in engine meanwhile would read a
 # folder being replaced.
 function Update-BuiltInEngines {
-    Remove-EngineTree $builtInDir
+    Remove-Tree $builtInDir
     New-Item -ItemType Directory -Force $builtInDir | Out-Null
     foreach ($name in $BuiltInEngines) {
         Copy-EngineFolder (Join-Path $engineSources $name) `
@@ -399,13 +490,28 @@ function Update-BuiltInEngines {
     }
 }
 
+function Test-Elevated {
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    return (New-Object System.Security.Principal.WindowsPrincipal $identity).IsInRole(
+        [System.Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
 # Steps are joined into one command so a single prompt covers them all; the
-# trailing exit keeps the last statement's code from leaking out.
+# trailing exit keeps the last statement's code from leaking out. Already
+# elevated, as the machine-wide part of install is, they run in a child of
+# this shell, with no prompt and no window.
 function Invoke-Elevated([string[]]$steps) {
     $command = (@($steps | Where-Object { $_ }) -join "; ") + "; exit 0"
-    $process = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList `
-        "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $command
-    if ($process.ExitCode -ne 0) { throw "elevated step failed ($($process.ExitCode))" }
+    if (Test-Elevated) {
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+        & powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded
+        $code = $LASTEXITCODE
+    } else {
+        $process = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList `
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $command
+        $code = $process.ExitCode
+    }
+    if ($code -ne 0) { throw "elevated step failed ($code)" }
 }
 
 # Both copies register under the CLSID, each into the registry view
@@ -417,19 +523,95 @@ function Test-TipRegistered {
            ((Get-ItemProperty $wow -ErrorAction SilentlyContinue).'(default)' -eq $installedTipX86)
 }
 
+# The Win32 calls this script makes, compiled once a run. HolderIds asks the
+# Restart Manager, as the package does, which processes hold any of the files
+# named, by their names now.
+function Use-NativeMethods {
+    if ("MacishType.Native" -as [type]) { return }
+    Add-Type -Namespace MacishType -Name Native -MemberDefinition @"
+[DllImport("input.dll", CharSet = CharSet.Unicode)]
+public static extern bool InstallLayoutOrTip(string profile, uint flags);
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool MoveFileEx(string existing, string replacement, uint flags);
+[DllImport("user32.dll")]
+public static extern System.IntPtr GetShellWindow();
+[DllImport("advapi32.dll")]
+static extern bool GetTokenInformation(System.IntPtr token, int infoClass,
+    out int information, int length, out int returned);
+
+// TokenElevationType of this process's token, GetCurrentProcessToken's
+// pseudo-handle: 1 for a token that is not split, 2 for the elevated half.
+public static int ElevationType() {
+    int type, returned;
+    return GetTokenInformation(new System.IntPtr(-4), 18, out type, 4, out returned)
+        ? type : 0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct RmUniqueProcess {
+    public int ProcessId;
+    public System.Runtime.InteropServices.ComTypes.FILETIME StartTime;
+}
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct RmProcessInfo {
+    public RmUniqueProcess Process;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string AppName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string ServiceShortName;
+    public int ApplicationType;
+    public uint AppStatus;
+    public uint TSSessionId;
+    [MarshalAs(UnmanagedType.Bool)] public bool Restartable;
+}
+[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+static extern int RmStartSession(out uint session, int flags, System.Text.StringBuilder key);
+[DllImport("rstrtmgr.dll")]
+static extern int RmEndSession(uint session);
+[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+static extern int RmRegisterResources(uint session, uint files, string[] names,
+    uint applications, RmUniqueProcess[] processes, uint services, string[] serviceNames);
+[DllImport("rstrtmgr.dll")]
+static extern int RmGetList(uint session, out uint needed, ref uint count,
+    [In, Out] RmProcessInfo[] processes, ref uint reasons);
+
+public static int[] HolderIds(string[] paths) {
+    uint session;
+    if (RmStartSession(out session, 0, new System.Text.StringBuilder(33)) != 0) {
+        return new int[0];
+    }
+    try {
+        if (RmRegisterResources(session, (uint)paths.Length, paths, 0, null, 0, null) != 0) {
+            return new int[0];
+        }
+        uint needed = 0, count = 0, reasons = 0;
+        RmProcessInfo[] found = null;
+        int result = RmGetList(session, out needed, ref count, null, ref reasons);
+        // ERROR_MORE_DATA, again while the list grows between the calls.
+        while (result == 234) {
+            found = new RmProcessInfo[needed];
+            count = needed;
+            result = RmGetList(session, out needed, ref count, found, ref reasons);
+        }
+        if (result != 0 || found == null) {
+            return new int[0];
+        }
+        int[] ids = new int[count];
+        for (int i = 0; i < count; i++) {
+            ids[i] = found[i].Process.ProcessId;
+        }
+        return ids;
+    } finally {
+        RmEndSession(session);
+    }
+}
+"@
+}
+
 # Whether the package is installed, any version of it. Windows Installer
 # lists the products of the upgrade code without checking or repairing any,
 # which listing Win32_Product would.
 function Test-PackageInstalled {
-    if (-not ("MacishType.Packages" -as [type])) {
-        Add-Type -Namespace MacishType -Name Packages -MemberDefinition @"
-[DllImport("msi.dll", CharSet = CharSet.Unicode)]
-public static extern uint MsiEnumRelatedProducts(string upgradeCode, uint reserved,
-    uint index, System.Text.StringBuilder productCode);
-"@
-    }
-    $product = New-Object System.Text.StringBuilder 39
-    return [MacishType.Packages]::MsiEnumRelatedProducts($c_UpgradeCode, 0, 0, $product) -eq 0
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    return @($installer.RelatedProducts($c_UpgradeCode)).Count -gt 0
 }
 
 # The file the system has the TIP registered from, in the native view, there
@@ -458,17 +640,24 @@ function Test-SameDirectory([string]$left, [string]$right) {
            [System.IO.Path]::GetFullPath($right).TrimEnd("\")
 }
 
-# The development install and the package register the same CLSID, so only
-# one of them can be in place. A target that installs or removes the
-# development install goes ahead only while it, or nothing, is; switching
-# takes removing the other one first.
-function Assert-DevelopmentOnly {
+# The development install, the package and install register the same CLSID,
+# so only one of them can be in place. A target that installs or removes one
+# goes ahead only while that one, or nothing, is; switching takes removing
+# the other one first. install's is told from the package's by the package
+# being installed, since both live in Program Files.
+function Assert-NoOtherInstall {
     if (Test-PackageInstalled) {
         throw "MacishType is installed from its package; uninstall it in Settings > Apps first"
     }
     $tip = Get-RegisteredTip
-    if (-not $tip -or (Test-SameDirectory (Split-Path -Parent $tip) $developmentDir)) {
-        return
+    if (-not $tip) { return }
+    $directory = Split-Path -Parent $tip
+    if (Test-SameDirectory $directory $binDir) { return }
+    if (Test-SameDirectory $directory $developmentDir) {
+        throw "the development install is in place; '$usage debug-remove' first"
+    }
+    if (Test-SameDirectory $directory $programFilesDir) {
+        throw "MacishType is installed in $programFilesDir; '$usage uninstall' first"
     }
     throw "the text service is registered from $tip; unregister it first, " +
           "elevated: regsvr32 /u `"$tip`""
@@ -483,6 +672,12 @@ function Test-EventManifestCurrent {
     if (-not (Test-SameFile $installedManifest $sourceManifest)) {
         return $false
     }
+    return Test-EventChannelRegistered
+}
+
+# The channel name holds a slash, which the registry provider would take for
+# a key separator.
+function Test-EventChannelRegistered {
     $channels = "SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels"
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
         "$channels\$eventChannel")
@@ -565,7 +760,10 @@ function Install-Tip([bool]$manifestStale) {
     # Permissions, then the channel, then the TIP: registering the TIP is the
     # first thing that logs, and on a fresh install its notice would have
     # nowhere to land if the channel came afterwards.
-    $steps = @("icacls $(Format-Literal $binDir) $grants | Out-Null")
+    $steps = @()
+    if ($binDirReaders.Count -gt 0) {
+        $steps += "icacls $(Format-Literal $binDir) $grants | Out-Null"
+    }
     if ($manifestStale) { $steps += Get-EventManifestRegistration }
     # The build being replaced unregisters first, from the copy
     # Update-InstalledBinaries moved aside where there is one, so it takes
@@ -578,7 +776,9 @@ function Install-Tip([bool]$manifestStale) {
     $steps += Get-TipRegistrations "'/s','/u'" $replaced[0] $replaced[1]
     $steps += Get-TipRegistrations "'/s'"
     Invoke-Elevated $steps
-    if (Test-Path $builtStamp) { Copy-Item $builtStamp $registeredStamp -Force }
+    if ($registeredStamp -and (Test-Path $builtStamp)) {
+        Copy-Item $builtStamp $registeredStamp -Force
+    }
     Write-Host "registered $installedTip"
     if (Test-Path $installedTipX86) { Write-Host "registered $installedTipX86" }
     if ($manifestStale) { Write-Host "imported $eventChannel" }
@@ -630,22 +830,22 @@ function Remove-InstalledKeyboard {
 # InstallLayoutOrTip writes it, which leaves the list as it is. Nothing is
 # added for a user who does not list it.
 function Enable-ListedKeyboard {
-    $listed = @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips } |
-        Where-Object { $_ -like "*$c_TipClsid*" })
+    $listed = @(Get-ListedKeyboards)
     if ($listed.Count -eq 0) { return }
-    Add-Type -Namespace MacishType -Name InputMethods -MemberDefinition @"
-[DllImport("input.dll", CharSet = CharSet.Unicode)]
-public static extern bool InstallLayoutOrTip(string profile, uint flags);
-"@
+    Use-NativeMethods
     foreach ($tip in $listed) {
-        [void][MacishType.InputMethods]::InstallLayoutOrTip($tip, 0)
+        [void][MacishType.Native]::InstallLayoutOrTip($tip, 0)
     }
     Write-Host "enabled in the keyboard list"
 }
 
-# A task of the current user's own, which takes no elevation. It starts the
-# host with the user's ordinary token when a TIP inside a sandbox or an
-# elevated app asks.
+function Get-ListedKeyboards {
+    return @(Get-WinUserLanguageList | ForEach-Object { $_.InputMethodTips } |
+        Where-Object { $_ -like "*$c_TipClsid*" })
+}
+
+# Starts the host with the asking user's ordinary token when a TIP inside a
+# sandbox or an elevated app asks; whose task it is comes with the layout.
 # Every setting here departs from a default that would hurt: a task is
 # stopped after 72 hours, runs below normal (4 is the one priority that
 # leaves the memory priority normal too), stays off on battery power, and
@@ -655,10 +855,9 @@ public static extern bool InstallLayoutOrTip(string profile, uint flags);
 # it here runs the check a task for every user needs. Registering over a
 # task leaves a host it started running.
 function Register-HostTask {
-    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $query = "<QueryList><Query Id=`"0`" Path=`"$eventChannel`">" +
              "<Select Path=`"$eventChannel`">" +
-             "*[System[Provider[@Name='MacishType'] and Security[@UserID='$sid']]] and " +
+             "*[System[Provider[@Name='MacishType']$hostTaskRequester]] and " +
              "*[EventData[Data[@Name='message']='$c_HostRequestMessage']]" +
              "</Select></Query></QueryList>"
     $xml = @"
@@ -674,11 +873,7 @@ function Register-HostTask {
     </EventTrigger>
   </Triggers>
   <Principals>
-    <Principal id="Author">
-      <UserId>$sid</UserId>
-      <LogonType>InteractiveToken</LogonType>
-      <RunLevel>LeastPrivilege</RunLevel>
-    </Principal>
+    $hostTaskPrincipal
   </Principals>
   <Settings>
     <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
@@ -687,7 +882,7 @@ function Register-HostTask {
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>4</Priority>
   </Settings>
-  <Actions Context="Author">
+  <Actions Context="$hostTaskContext">
     <Exec>
       <Command>$([System.Security.SecurityElement]::Escape($installedHost))</Command>
       <Arguments>--requested-by `$(writer)</Arguments>
@@ -713,8 +908,16 @@ function Unregister-LogonStart {
         -ErrorAction SilentlyContinue
 }
 
-function Stop-HostProcess {
-    Get-Process MacishTypeHost -ErrorAction SilentlyContinue | Stop-Process -Force
+# Ends the hosts, or the processes of another image, that run out of $binDir:
+# a host another install started is not this one's to end. Elevated, that
+# takes in every session.
+function Stop-HostProcess([string]$image = "MacishTypeHost") {
+    $processes = @(Get-Process $image -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -and (Test-SameDirectory (Split-Path -Parent $_.Path) $binDir) })
+    $processes | Stop-Process -Force -ErrorAction SilentlyContinue
+    foreach ($process in $processes) {
+        try { [void]$process.WaitForExit(3000) } catch { }
+    }
 }
 
 function Restart-HostProcess {
@@ -736,7 +939,7 @@ function Restart-HostProcess {
 # copy, which makes the installed manifest match the source and would hide
 # the very change it looks for.
 function Invoke-DebugCycle([bool]$forceRegister) {
-    Assert-DevelopmentOnly
+    Assert-NoOtherInstall
     Resolve-BuiltInEngines
     Invoke-Build
     Invoke-EngineSetup
@@ -765,6 +968,540 @@ function Invoke-DebugCycle([bool]$forceRegister) {
     Register-LogonStart
     if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
         Write-Host "reopen test apps to pick up the new TIP DLL"
+    }
+}
+
+# A string of the package's, from the installer project's English
+# localization file: like everything else this script writes, in English.
+function Read-PackageString([string]$id) {
+    $document = New-Object System.Xml.XmlDocument
+    $document.Load((Join-Path $windowsRoot "MacishTypeInstaller\en-US.wxl"))
+    $names = New-Object System.Xml.XmlNamespaceManager $document.NameTable
+    $names.AddNamespace("w", "http://wixtoolset.org/schemas/v4/wxl")
+    $node = $document.SelectSingleNode("//w:String[@Id='$id']", $names)
+    if (-not $node) { throw "no string $id in en-US.wxl" }
+    return $node.GetAttribute("Value")
+}
+
+# Whether the session manager's work for the next boot names `path` already
+# (mirrors QueuedForBoot in MacishTypeInstallerActions\Images.cpp). The list
+# holds pairs, an NT path to move, flags ahead of it as in "*1\??\C:\...", and
+# where to, empty for a deletion.
+function Test-QueuedForBoot([string]$path) {
+    $pending = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager" `
+        -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations
+    foreach ($entry in @($pending)) {
+        if (-not $entry) { continue }
+        $source = $entry
+        if ($source.StartsWith("*") -and $source.IndexOf("\") -ge 0) {
+            $source = $source.Substring($source.IndexOf("\"))
+        }
+        if ($source -ieq "\??\$path") { return $true }
+    }
+    return $false
+}
+
+function Remove-AtBoot([string]$path) {
+    Use-NativeMethods
+    $none = [System.Management.Automation.Language.NullString]::Value
+    if (Test-QueuedForBoot $path) {
+        Write-Host "already left to the next boot: $path"
+    } elseif ([MacishType.Native]::MoveFileEx($path, $none, 4)) {
+        Write-Host "left to the next boot: $path"
+    } else {
+        Write-Host "could not leave to the next boot: $path"
+    }
+}
+
+# Deletes the file at `path` now, or at the next boot while something holds
+# it. Whether it is still there.
+function Remove-NowOrAtBoot([string]$path) {
+    try {
+        Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+        Write-Host "deleted: $path"
+        return $false
+    } catch {
+        Remove-AtBoot $path
+        return $true
+    }
+}
+
+# Takes away the copies runs moved aside, now or at the next boot. How many
+# stay.
+function Remove-AsideCopies {
+    $held = 0
+    foreach ($aside in @(Get-ChildItem -LiteralPath $binDir -Filter "*.locked-*" -Force `
+                            -ErrorAction SilentlyContinue)) {
+        if (Remove-NowOrAtBoot $aside.FullName) { $held++ }
+    }
+    return $held
+}
+
+# The text service images in $binDir, or only the copies moved aside from
+# them.
+function Get-TextServicePaths([bool]$inPlace) {
+    $paths = @()
+    foreach ($live in @($installedTip, $installedTipX86)) {
+        if ($inPlace) { $paths += $live }
+        $paths += @(Get-ChildItem -LiteralPath $binDir -Filter "$(Split-Path -Leaf $live).locked-*" `
+                        -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    }
+    return $paths
+}
+
+# Mirrors c_ShellParts and RestartedWithShell in
+# MacishTypeInstallerActions\Shell.cpp: the parts of the shell that load a
+# text service and come back on their own once ended.
+$c_ShellParts = @("explorer", "SearchHost", "StartMenuExperienceHost",
+                  "ShellExperienceHost", "TextInputHost")
+
+# The shell processes in this session that hold any of `paths`, a WebView2
+# process counting as the one it serves (ShellHolders in Images.cpp).
+function Get-ShellHolders([string[]]$paths) {
+    $paths = @(@($paths) | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if ($paths.Count -eq 0) { return @() }
+    Use-NativeMethods
+    $ids = @([MacishType.Native]::HolderIds($paths))
+    if ($ids.Count -eq 0) { return @() }
+    $session = (Get-Process -Id $PID).SessionId
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $processes = @{}
+    Get-CimInstance Win32_Process | ForEach-Object { $processes[[int]$_.ProcessId] = $_ }
+    $found = @()
+    foreach ($id in $ids) {
+        $process = $processes[[int]$id]
+        if (-not $process -or $process.SessionId -ne $session) { continue }
+        $image = $process.ExecutablePath
+        if ($process.Name -ieq "msedgewebview2.exe") { $image = Get-WebViewHost $process $processes }
+        if (-not (Test-ShellPart $image)) { continue }
+        # Another user's shell is not this user's to restart.
+        $owner = (Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid `
+            -ErrorAction SilentlyContinue).Sid
+        if ($owner -eq $user) { $found += $process }
+    }
+    return $found
+}
+
+# The application a WebView2 process serves: up through its WebView2 parents
+# to the first process of another kind. A parent must have started first, or
+# its identifier went to a later process (WebViewHost in Holders.cpp).
+function Get-WebViewHost($process, $processes) {
+    $child = $process
+    for ($depth = 0; $depth -lt 8; $depth++) {
+        $parent = $processes[[int]$child.ParentProcessId]
+        if (-not $parent -or $parent.CreationDate -gt $child.CreationDate) { return $null }
+        if ($parent.Name -ine "msedgewebview2.exe") { return $parent.ExecutablePath }
+        $child = $parent
+    }
+    return $null
+}
+
+function Test-ShellPart([string]$image) {
+    if (-not $image) { return $false }
+    $windows = $env:SystemRoot.TrimEnd("\") + "\"
+    return $image.StartsWith($windows, [System.StringComparison]::OrdinalIgnoreCase) -and
+           ($c_ShellParts -contains [System.IO.Path]::GetFileNameWithoutExtension($image))
+}
+
+# Ends `holders` of `paths`, as Stop-Process does with the exit code that has
+# Windows start the shell again; failing that, within a few seconds, starts
+# it here (RestartShell in Shell.cpp). Returns once they no longer hold
+# `paths`, or two seconds on: a process can still show as a holder for a
+# moment after it ended, the WebView2 ones going with the shell part they
+# serve.
+function Restart-Shell([object[]]$holders, [string[]]$paths) {
+    Restart-ShellProcesses $holders
+    Use-NativeMethods
+    $ids = @($holders | ForEach-Object { [int]$_.ProcessId })
+    for ($waited = 0; $waited -lt 2000; $waited += 250) {
+        if (-not ([MacishType.Native]::HolderIds($paths) | Where-Object { $ids -contains $_ })) {
+            break
+        }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
+function Restart-ShellProcesses([object[]]$holders) {
+    $ended = Get-Date
+    $endedExplorer = $false
+    foreach ($holder in $holders) {
+        $name = "$($holder.Name) $($holder.ProcessId)"
+        $process = Get-Process -Id $holder.ProcessId -ErrorAction SilentlyContinue
+        # The process may have exited since, its identifier going to another.
+        if (-not $process -or
+            [Math]::Abs(($process.StartTime - $holder.CreationDate).TotalSeconds) -gt 1) {
+            Write-Host "already gone: $name"
+            continue
+        }
+        $process | Stop-Process -Force -ErrorAction SilentlyContinue
+        $exited = $false
+        try { $exited = $process.WaitForExit(5000) } catch { }
+        if (-not $exited) {
+            Write-Host "could not end $name"
+            continue
+        }
+        Write-Host "ended $name"
+        if ($holder.Name -ieq "explorer.exe") { $endedExplorer = $true }
+    }
+    if (-not $endedExplorer) { return }
+    Use-NativeMethods
+    $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+    $restarts = (Get-ItemProperty $winlogon -Name AutoRestartShell `
+        -ErrorAction SilentlyContinue).AutoRestartShell -ne 0
+    $session = (Get-Process -Id $PID).SessionId
+    for ($waited = 0; $restarts -and $waited -lt 30000; $waited += 250) {
+        if ([MacishType.Native]::GetShellWindow() -ne [IntPtr]::Zero) { break }
+        # Past five seconds, only an Explorer on its way is waited for.
+        if ($waited -ge 5000 -and -not (Get-Process explorer -ErrorAction SilentlyContinue |
+                Where-Object { $_.SessionId -eq $session -and $_.StartTime -gt $ended })) {
+            break
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    if ([MacishType.Native]::GetShellWindow() -ne [IntPtr]::Zero) {
+        Write-Host "File Explorer is back"
+    } else {
+        Start-Process (Join-Path $env:SystemRoot "explorer.exe")
+        Write-Host "started File Explorer"
+    }
+}
+
+# Mirrors UserRecord.cpp and KeyboardList.cpp in MacishTypeInstallerActions:
+# what the options changed, recorded where and as the package's removal reads
+# it back.
+$c_RecordKey = "HKCU:\Software\MacishType\Installer"
+$c_DefaultRecord = "inputMethodOverride"
+$c_UserProfileKey = "HKCU:\Control Panel\International\User Profile"
+
+function Read-Record([string]$name) {
+    $values = (Get-ItemProperty -LiteralPath $c_RecordKey -Name $name `
+        -ErrorAction SilentlyContinue).$name
+    return @($values | Where-Object { $_ })
+}
+
+function Write-Record([string]$name, [string[]]$values) {
+    if (-not (Test-Path -LiteralPath $c_RecordKey)) {
+        New-Item -Path $c_RecordKey -Force | Out-Null
+    }
+    New-ItemProperty -LiteralPath $c_RecordKey -Name $name -PropertyType MultiString `
+        -Value $values -Force | Out-Null
+}
+
+function Get-InputMethodOverride {
+    return (Get-ItemProperty -LiteralPath $c_UserProfileKey -Name InputMethodOverride `
+        -ErrorAction SilentlyContinue).InputMethodOverride
+}
+
+function Test-NamesUs([string]$text) {
+    return $text -like "*$c_TipClsid*"
+}
+
+# "0404:{CLSID}{profile}", as the keyboard list names the text service, with
+# the profile its registration declares (c_ProfileLangId and c_ProfileGuid in
+# Common\TipProfile.h).
+function Get-OurProfile {
+    $profiles = "HKLM:\SOFTWARE\Microsoft\CTF\TIP\$c_TipClsid\LanguageProfile\0x00000404"
+    $profile = @(Get-ChildItem -LiteralPath $profiles -ErrorAction SilentlyContinue)[0]
+    if (-not $profile) { return $null }
+    return "0404:" + $c_TipClsid.ToUpperInvariant() + $profile.PSChildName.ToUpperInvariant()
+}
+
+# The override it replaces is recorded first. One naming the text service
+# already came from an earlier install, whose record holds the user's own.
+function Set-DefaultInputMethod([string]$profile) {
+    $earlier = Get-InputMethodOverride
+    if (-not (Test-NamesUs $earlier)) {
+        if ($earlier) {
+            Write-Record $c_DefaultRecord @($earlier)
+        } else {
+            Remove-ItemProperty -LiteralPath $c_RecordKey -Name $c_DefaultRecord `
+                -ErrorAction SilentlyContinue
+        }
+    }
+    Set-WinDefaultInputMethodOverride -InputTip $profile
+    Write-Host "made the default input method: $profile"
+}
+
+# Puts back the override the record holds, or clears it, while it names the
+# text service or did at `before`: unregistering and leaving the keyboard
+# list may each have cleared it since.
+function Restore-DefaultInputMethod([string]$before) {
+    if (-not (Test-NamesUs $before) -and -not (Test-NamesUs (Get-InputMethodOverride))) {
+        return
+    }
+    $replaced = @(Read-Record $c_DefaultRecord)
+    if ($replaced.Count -gt 0) {
+        Set-WinDefaultInputMethodOverride -InputTip $replaced[0]
+        Write-Host "put back the default input method: $($replaced[0])"
+    } else {
+        Set-WinDefaultInputMethodOverride
+        Write-Host "cleared the default input method"
+    }
+}
+
+# One yes-or-no question in the package's words, its note beneath; Enter
+# takes `default`.
+function Read-Option([string]$id, [string]$noteId, [bool]$default) {
+    Write-Host ""
+    Write-Host (Read-PackageString $id)
+    if ($noteId) { Write-Host ("  " + (Read-PackageString $noteId)) }
+    $prompt = if ($default) { "[Y/n]" } else { "[y/N]" }
+    while ($true) {
+        $answer = (Read-Host $prompt).Trim()
+        if (-not $answer) { return $default }
+        if ($answer -match "^(y|yes)$") { return $true }
+        if ($answer -match "^(n|no)$") { return $false }
+    }
+}
+
+# What the package's options page would offer, asked on the console, when and
+# as the page offers it (DetectOptions in MacishTypeInstallerActions\Actions.cpp
+# and the page in MacishTypeInstaller\Ui.wxs): the first two on a first
+# install only, the default only along with the keyboard list, File Explorer
+# only while the shell holds the text service. A switch answers its question;
+# with no console to ask on, the switches are all there is.
+function Read-InstallOptions {
+    $options = @{
+        AddKeyboard = [bool]$AddKeyboard
+        SetDefault = [bool]$SetDefault
+        RestartExplorer = [bool]$RestartExplorer
+    }
+    # Restarted from the elevated half of a split token, the shell would come
+    # back elevated (CanRestartShell in Shell.cpp).
+    Use-NativeMethods
+    $canRestartShell = [MacishType.Native]::ElevationType() -ne 2
+    if ($RestartExplorer -and -not $canRestartShell) {
+        Write-Host "File Explorer is left alone: from an elevated shell it would come back elevated"
+        $options.RestartExplorer = $false
+    }
+    if ([Console]::IsInputRedirected) { return $options }
+    $first = -not (Get-RegisteredTip)
+    if ($first -and -not $AddKeyboard) {
+        $options.AddKeyboard = Read-Option "OptionsAddKeyboard" "OptionsAddKeyboardNote" $true
+    }
+    if ($first -and $options.AddKeyboard -and -not $SetDefault) {
+        $options.SetDefault = Read-Option "OptionsSetDefault" "" $false
+    }
+    if ($canRestartShell -and -not $RestartExplorer -and
+        @(Get-ShellHolders (Get-TextServicePaths $true)).Count -gt 0) {
+        $options.RestartExplorer = Read-Option "OptionsRestartExplorer" "OptionsRestartExplorerNote" $false
+    }
+    return $options
+}
+
+# In ApplyUserChoices' order, the shell last. The default goes with the
+# keyboard list: it is made only for an input method listed.
+function Set-InstallOptions($options) {
+    $profile = Get-OurProfile
+    if (-not $profile) { throw "the text service registered no profile" }
+    Use-NativeMethods
+    $added = $false
+    if ($options.AddKeyboard) {
+        $added = [MacishType.Native]::InstallLayoutOrTip($profile, 0)
+        if ($added) { Write-Host "added to the keyboard list: $profile" }
+        else { Write-Host "could not add to the keyboard list: $profile" }
+    }
+    if ($options.SetDefault) {
+        if ($added -or @(Get-ListedKeyboards).Count -gt 0) { Set-DefaultInputMethod $profile }
+        else { Write-Host "not made the default input method: it is not in the keyboard list" }
+    }
+    Enable-ListedKeyboard
+    if ($options.RestartExplorer) {
+        $asides = @(Get-TextServicePaths $false)
+        $holders = @(Get-ShellHolders $asides)
+        if ($holders.Count -eq 0) { Write-Host "File Explorer left alone: it holds no earlier text service" }
+        else { Restart-Shell $holders $asides }
+    }
+}
+
+# Runs the machine-wide part of install or uninstall elevated: here when this
+# shell is, otherwise in an elevated copy of this script, under one prompt,
+# whose output is shown here once it ends. The copy builds nothing and runs
+# no script of the repo's but this one.
+function Invoke-MachinePhase {
+    if (Test-Elevated) {
+        Invoke-MachineWork
+        return
+    }
+    $log = [System.IO.Path]::GetTempFileName()
+    try {
+        $arguments = "$Target -Phase Machine -Platform $Platform"
+        if ($BuiltInEngines.Count -gt 0) {
+            $arguments += " -BuiltInEngines " + (Format-Literal ($BuiltInEngines -join ","))
+        }
+        # What stops the script before its own handler, such as a failure at
+        # its top level, reaches the log through the catch.
+        $command = "try { & $(Format-Literal $PSCommandPath) $arguments *> $(Format-Literal $log) } " +
+                   "catch { `$_ | Out-String | Out-File -Append -LiteralPath $(Format-Literal $log); exit 1 }; " +
+                   "exit `$LASTEXITCODE"
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+        $process = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+            -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded
+        Get-Content -LiteralPath $log | ForEach-Object { Write-Host $_ }
+        if ($process.ExitCode -ne 0) { throw "the elevated part failed ($($process.ExitCode))" }
+    } finally {
+        Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Invoke-MachineWork {
+    if (-not (Test-Elevated)) { throw "the machine-wide part has to run elevated" }
+    if ($Target -eq "install") { Install-ProgramFiles } else { Uninstall-ProgramFiles }
+}
+
+# The machine-wide part of install. The hosts are ended again once the files
+# are in place: an application's TIP may have started the earlier host in
+# the meantime, and nothing tells a host the built-in engines changed. The
+# task comes back even when a step fails, as long as there is a host for it.
+function Install-ProgramFiles {
+    $manifestStale = -not (Test-EventManifestCurrent)
+    Unregister-HostTask
+    try {
+        Stop-HostProcess
+        [void](Update-InstalledBinaries)
+        Update-BuiltInEngines
+        Stop-HostProcess
+        Install-Tip $manifestStale
+    } finally {
+        if (Test-Path -LiteralPath $installedHost) {
+            try { Register-HostTask }
+            catch { Write-Warning "could not register the host task: $_" }
+        }
+    }
+    Register-LogonStart
+    [void](Remove-AsideCopies)
+}
+
+# The machine-wide part of uninstall: what starts a host goes first.
+function Uninstall-ProgramFiles {
+    Unregister-HostTask
+    Unregister-LogonStart
+    Stop-HostProcess
+    # Left running, it could write its settings back once they are deleted.
+    Stop-HostProcess "MacishTypeSettings"
+    $registrations = Get-TipRegistrations "'/s','/u'"
+    if ($registrations) { Invoke-Elevated @($registrations) }
+    Remove-EventChannel
+    Remove-InstalledFiles
+}
+
+# A log file the event log service still holds is left as it is, not to the
+# next boot: an install before then would lose its new log.
+function Remove-EventChannel {
+    $ErrorActionPreference = "Continue"
+    if (Test-EventChannelRegistered) {
+        $manifest = if (Test-Path -LiteralPath $installedManifest) { $installedManifest } else { $sourceManifest }
+        & $wevtutil cl $eventChannel 2>&1 | Out-Null
+        & $wevtutil um $manifest 2>&1 | Out-Null
+        Write-Host "unregistered $eventChannel"
+    }
+    if (Test-Path -LiteralPath $eventLogFile) {
+        try {
+            Remove-Item -LiteralPath $eventLogFile -Force -ErrorAction Stop
+            Write-Host "deleted: $eventLogFile"
+        } catch {
+            Write-Host "event log kept: $eventLogFile ($($_.Exception.Message))"
+        }
+    }
+}
+
+# Takes away what Update-InstalledBinaries and Update-BuiltInEngines put in
+# place. The images go first, the host before the others: once its image is
+# gone, no application still holding the text service can start a host
+# again, and one started meanwhile is ended then. An image something holds is
+# moved aside before it is left to the next boot: left under its own name, it
+# would take a later install's image with it (RemoveLive in Images.cpp). The
+# directory goes now, or after its last copy at the next boot.
+function Remove-InstalledFiles {
+    if (-not (Test-Path -LiteralPath $binDir)) { return }
+    $held = 0
+    foreach ($item in Get-InstalledPayload) {
+        if (Remove-InstalledImage $item.Name) { $held++ }
+        if ($item.Name -eq "MacishTypeHost.exe") { Stop-HostProcess }
+    }
+    $held += Remove-AsideCopies
+    $trees = @(Get-InstalledResources | ForEach-Object { $_.To }) + @($builtInDir)
+    foreach ($tree in ($trees | Sort-Object -Unique)) { Remove-Tree $tree }
+    try {
+        [System.IO.Directory]::Delete($binDir)
+        Write-Host "removed $binDir"
+    } catch {
+        if ($held -gt 0) { Remove-AtBoot $binDir }
+        else { Write-Host "kept $($binDir): it holds files install did not put there" }
+    }
+}
+
+# Whether the image is still there, under some name.
+function Remove-InstalledImage([string]$image) {
+    $live = Join-Path $binDir $image
+    if (-not (Test-Path -LiteralPath $live)) { return $false }
+    try {
+        Remove-Item -LiteralPath $live -Force -ErrorAction Stop
+        Write-Host "deleted: $live"
+        return $false
+    } catch { }
+    $aside = "$image$asideSuffix"
+    try {
+        Rename-Item -LiteralPath $live -NewName $aside -ErrorAction Stop
+    } catch {
+        Write-Host "could not take away $live"
+        return $true
+    }
+    return Remove-NowOrAtBoot (Join-Path $binDir $aside)
+}
+
+# Whether install left anything machine-wide for uninstall to take away. A
+# log file an earlier uninstall had to keep counts, for another try.
+function Test-MachineRecords {
+    return (Test-Path -LiteralPath $binDir) -or (Test-EventChannelRegistered) -or
+        (Test-Path -LiteralPath $eventLogFile) -or
+        [bool](Get-ScheduledTask -TaskName $c_HostTaskName -ErrorAction SilentlyContinue) -or
+        [bool](Get-ItemProperty -Path $c_RunKey -Name $c_RunValueName -ErrorAction SilentlyContinue)
+}
+
+# Everything that needs no elevation runs here, as the user: building and
+# asking before the prompt, applying the options after the machine-wide part
+# went through, so that turning the prompt down changes nothing.
+function Invoke-Install {
+    Assert-NoOtherInstall
+    Resolve-BuiltInEngines
+    Invoke-Build
+    Invoke-EngineSetup
+    Assert-InstallSources
+    $options = Read-InstallOptions
+    Invoke-MachinePhase
+    Set-InstallOptions $options
+    $asides = @(Get-TextServicePaths $false)
+    if ($asides.Count -gt 0 -and @([MacishType.Native]::HolderIds($asides)).Count -gt 0) {
+        Write-Host "applications opened earlier keep the earlier text service until they are reopened"
+    }
+    Write-Host "installed in $binDir; '$usage uninstall' removes it"
+}
+
+# The user's records go after the machine-wide part, and the options are put
+# back before the settings key, which holds what they changed, is deleted.
+function Invoke-Uninstall {
+    Assert-NoOtherInstall
+    $override = Get-InputMethodOverride
+    if (Test-MachineRecords) { Invoke-MachinePhase }
+    else { Write-Host "nothing machine-wide to remove" }
+    Remove-InstalledKeyboard
+    Restore-DefaultInputMethod $override
+    foreach ($key in @("HKCU:\Software\Microsoft\CTF\TIP\$c_TipClsid", "HKCU:\Software\MacishType")) {
+        if (Test-Path -LiteralPath $key) {
+            Remove-Item -LiteralPath $key -Recurse -Force
+            Write-Host "deleted $key"
+        }
+    }
+    Write-LeftRegistration
+    Write-Host "kept $dataDir"
+}
+
+# A registration a removal leaves behind can only point at a file gone.
+function Write-LeftRegistration {
+    $left = Get-TipRegistration
+    if ($left) {
+        Write-Host "still registered from $left, which is gone; the next install replaces it"
     }
 }
 
@@ -851,7 +1588,7 @@ function Invoke-Package {
 
     $packageRoot = Join-Path $windowsRoot "build\package"
     $stage = Join-Path $packageRoot "stage"
-    Remove-EngineTree $stage
+    Remove-Tree $stage
     New-Item -ItemType Directory -Force $stage | Out-Null
     $license = Join-Path $stage "License.rtf"
     Write-LicenseRtf $license
@@ -911,7 +1648,7 @@ switch ($Target) {
         Invoke-DebugCycle $true
     }
     "debug-remove" {
-        Assert-DevelopmentOnly
+        Assert-NoOtherInstall
         # The task and the logon start first, so the system starts no host
         # while the rest is taken away. An application that still has the
         # TIP loaded can start one after Uninstall-Tip stops the host, and
@@ -924,7 +1661,7 @@ switch ($Target) {
         # recursive delete below would follow it in Windows PowerShell. When
         # they cannot all go, bin stays, and says so below.
         try {
-            Remove-EngineTree $builtInDir
+            Remove-Tree $builtInDir
             Remove-Item -Recurse -Force $binDir -ErrorAction SilentlyContinue
         } catch {
             Write-Host "cannot remove the built-in engines: $_"
@@ -938,17 +1675,18 @@ switch ($Target) {
         } else {
             Write-Host "service dir removed"
         }
-        $left = Get-TipRegistration
-        if ($left) {
-            Write-Host "still registered from $left, which is gone; the next install replaces it"
-        }
+        Write-LeftRegistration
     }
+    # The elevated copy Invoke-MachinePhase starts reports through its exit
+    # code; a failure reaches that copy's caller, which logs it.
     "install" {
-        Write-Host "not implemented yet (reserved for the release install; use $usage debug)"
-        exit 1
+        if ($Phase) { Invoke-MachineWork; exit 0 } else { Invoke-Install }
+    }
+    "uninstall" {
+        if ($Phase) { Invoke-MachineWork; exit 0 } else { Invoke-Uninstall }
     }
     "restart" {
-        Assert-DevelopmentOnly
+        Assert-NoOtherInstall
         Restart-HostProcess
     }
     "preview" {
