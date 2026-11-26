@@ -34,6 +34,11 @@
 # every logon (HKCU Run), after which the host leaves at once unless this
 # user has the input method. debug-remove takes both away.
 #
+# The development install and the package register the same text service,
+# so only one of them can be installed at a time: debug, debug-register,
+# debug-remove and restart refuse while anything but the development install
+# is registered, and say what to remove first.
+#
 # package builds the Release binaries of x64 and Arm64 under one version
 # stamp and wraps them in a single installer, MacishType-v*.msi beside this
 # script, which carries the engines -BuiltInEngines names as built-in ones
@@ -88,7 +93,8 @@ if ($Platform -eq "ARM64") {
 # 32-bit applications cannot load the native one.
 $x86TipOutDir = Join-Path $windowsRoot "build\Win32\Debug"
 $dataDir = Join-Path $env:LOCALAPPDATA "MacishType"
-$binDir = Join-Path $dataDir "bin"
+$developmentDir = Join-Path $dataDir "bin"
+$binDir = $developmentDir
 # What this run renames an image it replaces to, so that Install-Tip finds
 # the TIP it replaced.
 $asideSuffix = ".locked-" + (Get-Date -Format "HHmmss")
@@ -115,6 +121,8 @@ $c_EngineDevFiles = @("setup.py", "*.test.mjs", "README.md", "_storage",
                       "__pycache__", ".git*")
 # Mirrors c_TipClsid in Common\TipClsid.h.
 $c_TipClsid = "{197ce696-e657-45ad-98fb-6c1467eaa92d}"
+# Mirrors UpgradeCode in MacishTypeInstaller\Package.wxs.
+$c_UpgradeCode = "{433869AF-14D5-4B51-AFF9-E47E6375CB5F}"
 # What the TIP declares to the system: the category list, the profile's
 # fields and the CLSID keys all come out of these files, so the
 # registry holds something else once any of them changed. The stamp is
@@ -394,7 +402,7 @@ function Update-BuiltInEngines {
 # Steps are joined into one command so a single prompt covers them all; the
 # trailing exit keeps the last statement's code from leaking out.
 function Invoke-Elevated([string[]]$steps) {
-    $command = ($steps -join "; ") + "; exit 0"
+    $command = (@($steps | Where-Object { $_ }) -join "; ") + "; exit 0"
     $process = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList `
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $command
     if ($process.ExitCode -ne 0) { throw "elevated step failed ($($process.ExitCode))" }
@@ -407,6 +415,63 @@ function Test-TipRegistered {
     $wow = "HKLM:\SOFTWARE\Classes\Wow6432Node\CLSID\$c_TipClsid\InprocServer32"
     return ((Get-ItemProperty $native -ErrorAction SilentlyContinue).'(default)' -eq $installedTip) -and
            ((Get-ItemProperty $wow -ErrorAction SilentlyContinue).'(default)' -eq $installedTipX86)
+}
+
+# Whether the package is installed, any version of it. Windows Installer
+# lists the products of the upgrade code without checking or repairing any,
+# which listing Win32_Product would.
+function Test-PackageInstalled {
+    if (-not ("MacishType.Packages" -as [type])) {
+        Add-Type -Namespace MacishType -Name Packages -MemberDefinition @"
+[DllImport("msi.dll", CharSet = CharSet.Unicode)]
+public static extern uint MsiEnumRelatedProducts(string upgradeCode, uint reserved,
+    uint index, System.Text.StringBuilder productCode);
+"@
+    }
+    $product = New-Object System.Text.StringBuilder 39
+    return [MacishType.Packages]::MsiEnumRelatedProducts($c_UpgradeCode, 0, 0, $product) -eq 0
+}
+
+# The file the system has the TIP registered from, in the native view, there
+# or not.
+function Get-TipRegistration {
+    $view = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        [Microsoft.Win32.RegistryView]::Registry64)
+    $key = $view.OpenSubKey("SOFTWARE\Classes\CLSID\$c_TipClsid\InprocServer32")
+    if ($null -eq $key) { return $null }
+    try { return $key.GetValue("") } finally { $key.Close() }
+}
+
+# The TIP the system has registered. None when its file is gone: nothing is
+# left to unregister it with, and the next registration replaces it, since
+# unregistering goes by the CLSID alone.
+function Get-RegisteredTip {
+    $tip = Get-TipRegistration
+    if (-not $tip -or -not (Test-Path -LiteralPath $tip -PathType Leaf)) { return $null }
+    return $tip
+}
+
+function Test-SameDirectory([string]$left, [string]$right) {
+    if (-not $left -or -not $right) { return $false }
+    return [System.IO.Path]::GetFullPath($left).TrimEnd("\") -ieq
+           [System.IO.Path]::GetFullPath($right).TrimEnd("\")
+}
+
+# The development install and the package register the same CLSID, so only
+# one of them can be in place. A target that installs or removes the
+# development install goes ahead only while it, or nothing, is; switching
+# takes removing the other one first.
+function Assert-DevelopmentOnly {
+    if (Test-PackageInstalled) {
+        throw "MacishType is installed from its package; uninstall it in Settings > Apps first"
+    }
+    $tip = Get-RegisteredTip
+    if (-not $tip -or (Test-SameDirectory (Split-Path -Parent $tip) $developmentDir)) {
+        return
+    }
+    throw "the text service is registered from $tip; unregister it first, " +
+          "elevated: regsvr32 /u `"$tip`""
 }
 
 # Both binaries log through the provider MacishType.man declares, and its
@@ -464,11 +529,15 @@ function Regsvr32Statement([string]$exe, [string]$dll, [string]$flags) {
 }
 
 # A CLSID has one entry per registry view, so the 32-bit copy has to go
-# through the 32-bit regsvr32. Both run under a single elevation.
+# through the 32-bit regsvr32. Both run under a single elevation; a copy
+# that is not there is left out, and with neither the result is empty.
 function Get-TipRegistrations([string]$flags, [string]$tip = $installedTip,
                               [string]$tipX86 = $installedTipX86) {
-    $statements = @(Regsvr32Statement $nativeRegsvr $tip $flags)
-    if (Test-Path $tipX86) {
+    $statements = @()
+    if (Test-Path -LiteralPath $tip) {
+        $statements += Regsvr32Statement $nativeRegsvr $tip $flags
+    }
+    if (Test-Path -LiteralPath $tipX86) {
         $statements += Regsvr32Statement $wowRegsvr $tipX86 $flags
     }
     return ($statements -join "; ")
@@ -515,12 +584,19 @@ function Install-Tip([bool]$manifestStale) {
     if ($manifestStale) { Write-Host "imported $eventChannel" }
 }
 
+# Prompts only when there is something to unregister: a TIP registered from
+# the service dir, or the event manifest. Running it again after a removal
+# that had to leave a held DLL behind goes through without one.
 function Uninstall-Tip {
-    $steps = @(Get-TipRegistrations "'/s','/u'")
+    $steps = @()
+    $tip = Get-TipRegistration
+    if ($tip -and (Test-SameDirectory (Split-Path -Parent $tip) $binDir)) {
+        $steps += Get-TipRegistrations "'/s','/u'"
+    }
     if (Test-Path $installedManifest) {
         $steps += Get-EventManifestUnregistration
     }
-    Invoke-Elevated $steps
+    if (@($steps | Where-Object { $_ }).Count -gt 0) { Invoke-Elevated $steps }
     Stop-HostProcess
 }
 
@@ -660,6 +736,7 @@ function Restart-HostProcess {
 # copy, which makes the installed manifest match the source and would hide
 # the very change it looks for.
 function Invoke-DebugCycle([bool]$forceRegister) {
+    Assert-DevelopmentOnly
     Resolve-BuiltInEngines
     Invoke-Build
     Invoke-EngineSetup
@@ -834,6 +911,7 @@ switch ($Target) {
         Invoke-DebugCycle $true
     }
     "debug-remove" {
+        Assert-DevelopmentOnly
         # The task and the logon start first, so the system starts no host
         # while the rest is taken away. An application that still has the
         # TIP loaded can start one after Uninstall-Tip stops the host, and
@@ -860,12 +938,17 @@ switch ($Target) {
         } else {
             Write-Host "service dir removed"
         }
+        $left = Get-TipRegistration
+        if ($left) {
+            Write-Host "still registered from $left, which is gone; the next install replaces it"
+        }
     }
     "install" {
         Write-Host "not implemented yet (reserved for the release install; use $usage debug)"
         exit 1
     }
     "restart" {
+        Assert-DevelopmentOnly
         Restart-HostProcess
     }
     "preview" {
