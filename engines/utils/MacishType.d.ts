@@ -378,7 +378,7 @@ export interface KeyEvent extends EventContext, EventMutators {
    * `key === "Clear"` — its code is `"NumLock"` or `"Numpad5"`).
    *
    * Format examples: `"KeyA"` / `"Digit1"` / `"Space"` / `"Enter"` /
-   * `"ArrowLeft"` / `"ShiftLeft"` / `"Numpad0"` / `"F1"`.
+   * `"ArrowLeft"` / `"Numpad0"` / `"F1"`.
    */
   readonly code: string;
   /** True when Option is held. (macOS Option maps to web Alt.) */
@@ -398,9 +398,10 @@ export interface KeyEvent extends EventContext, EventMutators {
   /**
    * Where on the keyboard the key sits:
    * - `0` — standard (default; main keyboard area)
-   * - `1` — left side of a paired modifier (left Shift / Control / Option / Command)
-   * - `2` — right side of a paired modifier
    * - `3` — numpad cluster
+   *
+   * The web spec's `1` / `2` (the sides of a paired modifier) do not occur:
+   * a modifier pressed on its own never reaches `handleKey`.
    *
    * For numpad keys this is redundant with `code` (since `code` already
    * starts with `"Numpad"`); prefer `code` for numpad detection.
@@ -415,8 +416,7 @@ export interface KeyEvent extends EventContext, EventMutators {
    * on macOS, live on fcitx5 (NumLock only where the frontend forwards
    * Mod2).
    *
-   * Every other web-spec string returns `false` on both hosts. A key can
-   * still arrive while its state reads `false`, so detect those with `code`.
+   * Every other web-spec string returns `false` on both hosts.
    * See README for the per-host details.
    */
   getModifierState(key: string): boolean;
@@ -490,6 +490,8 @@ export interface InputEngine {
    * Return `true` to mark the key consumed. Returning `false` / `undefined`
    * (including omitting the method) lets the host pass the key through to
    * the OS. Queued event mutators apply regardless of the return value.
+   * A modifier, lock or level-shift key pressed on its own never reaches
+   * it.
    */
   handleKey?(event: KeyEvent): boolean | void;
   /**

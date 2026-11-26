@@ -32,6 +32,7 @@
 #include "OneShotTimer.h"
 #include "OptionName.h"
 #include "VersionStamp.h"
+#include "WebKeyMap.h"
 
 namespace MacishType::Fcitx5 {
 
@@ -606,7 +607,7 @@ void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
     // message in the composing area, Escape/Backspace clear it, modifier
     // combos and non-printing keys pass through while nothing is shown.
     const auto key = keyEvent.key();
-    if (key.isModifier()) {
+    if (isStateOnlyKey(key)) {
         return;
     }
     const bool shown = failurePromptShown_.count(inputContext) != 0;

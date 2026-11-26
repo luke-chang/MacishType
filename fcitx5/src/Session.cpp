@@ -103,8 +103,9 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth) {
     if (keyEvent.isRelease()) {
         return;
     }
-    if (keyEvent.rawKey().isModifier()) {
-        // Modifier-only presses never reach engines on macOS either.
+    if (isStateOnlyKey(keyEvent.rawKey())) {
+        // A key that only changes the keyboard's state never reaches engines
+        // on macOS either.
         return;
     }
     // A host notice is a passing hint, gone once the user types on.

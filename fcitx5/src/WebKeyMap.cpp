@@ -94,24 +94,9 @@ const std::map<uint32_t, const char *> &keysymToWebKeyName() {
         {FcitxKey_KP_Down, "ArrowDown"},
         {FcitxKey_KP_Begin, "Clear"},
         {FcitxKey_Clear, "Clear"},
-        {FcitxKey_Shift_L, "Shift"},
-        {FcitxKey_Shift_R, "Shift"},
-        {FcitxKey_Control_L, "Control"},
-        {FcitxKey_Control_R, "Control"},
-        {FcitxKey_Alt_L, "Alt"},
-        {FcitxKey_Alt_R, "Alt"},
-        {FcitxKey_Meta_L, "Meta"},
-        {FcitxKey_Meta_R, "Meta"},
-        {FcitxKey_Super_L, "Meta"},
-        {FcitxKey_Super_R, "Meta"},
-        {FcitxKey_Caps_Lock, "CapsLock"},
-        {FcitxKey_Num_Lock, "NumLock"},
-        {FcitxKey_Scroll_Lock, "ScrollLock"},
         {FcitxKey_Menu, "ContextMenu"},
         {FcitxKey_Print, "PrintScreen"},
         {FcitxKey_Pause, "Pause"},
-        {FcitxKey_ISO_Level3_Shift, "AltGraph"},
-        {FcitxKey_Mode_switch, "AltGraph"},
         {FcitxKey_Muhenkan, "NonConvert"},
         {FcitxKey_Henkan_Mode, "Convert"},
         {FcitxKey_Hiragana_Katakana, "HiraganaKatakana"},
@@ -139,28 +124,6 @@ const char *controlCharForKeysym(uint32_t keysym) {
     }
 }
 
-int locationForKey(const fcitx::Key &key) {
-    uint32_t keysym = static_cast<uint32_t>(key.sym());
-    if (keysym >= FcitxKey_KP_Space && keysym <= FcitxKey_KP_9) {
-        return 3;
-    }
-    switch (keysym) {
-    case FcitxKey_Shift_L:
-    case FcitxKey_Control_L:
-    case FcitxKey_Alt_L:
-    case FcitxKey_Meta_L:
-    case FcitxKey_Super_L:
-        return 1;
-    case FcitxKey_Shift_R:
-    case FcitxKey_Control_R:
-    case FcitxKey_Alt_R:
-    case FcitxKey_Meta_R:
-    case FcitxKey_Super_R:
-        return 2;
-    default:
-        return 0;
-    }
-}
 
 } // namespace
 
@@ -179,7 +142,6 @@ WebKeyEvent translateKeyEvent(const fcitx::Key &rawKey) {
     // Mod5 is where the common XKB maps bind AltGr (ISO_Level3_Shift).
     event.altGraph = states.test(fcitx::KeyState::Mod5);
     event.repeat = states.test(fcitx::KeyState::Repeat);
-    event.location = locationForKey(rawKey);
 
     uint32_t keycode = rawKey.code();
     if (keycode >= 8) {
@@ -188,6 +150,10 @@ WebKeyEvent translateKeyEvent(const fcitx::Key &rawKey) {
             event.code = found->second;
         }
     }
+    // W3C KeyboardEvent.location by physical position: 3 for the numpad
+    // cluster, else 0. The left/right values belong to modifier keys, which
+    // isStateOnlyKey keeps from engines.
+    event.location = event.code.rfind("Numpad", 0) == 0 ? 3 : 0;
 
     auto keysym = static_cast<uint32_t>(rawKey.sym());
     const auto &names = keysymToWebKeyName();
@@ -208,6 +174,46 @@ WebKeyEvent translateKeyEvent(const fcitx::Key &rawKey) {
     }
 
     return event;
+}
+
+bool isStateOnlyKey(const fcitx::Key &rawKey) {
+    if (rawKey.isModifier()) {
+        return true;
+    }
+    switch (rawKey.sym()) {
+    case FcitxKey_Caps_Lock:
+    case FcitxKey_Shift_Lock:
+    case FcitxKey_Kana_Lock:
+    case FcitxKey_Kana_Shift:
+    case FcitxKey_Eisu_Shift:
+    case FcitxKey_Num_Lock:
+    case FcitxKey_Scroll_Lock:
+    case FcitxKey_ISO_Lock:
+    case FcitxKey_ISO_Level2_Latch:
+    case FcitxKey_ISO_Level3_Shift:
+    case FcitxKey_ISO_Level3_Latch:
+    case FcitxKey_ISO_Level3_Lock:
+    case FcitxKey_ISO_Level5_Shift:
+    case FcitxKey_ISO_Level5_Latch:
+    case FcitxKey_ISO_Level5_Lock:
+    case FcitxKey_Mode_switch: // also ISO_Group_Shift
+    case FcitxKey_ISO_Group_Latch:
+    case FcitxKey_ISO_Group_Lock:
+    case FcitxKey_ISO_Next_Group:
+    case FcitxKey_ISO_Next_Group_Lock:
+    case FcitxKey_ISO_Prev_Group:
+    case FcitxKey_ISO_Prev_Group_Lock:
+    case FcitxKey_ISO_First_Group:
+    case FcitxKey_ISO_First_Group_Lock:
+    case FcitxKey_ISO_Last_Group:
+    case FcitxKey_ISO_Last_Group_Lock:
+    case FcitxKey_Fn:
+    case FcitxKey_FnRightShift:
+    case FcitxKey_Fn_Esc: // Fn Lock
+        return true;
+    default:
+        return false;
+    }
 }
 
 } // namespace MacishType::Fcitx5

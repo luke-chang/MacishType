@@ -733,7 +733,9 @@ source of truth. Highlights:
 - `handleKey(event)` — return `true` to consume the key. Returning
   `false` / `undefined` (including omitting the method) lets the OS
   see it. Queued `event.xxx(...)` mutators apply regardless of the
-  return value; the return value only governs OS passthrough.
+  return value; the return value only governs OS passthrough. A modifier,
+  lock or level-shift key pressed on its own never reaches it; its state
+  shows on the keys that follow.
 
   While the candidate window is visible, the host intercepts standard
   nav keys (arrows / Tab / Page / Home / End), Enter, and `indexLabels`
@@ -1133,15 +1135,17 @@ being heard.
   output identical on every host.
 - `code` — layout-independent physical key code keyed by US QWERTY position
   (`"KeyA"` / `"Digit1"` / `"Space"` / `"Enter"` / `"ArrowLeft"` /
-  `"Numpad0"` / `"ShiftLeft"`). On Dvorak / AZERTY the same physical
+  `"Numpad0"` / `"Backspace"`). On Dvorak / AZERTY the same physical
   position still reports `"KeyA"`, while `key` reflects the layout's actual
   output. Use this for "which physical key was pressed".
 - `altKey` / `ctrlKey` / `shiftKey` / `metaKey` — modifier booleans. macOS
   Option maps to `altKey`, Command maps to `metaKey`.
 - `repeat` — true on auto-repeated keydowns past the OS repeat delay.
-- `location` — `0` standard / `1` left modifier / `2` right modifier /
-  `3` numpad. Redundant with `code` for numpad keys (those already start
-  with `"Numpad"`); prefer `code` for detection. See
+- `location` — `0` standard / `3` numpad. The web spec's `1` / `2` mark
+  the two sides of a modifier key, which never arrives on its own (see
+  `handleKey` under [Lifecycle](#lifecycle)), so they do not occur.
+  Redundant with `code` for numpad keys (those already start with
+  `"Numpad"`); prefer `code` for detection. See
   [Numeric keypad keys](#numeric-keypad-keys) for the handling contract.
 - `isComposing` — same as the read-only context field above.
 - `getModifierState(key)` — query individual states (`"Shift"`, `"Control"`,
@@ -1152,8 +1156,7 @@ being heard.
   session, so NumLock reads `false` there too. Every other web-spec string
   (`"Fn"` / `"ScrollLock"` / `"Hyper"` / `"Super"` / `"Symbol"` / `"OS"` /
   etc.) returns `false` on both hosts; fcitx5 folds Super into `"Meta"` per
-  the Linux convention. A key can still arrive while its state reads
-  `false`, so detect those with `code`.
+  the Linux convention.
 - `keyIgnoringModifiers` *(host extension, not in the web spec)* — the
   layout-aware character with Option / Command / Control stripped (Shift and
   Caps Lock preserved, so its case is the one this key would type without
