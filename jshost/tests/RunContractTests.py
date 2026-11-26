@@ -114,6 +114,11 @@ def run_verbs(cli, engine, commands, extra_args=()):
     return result.stdout
 
 
+def key_verb(code):
+    """The stdin verb pressing the letter key `code` (KeyA through KeyZ)."""
+    return f'{{"do":"key","key":"{code[-1].lower()}","code":"{code}"}}'
+
+
 def parse_event(line):
     """The CLI event on one stdout line, or None for a line that is not
     one."""
@@ -615,6 +620,47 @@ def main():
     failures.check("PageRange", "the snapshot reports the first page's range",
                    "cw-range start=0 end=3 visible=true" in out, out)
 
+    # The staging follows the session's rule for a key declined while idle:
+    # it ends whatever the engine has up, a composition it started for that
+    # key (KeyJ) and a message it raised for it (KeyH) included, as well as
+    # the list (KeyB) and the message (KeyG) the key found. KeyD is declined
+    # and logs what it saw, so the KeyD after a takedown shows it.
+    out = run_verbs(cli, FIXTURE_ENGINES / "messagefixture", [
+        '{"do":"activate"}',
+        *(key_verb(code) for code in ("KeyJ", "KeyD", "KeyH", "KeyD", "KeyB",
+                                      "KeyD", "KeyD", "KeyG", "KeyD", "KeyD",
+                                      "KeyG")),
+        '{"do":"key","key":"CapsLock","code":"CapsLock"}',
+        key_verb("KeyD"),
+        '{"do":"quit"}',
+    ])
+    events = list(filter(None, map(parse_event, out.splitlines())))
+    seen = [entry.partition("] ")[2] for entry in log_entries_of(events)
+            if "seen KeyD" in entry]
+    raised = [(event.get("name"), event.get("args")) for event in events
+              if event.get("event") == "action"]
+    idle = "message=null visible=false composing=false"
+    failures.check(
+        "Message", "a composition started while declining ends",
+        ("enterAssociatedMode", ["字", ["典"]]) in raised
+        and seen[:1] == [f"seen KeyD {idle}"], out)
+    failures.check(
+        "Message", "a message raised while declining goes too",
+        ("updateMessage", ["Passed", None]) in raised
+        and seen[1:2] == [f"seen KeyD {idle}"], out)
+    failures.check(
+        "Message", "a declined key takes down an idle list",
+        seen[2:4] == ["seen KeyD message=null visible=true composing=false",
+                      f"seen KeyD {idle}"], out)
+    failures.check(
+        "Message", "a declined key takes down an idle message",
+        seen[4:6] == ["seen KeyD message=Idle visible=false composing=false",
+                      f"seen KeyD {idle}"], out)
+    failures.check(
+        "Message", "a lock key alone never reaches the engine",
+        seen[6:] == ["seen KeyD message=Idle visible=false composing=false"],
+        out)
+
     # navigationIntent reads its modifiers as booleans, like candidateIndex
     # beside it: a Shift of 1 does not reverse Tab and an Alt of "no" does not
     # veto the arrow, while a true Shift still vetoes one.
@@ -850,8 +896,7 @@ def main():
     for suite, fixture, keys in decoded_rules:
         out = run_verbs(cli, FIXTURE_ENGINES / fixture, [
             '{"do":"activate"}',
-            *(f'{{"do":"key","key":"{code[-1].lower()}","code":"{code}"}}'
-              for code, _ in keys),
+            *(key_verb(code) for code, _ in keys),
             '{"do":"quit"}',
         ])
         segments = out.split('{"event":"key-result"')

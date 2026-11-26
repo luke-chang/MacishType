@@ -45,6 +45,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -52,6 +53,7 @@
 #include <source_location>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -317,12 +319,19 @@ private:
 // coherent event shape, mirroring the reference engines' Node test stubs.
 // The window verbs (commitSelectedCandidate, commitCandidateAtIndex,
 // navigateCandidates) are not modeled: their outcome depends on cursor and
-// page state only a session has.
+// page state only a session has. A commit always ends the composition here,
+// even one a session would leave to the engine's candidateConfirmed.
 struct CliStaging {
     std::string markedText;
     std::string message;
     // Candidates are visible exactly when this is non-zero.
     int candidateCount = 0;
+
+    void endComposition() {
+        markedText.clear();
+        message.clear();
+        candidateCount = 0;
+    }
 };
 
 std::string serializeJsValue(JSContext *ctx, JSValueConst value) {
@@ -450,11 +459,6 @@ JsEngineHost::ActionHandler dumpingActionHandler(JsEngineHost &host,
             return;
         }
         emitLine(serializeDecodedAction(*decoded));
-        auto endComposition = [&staging] {
-            staging.markedText.clear();
-            staging.message.clear();
-            staging.candidateCount = 0;
-        };
         std::visit(
             [&](auto &&value) {
                 using T = std::decay_t<decltype(value)>;
@@ -479,7 +483,7 @@ JsEngineHost::ActionHandler dumpingActionHandler(JsEngineHost &host,
                             ? std::move(*value.candidates)
                             : host.associatedFollowups(value.heldText);
                     if (value.heldText.empty() || followups.empty()) {
-                        endComposition();
+                        staging.endComposition();
                     } else {
                         staging.markedText = std::move(value.heldText);
                         staging.message.clear();
@@ -489,7 +493,7 @@ JsEngineHost::ActionHandler dumpingActionHandler(JsEngineHost &host,
                 } else if constexpr (std::is_same_v<T, CommitAction> ||
                                      std::is_same_v<T, ResetAction> ||
                                      std::is_same_v<T, FlushStagedAction>) {
-                    endComposition();
+                    staging.endComposition();
                 }
             },
             std::move(*decoded));
@@ -534,6 +538,22 @@ bool dispatchKey(JsEngineHost &host, uint64_t instanceId, CliStaging &staging,
     keys.metaKey = boolProp("meta");
     keys.capsLock = boolProp("capsLock");
 
+    // The session's filter: a modifier, lock or layout-group key pressed on
+    // its own never reaches the engine (the UI Events modifier and group
+    // keys).
+    static constexpr std::string_view c_StateOnlyKeys[] = {
+        "Alt",        "AltGraph",      "CapsLock",   "Control",
+        "Fn",         "FnLock",        "GroupFirst", "GroupLast",
+        "GroupNext",  "GroupPrevious", "Hyper",      "Meta",
+        "ModeChange", "NumLock",       "ScrollLock", "Shift",
+        "Super",      "Symbol",        "SymbolLock",
+    };
+    if (std::find(std::begin(c_StateOnlyKeys), std::end(c_StateOnlyKeys),
+                  keys.key) != std::end(c_StateOnlyKeys)) {
+        emitLine("{\"event\":\"key-result\",\"handled\":false}");
+        return true;
+    }
+
     static const std::string c_NoStagedText;
     CandidateWindowConfig window = resolvedCandidateWindowConfig(host);
     // No pager here, so every visible candidate sits on the first page.
@@ -547,9 +567,17 @@ bool dispatchKey(JsEngineHost &host, uint64_t instanceId, CliStaging &staging,
     JsEngineHost::ScopedActionHandler scoped(
         host, dumpingActionHandler(host, staging));
 
-    auto handled = host.invokeHook(instanceId, "handleKey", event);
+    const bool idle = staging.markedText.empty();
+    const bool consumed =
+        host.invokeHook(instanceId, "handleKey", event).value_or(false);
+    // The session's rule: a key declined while idle ends whatever the engine
+    // has up, a composition its actions started included. Only the staging
+    // follows it; the commit such a flush makes is not emitted.
+    if (!consumed && idle) {
+        staging.endComposition();
+    }
     emitLine(std::string("{\"event\":\"key-result\",\"handled\":") +
-             (handled.value_or(false) ? "true" : "false") + "}");
+             (consumed ? "true" : "false") + "}");
     return true;
 }
 

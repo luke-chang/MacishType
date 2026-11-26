@@ -3,7 +3,7 @@
 # per engine and persisted, toggled by FullwidthToggleKey (default
 # Shift+Space), which never reaches the engine, or from the status-area
 # action. While it is on, a key the engine declines while idle commits its
-# full-width form; anything the engine does itself stays untouched.
+# full-width form; text the engine commits itself is never converted.
 # jshost/tests/RunContractTests.py does NOT parse this file (its checks need
 # key presses and fcitx5's own key handling).
 set -e
@@ -64,6 +64,11 @@ check_count() {
         printf '%s\n' "$2" | tail -20 >&2
         exit 1
     fi
+}
+
+# The last candidate frame: the panel as the run left it.
+last_cand() {
+    printf '%s\n' "$1" | grep '"event": "candidates"' | tail -1
 }
 
 # The n-th key-result line, for keys that commit nothing either way.
@@ -149,8 +154,7 @@ check "and the next letter commits full-width" "$out" "$(commit 'ａ')"
 check_re "out of associated mode, the half-width notice shows" "$out" \
     "$half_notice"
 check_re "and under the message, the notice takes its place" \
-    "$(printf '%s\n' "$out" | grep '"event": "candidates"' | tail -1)" \
-    "$full_notice"
+    "$(last_cand "$out")" "$full_notice"
 
 # The notice retires on its own after a second. The activation frame is the
 # first empty aux line; the expiry draws the second.
@@ -159,7 +163,7 @@ out="$("$root/test/Isolated.sh" fullwidthfixture \
 check_re "the notice shows" "$out" "$full_notice"
 check_absent "the notice retires within the wait" "$out" 'waitevent-timeout'
 check "the notice retires on its own" \
-    "$(printf '%s\n' "$out" | grep '"event": "candidates"' | tail -1)" \
+    "$(last_cand "$out")" \
     '"auxUp": ""'
 
 # Typing on ends the notice at once, even a key that changes nothing on the
@@ -169,8 +173,25 @@ out="$("$root/test/Isolated.sh" fullwidthfixture 32:65:1 32:65:1 65:38:1)"
 check_re "toggling back off shows the half-width notice" "$out" \
     "$half_notice"
 check "the next key typed ends the notice" \
-    "$(printf '%s\n' "$out" | grep '"event": "candidates"' | tail -1)" \
+    "$(last_cand "$out")" \
     '"auxUp": ""'
+
+# Full-width on, a declined shortcut under the message, which has no
+# full-width form, ends it on its way to the client; a declined letter ends
+# it the same way and commits its full-width form. The next logged key shows
+# each takedown (z 122:52).
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" fullwidthfixture \
+    32:65:1 109:58 97:38:4 109:58 97:38 122:52)"
+logtext="$(cat "$log")"
+check "a declined shortcut under the message goes to the client" \
+    "$(key_result "$out" 3)" '"keyval": 97, "handled": false'
+check "and takes the message down" \
+    "$(printf '%s\n' "$logtext" | grep 'fullwidthfx key="m"' | sed -n 2p)" \
+    'message=null'
+check "a declined letter under the message commits full-width" "$out" \
+    "$(commit 'ａ')"
+check "and takes the message down too" "$logtext" \
+    'fullwidthfx key="z" composing=false message=null'
 
 # Same config home, fresh daemon: the state persisted. A rebound toggle key
 # takes over, and Shift+Space then reaches the engine like any declined key.

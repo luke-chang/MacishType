@@ -156,22 +156,27 @@ check "whitespace input never matches an index label" \
 # holds one candidate and two empty label slots. KeyZ=122:52 logs the range
 # the labels address. One run covers every case, in order: the range with no
 # window, the range on a full first page, the range on the short last page
-# (after PageDown twice), Digit2=50:11 landing on an empty slot, and
-# Digit1=49:10 addressing the one candidate there is.
+# (after PageDown twice), Digit2=50:11 landing on an empty slot, the range
+# once the engine declined it (the window, up with no marked text, comes down
+# with it), and, back on the last page, Digit1=49:10 addressing the one
+# candidate there is.
 range_log=/tmp/fcitx5-macishtype-nav-pagerange.log
 pagerange="$(ISOLATED_LOG="$range_log" "$root/test/Isolated.sh" \
     pagerangefixture 122:52 97:38 122:52 65366:117 65366:117 122:52 \
-    50:11 49:10)"
+    50:11 122:52 97:38 65366:117 65366:117 49:10)"
 ranges="$(cat "$range_log")"
+range_line() { printf '%s\n' "$ranges" | grep cw-range | sed -n "${1}p"; }
 
 check "the page range is empty with no candidate window" \
-    "$ranges" 'cw-range start=0 end=0 visible=false'
+    "$(range_line 1)" 'cw-range start=0 end=0 visible=false'
 check "the page range covers a full first page" \
     "$ranges" 'cw-range start=0 end=3 visible=true'
 check "the page range stops at the last candidate on a short page" \
     "$ranges" 'cw-range start=6 end=7 visible=true'
 check "an index label with nothing behind it reaches the engine" \
     "$pagerange" '"keyval": 50, "handled": false'
+check "declining it takes the window down" \
+    "$(range_line 4)" 'cw-range start=0 end=0 visible=false'
 check "an index label addressing a candidate commits it" \
     "$pagerange" '{"event": "commit", "text": "c6"}'
 echo "Navigation checks passed."

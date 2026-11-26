@@ -42,16 +42,19 @@ public:
     const std::string &engineId() const { return host_->engineId(); }
 
     // Full key pipeline: candidate-window interception, associated-mode
-    // tier, then the engine's handleKey. With `fullwidth`, a key the engine
-    // declines while idle commits its full-width form. Calls
-    // filterAndAccept() when the key is consumed.
+    // tier, then the engine's handleKey. A key the engine declines while
+    // idle ends whatever the engine has up (flushing a composition its
+    // actions started, taking down its list or message), and with
+    // `fullwidth` commits its full-width form. Calls filterAndAccept() when
+    // the key is consumed.
     void handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth);
     // Ends whatever the engine has up the way a focus loss does, for a key
     // the host takes for itself, but leaves the session activated. No-op
     // unless engineIdle() is false.
     void yieldToHost();
     // Shows a host notice on the message line for `durationMilliseconds`,
-    // or until the next key. No-op unless engineIdle().
+    // or until the next key handleKey takes (one isStateOnlyKey accepts does
+    // not count). No-op unless engineIdle().
     void showNotice(std::string text, int durationMilliseconds);
 
     // Resolves the candidate window configuration for this activation (the
@@ -112,8 +115,8 @@ private:
     // Takes down what the host shows itself (the Find Input Code display, a
     // notice), so the next host display has the panel.
     void dismissHostDisplay();
-    // Takes down the message or notice the panel shows: its countdown ran
-    // out, or (for a notice) the user typed on.
+    // Takes down the message or notice the panel shows, leaving alone a
+    // picker another module drew over it.
     void retireMessage();
     void navigate(const std::string &direction, bool wrapping);
     void confirmCandidateAt(size_t absoluteIndex);

@@ -7,7 +7,7 @@ console.log("fullwidthfixture loaded");
 export default class {
   handleKey(event) {
     console.log(`fullwidthfx key=${JSON.stringify(event.key)} ` +
-                `composing=${event.isComposing}`);
+                `composing=${event.isComposing} message=${event.message}`);
     if (!event.isComposing) {
       if (event.code === "KeyM") {
         event.updateMessage("Hint");

@@ -167,8 +167,8 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth) {
         }
     }
 
-    // Idle as the engine saw it: the actions it queues apply before the
-    // fallback below, which must not read the composition they start.
+    // Idle as handleKey sees it, after any associated-mode flush and before
+    // the engine's queued actions apply.
     const bool idle = markedText_.empty();
     auto handled =
         invokeEngineMethod("handleKey", makeEvent(&web, nullptr, -1));
@@ -176,11 +176,25 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth) {
         keyEvent.filterAndAccept();
         return;
     }
-    if (fullwidth && idle) {
-        if (auto text = fullwidthTextFor(web)) {
-            applyAction(FlushStagedAction{std::move(*text)});
-            keyEvent.filterAndAccept();
-        }
+    if (!idle) {
+        return;
+    }
+    // A declined key ends whatever the engine has up: a composition its
+    // actions just started is flushed, with the key's full-width form after
+    // it in full-width mode, and otherwise its list or message goes.
+    std::optional<std::string> fullwidthText;
+    if (fullwidth) {
+        fullwidthText = fullwidthTextFor(web);
+    }
+    if (fullwidthText || !markedText_.empty()) {
+        applyAction(FlushStagedAction{fullwidthText.value_or(std::string())});
+    } else if (candidatesVisible()) {
+        hideCandidates();
+    } else if (panel_ == PanelContent::Message) {
+        retireMessage();
+    }
+    if (fullwidthText) {
+        keyEvent.filterAndAccept();
     }
 }
 

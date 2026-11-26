@@ -1,8 +1,10 @@
 // Engine messages. KeyA shows one over a composition, KeyE shows one that
 // retires itself, KeyF one whose negative duration keeps it up, KeyB replaces
-// it with candidates, KeyC retires it and Escape ends the composition. Every
-// other key is logged, so the test can see that keys still reach the engine
-// while a message is up.
+// it with candidates, KeyC retires it and Escape ends the composition. KeyG
+// shows one with no composition, KeyH shows one while declining the key, and
+// KeyJ enters associated mode while declining it. Every other key is logged,
+// so the test can see that keys still reach the engine while a message is
+// up.
 export default class {
   handleKey(event) {
     if (event.code === "KeyA") {
@@ -28,13 +30,26 @@ export default class {
       event.updateMessage("");
       return true;
     }
+    if (event.code === "KeyG") {
+      event.updateMessage("Idle");
+      return true;
+    }
+    if (event.code === "KeyH") {
+      event.updateMessage("Passed");
+      return false;
+    }
+    if (event.code === "KeyJ") {
+      event.enterAssociatedMode("字", ["典"]);
+      return false;
+    }
     if (event.code === "Escape") {
       event.resetContext();
       return true;
     }
     console.log(
       `seen ${event.code} message=${event.message} ` +
-        `visible=${event.candidateWindow.isVisible}`
+        `visible=${event.candidateWindow.isVisible} ` +
+        `composing=${event.isComposing}`
     );
     return false;
   }

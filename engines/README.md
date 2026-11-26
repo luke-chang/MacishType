@@ -386,12 +386,14 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
 - A host whose trigger is a full-width mode commits the full-width form of
   any printable key the engine declines while idle, unmodified or with Shift
   (`a` → `ａ`, space → U+3000); keys held with Ctrl, Alt, or Meta stay
-  shortcuts. The mode's toggle key (Shift+Space by default,
-  user-configurable) is the host's and never reaches the engine. Pressed
-  while composing, or with a candidate window or message showing, it first
-  ends them as a focus loss does (the staged prefix commits, the rest is
-  dropped, `compositionEnded()` fires), then toggles. Wherever this document
-  says a focus change ends something, this key ends it too.
+  shortcuts. The full-width character follows whatever the declined key
+  flushes (see `handleKey` under [Lifecycle](#lifecycle)). The mode's toggle
+  key (Shift+Space by default, user-configurable) is the host's and never
+  reaches the engine. Pressed while composing, or with a candidate window or
+  message showing, it first ends them as a focus loss does (the staged
+  prefix commits, the rest is dropped, `compositionEnded()` fires), then
+  toggles. Wherever this document says a focus change ends something, this
+  key ends it too.
 
 #### `outputToSimplified`
 
@@ -703,7 +705,7 @@ export default class MyEngine {
   /** @param {KeyEvent} event */
   handleKey(event) {
     // return true  → key consumed
-    // return false → fall through to OS (queued mutators still apply)
+    // return false → fall through to OS (see handleKey under Lifecycle)
   }
 
   /** @param {ConfirmEvent} event */
@@ -733,9 +735,33 @@ source of truth. Highlights:
 - `handleKey(event)` — return `true` to consume the key. Returning
   `false` / `undefined` (including omitting the method) lets the OS
   see it. Queued `event.xxx(...)` mutators apply regardless of the
-  return value; the return value only governs OS passthrough. A modifier,
-  lock or level-shift key pressed on its own never reaches it; its state
-  shows on the keys that follow.
+  return value. A modifier, lock, level-shift or layout-group key pressed
+  on its own never reaches it.
+
+  A key declined while nothing is composing (`event.isComposing` is
+  `false`) also ends whatever the engine has up, on top of the mutators
+  queued for that key: a composition they started is flushed as
+  `flushStaged()` would, and a candidate list or message is taken down,
+  whether it was up before the key or raised for it. The key then goes on
+  as usual. The next key's `event.candidateWindow.isVisible` and
+  `event.message` tell the engine whether its list or message is still up.
+
+  Recommended convention: a list meant to stay up until the user picks or
+  cancels keeps a short composition under it (see
+  [`updateCandidates`](#updatecandidatesitems-options)), so Escape reaches
+  the engine in every client, and consumes the keys it has no use for.
+
+  ```js
+  if (event.key === "`" && !event.isComposing) {
+    event.updateMarkedText("`");   // the palette's composition
+    event.updateCandidates(SYMBOLS);
+    return true;
+  }
+  if (event.markedText === "`") {
+    if (event.key === "Escape") event.resetContext();
+    return true;   // every other key stays with the palette
+  }
+  ```
 
   While the candidate window is visible, the host intercepts standard
   nav keys (arrows / Tab / Page / Home / End), Enter, and `indexLabels`
@@ -771,12 +797,14 @@ source of truth. Highlights:
   as the highlight lands on `initialHighlight`; with
   `initialHighlight: -1` it waits for the first navigation to reveal the
   highlight. Same return-value contract as `candidateConfirmed`.
-- `compositionEnded()` — fires when the host ends composition: an in-app
-  commit (mouse click elsewhere, Cmd+A), session `deactivate()` (app
-  switch, focus loss), or a key the host keeps for itself (a full-width
-  mode's toggle key). Clear any composing state held on `this` here. It can
-  fire with nothing composing (switching apps, or that key under a
-  message), so keep it idempotent.
+- `compositionEnded()` — fires when the composition ends from outside the
+  engine's calls: an in-app commit (mouse click elsewhere, Cmd+A), session
+  `deactivate()` (app switch, focus loss), or a key the host keeps for
+  itself (a full-width mode's toggle key). Clear any composing state held on
+  `this` here. An end that follows from a call, through the engine's own
+  mutators or the host fallback described for that call, is the engine's to
+  track in that call. It can fire with nothing composing (switching apps, or
+  that key under a message), so keep it idempotent.
 
 #### Numeric keypad keys
 
@@ -929,14 +957,23 @@ host can only do so much:
   while nothing is composing. Digit labels still select; navigation does not.
 - Some clients deliver those keys and act on them as well, so a navigation
   key moves the highlight and the document caret together.
-- No client reports the click that moves the caret. A focus change dismisses
-  the window; nothing else does until the engine closes it.
+- No client reports the click that moves the caret. The window stays until
+  a focus change, a key the engine declines (see `handleKey` under
+  [Lifecycle](#lifecycle)), or the engine closes it.
 
 In this state `event.candidateWindow.isVisible` is `true` while
 `event.isComposing` is `false` — a combination a composition rules out. Keys
-go to the engine and, unconsumed, on to the client: an Escape the engine
-leaves alone reaches the client with the window still up, so close it from
-the engine with `updateCandidates([])` or `resetContext()`.
+go to the engine, and one it declines still reaches the client, Escape
+included.
+
+Recommended convention: consume an Escape that should only close the window.
+
+```js
+if (event.key === "Escape" && !event.isComposing && event.candidateWindow.isVisible) {
+  event.updateCandidates([]);
+  return true;   // the window closes and the client never sees the key
+}
+```
 
 #### `updateMessage(text, options?)`
 
@@ -973,10 +1010,13 @@ While a message is up:
 Messages and candidates are mutually exclusive: `updateCandidates` replaces a
 message, and `updateMessage` replaces the candidate list. The host also clears
 the message when the composition ends (commit, `flushStaged`, `resetContext`,
-focus change) and when its `duration` runs out. Anything else leaves it up: a
-message outlives `updateMarkedText`, so an engine need not re-emit it as the
-composition changes. Whatever takes a message down also stops its countdown,
-and each `updateMessage` starts a fresh one, even for the same text.
+focus change), when its `duration` runs out, and when the engine declines a
+key that found no marked text (see `handleKey` under
+[Lifecycle](#lifecycle)).
+Anything else leaves it up: a message outlives `updateMarkedText`, so an
+engine need not re-emit it as the composition changes. Whatever takes a
+message down also stops its countdown, and each `updateMessage` starts a
+fresh one, even for the same text.
 
 Recommended convention: emit a message with a `duration` from the event that
 raises it, and let `event.message` tell whether it is still up.
@@ -994,8 +1034,7 @@ if (event.key === "Escape" && event.message) {
 
 A message shown with no marked text needs only the caret position, and none
 of the keyboard caveats of an unanchored candidate list apply — it takes no
-keys to begin with. With no composition to end, it stays until a focus change,
-the engine's own `updateMessage("")`, or its `duration` running out.
+keys to begin with.
 
 The two dismissals differ: `updateCandidates([])` clears the window whichever
 of the two is in it, while `updateMessage("")` retires a message and does

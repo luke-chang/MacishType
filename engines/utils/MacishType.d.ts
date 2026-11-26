@@ -238,7 +238,8 @@ export interface EventMutators {
    * method the owner of the keyboard and lets a click elsewhere dismiss
    * the window. Candidates declared with no marked text are still shown
    * at the caret, but some clients then withhold or duplicate non-text
-   * keys, and only a focus change or the engine dismisses the window.
+   * keys, and only a focus change, a key the engine declines, or the
+   * engine itself dismisses the window.
    */
   updateCandidates(items: readonly CandidateInput[], options?: CandidateUpdateOptions): void;
   /**
@@ -249,7 +250,8 @@ export interface EventMutators {
    * decision, hence no layout options.
    * `updateCandidates` replaces it, as does the end of the composition, and
    * a `duration` retires it on its own; shown with no marked text it
-   * otherwise stays until a focus change or an empty string from the engine.
+   * otherwise stays until a focus change, a key the engine declines, or an
+   * empty string from the engine.
    */
   updateMessage(text: string, options?: MessageOptions): void;
   /** Engine-driven commit. Triggers `candidateConfirmed` if defined. */
@@ -478,10 +480,11 @@ export interface InputEngine {
   /** Per-session teardown. Fires when focus leaves the text field. */
   deactivate?(): void;
   /**
-   * Fires when the host ends composition — in-app commit (mouse click
-   * elsewhere, Cmd+A) or session deactivate (app switch, focus loss). Clear
-   * any composing state held on `this` here. The deactivate path can fire it
-   * with nothing composing (e.g. switching apps), so keep it idempotent.
+   * Fires when the composition ends from outside the engine's calls. Clear
+   * any composing state held on `this` here. An end that follows from a call
+   * (the engine's own mutators, or the host fallback for that call) is the
+   * engine's to track in that call. It can fire with nothing composing, so
+   * keep it idempotent.
    */
   compositionEnded?(): void;
   /**
@@ -490,8 +493,13 @@ export interface InputEngine {
    * Return `true` to mark the key consumed. Returning `false` / `undefined`
    * (including omitting the method) lets the host pass the key through to
    * the OS. Queued event mutators apply regardless of the return value.
-   * A modifier, lock or level-shift key pressed on its own never reaches
-   * it.
+   * A modifier, lock, level-shift or layout-group key pressed on its own
+   * never reaches it. A key declined while nothing is composing also ends
+   * whatever the engine has up, on top of the queued mutators: a
+   * composition they started is flushed as `flushStaged()` would, and a
+   * candidate list or message is taken down, even one raised for that key.
+   * The next event's `candidateWindow.isVisible` and `message` show what is
+   * still up.
    */
   handleKey?(event: KeyEvent): boolean | void;
   /**
