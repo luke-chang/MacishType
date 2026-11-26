@@ -69,7 +69,7 @@ After a code change:
 
 - `make build` — build Debug without installing.
 - `make release` / `make release-universal` — build Release (current architecture or universal binary).
-- `make pkg` — build a distributable universal `.pkg` installer.
+- `make package` — build a distributable universal `.pkg` installer.
 - `make prepare` — sync external resources to the lock state (incremental; auto-run by builds).
 - `make update-resources` — bump pinned upstream SHAs to their current default-branch HEAD and re-prepare.
 - `make clean` — clean build artifacts.

@@ -59,7 +59,7 @@ set(MACISHTYPE_PRELOAD_ENGINES "" CACHE STRING
 string(TOLOWER "${MACISHTYPE_PRELOAD_ENGINES}" macishtype_preload_keyword)
 if(macishtype_preload_keyword STREQUAL "all")
     # Every folder carrying a manifest, the rule scripts/InstallEngines.py
-    # discovers by. Re-evaluated on each configure, which install and pkg
+    # discovers by. Re-evaluated on each configure, which install and package
     # always run.
     file(GLOB macishtype_manifests
          "${CMAKE_CURRENT_SOURCE_DIR}/../engines/*/manifest.json")
@@ -127,7 +127,7 @@ endforeach()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/copyright"
         DESTINATION "share/doc/fcitx5-macishtype")
 
-# Native packages (`make pkg`): CPack assembles them from the install rules
+# Native packages (`make package`): CPack assembles them from the install rules
 # above. DESTDIR staging keeps the fcitx5-derived absolute destinations
 # as-is, so a package carries exactly what `make install` lays down.
 set(CPACK_SET_DESTDIR ON)

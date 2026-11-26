@@ -5,7 +5,7 @@
 # reads as a packaging revision to dpkg and is illegal in an rpm version.
 # Commit and date both stay put across a day of rebuilding uncommitted
 # work, so the build time is what tells one such build from the next.
-# A preset VERSION_STAMP wins (empty means "no stamp") so `make pkg`
+# A preset VERSION_STAMP wins (empty means "no stamp") so `make package`
 # computes the value exactly once for the binary and the package alike.
 if [ -n "${VERSION_STAMP+x}" ]; then
     printf '%s\n' "$VERSION_STAMP"

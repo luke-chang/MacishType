@@ -92,7 +92,7 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
      step 2 for them. That layer ends up holding exactly
      what the variable asked for, so engines an earlier install put there
      are removed when they are not listed again. Same variable as
-     [`make pkg`](#other-targets).
+     [`make package`](#other-targets).
 2. `make install-engines`
    - Not needed for the engines step 1 preloaded.
    - Installs engine folders from [`engines/`](../engines/) as copies, or as
@@ -199,7 +199,7 @@ the one you were typing in.
   it asks before removing. A symlink leaves its source folder, while a copy
   takes its `_storage/` along. fcitx5 drops the input method on its next
   restart.
-- `make pkg` — build a native package (`.deb` on Debian-family, `.rpm` on
+- `make package` — build a native package (`.deb` on Debian-family, `.rpm` on
   RPM-family) with CPack, into `build/`. The version carries a date-and-commit
   stamp (`0.2.0+20260805.93426bb`, `.dirty.<HHMM>` appended for an unclean
   tree so successive local builds stay distinguishable) so an installed

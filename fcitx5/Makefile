@@ -12,7 +12,7 @@ BUILD_TYPE ?= RelWithDebInfo
 # Engine folders from ../engines to install alongside the addon, space- or
 # comma-separated, or `all` for every folder with a manifest
 # (`make install PRELOAD_ENGINES="array30 example"`, and the same for
-# `make pkg`). Empty ships the addon alone. Passed on every configure for the reason above: a build dir
+# `make package`). Empty ships the addon alone. Passed on every configure for the reason above: a build dir
 # that once carried engines would keep installing them.
 PRELOAD_ENGINES ?=
 USER_LIB := $(HOME)/.local/lib/fcitx5
@@ -26,7 +26,7 @@ ADDON_DIRS := $(USER_LIB):$(shell test/SystemAddonDir.sh)
 # Where `make dev-env` persists ADDON_DIRS for login sessions (systemd reads
 # environment.d under the XDG config home).
 ENV_CONF := $(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME),$(HOME)/.config)/environment.d/90-fcitx5-macishtype.conf
-# Build stamp for `make pkg`, computed by scripts/VersionStamp.sh (date plus
+# Build stamp for `make package`, computed by scripts/VersionStamp.sh (date plus
 # commit, `.dirty.<HHMM>` when the tree carries uncommitted changes). Handed
 # to the build as an environment variable so the binary and the package share
 # one value; other builds compute their own at build time. Override
@@ -35,7 +35,7 @@ VERSION_STAMP ?= $(shell scripts/VersionStamp.sh)
 
 .PHONY: help prepare update-resources build test debug restart dev-install \
 	dev-uninstall dev-env install-engines uninstall-engines install uninstall \
-	remove-icon-links pkg clean clean-resources log log-js log-history
+	remove-icon-links package clean clean-resources log log-js log-history
 .DEFAULT_GOAL := help
 
 # Window for `make log-history`, systemd time syntax (override:
@@ -86,7 +86,7 @@ help:
 	@echo "  make uninstall-engines - Remove engines from ~/.local (symlinks leave their source)"
 	@echo "  make install           - Production install into /usr (sudo) + restart"
 	@echo "  make uninstall         - Remove the production install + restart"
-	@echo "  make pkg               - Build a native package (deb/rpm); PRELOAD_ENGINES=\"array30\" or =all to preload engines"
+	@echo "  make package           - Build a native package (deb/rpm); PRELOAD_ENGINES=\"array30\" or =all to preload engines"
 	@echo "  make clean             - Clean build artifacts"
 	@echo "  make clean-resources   - Remove downloaded external resources and cache/stamp"
 	@echo "  make log               - Follow the addon's log (user journal)"
@@ -291,7 +291,7 @@ remove-icon-links:
 
 # Native package for the current environment: deb on Debian-family, rpm on
 # RPM-family (run inside a matching container to produce the other format).
-pkg:
+package:
 	$(MAKE) prepare
 	cmake -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
 	    -DCMAKE_INSTALL_PREFIX=/usr \

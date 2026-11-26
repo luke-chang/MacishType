@@ -1,5 +1,5 @@
 .PHONY: help prepare update-resources build test debug reload release \
-	release-universal install uninstall pkg clean clean-resources log log-js \
+	release-universal install uninstall package clean clean-resources log log-js \
 	log-history preview
 
 APP_NAME = MacishType
@@ -121,7 +121,7 @@ help:
 	@echo "  make release-universal  - Build Release version (universal binary)"
 	@echo "  make install            - Build Release, deploy, and reload"
 	@echo "  make uninstall          - Remove installed input method"
-	@echo "  make pkg                - Build universal installer"
+	@echo "  make package            - Build universal installer"
 	@echo "  make clean              - Clean build artifacts"
 	@echo "  make clean-resources    - Remove downloaded external resources and cache/stamp"
 	@echo "  make log                - Stream live OSLog output"
@@ -244,7 +244,7 @@ uninstall:
 # BundleIsVersionChecked is off: a version PackageKit does not read as an upgrade
 # makes it skip the payload while still running the scripts, writing the receipt
 # and reporting success.
-pkg: release-universal
+package: release-universal
 	@set -e; \
 	APP_DIR="./build/Release/$(APP_NAME).app"; \
 	if [ ! -d "$$APP_DIR" ]; then echo "✗ Error: $$APP_DIR not found"; exit 1; fi; \
