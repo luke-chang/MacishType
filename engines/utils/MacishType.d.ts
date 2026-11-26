@@ -244,9 +244,9 @@ export interface EventMutators {
   /**
    * Show a message in place of the candidate list; an empty string
    * retires a message and does nothing when none is up. A message takes
-   * no key (every key reaches the engine), cannot be clicked or
-   * committed, and leaves `candidateWindow.isVisible` false. Its
-   * appearance is the host's decision, hence no layout options.
+   * no key, cannot be clicked or committed, and leaves
+   * `candidateWindow.isVisible` false. Its appearance is the host's
+   * decision, hence no layout options.
    * `updateCandidates` replaces it, as does the end of the composition, and
    * a `duration` retires it on its own; shown with no marked text it
    * otherwise stays until a focus change or an empty string from the engine.

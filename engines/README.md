@@ -376,13 +376,22 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
 `false`/`undefined` from `handleKey`. There is **no method to implement**.
 
 - Default is `false`; omitting the flag changes nothing.
-- Composing is untouched — the host only acts while the engine is idle, so an
-  engine that consumes or ignores Option keys during composition keeps doing
-  so. An engine that hand-handles `Option`+key itself and returns `true` never
-  reaches the host fallback.
+- Composing is untouched by the conversion — the host converts only while
+  the engine is idle, so an engine that consumes or ignores Option keys
+  during composition keeps doing so. An engine that hand-handles
+  `Option`+key itself and returns `true` never reaches the host fallback.
 - On macOS the trigger is the one-shot `Option`+key; the capability is the
   portable contract, so a host on another platform can supply its own trigger
   (e.g. a full-width mode) without the engine changing.
+- A host whose trigger is a full-width mode commits the full-width form of
+  any printable key the engine declines while idle, unmodified or with Shift
+  (`a` → `ａ`, space → U+3000); keys held with Ctrl, Alt, or Meta stay
+  shortcuts. The mode's toggle key (Shift+Space by default,
+  user-configurable) is the host's and never reaches the engine. Pressed
+  while composing, or with a candidate window or message showing, it first
+  ends them as a focus loss does (the staged prefix commits, the rest is
+  dropped, `compositionEnded()` fires), then toggles. Wherever this document
+  says a focus change ends something, this key ends it too.
 
 #### `outputToSimplified`
 
@@ -598,8 +607,9 @@ order; absent and `[]` are equivalent (no custom items).
 
 The host composes the full engine section itself: the custom items stay
 grouped together in declared order, and the section renders around the
-capability-derived entries (the Find Input Code command and the
-Traditional→Simplified toggle, each present only while its capability is
+capability-derived entries (the Find Input Code command, the
+Traditional→Simplified toggle, and the full-width toggle of a host whose
+full-width trigger is a mode, each present only while its capability is
 available) following the platform's menu conventions. The capability
 entries cannot be repositioned or restyled from the manifest — to remove
 the conversion toggle, declare
@@ -760,10 +770,11 @@ source of truth. Highlights:
   `initialHighlight: -1` it waits for the first navigation to reveal the
   highlight. Same return-value contract as `candidateConfirmed`.
 - `compositionEnded()` — fires when the host ends composition: an in-app
-  commit (mouse click elsewhere, Cmd+A) or session `deactivate()` (app
-  switch, focus loss). Clear any composing state held on `this` here. The
-  `deactivate` path can fire it with nothing composing (e.g. switching
-  apps), so keep it idempotent.
+  commit (mouse click elsewhere, Cmd+A), session `deactivate()` (app
+  switch, focus loss), or a key the host keeps for itself (a full-width
+  mode's toggle key). Clear any composing state held on `this` here. It can
+  fire with nothing composing (switching apps, or that key under a
+  message), so keep it idempotent.
 
 #### Numeric keypad keys
 
@@ -949,7 +960,7 @@ like the candidate window.
 
 While a message is up:
 
-- **Every key reaches the engine.** The host intercepts nothing, so
+- **A message takes no key.** The host intercepts nothing on its behalf, so
   `handleKey` sees Enter, arrows and index-label keys as it would with no
   window open.
 - **`event.candidateWindow.isVisible` is `false`.** A message is not a

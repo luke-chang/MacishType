@@ -130,3 +130,12 @@ msgstr "無法載入此輸入法"
 
 msgid "Select text first, then run Find Input Code"
 msgstr "先選取文字再執行尋找輸入碼"
+
+msgid "Use Full-Width Characters"
+msgstr "使用全形英數符號"
+
+msgid "Full-width characters"
+msgstr "全形英數符號"
+
+msgid "Half-width characters"
+msgstr "半形英數符號"

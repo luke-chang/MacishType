@@ -76,7 +76,18 @@ FCITX_CONFIGURATION(
     // the modifier spells out as "Control" — fcitx drops the "Ctrl" alias.
     fcitx::KeyListOption findInputCodeKey{
         this, "FindInputCodeKey", translated("Find Input Code"),
-        {fcitx::Key("Control+Alt+L")}, fcitx::KeyListConstrain()};);
+        {fcitx::Key("Control+Alt+L")}, fcitx::KeyListConstrain()};
+    // Toggles full-width characters for engines that declare fullwidthInput,
+    // ending whatever the engine has up first. Empty clears it (the
+    // status-area action still toggles).
+    fcitx::KeyListOption fullwidthToggleKey{
+        this, "FullwidthToggleKey", translated("Use Full-Width Characters"),
+        {fcitx::Key("Shift+space")}, fcitx::KeyListConstrain()};);
+
+// The engines whose full-width mode is on, by id; see fullwidthActive().
+FCITX_CONFIGURATION(FullwidthState,
+                    fcitx::Option<std::vector<std::string>> engines{
+                        this, "Engines", "Engines"};);
 
 class InputMethodEngine;
 
@@ -107,6 +118,22 @@ private:
     std::string engineId_;
     std::string key_;
     std::string label_;
+};
+
+// The fullwidthInput toggle as a status-area action, one for every engine:
+// the context's input method says whose state it shows and flips. State
+// travels as the same checkbox icon pair as MenuItemAction, for the same
+// reason.
+class FullwidthAction final : public fcitx::Action {
+public:
+    explicit FullwidthAction(InputMethodEngine *engine) : engine_(engine) {}
+
+    std::string shortText(fcitx::InputContext *) const override;
+    std::string icon(fcitx::InputContext *inputContext) const override;
+    void activate(fcitx::InputContext *inputContext) override;
+
+private:
+    InputMethodEngine *engine_;
 };
 
 class InputMethodEngine final : public fcitx::InputMethodEngineV2 {
@@ -145,9 +172,10 @@ public:
                fcitx::InputContextEvent &event) override;
 
 private:
-    // MenuItemAction's virtuals resolve state through the private menu
-    // read/flip surface below.
+    // MenuItemAction's and FullwidthAction's virtuals resolve state through
+    // the private read/flip surfaces below.
     friend class MenuItemAction;
+    friend class FullwidthAction;
 
     // The addon-wide associated-mode policy, as sessions consume it.
     AssociatedSelectionKeys associatedSelectionKeys() const;
@@ -201,6 +229,10 @@ private:
     // engine), otherwise renders the load-failure prompt, mirroring the
     // macOS host's status prompt semantics.
     void handleSessionlessKey(EngineInfo &engine, fcitx::KeyEvent &keyEvent);
+    // Hands a key to the context's active session, unless it is the
+    // full-width toggle key, which the host always takes for itself.
+    void dispatchToSession(const EngineInfo *engine, EngineSession &session,
+                           fcitx::KeyEvent &keyEvent);
     void showFailurePrompt(fcitx::InputContext *inputContext);
     void clearFailurePrompt(fcitx::InputContext *inputContext);
     // Composes the engine's InputMethod status group: capability actions
@@ -220,6 +252,16 @@ private:
     bool menuItemValue(const std::string &engineId, const std::string &key);
     void flipMenuItem(const std::string &engineId, const std::string &key);
     bool currentUIIsKimpanel() const;
+    // Full-width state per engine id, persisted in
+    // macishtype/state/fullwidth.conf. Active needs the declared capability
+    // too, so an engine that drops it keeps its user's choice for when the
+    // declaration returns.
+    bool fullwidthActive(const EngineInfo &engine) const;
+    // Flips and persists the engine's state, refreshes the action on every
+    // context using the engine, and returns the new state.
+    bool toggleFullwidth(const std::string &engineId);
+    // The engine the context's current input method serves, if it is ours.
+    EngineInfo *engineForContext(fcitx::InputContext *inputContext);
     // Find Input Code (reverse lookup): trigger reads the client's selection
     // and hands it to the focused session's read-only display.
     // False when the context has no active session.
@@ -404,6 +446,10 @@ private:
     // and its Activated connection.
     fcitx::SimpleAction findInputCodeAction_;
     fcitx::ScopedConnection findInputCodeConn_;
+    // Full-width status-area action (present only on capability engines),
+    // and the engines whose full-width state is on.
+    FullwidthAction fullwidthAction_{this};
+    FullwidthState fullwidthState_;
     // Engines whose on-disk edits await the user's pull (AutoReloadEngines
     // off); served by the Update button (rescanEngineFolders) or by the
     // engine's next load, whichever comes first.

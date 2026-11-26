@@ -42,9 +42,17 @@ public:
     const std::string &engineId() const { return host_->engineId(); }
 
     // Full key pipeline: candidate-window interception, associated-mode
-    // tier, then the engine's handleKey. Calls filterAndAccept() when the
-    // key is consumed.
-    void handleKey(fcitx::KeyEvent &keyEvent);
+    // tier, then the engine's handleKey. With `fullwidth`, a key the engine
+    // declines while idle commits its full-width form. Calls
+    // filterAndAccept() when the key is consumed.
+    void handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth);
+    // Ends whatever the engine has up the way a focus loss does, for a key
+    // the host takes for itself, but leaves the session activated. No-op
+    // unless engineIdle() is false.
+    void yieldToHost();
+    // Shows a host notice on the message line for `durationMilliseconds`,
+    // or until the next key. No-op unless engineIdle().
+    void showNotice(std::string text, int durationMilliseconds);
 
     // Resolves the candidate window configuration for this activation (the
     // selection keys are an addon setting, so they can change between two)
@@ -75,6 +83,7 @@ private:
         ReverseLookupList, // read-only Find Input Code rows
         ReverseLookupHint, // its loading / failure line
         Message,           // an engine message
+        Notice,            // a host notice, never seen by the engine
     };
 
     // Host→JS invocation with an action queue on the stack; queued actions
@@ -91,7 +100,21 @@ private:
     void publishPreedit(const fcitx::Text &preedit);
     void applyUpdateCandidates(UpdateCandidatesAction action);
     void applyUpdateMessage(UpdateMessageAction action);
-    void expireMessage();
+    void startMessageCountdown(int durationMilliseconds);
+    // Whether the engine has nothing up: nothing is composing, and the panel
+    // shows neither the engine's candidate window nor its message. The host
+    // shows its own displays only then; what it shows itself does not count.
+    bool engineIdle() const {
+        return markedText_.empty() && !associating_ &&
+               panel_ != PanelContent::Candidates &&
+               panel_ != PanelContent::Message;
+    }
+    // Takes down what the host shows itself (the Find Input Code display, a
+    // notice), so the next host display has the panel.
+    void dismissHostDisplay();
+    // Takes down the message or notice the panel shows: its countdown ran
+    // out, or (for a notice) the user typed on.
+    void retireMessage();
     void navigate(const std::string &direction, bool wrapping);
     void confirmCandidateAt(size_t absoluteIndex);
     void confirmCandidate(const ActionCandidate &candidate,
@@ -99,14 +122,18 @@ private:
     void fireSelectionChanged();
     void enterAssociatedMode(const std::string &heldChar,
                              std::optional<std::vector<std::string>> candidates);
+    // Ends the composition from outside the engine's calls: takes down the
+    // Find Input Code display, runs endComposition(insertion), and fires the
+    // compositionEnded hook.
+    void endCompositionAndNotify(const std::string &insertion);
     // Commits `insertion` when non-empty, clears composition and candidate
     // state either way. The macOS endComposition equivalent.
     void endComposition(const std::string &insertion);
 
     void renderCandidates(int initialCursor);
-    void renderMessage(std::string text);
-    // One line of text with no candidate list behind it: engine messages, the
-    // reverse-lookup loading/failure hints, and the empty teardown state.
+    // One line of text with no candidate list behind it: engine messages,
+    // host notices, the reverse-lookup loading/failure hints, and the empty
+    // teardown state.
     void renderAuxOnly(PanelContent content, std::string text);
     void hideCandidates();
     void setPanelContent(PanelContent content);
@@ -150,11 +177,12 @@ private:
 
     std::string markedText_;
     std::string stagedText_;
-    // Engine message shown in place of candidates; non-empty exactly while
-    // panel_ is Message (setPanelContent keeps the two in step).
-    std::string message_;
-    // The message's duration countdown; only ever alive while panel_ is
-    // Message, likewise kept by setPanelContent.
+    // The line an aux-only panel shows (an engine message, a host notice, a
+    // reverse-lookup hint); empty otherwise, as setPanelContent leaves it.
+    // makeEvent hands it to the engine only as its own message.
+    std::string auxText_;
+    // The message's or notice's duration countdown; only ever alive while
+    // panel_ is Message or Notice, likewise kept by setPanelContent.
     std::unique_ptr<fcitx::EventSourceTime> messageTimer_;
     bool associating_ = false;
 

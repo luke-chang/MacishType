@@ -11,6 +11,7 @@ int main() {
     Checks checks;
 
     testDictionaries(checks);
+    testFullwidth(checks);
     testGraphemeIndex(checks);
     testIndexLabels(checks);
     testKeyEvents(checks);

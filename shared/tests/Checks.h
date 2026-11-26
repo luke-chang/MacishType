@@ -14,6 +14,7 @@ struct Checks {
 };
 
 void testDictionaries(Checks &checks);
+void testFullwidth(Checks &checks);
 void testGraphemeIndex(Checks &checks);
 void testIndexLabels(Checks &checks);
 void testKeyEvents(Checks &checks);

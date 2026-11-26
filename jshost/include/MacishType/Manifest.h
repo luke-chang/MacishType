@@ -115,9 +115,8 @@ struct ManifestData {
     // dropped and duplicate keys collapsed to the first declaration.
     std::vector<MenuItemData> menuItems;
     // Whether manifest `capabilities.fullwidthInput` is declared. Host-only
-    // (not exposed on the JS `manifest`); on fcitx5 it puts fcitx's full-width
-    // toggle in the engine's status area — the portable stand-in for macOS's
-    // Option+key full-width trigger.
+    // (not exposed on the JS `manifest`); the host owns the full-width
+    // behavior and its trigger.
     bool fullwidthInput = false;
     // Whether manifest `capabilities.reverseLookup` is declared. Host-only;
     // lists the engine's static reverseLookup in the Find Input Code surface.

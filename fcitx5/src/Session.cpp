@@ -11,6 +11,7 @@
 
 #include "AlertSound.h"
 #include "I18n.h"
+#include <MacishType/Fullwidth.h>
 #include <MacishType/GraphemeIndex.h>
 #include <MacishType/IndexLabels.h>
 #include "Log.h"
@@ -98,13 +99,17 @@ bool EngineSession::confirmCandidateOnPage(int pageIndex) {
 
 // Key pipeline ------------------------------------------------------------
 
-void EngineSession::handleKey(fcitx::KeyEvent &keyEvent) {
+void EngineSession::handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth) {
     if (keyEvent.isRelease()) {
         return;
     }
     if (keyEvent.rawKey().isModifier()) {
         // Modifier-only presses never reach engines on macOS either.
         return;
+    }
+    // A host notice is a passing hint, gone once the user types on.
+    if (panel_ == PanelContent::Notice) {
+        retireMessage();
     }
     WebKeyEvent web = translateKeyEvent(keyEvent.rawKey());
 
@@ -161,10 +166,20 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent) {
         }
     }
 
+    // Idle as the engine saw it: the actions it queues apply before the
+    // fallback below, which must not read the composition they start.
+    const bool idle = markedText_.empty();
     auto handled =
         invokeEngineMethod("handleKey", makeEvent(&web, nullptr, -1));
     if (handled.value_or(false)) {
         keyEvent.filterAndAccept();
+        return;
+    }
+    if (fullwidth && idle) {
+        if (auto text = fullwidthTextFor(web)) {
+            applyAction(FlushStagedAction{std::move(*text)});
+            keyEvent.filterAndAccept();
+        }
     }
 }
 
@@ -218,15 +233,11 @@ void EngineSession::activate(AssociatedSelectionKeys selectionKeys) {
 }
 
 void EngineSession::resetFromClient() {
-    if (reverseLookupVisible_) {
-        hideReverseLookup();
-    }
     // fcitx5's reset abandons the input; discard the whole composition
     // (staged and composing alike) rather than committing, matching the
     // platform convention. Unlike focus-out, reset does not auto-commit
     // the preedit, so nothing is left behind.
-    endComposition("");
-    host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
+    endCompositionAndNotify("");
 }
 
 void EngineSession::deactivate(bool preeditAlreadyCommitted) {
@@ -234,19 +245,30 @@ void EngineSession::deactivate(bool preeditAlreadyCommitted) {
         return;
     }
     activated_ = false;
-    if (reverseLookupVisible_) {
-        hideReverseLookup();
-    }
     // macOS parity: deactivating commits the staged prefix and drops the
     // composing rest. On a focus-out fcitx5 has already committed the
     // committable client preedit (the staged prefix; the composing rest is
     // flagged DontCommit), so committing again would duplicate it. Any other
     // deactivation — switching input method by hand — gets no such
     // auto-commit, so we commit the staged prefix ourselves.
-    endComposition(preeditAlreadyCommitted ? std::string() : stagedText_);
-    host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
+    endCompositionAndNotify(preeditAlreadyCommitted ? std::string()
+                                                    : stagedText_);
     host_->invokeHook(instanceId_, "deactivate", JS_UNDEFINED);
     host_->decrementActive();
+}
+
+void EngineSession::yieldToHost() {
+    if (!engineIdle()) {
+        endCompositionAndNotify(stagedText_);
+    }
+}
+
+void EngineSession::endCompositionAndNotify(const std::string &insertion) {
+    if (reverseLookupVisible_) {
+        hideReverseLookup();
+    }
+    endComposition(insertion);
+    host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
 }
 
 // Invocation plumbing -------------------------------------------------------
@@ -455,24 +477,47 @@ void EngineSession::applyUpdateMessage(UpdateMessageAction action) {
         }
         return;
     }
-    renderMessage(std::move(action.text));
-    if (action.duration > 0) {
+    // windowConfig_ stays as it is: candidateWindow keeps reporting what
+    // candidates would use, and a message is not a candidate window.
+    renderAuxOnly(PanelContent::Message, std::move(action.text));
+    startMessageCountdown(action.duration);
+}
+
+void EngineSession::showNotice(std::string text, int durationMilliseconds) {
+    if (!engineIdle()) {
+        return;
+    }
+    dismissHostDisplay();
+    renderAuxOnly(PanelContent::Notice, std::move(text));
+    startMessageCountdown(durationMilliseconds);
+}
+
+void EngineSession::dismissHostDisplay() {
+    if (reverseLookupVisible_) {
+        hideReverseLookup();
+    } else if (panel_ == PanelContent::Notice) {
+        retireMessage();
+    }
+}
+
+void EngineSession::startMessageCountdown(int durationMilliseconds) {
+    if (durationMilliseconds > 0) {
         messageTimer_ = scheduleOneShot(
-            eventLoop_, static_cast<uint64_t>(action.duration) * 1000,
-            [this] { expireMessage(); });
+            eventLoop_, static_cast<uint64_t>(durationMilliseconds) * 1000,
+            [this] { retireMessage(); });
     }
 }
 
 // The panel is shared: a picker another module drew over the message
 // (clipboard, quick phrase) is not ours to clear, so only the state goes.
-void EngineSession::expireMessage() {
+void EngineSession::retireMessage() {
     const auto &inputPanel = inputContext_->inputPanel();
     if (inputPanel.candidateList() ||
-        inputPanel.auxUp().toString() != message_) {
+        inputPanel.auxUp().toString() != auxText_) {
         setPanelContent(PanelContent::None);
         return;
     }
-    applyUpdateMessage({});
+    hideCandidates();
 }
 
 // Candidate word pushed into the fcitx input panel; select() (mouse click)
@@ -596,16 +641,10 @@ void EngineSession::renderCandidates(int initialCursor) {
         fcitx::UserInterfaceComponent::InputPanel);
 }
 
-// windowConfig_ stays as it is: candidateWindow keeps reporting what
-// candidates would use, and a message is not a candidate window.
-void EngineSession::renderMessage(std::string text) {
-    renderAuxOnly(PanelContent::Message, text);
-    message_ = std::move(text);
-}
-
 void EngineSession::renderAuxOnly(PanelContent content, std::string text) {
     candidates_.clear();
     setPanelContent(content);
+    auxText_ = text;
     auto &inputPanel = inputContext_->inputPanel();
     inputPanel.setCandidateList(nullptr);
     // Text("") carries an empty piece where Text() carries none, and some
@@ -620,29 +659,25 @@ void EngineSession::hideCandidates() {
     renderAuxOnly(PanelContent::None, {});
 }
 
-// A message and its countdown only exist while the panel holds it; a new
-// message starts a countdown of its own.
+// A message or notice, its text and its countdown only exist while the
+// panel holds it; a new one starts a countdown of its own.
 void EngineSession::setPanelContent(PanelContent content) {
     panel_ = content;
     messageTimer_.reset();
-    if (content != PanelContent::Message) {
-        message_.clear();
-    }
+    auxText_.clear();
 }
 
 // Reverse lookup (read-only Find Input Code display) --------------------
 
 void EngineSession::showReverseLookup(const std::string &query) {
-    // Refresh: drop any existing reverse display so a re-trigger re-queries
-    // with the new selection (index kept host-side, so re-prepare is cheap).
-    if (reverseLookupVisible_) {
-        hideReverseLookup();
-    }
     // Only from idle: never disturb an in-progress composition, or whatever
-    // the panel is already showing (an engine message included).
-    if (!markedText_.empty() || associating_ || panel_ != PanelContent::None) {
+    // the engine shows (its message included). What the host shows gives
+    // way, an earlier lookup included, so a re-trigger re-queries with the
+    // new selection (index kept host-side, so re-prepare is cheap).
+    if (!engineIdle()) {
         return;
     }
+    dismissHostDisplay();
     reverseLookupVisible_ = true;
 
     // One entry per grapheme cluster, dropping single-byte (ASCII) ones:
@@ -968,9 +1003,12 @@ void EngineSession::clearCompositionState() {
 JSValue EngineSession::makeEvent(const WebKeyEvent *web,
                                  const ActionCandidate *candidate,
                                  int absoluteIndex) {
+    // Only the engine's own message is event.message, never a host notice.
+    static const std::string noMessage;
     EventStaging staging{markedText_, stagedText_,
-                         message_, associating_,
-                         candidatesVisible(), currentPageRange()};
+                         panel_ == PanelContent::Message ? auxText_ : noMessage,
+                         associating_, candidatesVisible(),
+                         currentPageRange()};
     return host_->makeEvent(staging, web, candidate, absoluteIndex,
                             windowConfig_);
 }

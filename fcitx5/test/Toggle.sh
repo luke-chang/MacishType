@@ -67,7 +67,10 @@ else
     exit 1
 fi
 
-ISOLATED_LOG="$offlog" "$root/test/Isolated.sh" toggleofffixture a > /dev/null
+# 32:65:1 = Shift+Space, the default full-width toggle key, which only a
+# declared fullwidthInput takes.
+offout="$(ISOLATED_LOG="$offlog" "$root/test/Isolated.sh" toggleofffixture \
+    a 32:65:1)"
 out="$(cat "$offlog")"
 
 check "capability false removes the manifest.toggle key" "$out" \
@@ -78,17 +81,13 @@ check "the ignored write is warned about" "$out" \
     'toggle: write to unavailable key ignored'
 check "a malformed capability flag is warned about" "$out" \
     'capabilities.fullwidthInput must be a boolean'
+check "the malformed fullwidthInput leaves the toggle key to the engine" \
+    "$offout" '"keyval": 32, "handled": false'
 
 if grep -qa "Loaded addon chttrans" "$offlog"; then
     echo "FAIL: chttrans loaded for a capability-false engine" >&2
     exit 1
 else
     echo "PASS: capability false does not pull in chttrans"
-fi
-if grep -qa "Loaded addon fullwidth" "$offlog"; then
-    echo "FAIL: fullwidth loaded despite the malformed capability flag" >&2
-    exit 1
-else
-    echo "PASS: the malformed fullwidthInput does not pull in fullwidth"
 fi
 echo "Toggle-capability checks passed."

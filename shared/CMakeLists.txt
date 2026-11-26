@@ -4,8 +4,8 @@ cmake_minimum_required(VERSION 3.25)
 # needs whether or not it embeds a JS engine — the log facade, the ICU
 # grapheme/Intl handle cache, the cluster index behind contract character
 # indices, UTF-8 validation, the associated-phrase dictionary, the script rule
-# behind navigator.languages, the contract's key event vocabulary, and the
-# index-label keystroke rule.
+# behind navigator.languages, the contract's key event vocabulary, the
+# index-label keystroke rule, and the full-width form of a typed key.
 # Deliberately free of any JS runtime dependency so a native host can link it
 # without pulling in QuickJS.
 project(macishtype-shared LANGUAGES CXX)
@@ -44,6 +44,7 @@ if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
     add_executable(macishtype-shared-test
         tests/DictionaryTests.cpp
+        tests/FullwidthTests.cpp
         tests/GraphemeTests.cpp
         tests/IndexLabelTests.cpp
         tests/KeyEventTests.cpp

@@ -164,8 +164,7 @@ set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
 # would install the package and then fail to load the addon.
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "fcitx5 (>= 5.1.13), fcitx5-modules")
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
-    "fcitx5-module-chttrans, fcitx5-module-fullwidth, libcanberra0")
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "fcitx5-module-chttrans, libcanberra0")
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_LICENSE "MIT")
 # CPackRPM reads its own description variable and otherwise falls back to

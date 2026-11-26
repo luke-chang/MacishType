@@ -61,6 +61,12 @@ std::string menuConfigPath(const std::string &engineId) {
     return "macishtype/menu/" + engineId + ".conf";
 }
 
+// In a subdirectory for the same reason: an engine named "fullwidth" owns
+// macishtype/fullwidth.conf.
+constexpr const char *kFullwidthStatePath = "macishtype/state/fullwidth.conf";
+
+constexpr int kToggleNoticeMilliseconds = 1000;
+
 // Resolves the per-input-method orientation token to a concrete direction.
 // "system" (and any absent/unknown token) follows the sole fcitx global that
 // carries a candidate direction — classicui's "Vertical Candidate List" —
@@ -153,14 +159,17 @@ std::string escapeMarkup(const std::string &text) {
     return escaped;
 }
 
+// The checked state of a status-area toggle (see MenuItemAction).
+const char *checkboxIcon(bool checked) {
+    return checked ? "checkbox-checked-symbolic" : "checkbox-symbolic";
+}
+
 } // namespace
 
 std::string MenuItemAction::icon(fcitx::InputContext *) const {
     // Both states carry an icon: kimpanel's rows are icon+label, so an
     // iconless one loses its label indent.
-    return engine_->menuItemValue(engineId_, key_)
-               ? "checkbox-checked-symbolic"
-               : "checkbox-symbolic";
+    return checkboxIcon(engine_->menuItemValue(engineId_, key_));
 }
 
 void MenuItemAction::activate(fcitx::InputContext *inputContext) {
@@ -171,6 +180,28 @@ void MenuItemAction::activate(fcitx::InputContext *inputContext) {
     if (inputContext != nullptr) {
         update(inputContext);
     }
+}
+
+std::string FullwidthAction::shortText(fcitx::InputContext *) const {
+    return translated("Use Full-Width Characters");
+}
+
+std::string FullwidthAction::icon(fcitx::InputContext *inputContext) const {
+    const auto *engine = engine_->engineForContext(inputContext);
+    return checkboxIcon(engine != nullptr && engine_->fullwidthActive(*engine));
+}
+
+void FullwidthAction::activate(fcitx::InputContext *inputContext) {
+    // A stale panel can still click the action for an engine that no longer
+    // declares the capability; its stored choice stays as the user left it.
+    const auto *engine = engine_->engineForContext(inputContext);
+    if (engine == nullptr || !engine->manifest.fullwidthInput) {
+        return;
+    }
+    engine_->toggleFullwidth(engine->id);
+    // A tray-menu click arrives after the session was parked, out of the
+    // contexts toggleFullwidth refreshes.
+    update(inputContext);
 }
 
 InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
@@ -205,6 +236,11 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     findInputCodeConn_ =
         findInputCodeAction_.connect<fcitx::SimpleAction::Activated>(
             [this](fcitx::InputContext *ic) { triggerFindInputCode(ic); });
+    fullwidthAction_.setHotkey(config_.fullwidthToggleKey.value());
+    fullwidthAction_.registerAction("macishtype-fullwidth",
+                                    &instance_->userInterfaceManager());
+    fcitx::readAsIni(fullwidthState_, fcitx::StandardPathsType::PkgConfig,
+                     kFullwidthStatePath);
     // Before the watcher: its callbacks reach refreshEngineIcon, so IconLinks
     // has to exist for the whole lifetime in which any callback can run.
     iconLinks_ = std::make_unique<IconLinks>(&instance_->eventLoop());
@@ -408,6 +444,7 @@ void InputMethodEngine::setConfig(const fcitx::RawConfig &raw) {
     // Refresh the action's displayed hotkey (matching is read live in
     // keyEvent, so functional matching already tracks the new value).
     findInputCodeAction_.setHotkey(config_.findInputCodeKey.value());
+    fullwidthAction_.setHotkey(config_.fullwidthToggleKey.value());
     alertSound_.setEnabled(*config_.alertSound);
 }
 
@@ -507,24 +544,44 @@ void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
     // engine with an active session; consumes the key and shows the reverse
     // lookup. Without one (load failed / not yet built) the key falls
     // through so a modifier combo still reaches the client.
+    auto *engine = engineForEntry(entry);
     if (!keyEvent.isRelease() &&
-        !config_.findInputCodeKey.value().empty() &&
-        keyEvent.key().checkKeyList(config_.findInputCodeKey.value())) {
-        if (const auto *engine = engineForEntry(entry);
-            engine != nullptr && engine->manifest.reverseLookup &&
-            triggerFindInputCode(keyEvent.inputContext())) {
-            keyEvent.filterAndAccept();
-            return;
-        }
+        keyEvent.key().checkKeyList(config_.findInputCodeKey.value()) &&
+        engine != nullptr && engine->manifest.reverseLookup &&
+        triggerFindInputCode(keyEvent.inputContext())) {
+        keyEvent.filterAndAccept();
+        return;
     }
     auto found = sessions_.find(keyEvent.inputContext());
     if (found == sessions_.end()) {
-        if (auto *engine = engineForEntry(entry)) {
+        if (engine != nullptr) {
             handleSessionlessKey(*engine, keyEvent);
         }
         return;
     }
-    found->second->handleKey(keyEvent);
+    dispatchToSession(engine, *found->second, keyEvent);
+}
+
+void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
+                                          EngineSession &session,
+                                          fcitx::KeyEvent &keyEvent) {
+    if (engine != nullptr && engine->manifest.fullwidthInput &&
+        !keyEvent.isRelease() &&
+        keyEvent.key().checkKeyList(config_.fullwidthToggleKey.value())) {
+        keyEvent.filterAndAccept();
+        // A held key repeats; only the press itself toggles.
+        if (keyEvent.rawKey().states().test(fcitx::KeyState::Repeat)) {
+            return;
+        }
+        session.yieldToHost();
+        const bool enabled = toggleFullwidth(engine->id);
+        session.showNotice(enabled ? translated("Full-width characters")
+                                   : translated("Half-width characters"),
+                           kToggleNoticeMilliseconds);
+        return;
+    }
+    session.handleKey(keyEvent,
+                      engine != nullptr && fullwidthActive(*engine));
 }
 
 void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
@@ -539,7 +596,7 @@ void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
     if (auto *host = constructorFailed ? nullptr : hostForEngine(engine)) {
         if (auto *session = startSession(engine, host, inputContext)) {
             clearFailurePrompt(inputContext);
-            session->handleKey(keyEvent);
+            dispatchToSession(&engine, *session, keyEvent);
             return;
         }
     }
@@ -694,17 +751,12 @@ void InputMethodEngine::composeStatusActions(
         }
     }
 
-    // Engines declaring the `fullwidthInput` capability get fcitx5's
-    // full-width toggle in their status area — the portable stand-in for
-    // macOS's Option+key full-width trigger. Linux/Windows leave that to a
-    // mode toggle (Alt+key is a shortcut modifier there), so it is off by
-    // default and the user flips it. No-op when the module is not installed.
+    // Engines declaring the `fullwidthInput` capability get the full-width
+    // mode toggle, the stand-in for macOS's Option+key trigger (Alt+key is a
+    // shortcut modifier here).
     if (engine.manifest.fullwidthInput) {
-        instance_->addonManager().addon("fullwidth", true);
-        if (auto *action =
-                instance_->userInterfaceManager().lookupAction("fullwidth")) {
-            statusArea.addAction(fcitx::StatusGroup::InputMethod, action);
-        }
+        statusArea.addAction(fcitx::StatusGroup::InputMethod,
+                             &fullwidthAction_);
     }
 
     if (engine.manifest.reverseLookup) {
@@ -856,6 +908,48 @@ void InputMethodEngine::flipMenuItem(const std::string &engineId,
 
 bool InputMethodEngine::currentUIIsKimpanel() const {
     return instance_->userInterfaceManager().currentUI() == "kimpanel";
+}
+
+bool InputMethodEngine::fullwidthActive(const EngineInfo &engine) const {
+    const auto &engines = *fullwidthState_.engines;
+    return engine.manifest.fullwidthInput &&
+           std::find(engines.begin(), engines.end(), engine.id) !=
+               engines.end();
+}
+
+bool InputMethodEngine::toggleFullwidth(const std::string &engineId) {
+    auto engines = *fullwidthState_.engines;
+    auto found = std::find(engines.begin(), engines.end(), engineId);
+    const bool enabled = found == engines.end();
+    if (enabled) {
+        engines.push_back(engineId);
+    } else {
+        engines.erase(found);
+    }
+    fullwidthState_.engines.setValue(std::move(engines));
+    if (!fcitx::safeSaveAsIni(fullwidthState_,
+                              fcitx::StandardPathsType::PkgConfig,
+                              kFullwidthStatePath)) {
+        MACISHTYPE_ERROR() << "Failed to save the full-width state to "
+                           << kFullwidthStatePath;
+    }
+    MACISHTYPE_INFO() << engineId << ": full-width "
+                      << (enabled ? "on" : "off");
+    for (const auto &[inputContext, session] : sessions_) {
+        if (session->engineId() == engineId) {
+            fullwidthAction_.update(inputContext);
+        }
+    }
+    return enabled;
+}
+
+EngineInfo *
+InputMethodEngine::engineForContext(fcitx::InputContext *inputContext) {
+    if (inputContext == nullptr) {
+        return nullptr;
+    }
+    const auto *entry = instance_->inputMethodEntry(inputContext);
+    return entry != nullptr ? engineForEntry(*entry) : nullptr;
 }
 
 bool InputMethodEngine::triggerFindInputCode(

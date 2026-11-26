@@ -1,30 +1,220 @@
 #!/bin/sh
-# The `fullwidthInput` capability is the portable stand-in for macOS's
-# Option+key full-width trigger: on fcitx5 the host puts fcitx's full-width
-# toggle in the engine's status area. Declaring it must pull in fcitx's
-# (OnDemand) fullwidth module on activate; a plain engine must not.
+# The `fullwidthInput` capability: on fcitx5 the host owns a full-width mode,
+# per engine and persisted, toggled by FullwidthToggleKey (default
+# Shift+Space), which never reaches the engine, or from the status-area
+# action. While it is on, a key the engine declines while idle commits its
+# full-width form; anything the engine does itself stays untouched.
+# jshost/tests/RunContractTests.py does NOT parse this file (its checks need
+# key presses and fcitx5's own key handling).
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$MACISHTYPE_TEST_INSTALLED" ] || make -s -C "$root" dev-install > /dev/null
 
-poslog=/tmp/fcitx5-macishtype-fullwidth-pos.log
-neglog=/tmp/fcitx5-macishtype-fullwidth-neg.log
-ISOLATED_LOG="$poslog" "$root/test/Isolated.sh" fullwidthfixture > /dev/null
-ISOLATED_LOG="$neglog" "$root/test/Isolated.sh" segmenterfixture > /dev/null
+log=/tmp/fcitx5-macishtype-fullwidth.log
+confhome="$(mktemp -d)"
+trap 'rm -rf "$confhome"' EXIT
 
-if grep -qa "Loaded addon fullwidth" "$poslog"; then
-    echo "PASS: declaring fullwidthInput pulls in fcitx's fullwidth module"
-else
-    echo "FAIL: fullwidth module was not loaded for a capable engine" >&2
-    tail -20 "$poslog" >&2
-    exit 1
-fi
+check() {
+    if printf '%s\n' "$2" | grep -qF "$3"; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    fi
+}
 
-if grep -qa "Loaded addon fullwidth" "$neglog"; then
-    echo "FAIL: fullwidth module loaded for an engine that did not ask" >&2
-    exit 1
-else
-    echo "PASS: a plain engine does not pull in the fullwidth module"
-fi
-echo "Fullwidth-capability checks passed."
+check_absent() {
+    if printf '%s\n' "$2" | grep -qF "$3"; then
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    else
+        echo "PASS: $1"
+    fi
+}
+
+check_re() {
+    if printf '%s\n' "$2" | grep -qE "$3"; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    fi
+}
+
+check_absent_re() {
+    if printf '%s\n' "$2" | grep -qE "$3"; then
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    else
+        echo "PASS: $1"
+    fi
+}
+
+check_count() {
+    count="$(printf '%s\n' "$2" | grep -cF "$3" || true)"
+    if [ "$count" = "$4" ]; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1 (expected $4, saw $count)" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    fi
+}
+
+# The n-th key-result line, for keys that commit nothing either way.
+key_result() {
+    printf '%s\n' "$1" | grep '"event": "key-result"' | sed -n "${2}p"
+}
+
+commit() {
+    printf '"event": "commit", "text": "%s"' "$1"
+}
+
+# The first n compositionEnded and full-width toggle lines, in log order, as
+# ended/on/off tokens.
+ended_and_toggled() {
+    printf '%s\n' "$1" |
+        grep -oE 'fullwidthfx compositionEnded|fullwidthfixture: full-width o(n|ff)' |
+        sed -e 's/.*compositionEnded/ended/' -e 's/.*full-width //' |
+        head -"$2" | tr '\n' '|'
+}
+
+ideographic_space="$(printf '\343\200\200')"
+full_notice='"auxUp": "(全形英數符號|Full-width characters)"'
+half_notice='"auxUp": "(半形英數符號|Half-width characters)"'
+
+# Keys: a 97:38, Shift+A 65:38:1, Space 32:65, Shift+Space 32:65:1 (with
+# 1<<31, the same press as a key repeat), keypad 1 with NumLock 65457:87:16,
+# Control+a 97:38:4, z 122:52, 1 49:10, Escape 65307:9.
+out="$(ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$confhome" \
+    "$root/test/Isolated.sh" fullwidthfixture \
+    97:38 32:65:1 97:38 65:38:1 32:65 65457:87:16 97:38:4 \
+    32:65:2147483649 97:38 \
+    122:52 49:10 65307:9 97:38)"
+logtext="$(cat "$log")"
+
+check "the toggle key's default is Shift+Space and starts off half-width" \
+    "$(key_result "$out" 1)" '"keyval": 97, "handled": false'
+check "the toggle key is consumed" \
+    "$(key_result "$out" 2)" '"keyval": 32, "handled": true'
+check_re "toggling on shows a notice on the message line" "$out" \
+    "$full_notice"
+check "a declined idle letter commits its full-width form" "$out" \
+    "$(commit 'ａ')"
+check "Shift carries through to the full-width form" "$out" \
+    "$(commit 'Ａ')"
+check "Space commits the ideographic space" "$out" \
+    "$(commit "$ideographic_space")"
+check "a keypad digit converts too" "$out" "$(commit '１')"
+check "a Control shortcut is left alone" \
+    "$(key_result "$out" 7)" '"keyval": 97, "handled": false'
+check "a repeating toggle key is consumed" \
+    "$(key_result "$out" 8)" '"keyval": 32, "handled": true'
+check_count "a repeating toggle key does not toggle" "$logtext" \
+    'fullwidthfixture: full-width' 1
+check_absent_re "nor does it show the half-width notice" "$out" \
+    "$half_notice"
+check "a key the engine declines while composing is not converted" \
+    "$logtext" 'fullwidthfx key="1" composing=true'
+check_count "only the keypad digit committed a full-width 1" "$out" \
+    "$(commit '１')" 1
+check_count "full-width stays on across the composition" "$out" \
+    "$(commit 'ａ')" 3
+check_absent "fcitx5's own fullwidth module is not pulled in" "$logtext" \
+    'Loaded addon fullwidth'
+
+# The toggle key is the host's whatever the engine has up, and each time it
+# ends that as a focus loss does before toggling: a composition (x 120:53
+# composes "xy" with "x" staged), associated mode (q 113:24 holds "q" over a
+# candidate list), and a message (m 109:58).
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" fullwidthfixture \
+    120:53 32:65:1 97:38 113:24 32:65:1 109:58 32:65:1)"
+logtext="$(cat "$log")"
+
+check_absent "the toggle key never reaches the engine" "$logtext" \
+    'fullwidthfx key=" "'
+check "a composition's staged prefix commits" "$out" "$(commit 'x')"
+check_absent_re "and its composing rest is dropped" "$out" \
+    '"event": "commit", "text": "x?y"'
+check "associated mode's held text commits" "$out" "$(commit 'q')"
+check "compositionEnded fires before each toggle" \
+    "$(ended_and_toggled "$logtext" 6)" 'ended|on|ended|off|ended|on|'
+check_re "the engine idle again, the notice shows" "$out" "$full_notice"
+check "and the next letter commits full-width" "$out" "$(commit 'ａ')"
+check_re "out of associated mode, the half-width notice shows" "$out" \
+    "$half_notice"
+check_re "and under the message, the notice takes its place" \
+    "$(printf '%s\n' "$out" | grep '"event": "candidates"' | tail -1)" \
+    "$full_notice"
+
+# The notice retires on its own after a second. The activation frame is the
+# first empty aux line; the expiry draws the second.
+out="$("$root/test/Isolated.sh" fullwidthfixture \
+    32:65:1 'waitevent:2:"auxUp": ""')"
+check_re "the notice shows" "$out" "$full_notice"
+check_absent "the notice retires within the wait" "$out" 'waitevent-timeout'
+check "the notice retires on its own" \
+    "$(printf '%s\n' "$out" | grep '"event": "candidates"' | tail -1)" \
+    '"auxUp": ""'
+
+# Typing on ends the notice at once, even a key that changes nothing on the
+# panel: toggled on and back off, a half-width Shift+A goes to the client.
+# The run ends 50 ms after its last key, well inside the notice's second.
+out="$("$root/test/Isolated.sh" fullwidthfixture 32:65:1 32:65:1 65:38:1)"
+check_re "toggling back off shows the half-width notice" "$out" \
+    "$half_notice"
+check "the next key typed ends the notice" \
+    "$(printf '%s\n' "$out" | grep '"event": "candidates"' | tail -1)" \
+    '"auxUp": ""'
+
+# Same config home, fresh daemon: the state persisted. A rebound toggle key
+# takes over, and Shift+Space then reaches the engine like any declined key.
+out="$(ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$confhome" \
+    "$root/test/Isolated.sh" fullwidthfixture \
+    97:38 setaddonconfig:macishtype:FullwidthToggleKey=Control+period \
+    32:65:1 46:60:4 97:38)"
+logtext="$(cat "$log")"
+
+check "the full-width state survives a restart" "$out" "$(commit 'ａ')"
+check "Shift+Space is an ordinary key once the toggle key moved" "$logtext" \
+    'fullwidthfx key=" " composing=false'
+check "so a declined idle Shift+Space commits the ideographic space" "$out" \
+    "$(commit "$ideographic_space")"
+check_re "the rebound key toggles back to half-width" "$out" "$half_notice"
+check "and the letter after it stays half-width" \
+    "$(key_result "$out" 4)" '"keyval": 97, "handled": false'
+
+# The status-area action: present for a capable engine, its icon pair tracks
+# the state, and a click flips it. kimpanel's TriggerProperty activates on a
+# coarse timer, so the flip is awaited through its log line.
+out="$("$root/test/Isolated.sh" fullwidthfixture --kimpanel \
+    sleep:300 props \
+    trigger:macishtype-fullwidth 'waitlog:1:fullwidthfixture: full-width on' \
+    sleep:300 props 97:38)"
+props1="$(printf '%s\n' "$out" | grep -F '"seq": 1' || true)"
+props2="$(printf '%s\n' "$out" | grep -F '"seq": 2' || true)"
+
+check "the panel impersonation came up" "$out" '"event": "kimpanel", "ready": true'
+check_re "the action is composed, unchecked" "$props1" \
+    'macishtype-fullwidth:(使用全形英數符號|Use Full-Width Characters):checkbox-symbolic:'
+check_re "a click checks it" "$props2" \
+    'macishtype-fullwidth:[^:"]*:checkbox-checked-symbolic:'
+check "and turns full-width on" "$out" "$(commit 'ａ')"
+check_absent_re "a click shows no notice" "$out" "$full_notice"
+
+# An engine without the capability gets no action, and Shift+Space is its own.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" modifierfixture \
+    --kimpanel sleep:300 props 32:65:1)"
+logtext="$(cat "$log")"
+
+check_absent "a plain engine has no full-width action" "$out" \
+    'macishtype-fullwidth:'
+check "a plain engine receives Shift+Space" "$logtext" \
+    'modifierfx Space states=[Shift]'
+
+echo "Full-width checks passed."

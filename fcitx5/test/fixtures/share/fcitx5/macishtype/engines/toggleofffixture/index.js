@@ -1,7 +1,8 @@
 // capability outputToSimplified: false removes the manifest.toggle key even
 // for a Traditional-Chinese engine; writes to the unavailable key are
 // ignored with a warning. The malformed fullwidthInput ("yes") must be
-// warned about and treated as undeclared (no fullwidth module pulled in).
+// warned about and treated as undeclared (the full-width toggle key passes
+// through).
 console.log(
   `toggleofffx eval value=${String(manifest.toggle.outputToSimplified)} ` +
     `keys=${JSON.stringify(Object.keys(manifest.toggle))}`,

@@ -53,10 +53,9 @@ JS engine API end to end.
 - **Symbol groups** via `w` / `hg` + digit, shown as a group menu and then a
   named symbol list.
 - **Full-width** input, triggered per host: on macOS a one-shot
-  `Option` + key commits the full-width form; on fcitx5 it is a mode, toggled
-  from the full-width entry in the input method's status area — which needs
-  fcitx5's `fullwidth` module installed (`fcitx5-module-fullwidth` on
-  Debian-family), and stays absent without it.
+  `Option` + key commits the full-width form; on fcitx5 it is a mode the host
+  owns, toggled with Shift+Space (configurable) or from the full-width entry
+  in the input method's status area.
 - **Character set** picker in the host's engine settings (standard / all
   displayable / full) that filters candidates by installed-font coverage.
 - **Error feedback** — input that leads nowhere beeps; a number that selects
