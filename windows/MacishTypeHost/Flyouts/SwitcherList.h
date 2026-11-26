@@ -23,6 +23,7 @@ namespace MacishType::Windows {
 // and mouse points arrive in the owner's window coordinates. UI thread only.
 class SwitcherList {
 public:
+    // A selection on a disabled row moves on to the next enabled one.
     void SetEntries(std::vector<SwitcherEntry> entries, int selected);
     // The text formats bake their size, so a new scale means new formats. A
     // badge that cannot be shaped leaves its row without one.
@@ -41,11 +42,16 @@ public:
     void SetRailOpenHold(float ms) { _railOpenHold = ms; }
 
     int Count() const { return static_cast<int>(_entries.size()); }
+    // A row that exists and can be picked.
+    bool Enabled(int row) const {
+        return row >= 0 && row < Count() &&
+               _entries[static_cast<size_t>(row)].enabled;
+    }
     int Selected() const { return _selected; }
     void SetSelected(int index);
-    // One down, wrapping, brought into view: what a completed chord does.
-    // Animated, the scroll glides and the accent bar crossfades over; a panel
-    // not on screen yet takes the step at rest.
+    // The next enabled row, wrapping, brought into view: what a completed
+    // chord does. Animated, the scroll glides and the accent bar crossfades
+    // over; a panel not on screen yet takes the step at rest.
     void SelectNext(bool animate);
     // Logical: the rows it has, up to the stock maximum; past that it
     // scrolls.
@@ -55,8 +61,9 @@ public:
     // last row that the owner draws (the footer).
     int Focus() const { return _focus; }
     void SetFocus(int focus) { _focus = focus; }
-    // Steps the ring, wrapping over the rows and `extraStops` more; from no
-    // ring, a step starts at the selection. A row is scrolled into view.
+    // Steps the ring, wrapping over the enabled rows and `extraStops` more;
+    // from no ring, a step starts at the selection. A row is scrolled into
+    // view.
     void MoveFocus(int step, int extraStops);
 
     void Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
@@ -96,6 +103,10 @@ private:
 
     bool MakeBadge(IDWriteFactory *dwrite, const std::wstring &glyph,
                    Badge *badge) const;
+    // The stop `step` away from `from`, wrapping over `stops` and passing
+    // over disabled rows; the stops past the last row always count. `from`
+    // itself when nothing else does.
+    int Step(int from, int step, int stops) const;
     float MaxScroll() const;
     void ScrollRowIntoView(int row, bool animate);
     // Back to the selected row's bar alone, at full strength.

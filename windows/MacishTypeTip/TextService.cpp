@@ -268,7 +268,8 @@ std::string MenuSelectRequest(const std::string &engineId,
 // `hud` asks for the chord's version of the flyout; `point` is then the
 // foreground window's center rather than a click.
 std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
-                                const std::string &engineId, bool chord,
+                                bool keyboardOff, const std::string &engineId,
+                                bool chord,
                                 const std::string &alphanumericLabel,
                                 const std::string &alphanumericText,
                                 POINT point, bool hud) {
@@ -278,6 +279,9 @@ std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
     json += std::to_string(HwndToWire(callback));
     json += R"(,"active":)";
     json += active ? "true" : "false";
+    if (keyboardOff) {
+        json += R"(,"keyboardOff":true)";
+    }
     json += R"(,"engine":")";
     AppendJsonEscaped(json, engineId);
     json += R"(","chord":)";
@@ -779,8 +783,8 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
             IID_ITfLangBarItemMgr,
             reinterpret_cast<void **>(&langBarMgr)))) {
         _button = new (std::nothrow) InputModeButton(
-            this, AlphanumericInEffect(), _lightTheme, DisplayedLabel(),
-            _engineName);
+            this, AlphanumericInEffect(), _keyboardOff, _lightTheme,
+            DisplayedLabel(), _engineName);
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
             if (FAILED(hr)) {
@@ -972,6 +976,10 @@ void TextService::SetKeyboardOff(bool off, const char *source) {
     _keyboardOff = off;
     MACISHTYPE_DEBUG() << "keyboard " << (off ? "off" : "on")
                        << " (source=" << source << ") " << ProcessTag();
+    // The switcher offers what the old state allowed.
+    if (_openFlyout == Flyout::Switcher) {
+        DismissMenu("keyboard");
+    }
     if (off) {
         // Gestures under way belong to the state just left, and their
         // key-ups may now be left alone. Verdicts stay: a press tested
@@ -1785,8 +1793,8 @@ void TextService::UpdateModeButton() {
     if (_button == nullptr) {
         return;
     }
-    _button->UpdateState(AlphanumericInEffect(), _lightTheme, DisplayedLabel(),
-                         _engineName);
+    _button->UpdateState(AlphanumericInEffect(), _keyboardOff, _lightTheme,
+                         DisplayedLabel(), _engineName);
 }
 
 void TextService::SwitchMode(bool alphanumeric, const char *source) {
@@ -1858,15 +1866,23 @@ std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
     return parsed;
 }
 
+// The flyout opens on the mode in effect, with the engines disabled where
+// the keyboard is off; the Ctrl+Shift hint is left out wherever the chord
+// does nothing.
 std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
-    // The flyout opens on the mode in effect, judged now: a click reaches
-    // here with no key to have settled it.
+    // Judged by the focus, as the pick will be: a click reaches here with
+    // no key to have judged it. Where the keyboard is off the chord does
+    // nothing more; it gets here then only past a menu that was up, or when
+    // its key's context and the focus disagree.
     SettleKeyboardOff("switcher");
+    if (hud && _keyboardOff) {
+        return std::nullopt;
+    }
     return RequestFlyout(
         Flyout::Switcher, "showSwitcher",
         ShowSwitcherRequest(_context, _messageWindow, AlphanumericInEffect(),
-                            _engineId,
-                            !SystemHoldsCtrlShift(),
+                            _keyboardOff, _engineId,
+                            !_keyboardOff && !SystemHoldsCtrlShift(),
                             Narrow(c_AlphanumericLabel),
                             Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)),
                             anchor, hud));
@@ -2018,10 +2034,11 @@ void TextService::OnMenuEvent() {
         if (kind != "picked") {
             continue;
         }
-        // Nothing switches where the keyboard is off, judged now as the
-        // flyout was opened.
+        // Nothing switches where the keyboard is off, judged by the focus
+        // at the pick; a change of the keyboard while the switcher was up
+        // took it down, and a pick from it no longer counts.
         SettleKeyboardOff("switcher");
-        if (_keyboardOff) {
+        if (_openFlyout != Flyout::Switcher || _keyboardOff) {
             continue;
         }
         // Picking what this thread is already on would have the host tear

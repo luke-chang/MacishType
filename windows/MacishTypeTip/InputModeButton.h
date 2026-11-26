@@ -17,8 +17,8 @@ class TextService;
 // only a click reaches back into the service, and Detach cuts that path.
 class InputModeButton : public ITfLangBarItemButton, public ITfSource {
 public:
-    InputModeButton(TextService *owner, bool alphanumeric, bool lightTheme,
-                    std::wstring label, std::wstring name);
+    InputModeButton(TextService *owner, bool alphanumeric, bool keyboardOff,
+                    bool lightTheme, std::wstring label, std::wstring name);
 
     // IUnknown
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
@@ -45,7 +45,7 @@ public:
     STDMETHODIMP UnadviseSink(DWORD cookie) override;
 
     // Adopts the displayed state and pings the langbar when it changed.
-    void UpdateState(bool alphanumeric, bool lightTheme,
+    void UpdateState(bool alphanumeric, bool keyboardOff, bool lightTheme,
                      const std::wstring &label, const std::wstring &name);
     // Has the langbar re-pull the given parts (TF_LBI_*), for when what they
     // show changed under an unchanged state: the display metrics, a setting.
@@ -63,6 +63,9 @@ private:
     TextService *_owner = nullptr;
     ITfLangBarItemSink *_sink = nullptr;
     bool _alphanumeric = false;
+    // No document has the focus, or the application turned the keyboard
+    // off in it: no key switches anything.
+    bool _keyboardOff = false;
     bool _lightTheme = true;
     // The badge text the icon draws: one CJK glyph or up to two Latin
     // letters (the engines contract's label vocabulary).

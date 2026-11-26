@@ -67,7 +67,11 @@
 //     the TIP owns for its mode, then the engines in rotation order;
 //     active and engine are the caller's position, its mode and its
 //     current engine, which the selection starts on. chord says whether
-//     to show the Ctrl+Shift hint (not while the shell holds that chord).
+//     to show the Ctrl+Shift hint (not while the shell holds that chord,
+//     nor where the keyboard is off).
+//     keyboardOff:true says the caller's keyboard is turned off (a
+//     password field, no text focus), which holds it at alphanumeric: the
+//     engine rows show disabled and cannot be picked.
 //     Opening ends the context's session the way a switch to alphanumeric
 //     does, and render carries the ops that finalize its composition.
 //     callback is the doorbell hwnd the flyout's events ring (see

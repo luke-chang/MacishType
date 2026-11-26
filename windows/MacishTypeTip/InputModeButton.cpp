@@ -233,10 +233,11 @@ int BadgeSize() {
 } // namespace
 
 InputModeButton::InputModeButton(TextService *owner, bool alphanumeric,
-                                 bool lightTheme, std::wstring label,
-                                 std::wstring name)
-    : _owner(owner), _alphanumeric(alphanumeric), _lightTheme(lightTheme),
-      _label(std::move(label)), _name(std::move(name)) {}
+                                 bool keyboardOff, bool lightTheme,
+                                 std::wstring label, std::wstring name)
+    : _owner(owner), _alphanumeric(alphanumeric), _keyboardOff(keyboardOff),
+      _lightTheme(lightTheme), _label(std::move(label)),
+      _name(std::move(name)) {}
 
 InputModeButton::~InputModeButton() {
     if (_sink != nullptr) {
@@ -403,12 +404,16 @@ constexpr std::pair<AlphanumericModeKey, unsigned int> c_ToggleLines[] = {
 // Four lines in the shape the system's own input indicator uses. The name
 // line is left out until a reply has named the engine, and the Ctrl+Shift
 // line while the shell holds that chord, which turns ours off. The last
-// line names the alphanumeric mode key too.
+// line names the alphanumeric mode key too. Where the keyboard is off no
+// key switches anything, and the two key lines go.
 std::wstring InputModeButton::TooltipText() const {
     std::wstring tooltip = c_ProductName;
     if (std::wstring mode = ModeText(); !mode.empty()) {
         tooltip += L"\r\n";
         tooltip += mode;
+    }
+    if (_keyboardOff) {
+        return tooltip;
     }
     tooltip += L"\r\n\r\n";
     if (!SystemHoldsCtrlShift()) {
@@ -427,21 +432,24 @@ std::wstring InputModeButton::TooltipText() const {
     return tooltip;
 }
 
-void InputModeButton::UpdateState(bool alphanumeric, bool lightTheme,
-                                  const std::wstring &label,
+void InputModeButton::UpdateState(bool alphanumeric, bool keyboardOff,
+                                  bool lightTheme, const std::wstring &label,
                                   const std::wstring &name) {
-    if (alphanumeric == _alphanumeric && lightTheme == _lightTheme &&
-        label == _label && name == _name) {
+    bool shown = alphanumeric != _alphanumeric || lightTheme != _lightTheme ||
+                 label != _label || name != _name;
+    if (!shown && keyboardOff == _keyboardOff) {
         return;
     }
     _alphanumeric = alphanumeric;
+    _keyboardOff = keyboardOff;
     _lightTheme = lightTheme;
     _label = label;
     _name = name;
     if (_sink != nullptr) {
         // BTNALL covers icon, text and tooltip; ICON|TEXT alone would
-        // leave the tooltip stale.
-        _sink->OnUpdate(TF_LBI_BTNALL | TF_LBI_STATUS);
+        // leave the tooltip stale. The keyboard alone changes only the
+        // tooltip, and the icon is not worth redrawing for it.
+        _sink->OnUpdate(shown ? TF_LBI_BTNALL | TF_LBI_STATUS : TF_LBI_TOOLTIP);
     }
 }
 

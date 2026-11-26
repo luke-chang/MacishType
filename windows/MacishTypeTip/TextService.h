@@ -133,6 +133,7 @@ public:
     void ShowContextMenu(POINT point, const RECT *area);
     // A completed chord with no flyout up: asks the host for the chrome-less
     // one, which waits a moment before showing; the composition stays.
+    // Where the keyboard is off it does nothing.
     void ShowChordHud();
 
     // ImmersiveColorSet reached the callback window; the taskbar never

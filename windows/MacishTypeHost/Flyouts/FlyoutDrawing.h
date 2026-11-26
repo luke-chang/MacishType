@@ -16,6 +16,17 @@ inline constexpr float c_FocusRingOuter = 2.0f;
 inline constexpr float c_FocusRingInner = 1.0f;
 inline constexpr float c_FocusRingRadius = 4.0f;
 
+// A row's text in `wash`, unless the row is disabled, which takes the
+// theme's own disabled color rather than a faded one (high contrast allows
+// nothing translucent), or sits on a high contrast fill, which brings its
+// own text color.
+inline D2D1_COLOR_F RowTextColor(const FlyoutTheme &theme, Wash wash,
+                                 bool enabled, bool onFill) {
+    return WashColor(!enabled ? theme.textDisabled
+                     : onFill ? theme.textOnFill
+                              : wash);
+}
+
 // Strokes only read as their token color when they cover whole pixels: a 2px
 // line across a half-pixel boundary spreads over three and looks pale.
 inline float Snap(float value) { return std::floor(value + 0.5f); }

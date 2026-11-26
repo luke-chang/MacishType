@@ -347,13 +347,10 @@ void ContextMenuPanel::DrawRow(ID2D1DeviceContext *d2d,
             M::c_HighlightRadius * scale, M::c_HighlightRadius * scale};
         d2d->FillRoundedRectangle(box, brush);
     }
-    // Only high contrast fills a row with a color that brings its own text,
-    // and a disabled row takes the theme's own disabled color rather than a
-    // faded one: high contrast allows nothing translucent.
+    // Only high contrast fills a row with a color that brings its own text.
     bool onFill = fill.alpha > 0.0f && theme.highContrast;
     auto textColor = [&](Wash wash) {
-        return WashColor(item.enabled ? (onFill ? theme.textOnFill : wash)
-                                      : theme.textDisabled);
+        return RowTextColor(theme, wash, item.enabled, onFill);
     };
     float center = top + M::c_RowHeight / 2 * scale;
 

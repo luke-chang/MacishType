@@ -922,9 +922,10 @@ std::optional<FlyoutKey> FlyoutKeyFor(std::string_view key) {
 }
 
 // Opens the switcher for the caller: the alphanumeric entry it owns first,
-// then every engine, with the caller's position marked. As the chord's HUD
-// it leaves the session alone and starts one entry down, the chord that
-// raised it being the first step.
+// then every engine, with the caller's position marked; a caller whose
+// keyboard is off gets the engines disabled. As the chord's HUD it leaves
+// the session alone and starts one entry down, the chord that raised it
+// being the first step.
 std::string ShowSwitcherReply(BackendState &state, Client *client,
                               const JsonValue &request, HWND callback,
                               uint32_t context, uint64_t connection) {
@@ -944,13 +945,14 @@ std::string ShowSwitcherReply(BackendState &state, Client *client,
         request.BoolField("active")
             ? nullptr
             : EngineFor(state, client, request.StringField("engine"));
+    bool keyboardOff = request.BoolField("keyboardOff");
     int selected = 0;
     for (const InputEngine *engine : state.engines.Rotation()) {
         if (engine == current) {
             selected = static_cast<int>(entries.size());
         }
-        entries.push_back(
-            {Widen(engine->Label()), language, Widen(engine->Name())});
+        entries.push_back({Widen(engine->Label()), language,
+                           Widen(engine->Name()), !keyboardOff});
     }
     if (hud) {
         selected = (selected + 1) % static_cast<int>(entries.size());

@@ -40,7 +40,7 @@ struct FlyoutTheme {
     Wash divider;
     Wash textPrimary;
     Wash textSecondary;
-    // A row that cannot be chosen; the menu's only.
+    // A row that cannot be chosen.
     Wash textDisabled;
     // What row text turns into once the row carries a fill.
     Wash textOnFill;

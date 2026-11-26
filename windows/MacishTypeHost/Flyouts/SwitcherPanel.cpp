@@ -215,6 +215,9 @@ void SwitcherPanel::Emit(SwitcherEvent kind, int index) {
 }
 
 void SwitcherPanel::Pick(int index) {
+    if (!_list.Enabled(index)) {
+        return;
+    }
     _list.SetSelected(index);
     Emit(SwitcherEvent::Picked, index);
     Close();

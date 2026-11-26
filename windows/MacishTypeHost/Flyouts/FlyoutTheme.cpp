@@ -8,7 +8,8 @@ namespace MacishType::Windows {
 namespace {
 
 // The subtle fills are 09/06 black in light and 0F/0A white in dark, the
-// text alphas E4/9E/72 black against FF/C5/87 white.
+// text alphas E4/9E/72 black against FF/C5/87 white. Disabled text is
+// TextFillColorDisabled, about 36% opacity in both themes.
 constexpr FlyoutTheme c_LightTheme = {
     .panel = 0xF2F2F2,
     .footer = 0xEEEEEE,
@@ -19,6 +20,7 @@ constexpr FlyoutTheme c_LightTheme = {
     .divider = {0x000000, 0.059f},
     .textPrimary = {0x000000, 228.0f / 255.0f},
     .textSecondary = {0x000000, 158.0f / 255.0f},
+    .textDisabled = {0x000000, 92.0f / 255.0f},
     .textOnFill = {0x000000, 228.0f / 255.0f},
     .footerText = {0x000000, 158.0f / 255.0f},
     .footerTextHover = {0x000000, 228.0f / 255.0f},
@@ -54,6 +56,7 @@ constexpr FlyoutTheme c_DarkTheme = {
     .divider = {0x000000, 0.09f},
     .textPrimary = {0xFFFFFF, 1.0f},
     .textSecondary = {0xFFFFFF, 197.0f / 255.0f},
+    .textDisabled = {0xFFFFFF, 93.0f / 255.0f},
     .textOnFill = {0xFFFFFF, 1.0f},
     .footerText = {0xFFFFFF, 197.0f / 255.0f},
     .footerTextHover = {0xFFFFFF, 1.0f},
@@ -101,6 +104,7 @@ FlyoutTheme BuildHighContrastTheme() {
     theme.divider = {text, 1.0f};
     theme.textPrimary = {text, 1.0f};
     theme.textSecondary = {text, 1.0f};
+    theme.textDisabled = {SysColor(COLOR_GRAYTEXT), 1.0f};
     theme.textOnFill = {highlightText, 1.0f};
     theme.footerText = {hotlight, 1.0f};
     theme.footerTextHover = {text, 1.0f};
@@ -128,8 +132,6 @@ constexpr FlyoutTheme c_MenuLightTheme = [] {
     theme.panel = c_LightMenuSurface.panel;
     theme.border = {0x000000, c_LightMenuSurface.borderAlpha};
     theme.divider = {0x000000, 15.0f / 255.0f};
-    // TextFillColorDisabled, about 36% of primary in both themes.
-    theme.textDisabled = {0x000000, 92.0f / 255.0f};
     // Two steps off the documented FocusStrokeColorInner in both themes:
     // these are the measured pixels rather than the token.
     theme.focusInner = {0xFDFDFD, 1.0f};
@@ -142,7 +144,6 @@ constexpr FlyoutTheme c_MenuDarkTheme = [] {
     theme.panel = c_DarkMenuSurface.panel;
     theme.border = {0x000000, c_DarkMenuSurface.borderAlpha};
     theme.divider = {0xFFFFFF, 21.0f / 255.0f};
-    theme.textDisabled = {0xFFFFFF, 93.0f / 255.0f};
     theme.focusInner = {0x0D0D0D, 1.0f};
     theme.tintOpacity = 0.0f;
     theme.material = c_DarkMenuSurface.material;
@@ -151,14 +152,12 @@ constexpr FlyoutTheme c_MenuDarkTheme = [] {
 
 // The switcher's mapping with the menu's differences: labels and marks run
 // at BTNTEXT, which parts from WINDOWTEXT in schemes like the yellow-on-black
-// one, a disabled row is GRAYTEXT, opaque, and the focus ring has no inner
-// stroke.
+// one, and the focus ring has no inner stroke.
 FlyoutTheme BuildMenuHighContrastTheme() {
     FlyoutTheme theme = BuildHighContrastTheme();
     UINT32 menuText = SysColor(COLOR_BTNTEXT);
     theme.textPrimary = {menuText, 1.0f};
     theme.textSecondary = {menuText, 1.0f};
-    theme.textDisabled = {SysColor(COLOR_GRAYTEXT), 1.0f};
     theme.focusInner.alpha = 0.0f;
     return theme;
 }

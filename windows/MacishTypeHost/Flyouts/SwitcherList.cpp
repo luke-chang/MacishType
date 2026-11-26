@@ -32,6 +32,20 @@ void SwitcherList::SetEntries(std::vector<SwitcherEntry> entries,
     _entries = std::move(entries);
     _badges.assign(_entries.size(), {});
     _selected = Count() > 0 ? std::clamp(selected, 0, Count() - 1) : 0;
+    if (!Enabled(_selected)) {
+        _selected = Step(_selected, 1, Count());
+    }
+}
+
+int SwitcherList::Step(int from, int step, int stops) const {
+    int stop = from;
+    for (int tries = 0; tries < stops; ++tries) {
+        stop = ((stop + step) % stops + stops) % stops;
+        if (stop >= Count() || Enabled(stop)) {
+            return stop;
+        }
+    }
+    return from;
 }
 
 bool SwitcherList::PrepareFormats(IDWriteFactory *dwrite, float scale) {
@@ -125,7 +139,7 @@ void SwitcherList::SelectNext(bool animate) {
     if (Count() == 0) {
         return;
     }
-    int next = (_selected + 1) % Count();
+    int next = Step(_selected, 1, Count());
     if (animate && next != _selected) {
         // A bar caught still coming in goes out from full strength; one
         // still going out on the row coming back keeps going under the new.
@@ -188,14 +202,13 @@ void SwitcherList::Activity() {
 
 // Down from no ring lands on the entry after the selected one, so the ring
 // starts where the selection is; the extra stops sit past the last row and
-// the ring wraps around them.
+// the ring wraps around them, passing over disabled rows.
 void SwitcherList::MoveFocus(int step, int extraStops) {
     int stops = Count() + extraStops;
     if (stops <= 0) {
         return;
     }
-    int from = _focus < 0 ? _selected : _focus;
-    _focus = ((from + step) % stops + stops) % stops;
+    _focus = Step(_focus < 0 ? _selected : _focus, step, stops);
     if (_focus < Count()) {
         ScrollRowIntoView(_focus, true);
     }
@@ -260,8 +273,8 @@ float SwitcherList::ThumbTop(const Track &track) const {
     return track.top + (track.height - track.thumb) * (_scroll / range);
 }
 
-// Which row the point is over, or -1 when it is outside the list or in the
-// gap between two rows.
+// Which row the point is over, or -1 when it is outside the list, in the gap
+// between two rows, or on a disabled row.
 int SwitcherList::RowAt(POINT point) const {
     auto x = static_cast<float>(point.x);
     auto y = static_cast<float>(point.y);
@@ -276,7 +289,7 @@ int SwitcherList::RowAt(POINT point) const {
     }
     float within = offset - static_cast<float>(index) * M::c_RowHeight -
                    M::c_HighlightTop;
-    if (within < 0.0f || within > M::c_HighlightHeight) {
+    if (within < 0.0f || within > M::c_HighlightHeight || !Enabled(index)) {
         return -1;
     }
     return index;
@@ -371,7 +384,10 @@ void SwitcherList::DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
     // On a filled row the label has to leave the theme's text color behind,
     // or high contrast ends up with white text on its own highlight.
     bool onFill = fill.alpha > 0.0f && theme.highContrast;
-    brush->SetColor(WashColor(onFill ? theme.textOnFill : theme.textPrimary));
+    auto textColor = [&](Wash wash) {
+        return RowTextColor(theme, wash, entry.enabled, onFill);
+    };
+    brush->SetColor(textColor(theme.textPrimary));
     const Badge &badge = _badges[static_cast<size_t>(index)];
     if (badge.format != nullptr) {
         // The icon sits on the title line rather than the middle of the row.
@@ -396,8 +412,7 @@ void SwitcherList::DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
                                top + M::c_TitleTop * _scale, left + width,
                                rowTop + height),
                    brush.Get());
-    brush->SetColor(
-        WashColor(onFill ? theme.textOnFill : theme.textSecondary));
+    brush->SetColor(textColor(theme.textSecondary));
     d2d->DrawTextW(entry.name.c_str(), static_cast<UINT32>(entry.name.size()),
                    _subtitleFormat.Get(),
                    D2D1::RectF(left + M::c_TextLeft * _scale,

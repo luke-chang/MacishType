@@ -11,11 +11,14 @@
 namespace MacishType::Windows {
 
 // One row of the switcher: the badge the tray draws for it, the display name
-// of the language bucket it is registered under, and its name.
+// of the language bucket it is registered under, and its name. A disabled
+// row is drawn in the disabled color and is never hovered, focused, stepped
+// to or picked.
 struct SwitcherEntry {
     std::wstring badge;
     std::wstring language;
     std::wstring name;
+    bool enabled = true;
 };
 
 // What the switcher reports: a row picked (its index) or the settings footer
