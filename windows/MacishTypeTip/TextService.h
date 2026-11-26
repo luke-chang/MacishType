@@ -245,6 +245,10 @@ private:
     KeyVerdict *FindVerdict(WPARAM wparam, LPARAM lparam);
     void StoreVerdict(KeyVerdict verdict);
     void DropVerdict(WPARAM wparam);
+    void MarkVerdictReleased(WPARAM wparam);
+    // The verdict a test phase answers with: this press's own, not a
+    // repeat's and not one already released.
+    KeyVerdict *ReusableVerdict(WPARAM wparam, LPARAM lparam);
     // nullopt = backend unreachable; the key passes through.
     std::optional<KeyVerdict> QueryBackend(ITfContext *context, WPARAM wparam,
                                            LPARAM lparam);
@@ -277,6 +281,8 @@ private:
     // -1 = the compartment is absent or was never written.
     long ReadOpenCloseValue();
     void WriteOpenCloseValue(long value);
+    // Writes the compartment to match the mode; returns what it held.
+    long AlignOpenCloseValue();
     void SeedMode();
     // Ctrl+Shift engine cycling, off while the system's own layout hotkey
     // holds the chord: both would act on the same release. Bookkeeping runs
@@ -312,7 +318,8 @@ private:
     void ResetKeyGestures();
     // The body both key-up sinks share.
     // `test`: the test sink's phase.
-    void KeyUp(WPARAM wparam, LPARAM lparam, bool test, BOOL *eaten);
+    void KeyUp(ITfContext *context, WPARAM wparam, LPARAM lparam, bool test,
+               BOOL *eaten);
     void FireChord(const char *phase);
     // Settles a switch reply: adopt the echoed state, drop the previous
     // engine's per-press caches, queue the finalizing ops.
@@ -344,11 +351,26 @@ private:
     // and the reply carries the ops that finalize the composition.
     void AdoptEndedSession(const JsonValue &reply);
     void UpdateModeButton();
+    // See _keyboardOff.
+    bool AlphanumericInEffect() const {
+        return _alphanumeric || _keyboardOff;
+    }
     // The letter is TIP-owned, so this renders with no backend at all.
     std::wstring DisplayedLabel() const {
-        return _alphanumeric ? std::wstring(c_AlphanumericLabel)
-                             : _engineLabel;
+        return AlphanumericInEffect() ? std::wstring(c_AlphanumericLabel)
+                                      : _engineLabel;
     }
+    // Whether the keyboard is off where the focus is, no focused document
+    // counting as off (`noDocument` tells which). `leaving` is a context
+    // being popped.
+    bool FocusKeyboardOff(ITfContext *leaving = nullptr,
+                          bool *noDocument = nullptr) const;
+    // `source` names what reported the change, for the log.
+    void SetKeyboardOff(bool off, const char *source);
+    // Judged again from the focus.
+    void SettleKeyboardOff(const char *source, ITfContext *leaving = nullptr);
+    bool LeavesKeyAlone(ITfContext *context, WPARAM wparam, LPARAM lparam,
+                        bool down);
 
     // The switcher or the menu that is up for this thread.
     enum class Flyout { None, Switcher, ContextMenu };
@@ -456,13 +478,20 @@ private:
     // The document whose focus the session follows; hosts report the
     // same one more than once per focus change (Edge: five times).
     ITfDocumentMgr *_focusedDocument = nullptr;
+    // No document has the focus, or the application turned the keyboard
+    // off in it (a password field): the thread is alphanumeric until a text
+    // focus returns, and _alphanumeric holds the mode to return to. Keys
+    // are judged by the context each one arrives in.
+    bool _keyboardOff = false;
     std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
 
     // This thread's input mode and the authority for it: the shared
     // open/close compartment is written to match, never read back as
-    // state. Survives deactivation, so a window returns to the mode it was
-    // left in; a service that never ran starts alphanumeric.
+    // state. While the keyboard is off the compartment may disagree with
+    // it; a text focus returning rewrites it from this. Survives
+    // deactivation, so a window returns to the mode it was left in; a
+    // service that never ran starts alphanumeric.
     bool _alphanumeric = true;
     ITfCompartment *_openCloseCompartment = nullptr;
     DWORD _compartmentSinkCookie = TF_INVALID_COOKIE;

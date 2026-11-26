@@ -86,6 +86,69 @@ bool IsTransitoryContext(ITfContext *context) {
     return (status.dwStaticFlags & TF_SS_TRANSITORY) != 0;
 }
 
+// A compartment's VT_I4 value, if it holds one.
+std::optional<long> CompartmentValue(ITfCompartment *compartment) {
+    VARIANT value;
+    VariantInit(&value);
+    std::optional<long> result;
+    if (SUCCEEDED(compartment->GetValue(&value)) && value.vt == VT_I4) {
+        result = value.lVal;
+    }
+    VariantClear(&value);
+    return result;
+}
+
+// The application turned the keyboard off here: a password field, or a
+// context it keeps only to hold the focus.
+bool KeyboardOff(ITfContext *context) {
+    ITfCompartmentMgr *compartments = nullptr;
+    if (context == nullptr ||
+        FAILED(context->QueryInterface(
+            IID_ITfCompartmentMgr,
+            reinterpret_cast<void **>(&compartments)))) {
+        return false;
+    }
+    auto isSet = [compartments](REFGUID guid) {
+        ITfCompartment *compartment = nullptr;
+        if (FAILED(compartments->GetCompartment(guid, &compartment))) {
+            return false;
+        }
+        std::optional<long> value = CompartmentValue(compartment);
+        compartment->Release();
+        return value.value_or(0) != 0;
+    };
+    bool off = isSet(GUID_COMPARTMENT_KEYBOARD_DISABLED) ||
+               isSet(GUID_COMPARTMENT_EMPTYCONTEXT);
+    compartments->Release();
+    return off;
+}
+
+// No document to type into, or its top context has the keyboard off.
+// `leaving` is a context on its way off the stack: a pop may be reported
+// while it is still on top, so the one beneath it is judged instead.
+bool DocumentKeyboardOff(ITfDocumentMgr *document,
+                         ITfContext *leaving = nullptr) {
+    ITfContext *context = nullptr;
+    if (document == nullptr || FAILED(document->GetTop(&context)) ||
+        context == nullptr) {
+        return true;
+    }
+    if (leaving != nullptr && context == leaving) {
+        context->Release();
+        context = nullptr;
+        if (FAILED(document->GetBase(&context)) || context == nullptr ||
+            context == leaving) {
+            if (context != nullptr) {
+                context->Release();
+            }
+            return true;
+        }
+    }
+    bool off = KeyboardOff(context);
+    context->Release();
+    return off;
+}
+
 // What a key types: a character key's character, unless it is a control
 // character.
 std::string PassthroughText(const WebKeyEvent &event) {
@@ -710,12 +773,13 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     }
     ResetKeyGestures();
     _lightTheme = TaskbarUsesLightTheme();
+    _keyboardOff = FocusKeyboardOff();
     ITfLangBarItemMgr *langBarMgr = nullptr;
     if (SUCCEEDED(_threadMgr->QueryInterface(
             IID_ITfLangBarItemMgr,
             reinterpret_cast<void **>(&langBarMgr)))) {
         _button = new (std::nothrow) InputModeButton(
-            this, _alphanumeric, _lightTheme, DisplayedLabel(),
+            this, AlphanumericInEffect(), _lightTheme, DisplayedLabel(),
             _engineName);
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
@@ -733,7 +797,8 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     _pipe.RequestIfAbsent();
     // A document already focused at activation never reports itself
     // through OnSetFocus (Win+Space back into this service is the
-    // everyday case), so ask for it.
+    // everyday case), so ask for it, after the calls above that may let a
+    // focus change through.
     ITfDocumentMgr *focus = nullptr;
     if (SUCCEEDED(_threadMgr->GetFocus(&focus)) && focus != nullptr) {
         FocusGained(focus);
@@ -844,9 +909,12 @@ void TextService::FocusGained(ITfDocumentMgr *document) {
     if (!TrackFocusedDocument(document)) {
         return;
     }
+    SetKeyboardOff(DocumentKeyboardOff(document), "focus");
     // The stale context must not receive mode ops, and ops for the old
     // focus must not land in the new one: those pulled before, and those
-    // the activate hands over.
+    // the activate hands over. A document with the keyboard off starts no
+    // session; one the thread already runs stays, as Edge passes its focus
+    // back and forth between such a document and its text field.
     TrackContext(nullptr);
     EnsureSessionActive();
     _pulledRender.clear();
@@ -870,6 +938,7 @@ void TextService::FocusLost() {
         }
     }
     _sessionActive = false;
+    SetKeyboardOff(true, "focus lost");
 }
 
 void TextService::ReleaseContext() {
@@ -878,6 +947,49 @@ void TextService::ReleaseContext() {
     }
     _context = 0;
     _sessionActive = false;
+}
+
+bool TextService::FocusKeyboardOff(ITfContext *leaving,
+                                   bool *noDocument) const {
+    ITfDocumentMgr *focus = nullptr;
+    if (_threadMgr == nullptr || FAILED(_threadMgr->GetFocus(&focus))) {
+        focus = nullptr;
+    }
+    if (noDocument != nullptr) {
+        *noDocument = focus == nullptr;
+    }
+    bool off = DocumentKeyboardOff(focus, leaving);
+    if (focus != nullptr) {
+        focus->Release();
+    }
+    return off;
+}
+
+void TextService::SetKeyboardOff(bool off, const char *source) {
+    if (off == _keyboardOff) {
+        return;
+    }
+    _keyboardOff = off;
+    MACISHTYPE_DEBUG() << "keyboard " << (off ? "off" : "on")
+                       << " (source=" << source << ") " << ProcessTag();
+    if (off) {
+        // Gestures under way belong to the state just left, and their
+        // key-ups may now be left alone. Verdicts stay: a press tested
+        // before the change keeps its decision (OnKeyDown), and a key left
+        // alone settles its own (LeavesKeyAlone).
+        ResetKeyGestures();
+    } else {
+        // Nothing is tracked while keys are left alone, so turning the
+        // keyboard on drops nothing. The system's Ctrl+Space may have
+        // flipped the compartment while the mode was held (OnChange); the
+        // mode it held is the one of record.
+        AlignOpenCloseValue();
+    }
+    UpdateModeButton();
+}
+
+void TextService::SettleKeyboardOff(const char *source, ITfContext *leaving) {
+    SetKeyboardOff(FocusKeyboardOff(leaving), source);
 }
 
 bool TextService::TrackFocusedDocument(ITfDocumentMgr *document) {
@@ -897,6 +1009,10 @@ bool TextService::TrackFocusedDocument(ITfDocumentMgr *document) {
 STDMETHODIMP TextService::OnSetThreadFocus() {
     MACISHTYPE_DEBUG() << "OnSetThreadFocus visible="
                        << (_candidatesVisible ? 1 : 0) << ' ' << ProcessTag();
+    // A host can return to its document without reporting it (the Start
+    // menu's search only reports the leaving), so the keyboard state is
+    // judged again from the focus.
+    SettleKeyboardOff("thread focus");
     // Trails the document focus by ~100 ms: a focused thread whose
     // activate did not land (the backend was mid-restart) gets a second
     // chance before the first key.
@@ -914,8 +1030,16 @@ STDMETHODIMP TextService::OnKillThreadFocus() {
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnPushContext(ITfContext *) { return S_OK; }
-STDMETHODIMP TextService::OnPopContext(ITfContext *) { return S_OK; }
+// The focused document's top context can change under the same focus.
+STDMETHODIMP TextService::OnPushContext(ITfContext *) {
+    SettleKeyboardOff("push");
+    return S_OK;
+}
+
+STDMETHODIMP TextService::OnPopContext(ITfContext *context) {
+    SettleKeyboardOff("pop", context);
+    return S_OK;
+}
 
 // Keys ---------------------------------------------------------------------------
 
@@ -936,8 +1060,9 @@ TextService::CallBackend(const std::string &request, bool handForeground) {
 }
 
 void TextService::EnsureSessionActive() {
-    // Alphanumeric has no session to start.
-    if (_sessionActive || _alphanumeric) {
+    // Alphanumeric, the keyboard being off included, has no session to
+    // start; a key that finds the keyboard on starts it.
+    if (_sessionActive || AlphanumericInEffect()) {
         return;
     }
     // The thread's engine choice rides along: the host mirrors it per
@@ -1023,6 +1148,22 @@ void TextService::DropVerdict(WPARAM wparam) {
     });
 }
 
+void TextService::MarkVerdictReleased(WPARAM wparam) {
+    for (KeyVerdict &pending : _pendingVerdicts) {
+        if (pending.wparam == wparam) {
+            pending.released = true;
+        }
+    }
+}
+
+TextService::KeyVerdict *TextService::ReusableVerdict(WPARAM wparam,
+                                                       LPARAM lparam) {
+    KeyVerdict *pending = FindVerdict(wparam, lparam);
+    return pending != nullptr && !IsRepeat(lparam) && !pending->released
+               ? pending
+               : nullptr;
+}
+
 std::optional<TextService::KeyVerdict>
 TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
     if (IsModifierOnlyKey(wparam)) {
@@ -1089,8 +1230,46 @@ STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
     return S_OK;
 }
 
+// Where the application turned the keyboard off, every key is its own:
+// no engine, and no gesture either (the built-in IME switches nothing in a
+// password field). An open flyout still has the keyboard. A key names the
+// context it goes to, which settles the state even when no focus change
+// reported it; a key with no context is judged by the focus.
+bool TextService::LeavesKeyAlone(ITfContext *context, WPARAM wparam,
+                                 LPARAM lparam, bool down) {
+    SetKeyboardOff(context != nullptr ? KeyboardOff(context)
+                                      : FocusKeyboardOff(),
+                   "key");
+    if (MenuOpen() || !_keyboardOff) {
+        return false;
+    }
+    // The keys RestoreCapsLock sent, and the system's own Caps Lock echo,
+    // still have to be heard wherever they land.
+    if (!HearRestoreKey(wparam, lparam, down)) {
+        TakeShiftLockEcho(wparam);
+    }
+    // A key left alone ends what it was part of. A press left alone drops
+    // a verdict its test phase took before the keyboard went off; a
+    // release marks it released as KeyUp would, so a down re-dispatched
+    // after it still finds the decision (OnKeyDown), and ends a gesture
+    // its press began.
+    if (down) {
+        DropVerdict(wparam);
+    } else {
+        MarkVerdictReleased(wparam);
+        ResetKeyGestures();
+    }
+    return true;
+}
+
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
                                         LPARAM lparam, BOOL *eaten) {
+    // A press tested once already keeps that decision.
+    if (ReusableVerdict(wparam, lparam) == nullptr &&
+        LeavesKeyAlone(context, wparam, lparam, true)) {
+        *eaten = FALSE;
+        return S_OK;
+    }
     GestureKeyDown(wparam, lparam);
     // Modifier presses are never queried; they must not disturb the
     // verdicts of keys still waiting for their down phase.
@@ -1124,9 +1303,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     // engine is entitled to (an unhandled key's repeats never reach the
     // down phase, so only a fresh query delivers them). A released
     // verdict never answers a test: that press is over, this is a new one.
-    const bool isRepeat = IsRepeat(lparam);
-    if (KeyVerdict *pending = FindVerdict(wparam, lparam);
-        pending != nullptr && !isRepeat && !pending->released) {
+    if (KeyVerdict *pending = ReusableVerdict(wparam, lparam)) {
         *eaten = pending->handled ? TRUE : FALSE;
         return S_OK;
     }
@@ -1148,14 +1325,21 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnTestKeyUp(ITfContext *, WPARAM wparam,
+STDMETHODIMP TextService::OnTestKeyUp(ITfContext *context, WPARAM wparam,
                                       LPARAM lparam, BOOL *eaten) {
-    KeyUp(wparam, lparam, true, eaten);
+    KeyUp(context, wparam, lparam, true, eaten);
     return S_OK;
 }
 
 STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
                                     LPARAM lparam, BOOL *eaten) {
+    // A press whose test phase went to the engine keeps that decision, its
+    // release included: a down can be re-dispatched after its own up.
+    if (FindVerdict(wparam, lparam) == nullptr &&
+        LeavesKeyAlone(context, wparam, lparam, true)) {
+        *eaten = FALSE;
+        return S_OK;
+    }
     GestureKeyDown(wparam, lparam);
     if (IsModifierOnlyKey(wparam)) {
         *eaten = FALSE;
@@ -1214,15 +1398,16 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnKeyUp(ITfContext *, WPARAM wparam, LPARAM lparam,
-                                  BOOL *eaten) {
-    KeyUp(wparam, lparam, false, eaten);
+STDMETHODIMP TextService::OnKeyUp(ITfContext *context, WPARAM wparam,
+                                  LPARAM lparam, BOOL *eaten) {
+    KeyUp(context, wparam, lparam, false, eaten);
     return S_OK;
 }
 
-void TextService::KeyUp(WPARAM wparam, LPARAM lparam, bool test,
-                        BOOL *eaten) {
-    if (HearRestoreKey(wparam, lparam, false) || TakeShiftLockEcho(wparam)) {
+void TextService::KeyUp(ITfContext *context, WPARAM wparam, LPARAM lparam,
+                        bool test, BOOL *eaten) {
+    if (LeavesKeyAlone(context, wparam, lparam, false) ||
+        HearRestoreKey(wparam, lparam, false) || TakeShiftLockEcho(wparam)) {
         *eaten = FALSE;
         return;
     }
@@ -1233,11 +1418,7 @@ void TextService::KeyUp(WPARAM wparam, LPARAM lparam, bool test,
         MenuChordReleaseCheck();
     }
     TapKeyUp(wparam, lparam, test);
-    for (KeyVerdict &pending : _pendingVerdicts) {
-        if (pending.wparam == wparam) {
-            pending.released = true;
-        }
-    }
+    MarkVerdictReleased(wparam);
     // Win32 controls act on the key-up, so the switcher's keys are taken on
     // the way up as well; the modifiers keep passing, or the chords break.
     *eaten = MenuOpen() && !IsModifierOnlyKey(wparam) ? TRUE : FALSE;
@@ -1604,7 +1785,7 @@ void TextService::UpdateModeButton() {
     if (_button == nullptr) {
         return;
     }
-    _button->UpdateState(_alphanumeric, _lightTheme, DisplayedLabel(),
+    _button->UpdateState(AlphanumericInEffect(), _lightTheme, DisplayedLabel(),
                          _engineName);
 }
 
@@ -1648,10 +1829,7 @@ void TextService::AdoptMode(const char *source) {
             EnsureSessionActive();
         }
     }
-    long desired = _alphanumeric ? 0 : 1;
-    if (ReadOpenCloseValue() != desired) {
-        WriteOpenCloseValue(desired);
-    }
+    AlignOpenCloseValue();
     UpdateModeButton();
     MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
                        << " (source=" << source << ")";
@@ -1681,9 +1859,13 @@ std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
 }
 
 std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
+    // The flyout opens on the mode in effect, judged now: a click reaches
+    // here with no key to have settled it.
+    SettleKeyboardOff("switcher");
     return RequestFlyout(
         Flyout::Switcher, "showSwitcher",
-        ShowSwitcherRequest(_context, _messageWindow, _alphanumeric, _engineId,
+        ShowSwitcherRequest(_context, _messageWindow, AlphanumericInEffect(),
+                            _engineId,
                             !SystemHoldsCtrlShift(),
                             Narrow(c_AlphanumericLabel),
                             Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)),
@@ -1836,6 +2018,12 @@ void TextService::OnMenuEvent() {
         if (kind != "picked") {
             continue;
         }
+        // Nothing switches where the keyboard is off, judged now as the
+        // flyout was opened.
+        SettleKeyboardOff("switcher");
+        if (_keyboardOff) {
+            continue;
+        }
         // Picking what this thread is already on would have the host tear
         // the session down and build it again for nothing.
         if (event.BoolField("alphanumeric")) {
@@ -1942,15 +2130,16 @@ long TextService::ReadOpenCloseValue() {
     if (_openCloseCompartment == nullptr) {
         return -1;
     }
-    VARIANT value;
-    VariantInit(&value);
-    long result = -1;
-    if (SUCCEEDED(_openCloseCompartment->GetValue(&value)) &&
-        value.vt == VT_I4) {
-        result = value.lVal;
+    return CompartmentValue(_openCloseCompartment).value_or(-1);
+}
+
+long TextService::AlignOpenCloseValue() {
+    long observed = ReadOpenCloseValue();
+    long desired = _alphanumeric ? 0 : 1;
+    if (observed != desired) {
+        WriteOpenCloseValue(desired);
     }
-    VariantClear(&value);
-    return result;
+    return observed;
 }
 
 void TextService::WriteOpenCloseValue(long value) {
@@ -1971,11 +2160,7 @@ void TextService::WriteOpenCloseValue(long value) {
 // with it, which is also what keeps the system's Ctrl+Space toggling away
 // from the state on display (it treats an empty compartment as open).
 void TextService::SeedMode() {
-    long observed = ReadOpenCloseValue();
-    long desired = _alphanumeric ? 0 : 1;
-    if (observed != desired) {
-        WriteOpenCloseValue(desired);
-    }
+    long observed = AlignOpenCloseValue();
     MACISHTYPE_INFO() << "mode seed " << ModeName(_alphanumeric)
                       << " (compartment was " << observed << ")";
 }
@@ -1996,17 +2181,34 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
         // The echo of our own write, or a same-value rewrite.
         return S_OK;
     }
-    // An external value change is the earliest sign the system hotkey
-    // just consumed a key mid-chord.
-    ResetKeyGestures();
-    // The flyout showed a mode that is no longer this thread's.
-    DismissMenu("compartment");
     BOOL threadFocus = FALSE;
     if (_threadMgr != nullptr) {
         _threadMgr->IsThreadFocus(&threadFocus);
     }
     MACISHTYPE_DEBUG() << "openclose value=" << value << " threadFocus="
                        << (threadFocus != FALSE ? 1 : 0);
+    // An external value change is the earliest sign the system hotkey
+    // just consumed a key mid-chord.
+    ResetKeyGestures();
+    // Judged from the live focus, as the keys judge from their own context,
+    // whatever the thread focus says: it trails the document focus
+    // (OnSetThreadFocus). Only a document with the keyboard off holds the
+    // mode; a write with no document in focus is an application's own
+    // (IMM's open status set as its focus moves) and stands.
+    bool noDocument = false;
+    bool keyboardOff = FocusKeyboardOff(nullptr, &noDocument);
+    if (keyboardOff && !noDocument) {
+        // The system flips the compartment even where the keyboard is off;
+        // the built-in IME's mode stays put there, and so does this one.
+        // The compartment is left as it is (whoever wrote it may write it
+        // again); marking the keyboard off has the next text focus realign
+        // it (SetKeyboardOff).
+        MACISHTYPE_DEBUG() << "mode held while the keyboard is off";
+        SetKeyboardOff(true, "compartment");
+        return S_OK;
+    }
+    // The flyout showed a mode that is no longer this thread's.
+    DismissMenu("compartment");
     if (threadFocus) {
         SwitchMode(alphanumeric, "compartment");
     } else {
@@ -2021,6 +2223,8 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
                            << " (source=compartment, background)";
         UpdateModeButton();
     }
+    // After the switch, so a realignment finds nothing to write.
+    SetKeyboardOff(keyboardOff, "compartment");
     return S_OK;
 }
 
