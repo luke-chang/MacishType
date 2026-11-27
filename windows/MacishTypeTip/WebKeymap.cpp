@@ -98,6 +98,18 @@ const char *BaseCode(UINT scanCode) {
     case 0x56: return "IntlBackslash";
     case 0x57: return "F11";
     case 0x58: return "F12";
+    case 0x64: return "F13";
+    case 0x65: return "F14";
+    case 0x66: return "F15";
+    case 0x67: return "F16";
+    case 0x68: return "F17";
+    case 0x69: return "F18";
+    case 0x6A: return "F19";
+    case 0x6B: return "F20";
+    case 0x6C: return "F21";
+    case 0x6D: return "F22";
+    case 0x6E: return "F23";
+    case 0x76: return "F24";
     default: return "";
     }
 }
@@ -192,7 +204,31 @@ const char *NamedKey(UINT virtualKey) {
     case VK_F10: return "F10";
     case VK_F11: return "F11";
     case VK_F12: return "F12";
+    case VK_F13: return "F13";
+    case VK_F14: return "F14";
+    case VK_F15: return "F15";
+    case VK_F16: return "F16";
+    case VK_F17: return "F17";
+    case VK_F18: return "F18";
+    case VK_F19: return "F19";
+    case VK_F20: return "F20";
+    case VK_F21: return "F21";
+    case VK_F22: return "F22";
+    case VK_F23: return "F23";
+    case VK_F24: return "F24";
     default: return "";
+    }
+}
+
+// The control character a named key's keyIgnoringModifiers carries, as the
+// contract gives it; the other named keys carry their name there too.
+const char *ControlCharacter(UINT virtualKey) {
+    switch (virtualKey) {
+    case VK_TAB: return "\t";
+    case VK_RETURN: return "\r";
+    case VK_ESCAPE: return "\x1b";
+    case VK_BACK: return "\x7f";
+    default: return nullptr;
     }
 }
 
@@ -261,7 +297,8 @@ WebKeyEvent TranslateKeyEvent(WPARAM wparam, LPARAM lparam) {
     // `key`: named keys first, then the layout's character.
     if (const char *named = NamedKey(virtualKey); named[0] != '\0') {
         event.key = named;
-        event.keyIgnoringModifiers = named;
+        const char *control = ControlCharacter(virtualKey);
+        event.keyIgnoringModifiers = control != nullptr ? control : named;
         return event;
     }
 
@@ -295,6 +332,12 @@ WebKeyEvent TranslateKeyEvent(WPARAM wparam, LPARAM lparam) {
             event.key = event.keyIgnoringModifiers;
         }
     } else {
+        event.keyIgnoringModifiers = event.key;
+    }
+    // A key with neither a name nor a character, such as an IME or media
+    // key; keyIgnoringModifiers is empty then as well.
+    if (event.key.empty()) {
+        event.key = "Unidentified";
         event.keyIgnoringModifiers = event.key;
     }
     return event;
