@@ -474,9 +474,7 @@ class InputEngine: ObservableObject {
         }
         // Catches toggle changes from between sessions — load() runs only once.
         reconcileAssociatedDictionary(handle: &associatedDictionaryHandle)
-        // After load(), so table-derived conflicts are current; subclass
-        // writes after super land in the next session's snapshot.
-        associatedCandidateWindowConfiguration = resolveAssociatedCandidateWindowConfiguration()
+        sessionAssociatedModeSelectionKeys = Self.storedAssociatedModeSelectionKeys
     }
 
     // Override for per-session cleanup (persist learning model, flush caches).
@@ -625,16 +623,26 @@ class InputEngine: ObservableObject {
     /// code characters are never contested.
     var associatedSelectionKeyConflicts: Set<Character> { [] }
 
-    /// Snapshotted at activate — the associated window's behavior is fixed
-    /// for the session (every input changes only across activate boundaries).
-    private(set) var associatedCandidateWindowConfiguration = CandidateWindowConfiguration()
+    /// The user's policy as of activate: a change in Settings waits for the
+    /// next session, while the engine's own configuration applies at once.
+    private var sessionAssociatedModeSelectionKeys = AssociatedModeSelectionKeys.followEngine
 
-    /// Applies the selection-key policy to the current configuration. Pure
-    /// read — Settings previews call it live; typing uses the snapshot above.
-    func resolveAssociatedCandidateWindowConfiguration() -> CandidateWindowConfiguration {
+    static var storedAssociatedModeSelectionKeys: AssociatedModeSelectionKeys {
+        UserDefaults.standard.string(forKey: associatedModeSelectionKeysKey)
+            .flatMap(AssociatedModeSelectionKeys.init(rawValue:)) ?? .followEngine
+    }
+
+    /// What typing in associated mode starts from.
+    var associatedCandidateWindowConfiguration: CandidateWindowConfiguration {
+        resolveAssociatedCandidateWindowConfiguration(policy: sessionAssociatedModeSelectionKeys)
+    }
+
+    /// Applies a selection-key policy to the current configuration.
+    func resolveAssociatedCandidateWindowConfiguration(
+        policy: AssociatedModeSelectionKeys
+    ) -> CandidateWindowConfiguration {
         var configuration = candidateWindowConfiguration
-        let stored = UserDefaults.standard.string(forKey: Self.associatedModeSelectionKeysKey)
-        switch stored.flatMap(AssociatedModeSelectionKeys.init(rawValue:)) ?? .followEngine {
+        switch policy {
         case .numbers:
             Self.applyDigitIndexLabels(&configuration, requireShift: false)
         case .shiftNumbers:
@@ -1120,11 +1128,8 @@ extension InputEngine {
             }
         }
 
-        /// `policy` is unused directly — the resolution reads the defaults
-        /// itself — but reading it in `body` makes SwiftUI re-render this
-        /// description when the global setting changes.
         private func selectionKeysDescription(policy: AssociatedModeSelectionKeys) -> String {
-            let configuration = engine.resolveAssociatedCandidateWindowConfiguration()
+            let configuration = engine.resolveAssociatedCandidateWindowConfiguration(policy: policy)
             if configuration.indexLabels.isEmpty {
                 return String(localized: "Completions here are selected with the arrow keys and Enter — adjust in General settings.")
             }

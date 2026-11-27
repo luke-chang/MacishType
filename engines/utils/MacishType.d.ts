@@ -661,8 +661,8 @@ export interface Toggle {
 /**
  * Live candidate-window configuration. Reads return engine writes (if
  * any), else manifest declarations, else `undefined` (inherited
- * `Object.prototype` members aside). Writes take effect
- * at the next session activate.
+ * `Object.prototype` members aside). Writes apply from the next list the
+ * engine sends; the list on screen keeps its configuration until then.
  *
  * Invalid writes — wrong type, out of range, unknown field — are logged
  * and silently ignored; engine execution continues.

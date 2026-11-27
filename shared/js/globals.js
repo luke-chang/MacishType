@@ -289,8 +289,7 @@ function __MacishType_dispatchGlobal(event) {
     () => __MacishType_candidateWindowFields(),
   );
 
-  // Unlike candidateWindow, menu writes act immediately (and persist
-  // host-side) rather than at next activate.
+  // Menu writes act immediately and persist host-side.
   defineBridgeProxy(
     "menu",
     (name) => __MacishType_getMenuValue(name),

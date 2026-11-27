@@ -30,19 +30,12 @@ struct AssociatedModeSelectionKeysTests {
         base.indexLabels = labels
         base.pageSize = pageSize
         engine.baseConfiguration = base
-        let key = InputEngine.associatedModeSelectionKeysKey
-        if let policy {
-            UserDefaults.standard.set(policy.rawValue, forKey: key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
-        defer { UserDefaults.standard.removeObject(forKey: key) }
-        return engine.resolveAssociatedCandidateWindowConfiguration()
+        return engine.resolveAssociatedCandidateWindowConfiguration(policy: policy ?? .followEngine)
     }
 
-    /// The typing path uses the snapshot taken at activate: a change after
-    /// activate resolves live but doesn't shift the ongoing session.
-    @Test func activateSnapshotsTheResolutionForTheSession() {
+    /// Activate fixes the user's policy for the session; the engine's own
+    /// configuration (a `candidateWindow` write) still applies at once.
+    @Test func activateFixesOnlyThePolicy() {
         let engine = StubEngine()
         let key = InputEngine.associatedModeSelectionKeysKey
         defer { UserDefaults.standard.removeObject(forKey: key) }
@@ -51,8 +44,11 @@ struct AssociatedModeSelectionKeysTests {
         engine.activate(context: InputEngineContext(), clientIdentifier: nil)
         UserDefaults.standard.set(
             InputEngine.AssociatedModeSelectionKeys.numbers.rawValue, forKey: key)
+        engine.baseConfiguration.pageSize = 3
         #expect(engine.associatedCandidateWindowConfiguration.indexLabelDigitsRequireShift)
-        #expect(!engine.resolveAssociatedCandidateWindowConfiguration().indexLabelDigitsRequireShift)
+        #expect(engine.associatedCandidateWindowConfiguration.pageSize == 3)
+        #expect(!engine.resolveAssociatedCandidateWindowConfiguration(
+            policy: InputEngine.storedAssociatedModeSelectionKeys).indexLabelDigitsRequireShift)
     }
 
     // MARK: Follow engine

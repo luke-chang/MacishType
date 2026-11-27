@@ -1403,14 +1403,14 @@ when the engine loads and never appear here: reading one returns
 `manifest.candidateWindow.macish` itself) is an unknown-field write,
 logged and ignored.
 
-**Writes are not immediate — they take effect at the next session
-activate.** The host reads the latest values when it configures the
-candidate window at each activate boundary, so the canonical pattern
-is to write during module setup or in a `settingschange` listener;
-those flows run before/during an activate and naturally line up with
-the configure call. For per-event tweaks (mid-composition layout
-changes, etc.), use `event.updateCandidates(items, { ... })` overrides
-instead.
+**Writes apply from the next list.** Each `updateCandidates` starts
+from the values current when the host applies it, and
+`event.candidateWindow` reports them while no list is up, so a write
+takes effect with the next list the engine sends; the list on screen
+keeps its configuration until then. The canonical pattern is to write
+during module setup or in a `settingschange` listener. For per-event
+tweaks (mid-composition layout changes, etc.), use
+`event.updateCandidates(items, { ... })` overrides instead.
 
 ```js
 function applyConfig() {
@@ -1533,10 +1533,8 @@ manifest.menu.strictMode = true;  // flip it
 ```
 
 **Writes act immediately** — the very next commit reflects them — and
-persist across sessions. This is the opposite of
-`manifest.candidateWindow`'s next-activate semantics: menu values are
-engine-global state shared with the IME menu's checkmarks, not
-per-session configuration.
+persist across sessions: menu values are engine-global state shared with
+the IME menu's checkmarks.
 
 Keys are the declared items only. Reads of anything else return
 `undefined` (inherited `Object.prototype` members aside); writes to them

@@ -189,11 +189,15 @@ class InputController: IMKInputController {
             engine.activate(context: engineContext,
                             clientIdentifier: client()?.bundleIdentifier())
         }
-        // Always reconfigure — candidate window is a shared singleton and may
-        // have been reconfigured by another controller since we were last active.
-        // Must run after engine.activate() so candidateWindowConfiguration reads
-        // ivars freshly synced by reloadConfig() in activate().
-        CandidateWindow.shared.configure(engine.candidateWindowConfiguration)
+        // The shared window may have been reconfigured by another controller
+        // since we were last active; a list of this session's keeps its
+        // configuration until the engine sends the next one. Must run after
+        // engine.activate() so candidateWindowConfiguration reads ivars freshly
+        // synced by reloadConfig() in activate().
+        let window = CandidateWindow.shared
+        if window.candidateDelegate !== self || !window.hasCandidates {
+            window.configure(engine.candidateWindowConfiguration)
+        }
     }
 
     private func deactivateEngine() {
@@ -432,7 +436,7 @@ class InputController: IMKInputController {
                 let effective = staged < 0 ? text.count : Self.clampIndex(staged, to: text.count)
                 engineContext.stagedText = String(text.prefix(effective))
             case .updateCandidates(let candidates, let anchorAt, let initialHighlight, let configure):
-                // Associated mode rebases every update on the session snapshot,
+                // Associated mode rebases every update on the associated policy,
                 // so engine-driven refreshes keep the policy window.
                 var cfg = engineContext.isAssociating
                     ? engine.associatedCandidateWindowConfiguration
