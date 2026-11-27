@@ -117,6 +117,8 @@ if ($Platform -eq "ARM64") {
 # The TIP project chains an x86 copy off every native build, because
 # 32-bit applications cannot load the native one.
 $x86TipOutDir = Join-Path $windowsRoot "build\Win32\$installConfiguration"
+# Written by Write-QuickJsLicense for the installs and the package to carry.
+$quickJsLicense = Join-Path $windowsRoot "build\licenses\quickjs-ng.LICENSE.txt"
 $dataDir = Join-Path $env:LOCALAPPDATA "MacishType"
 $developmentDir = Join-Path $dataDir "bin"
 # ProgramW6432 names the 64-bit Program Files whatever this shell's bitness.
@@ -189,16 +191,6 @@ if ($programFilesLayout) {
     $binDirReaders = @()
     $registeredStamp = $null
     $copySymbols = $false
-    # The licenses the package installs, under the names it gives them; the
-    # quickjs-ng one comes from the static triplet the host links.
-    $licenses = Join-Path $binDir "licenses"
-    $triplet = $Platform.ToLowerInvariant() + "-windows-static"
-    $layoutResources = @(
-        @{ Name = "LICENSE"; From = (Join-Path $windowsRoot ".."); To = $licenses; As = "MacishType.LICENSE.txt" },
-        @{ Name = "McBopomofo.LICENSE.txt"; From = (Join-Path $windowsRoot "..\tables"); To = $licenses; Prepared = $true },
-        @{ Name = "CLDR.LICENSE.txt"; From = (Join-Path $windowsRoot "..\tables"); To = $licenses; Prepared = $true },
-        @{ Name = "copyright"; From = (Join-Path $windowsRoot "vcpkg_installed\$triplet\$triplet\share\quickjs-ng"); To = $licenses; As = "quickjs-ng.LICENSE.txt" }
-    )
 } else {
     # A task of this user's own, which takes no elevation.
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -227,7 +219,6 @@ if ($programFilesLayout) {
     )
     $registeredStamp = Join-Path $binDir "registered.stamp"
     $copySymbols = $true
-    $layoutResources = @()
 }
 
 # Usage strings adapt to how the script was started: through a `make`
@@ -292,6 +283,21 @@ function Invoke-Build([string]$configuration = $installConfiguration,
     & $msbuild $arguments
     if ($LASTEXITCODE -ne 0) { throw "build failed" }
     Write-RegistrationStamp
+}
+
+# The vcpkg port's copyright appends the whole of libunicode-table.h for the
+# Unicode notice in a comment at its top. The license installed keeps the
+# sections up to that file's heading, then only the notice, line endings
+# as they are.
+function Write-QuickJsLicense([string]$buildPlatform) {
+    $triplet = $buildPlatform.ToLowerInvariant() + "-windows-static"
+    $source = Join-Path $windowsRoot "vcpkg_installed\$triplet\$triplet\share\quickjs-ng\copyright"
+    $match = [regex]::Match([System.IO.File]::ReadAllText($source),
+        '(?s)\A(.*?libunicode-table\.h:\s*).*?/\*\s*(UNICODE LICENSE V3.*?\n)\s*\*/')
+    if (-not $match.Success) { throw "no Unicode notice in $source" }
+    New-Item -ItemType Directory -Force (Split-Path $quickJsLicense) | Out-Null
+    [System.IO.File]::WriteAllText($quickJsLicense,
+        $match.Groups[1].Value + $match.Groups[2].Value)
 }
 
 # The data tables are produced by the repo-level pipeline shared with the
@@ -375,12 +381,21 @@ function Get-InstalledResources {
         @{ Name = "globals.js";  From = (Join-Path $windowsRoot "..\shared\js"); To = (Join-Path $binDir "js") },
         @{ Name = "hostglue.js"; From = (Join-Path $windowsRoot "..\jshost\js"); To = (Join-Path $binDir "js") }
     )
+    $tables = Join-Path $windowsRoot "..\tables"
     foreach ($name in @("AssociatedDictionary.zh-Hant.txt",
                         "SymbolNames.zh-Hant.txt",
                         "WordFrequency.zh-Hant.txt")) {
-        $resources += @{ Name = $name; From = (Join-Path $windowsRoot "..\tables"); To = (Join-Path $binDir "tables"); Prepared = $true }
+        $resources += @{ Name = $name; From = $tables; To = (Join-Path $binDir "tables"); Prepared = $true }
     }
-    $resources += $layoutResources
+    # The licenses the package installs, under the names it gives them, which
+    # the settings app's About page opens.
+    $licenses = Join-Path $binDir "licenses"
+    $resources += @(
+        @{ Name = "LICENSE"; From = (Join-Path $windowsRoot ".."); To = $licenses; As = "MacishType.LICENSE.txt" },
+        @{ Name = "McBopomofo.LICENSE.txt"; From = $tables; To = $licenses; Prepared = $true },
+        @{ Name = "CLDR.LICENSE.txt"; From = $tables; To = $licenses; Prepared = $true },
+        @{ Name = (Split-Path -Leaf $quickJsLicense); From = (Split-Path $quickJsLicense); To = $licenses }
+    )
     foreach ($item in $resources) {
         if (-not $item.As) { $item.As = $item.Name }
     }
@@ -943,6 +958,7 @@ function Invoke-DebugCycle([bool]$forceRegister) {
     Resolve-BuiltInEngines
     Invoke-Build
     Invoke-EngineSetup
+    Write-QuickJsLicense $Platform
     $manifestStale = -not (Test-EventManifestCurrent)
     $register = $forceRegister -or -not (Test-TipInstalled $manifestStale)
     $updated = Update-InstalledBinaries
@@ -1467,6 +1483,7 @@ function Invoke-Install {
     Resolve-BuiltInEngines
     Invoke-Build
     Invoke-EngineSetup
+    Write-QuickJsLicense $Platform
     Assert-InstallSources
     $options = Read-InstallOptions
     Invoke-MachinePhase
@@ -1585,6 +1602,7 @@ function Invoke-Package {
             -Properties @("MacishTypeVersionStamp=$stamp")
     }
     Invoke-EngineSetup
+    Write-QuickJsLicense "x64"
 
     $packageRoot = Join-Path $windowsRoot "build\package"
     $stage = Join-Path $packageRoot "stage"

@@ -75,6 +75,14 @@ BEGIN
     IDS_VERSION "版本 %1"
     IDS_BUILD "建置號"
     IDS_AUTHOR "作者"
+    IDS_LICENSE "授權條款"
+    IDS_THIRD_PARTY "第三方軟體"
+    IDS_QUICKJS_PURPOSE "執行以 JavaScript 寫成的引擎"
+    IDS_MCBOPOMOFO "小麥注音輸入法"
+    IDS_MCBOPOMOFO_PURPOSE "關聯字與字頻"
+    IDS_CLDR_PURPOSE "符號名稱"
+    IDS_ARRAY_TABLES "行列輸入法鍵碼表"
+    IDS_ARRAY_TABLES_PURPOSE "行列 30 的鍵碼表與詞庫"
 END
 
 // 0x0409 = en-US.
@@ -135,6 +143,14 @@ BEGIN
     IDS_VERSION "Version %1"
     IDS_BUILD "Build"
     IDS_AUTHOR "Author"
+    IDS_LICENSE "License"
+    IDS_THIRD_PARTY "Third-party software"
+    IDS_QUICKJS_PURPOSE "Runs engines written in JavaScript"
+    IDS_MCBOPOMOFO "McBopomofo"
+    IDS_MCBOPOMOFO_PURPOSE "Predictive completions and word frequencies"
+    IDS_CLDR_PURPOSE "Symbol names"
+    IDS_ARRAY_TABLES "Array input method tables"
+    IDS_ARRAY_TABLES_PURPOSE "Array 30 key tables and phrases"
 END
 
 #include "..\MacishTypeUI\UIStrings.rc2"

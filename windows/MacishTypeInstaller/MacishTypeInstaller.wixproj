@@ -1,7 +1,8 @@
 <!-- Built by `make.ps1 package`, which builds the binaries of every platform
      first and hands this project what it cannot know: the version, a
-     product code both languages share, the license as rich text, and where
-     the engines were staged. Not part of the solution, which builds one
+     product code both languages share, the license as rich text, where the
+     engines were staged, and, under build\licenses, the quickjs-ng license
+     it trims. Not part of the solution, which builds one
      platform at a time. -->
 <Project Sdk="WixToolset.Sdk/7.0.1">
   <PropertyGroup>

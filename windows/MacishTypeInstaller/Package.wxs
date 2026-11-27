@@ -417,6 +417,7 @@
         <File Id="WordFrequency" KeyPath="yes"
               Source="$(var.RepoRoot)tables\WordFrequency.zh-Hant.txt" />
       </Component>
+      <!-- The settings app's About page opens these by name. -->
       <Component Id="License" Directory="LicensesDir">
         <File Id="License" Name="MacishType.LICENSE.txt" KeyPath="yes"
               Source="$(var.RepoRoot)LICENSE" />
@@ -430,8 +431,9 @@
               Source="$(var.RepoRoot)tables\CLDR.LICENSE.txt" />
       </Component>
       <Component Id="QuickJsLicense" Directory="LicensesDir">
-        <File Id="QuickJsLicense" Name="quickjs-ng.LICENSE.txt" KeyPath="yes"
-              Source="$(var.WindowsRoot)vcpkg_installed\x64-windows-static\x64-windows-static\share\quickjs-ng\copyright" />
+        <!-- make.ps1 trims it out of the vcpkg copyright before packaging. -->
+        <File Id="QuickJsLicense" KeyPath="yes"
+              Source="$(var.BuildRoot)licenses\quickjs-ng.LICENSE.txt" />
       </Component>
     </ComponentGroup>
 

@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "../Common/Log.h"
+#include "../Common/ModulePath.h"
 #include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
 #include "../Common/Version.h"
@@ -16,6 +17,7 @@
 #include "../MacishTypeUI/Controls/ComboBox.h"
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
 #include "../MacishTypeUI/Controls/Label.h"
+#include "../MacishTypeUI/Controls/Link.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
 #include "../MacishTypeUI/Controls/SectionHeader.h"
@@ -245,6 +247,29 @@ void GeneralPage(Widget &page) {
             })));
 }
 
+// The file names mirror the licenses make.ps1's Get-InstalledResources and
+// MacishTypeInstaller\Package.wxs install.
+std::wstring LicenseFile(const wchar_t *file) {
+    return (ModuleDirectory() / L"licenses" / file).wstring();
+}
+
+// A link whose accessible name says what it is about as well: the card or
+// item around it is not in the UI Automation tree.
+std::unique_ptr<Link> SubjectLink(const std::wstring &subject,
+                                  std::wstring text, std::wstring target) {
+    auto link = std::make_unique<Link>(std::move(text), std::move(target));
+    link->name = subject + L", " + link->name;
+    return link;
+}
+
+std::unique_ptr<SettingsCard> ThirdPartyCard(const std::wstring &name,
+                                             UINT purpose, std::wstring terms,
+                                             std::wstring target) {
+    return std::make_unique<SettingsCard>(
+        L'\0', name, LoadResourceString(purpose),
+        SubjectLink(name, std::move(terms), std::move(target)));
+}
+
 void AboutPage(Widget &page) {
     // The build stamp follows the version's '+'.
     std::wstring full = Widen(VersionFull());
@@ -260,7 +285,30 @@ void AboutPage(Widget &page) {
     expander->AddItem(std::make_unique<ExpanderItem>(
         LoadResourceString(IDS_AUTHOR), L"",
         std::make_unique<Label>(L"Luke Chang"), false));
+    std::wstring license = LoadResourceString(IDS_LICENSE);
+    expander->AddItem(std::make_unique<ExpanderItem>(
+        license, L"",
+        SubjectLink(license, L"MIT", LicenseFile(L"MacishType.LICENSE.txt")),
+        false));
     page.Add(std::move(expander));
+
+    page.Add(
+        std::make_unique<SectionHeader>(LoadResourceString(IDS_THIRD_PARTY)));
+    page.Add(ThirdPartyCard(L"quickjs-ng", IDS_QUICKJS_PURPOSE, L"MIT",
+                            LicenseFile(L"quickjs-ng.LICENSE.txt")));
+    page.Add(ThirdPartyCard(LoadResourceString(IDS_MCBOPOMOFO),
+                            IDS_MCBOPOMOFO_PURPOSE, L"MIT",
+                            LicenseFile(L"McBopomofo.LICENSE.txt")));
+    page.Add(ThirdPartyCard(L"Unicode CLDR", IDS_CLDR_PURPOSE,
+                            L"Unicode License v3",
+                            LicenseFile(L"CLDR.LICENSE.txt")));
+    // These tables ship only inside the built-in engine of that id, and their
+    // upstream has no license file: its page states the terms.
+    if (EngineFolderPresent(EngineLayer::BuiltIn, L"array30")) {
+        page.Add(ThirdPartyCard(LoadResourceString(IDS_ARRAY_TABLES),
+                                IDS_ARRAY_TABLES_PURPOSE, L"gontera/array30",
+                                L"https://github.com/gontera/array30"));
+    }
 }
 
 } // namespace
