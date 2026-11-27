@@ -18,6 +18,7 @@ BEGIN
     IDS_MENU_FIND_INPUT_CODE "尋找輸入碼"
     IDS_MENU_SETTINGS "設定⋯"
     IDS_MENU_ABOUT "關於 MacishType"
+    IDS_MENU_FULLWIDTH_KEY "Shift + 空格"
 END
 
 // 0x0409 = en-US.
@@ -31,4 +32,5 @@ BEGIN
     IDS_MENU_FIND_INPUT_CODE "Find Input Code"
     IDS_MENU_SETTINGS "Settings…"
     IDS_MENU_ABOUT "About MacishType"
+    IDS_MENU_FULLWIDTH_KEY "Shift + Space"
 END

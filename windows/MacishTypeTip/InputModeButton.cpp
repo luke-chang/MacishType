@@ -101,14 +101,37 @@ GlyphStyle StyleFor(const std::wstring &glyphs) {
                : GlyphStyle{L"Segoe UI Semilight", FW_NORMAL, 0.78};
 }
 
+// The full-width mark: a solid dot in the bottom-right corner, with a gap
+// knocked out of the glyphs around it, which an ideograph's ink reaches.
+struct CornerDot {
+    explicit CornerDot(int size)
+        : radius((size * 5 / 16) / 2.0), gap(std::max(1, size / 16)),
+          center(size - radius) {}
+
+    // How much of pixel (x, y) a disc of `extent` around the dot's center
+    // covers, its edge antialiased over a pixel.
+    double Covers(int x, int y, double extent) const {
+        double dx = x + 0.5 - center;
+        double dy = y + 0.5 - center;
+        return std::clamp(extent + 0.5 - std::sqrt(dx * dx + dy * dy), 0.0,
+                          1.0);
+    }
+
+    double radius;
+    double gap;
+    double center;
+};
+
 // Draws a short string through GDI's hinted grayscale rasterizer and
 // converts coverage to alpha: GDI text never writes an alpha channel,
 // so the glyphs go down in the displayed polarity (GDI's grayscale
 // blending is gamma-biased toward its background — coverage lifted from
 // a black-on-white pass reads soft once recolored white on a dark
 // taskbar) and their luminance becomes the ink's opacity (straight
-// alpha, matching what icon resources carry).
-HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink) {
+// alpha, matching what icon resources carry). With `dot`, the corner dot
+// goes on in the same ink.
+HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink,
+                      bool dot) {
     GlyphStyle style = StyleFor(glyphs);
     bool lightInk =
         GetRValue(ink) + GetGValue(ink) + GetBValue(ink) >= 3 * 128;
@@ -192,9 +215,21 @@ HICON RenderGlyphIcon(const std::wstring &glyphs, int size, COLORREF ink) {
         DWORD inkChannels = (static_cast<DWORD>(GetRValue(ink)) << 16) |
                             (static_cast<DWORD>(GetGValue(ink)) << 8) |
                             GetBValue(ink);
+        CornerDot corner(size);
         for (int index = 0; index < size * size; ++index) {
             DWORD luma = pixels[index] & 0xFF;
             DWORD coverage = lifted[lightInk ? luma : 255 - luma];
+            if (dot) {
+                int x = index % size;
+                int y = index / size;
+                double kept =
+                    coverage *
+                    (1.0 - corner.Covers(x, y, corner.radius + corner.gap));
+                coverage = static_cast<DWORD>(
+                    std::max(kept,
+                             255.0 * corner.Covers(x, y, corner.radius)) +
+                    0.5);
+            }
             pixels[index] = (coverage << 24) | inkChannels;
         }
     }
@@ -234,9 +269,10 @@ int BadgeSize() {
 
 InputModeButton::InputModeButton(TextService *owner, bool alphanumeric,
                                  bool keyboardOff, bool lightTheme,
-                                 std::wstring label, std::wstring name)
+                                 bool fullwidth, std::wstring label,
+                                 std::wstring name)
     : _owner(owner), _alphanumeric(alphanumeric), _keyboardOff(keyboardOff),
-      _lightTheme(lightTheme), _label(std::move(label)),
+      _lightTheme(lightTheme), _fullwidth(fullwidth), _label(std::move(label)),
       _name(std::move(name)) {}
 
 InputModeButton::~InputModeButton() {
@@ -344,7 +380,7 @@ STDMETHODIMP InputModeButton::GetIcon(HICON *icon) {
     // contract.
     COLORREF ink =
         _lightTheme ? RGB(0x1A, 0x1A, 0x1A) : RGB(0xFF, 0xFF, 0xFF);
-    *icon = RenderGlyphIcon(_label, BadgeSize(), ink);
+    *icon = RenderGlyphIcon(_label, BadgeSize(), ink, _fullwidth);
     return *icon != nullptr ? S_OK : E_FAIL;
 }
 
@@ -433,16 +469,18 @@ std::wstring InputModeButton::TooltipText() const {
 }
 
 void InputModeButton::UpdateState(bool alphanumeric, bool keyboardOff,
-                                  bool lightTheme, const std::wstring &label,
+                                  bool lightTheme, bool fullwidth,
+                                  const std::wstring &label,
                                   const std::wstring &name) {
     bool shown = alphanumeric != _alphanumeric || lightTheme != _lightTheme ||
-                 label != _label || name != _name;
+                 fullwidth != _fullwidth || label != _label || name != _name;
     if (!shown && keyboardOff == _keyboardOff) {
         return;
     }
     _alphanumeric = alphanumeric;
     _keyboardOff = keyboardOff;
     _lightTheme = lightTheme;
+    _fullwidth = fullwidth;
     _label = label;
     _name = name;
     if (_sink != nullptr) {

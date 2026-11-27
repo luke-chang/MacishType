@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -72,13 +73,36 @@ ReadManifestMenu(std::wstring_view engineId);
 void WriteManifestMenu(std::wstring_view engineId,
                        const std::vector<std::pair<std::string, bool>> &values);
 
-// Deletes engine `id`'s key and takes it out of engineOrder, for an engine
-// whose folder is gone; a failure is only logged.
+// What EditEngineIdList does with a list it cannot read.
+enum class UnreadableList {
+    // Leaves it as it is and answers ERROR_INVALID_DATA.
+    Keep,
+    // Replaces a value of another type, edited as an empty list; one that
+    // cannot be read for any other reason is kept.
+    ReplaceOtherType,
+};
+
+// Rewrites the list of engine ids `name` in the key at `path` below
+// HKEY_CURRENT_USER as `edit` leaves it, deleting it once empty; `edit`
+// says whether it changed anything, and nothing is written otherwise. A
+// missing list starts empty; one that cannot be read goes as `unreadable`
+// says.
+LSTATUS EditEngineIdList(
+    const std::wstring &path, const wchar_t *name, UnreadableList unreadable,
+    const std::function<bool(std::vector<std::wstring> &)> &edit);
+
+// Takes engine `id` out of a list of engine ids, matched as engineOrder
+// matches them; how many went.
+size_t EraseEngineId(std::vector<std::wstring> &ids, std::wstring_view id);
+
+// Deletes engine `id`'s key and takes it out of engineOrder and
+// fullwidthEngines, for an engine whose folder is gone; a failure is only
+// logged.
 void ForgetEngineSettings(std::wstring_view id);
 
 // Every engine id the settings hold anything for, an engine key of no values
-// included; one in both the keys and engineOrder comes twice. What cannot be
-// read is left out.
+// included; one in more than one of the keys, engineOrder and
+// fullwidthEngines comes more than once. What cannot be read is left out.
 std::vector<std::wstring> EngineIdsInSettings();
 
 // The reload counters (Runtime\Requests), by value name as stored.

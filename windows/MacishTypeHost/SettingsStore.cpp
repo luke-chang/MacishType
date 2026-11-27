@@ -225,39 +225,65 @@ bool DeleteEngineKey(const std::wstring &id) {
     return status == ERROR_SUCCESS;
 }
 
-// Takes engine `id` out of engineOrder; whether it was there.
-bool DropFromEngineOrder(const std::wstring &id) {
-    LSTATUS status = ERROR_SUCCESS;
-    RegistryKey root = RegistryKey::Open(HKEY_CURRENT_USER, Names::c_RootPath,
-                                         KEY_QUERY_VALUE | KEY_SET_VALUE,
-                                         &status);
-    if (!root) {
-        if (status != ERROR_FILE_NOT_FOUND) {
-            ReportForgetFailure(id, status);
-        }
-        return false;
-    }
-    std::optional<std::vector<std::wstring>> order =
-        root.ReadMultiString(Names::c_EngineOrder);
-    if (!order) {
-        return false;
-    }
-    size_t removed = std::erase_if(*order, [&id](const std::wstring &entry) {
-        return SameIgnoringCase(entry, id);
-    });
-    if (removed == 0) {
-        return false;
-    }
-    status = order->empty()
-                 ? root.DeleteValue(Names::c_EngineOrder)
-                 : root.WriteMultiString(Names::c_EngineOrder, *order);
-    if (status != ERROR_SUCCESS) {
+// Takes engine `id` out of the list of engine ids `name` in the key at
+// `path`; whether it was there. A list that cannot be read has nothing to
+// take out.
+bool DropFromIdList(const std::wstring &path, const wchar_t *name,
+                    const std::wstring &id) {
+    bool dropped = false;
+    LSTATUS status = EditEngineIdList(
+        path, name, UnreadableList::Keep, [&](std::vector<std::wstring> &ids) {
+            dropped = EraseEngineId(ids, id) > 0;
+            return dropped;
+        });
+    if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND &&
+        status != ERROR_INVALID_DATA) {
         ReportForgetFailure(id, status);
     }
-    return status == ERROR_SUCCESS;
+    return dropped && status == ERROR_SUCCESS;
 }
 
 } // namespace
+
+size_t EraseEngineId(std::vector<std::wstring> &ids, std::wstring_view id) {
+    return std::erase_if(ids, [id](const std::wstring &entry) {
+        return SameIgnoringCase(entry, id);
+    });
+}
+
+LSTATUS EditEngineIdList(
+    const std::wstring &path, const wchar_t *name, UnreadableList unreadable,
+    const std::function<bool(std::vector<std::wstring> &)> &edit) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key = RegistryKey::Open(HKEY_CURRENT_USER, path.c_str(),
+                                        KEY_QUERY_VALUE | KEY_SET_VALUE,
+                                        &status);
+    if (!key) {
+        return status;
+    }
+    std::vector<std::wstring> ids;
+    if (std::optional<std::vector<std::wstring>> stored =
+            key.ReadMultiString(name)) {
+        ids = std::move(*stored);
+    } else {
+        DWORD type = REG_NONE;
+        LSTATUS query = RegGetValueW(key.Get(), nullptr, name, RRF_RT_ANY,
+                                     &type, nullptr, nullptr);
+        if (query != ERROR_FILE_NOT_FOUND) {
+            if (unreadable == UnreadableList::Keep || query != ERROR_SUCCESS ||
+                type == REG_MULTI_SZ) {
+                return ERROR_INVALID_DATA;
+            }
+            // Only MacishType writes these lists.
+            MACISHTYPE_FAULT() << "replacing " << Narrow(name)
+                               << ", a value of type " << type;
+        }
+    }
+    if (!edit(ids)) {
+        return ERROR_SUCCESS;
+    }
+    return ids.empty() ? key.DeleteValue(name) : key.WriteMultiString(name, ids);
+}
 
 const EngineUserSettings &
 SettingsSnapshot::Engine(std::wstring_view id) const {
@@ -359,8 +385,11 @@ void WriteManifestMenu(
 void ForgetEngineSettings(std::wstring_view id) {
     std::wstring name(id);
     bool deleted = DeleteEngineKey(name);
-    bool dropped = DropFromEngineOrder(name);
-    if (deleted || dropped) {
+    bool dropped =
+        DropFromIdList(Names::c_RootPath, Names::c_EngineOrder, name);
+    bool droppedFullwidth = DropFromIdList(
+        TextServiceKeyPath(), Names::c_FullwidthEngines, name);
+    if (deleted || dropped || droppedFullwidth) {
         MACISHTYPE_NOTICE() << Narrow(id)
                             << ": settings deleted with its folder";
     }
@@ -381,6 +410,8 @@ std::vector<std::wstring> EngineIdsInSettings() {
             root.ReadMultiString(Names::c_EngineOrder)) {
         ids.insert(ids.end(), order->begin(), order->end());
     }
+    std::vector<std::wstring> fullwidth = ReadFullwidthState().engines;
+    ids.insert(ids.end(), fullwidth.begin(), fullwidth.end());
     return ids;
 }
 

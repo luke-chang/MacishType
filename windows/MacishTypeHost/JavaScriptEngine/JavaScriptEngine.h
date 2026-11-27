@@ -85,6 +85,7 @@ public:
     EngineLoadStatus LoadStatus() const override { return _loadStatus; }
     std::string IntendedLanguage() const override;
     bool AssociatedModeEnabled() const override;
+    bool FullwidthInput() const override;
     void ApplyUserSettings(const EngineUserSettings &settings) override;
     CandidateWindowConfiguration WindowConfiguration() const override;
     std::optional<AssociatedIndexLabels>

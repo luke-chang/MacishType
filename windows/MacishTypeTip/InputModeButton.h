@@ -18,7 +18,8 @@ class TextService;
 class InputModeButton : public ITfLangBarItemButton, public ITfSource {
 public:
     InputModeButton(TextService *owner, bool alphanumeric, bool keyboardOff,
-                    bool lightTheme, std::wstring label, std::wstring name);
+                    bool lightTheme, bool fullwidth, std::wstring label,
+                    std::wstring name);
 
     // IUnknown
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
@@ -46,7 +47,8 @@ public:
 
     // Adopts the displayed state and pings the langbar when it changed.
     void UpdateState(bool alphanumeric, bool keyboardOff, bool lightTheme,
-                     const std::wstring &label, const std::wstring &name);
+                     bool fullwidth, const std::wstring &label,
+                     const std::wstring &name);
     // Has the langbar re-pull the given parts (TF_LBI_*), for when what they
     // show changed under an unchanged state: the display metrics, a setting.
     void Refresh(DWORD parts);
@@ -67,6 +69,8 @@ private:
     // off in it: no key switches anything.
     bool _keyboardOff = false;
     bool _lightTheme = true;
+    // Full-width characters are on: the icon carries a dot.
+    bool _fullwidth = false;
     // The badge text the icon draws: one CJK glyph or up to two Latin
     // letters (the engines contract's label vocabulary).
     std::wstring _label;

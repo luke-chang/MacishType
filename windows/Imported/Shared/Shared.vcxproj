@@ -122,6 +122,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\..\shared\include\MacishType\AssociatedDictionary.h" />
+    <ClInclude Include="..\..\..\shared\include\MacishType\Fullwidth.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\GraphemeIndex.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\IndexLabels.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\Intl.h" />

@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "SettingsNames.h"
 #include "SettingsValues.h"
@@ -90,8 +91,22 @@ TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
 // when the key cannot be opened.
 TextServiceSettings ReadTextServiceSettings();
 
-// Broadcast once the settings app writes the alphanumeric mode key: the
-// TIPs' tooltips name it, and the taskbar keeps its copy until told.
+// Which full-width modes the user turned on, as the host stored them.
+struct FullwidthState {
+    std::vector<std::wstring> engines;
+
+    // Whether engine `id`'s (UTF-8, as the host names engines) is on, ids
+    // matched as engineOrder matches them.
+    bool EngineOn(std::string_view id) const;
+};
+
+// Opened the way ReadTextServiceSettings() opens the key: all off when it
+// cannot be.
+FullwidthState ReadFullwidthState();
+
+// Broadcast once the settings app writes the alphanumeric mode key, which
+// the TIPs' tooltips name and the taskbar keeps its copy of until told, and
+// once the host writes a full-width mode, which the TIPs' badges show.
 unsigned int TextServiceSettingsChangedMessage();
 
 // Makes the text service key if it is missing, and has it grant sandboxed

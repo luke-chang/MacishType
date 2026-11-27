@@ -86,6 +86,13 @@ inline constexpr wchar_t c_AlphanumericModeKeyHoldLimit[] =
 inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitDefault = 500;
 inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitMax = 10000;
 
+// REG_MULTI_SZ under the text service key, written by the host alone: the
+// ids of the engines whose full-width mode is on, shared by every
+// application. It counts only for an engine that declares fullwidthInput,
+// and an id stays while its engine loses the capability. The host takes
+// out an engine whose folder has surely gone.
+inline constexpr wchar_t c_FullwidthEngines[] = L"fullwidthEngines";
+
 // Volatile, so it is gone at logoff rather than kept on disk. The settings
 // app creates it with REG_OPTION_VOLATILE under the root key, opened or
 // created first without the flag: RegCreateKeyEx makes every key it

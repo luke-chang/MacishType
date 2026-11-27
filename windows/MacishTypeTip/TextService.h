@@ -352,6 +352,14 @@ private:
     // and the reply carries the ops that finalize the composition.
     void AdoptEndedSession(const JsonValue &reply);
     void UpdateModeButton();
+    // Reads the full-width modes again and shows the result.
+    void RefreshFullwidth();
+    // Whether the badge marks full-width characters as on: where the keyboard
+    // is off nothing types them.
+    bool FullwidthShown() const {
+        return !AlphanumericInEffect() && _engineFullwidthInput &&
+               _fullwidthState.EngineOn(_engineId);
+    }
     // See _keyboardOff.
     bool AlphanumericInEffect() const {
         return _alphanumeric || _keyboardOff;
@@ -505,6 +513,11 @@ private:
     // The same engine's spelled-out name, which the button's text surface
     // and its tooltip carry.
     std::wstring _engineName;
+    // Whether the same engine declares fullwidthInput.
+    bool _engineFullwidthInput = false;
+    // The full-width modes as last read from the text service key: on every
+    // activate or switch reply, and whenever the host broadcasts a change.
+    FullwidthState _fullwidthState;
     bool _chordArmed = false;
     // While a flyout is up every key is taken and the navigation ones
     // forwarded, until the host reports it closed. Losing the host clears

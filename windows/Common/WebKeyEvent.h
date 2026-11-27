@@ -21,4 +21,11 @@ inline bool IsCharacterKey(const WebKeyEvent &event) {
     return event.key.size() == length;
 }
 
+// The key that turns full-width characters on and off: Shift + Space, with
+// no other modifier held.
+inline bool IsFullwidthToggle(const WebKeyEvent &event) {
+    return event.shiftKey && !event.ctrlKey && !event.altKey &&
+           !event.metaKey && event.key == " ";
+}
+
 } // namespace MacishType::Windows

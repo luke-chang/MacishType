@@ -4,6 +4,7 @@
 #include <chrono>
 #include <limits>
 
+#include "MacishType/Fullwidth.h"
 #include "MacishType/GraphemeIndex.h"
 #include "MacishType/Utf8.h"
 
@@ -285,8 +286,7 @@ void EngineSession::EndComposition(std::string insertion) {
 }
 
 void EngineSession::Terminate() {
-    if (!Composing() && !_isAssociating && !_window->HasCandidates() &&
-        !_window->HasMessage()) {
+    if (Idle()) {
         return;
     }
     RunInOps([&] { EndComposition(std::move(_stagedText)); });
@@ -352,13 +352,28 @@ void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
     RunInOps([&] { DigestActions(std::move(actions)); });
 }
 
-EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
+EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
+                                                 bool fullwidth) {
     KeyReply reply;
     _currentReply = &reply;
     struct ReplyScope {
         EngineSession *session;
         ~ReplyScope() { session->_currentReply = nullptr; }
     } scope{this};
+
+    bool fullwidthOffered = _engine->FullwidthInput() && HasInstance();
+    if (fullwidthOffered && IsFullwidthToggle(event)) {
+        reply.handled = true;
+        // A held key repeats; only the press itself acts.
+        if (!event.repeat) {
+            if (!Idle()) {
+                Terminate();
+                _engine->CompositionEnded(*_state);
+            }
+            reply.toggleFullwidth = true;
+        }
+        return reply;
+    }
 
     if (_window->HasCandidates()) {
         const CandidateWindowConfiguration config = CurrentConfiguration();
@@ -411,10 +426,21 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event) {
 
     EngineContext context = MakeContext();
     CandidateWindowState windowState = MakeWindowState();
+    // As the engine saw the key: the fallback below goes by that, not by a
+    // composition the engine's own actions start.
+    bool wasComposing = Composing();
     EngineHandleResult result =
         _engine->HandleKey(context, *_state, event, windowState);
     reply.handled = result.handled;
     ApplyActions(std::move(result.actions));
+    if (!reply.handled && fullwidthOffered && fullwidth && !wasComposing) {
+        // A commit, which also closes a list or a message the engine shows
+        // with nothing composing: the typing has moved past it.
+        if (std::optional<std::string> text = fullwidthTextFor(event)) {
+            ApplyActions({EngineAction::FlushStaged(std::move(*text))});
+            reply.handled = true;
+        }
+    }
     return reply;
 }
 

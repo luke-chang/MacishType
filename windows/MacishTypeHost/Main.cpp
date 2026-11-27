@@ -40,6 +40,7 @@
 #include "Flyouts/FlyoutStrings.h"
 #include "Flyouts/SwitcherFlyout.h"
 #include "FontCoverage.h"
+#include "FullwidthStore.h"
 #include "IcuProbe.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
@@ -177,8 +178,10 @@ struct BackendState {
         Flyout *flyout = nullptr;
     };
     std::optional<MenuOwner> menuOwner;
-    // The settings app page the open context menu's settings row opens.
-    std::wstring contextMenuSettingsPage;
+    // The engine the open context menu acts on: its settings row opens the
+    // engine's page, its full-width row the engine's mode. Empty when every
+    // engine is off.
+    std::string contextMenuEngine;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
     // window of the TIP they were raised for: a TIP that lost its flyout to
     // another one still has its closed event to pull, and must not take the
@@ -249,6 +252,7 @@ struct BackendState {
     uint32_t renderIdCounter = 0;
     // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
+    FullwidthStore fullwidth;
     EngineReloads reloads{
         loop, &engines, &settings,
         EngineReloads::Hooks{
@@ -565,7 +569,8 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
     AppendJsonEscaped(json, engine->Label());
     json += R"(","name":")";
     AppendJsonEscaped(json, engine->Name());
-    json += '"';
+    json += R"(","fullwidthInput":)";
+    json += engine->FullwidthInput() ? "true" : "false";
 }
 
 // The engine a request names, else the one the client was on, else where a
@@ -707,6 +712,7 @@ bool InUse(const BackendState &state, const InputEngine &engine) {
 }
 
 void RefreshSettings(BackendState &state) {
+    state.fullwidth.Reload();
     std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
     if (settings && *settings != state.settings) {
         MACISHTYPE_INFO() << "settings changed";
@@ -876,8 +882,16 @@ void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id) {
     switch (kind) {
     case ContextMenuEvent::Picked:
-        if (id == "settings") {
-            OpenSettingsApp(state.contextMenuSettingsPage);
+        if (id == "fullwidthInput") {
+            // The engine may have left while the menu was up.
+            if (const InputEngine *engine =
+                    state.engines.FindInRotation(state.contextMenuEngine)) {
+                state.fullwidth.Toggle(*engine);
+            }
+        } else if (id == "settings") {
+            OpenSettingsApp(state.contextMenuEngine.empty()
+                                ? L"general"
+                                : Widen(state.contextMenuEngine));
         } else if (id == "about") {
             OpenSettingsApp(L"about");
         } else {
@@ -983,27 +997,27 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     // and on the general page when every engine is off.
     const InputEngine *engine =
         EngineFor(state, client, request.StringField("engine"));
-    state.contextMenuSettingsPage =
-        engine != nullptr ? Widen(engine->Id()) : L"general";
+    state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
+    // Alphanumeric, the caller's keyboard being off included, types on no
+    // engine: full-width shows disabled.
+    bool alphanumeric = request.BoolField("alphanumeric");
+    bool fullwidthOffered =
+        !alphanumeric && engine != nullptr && engine->FullwidthInput();
     using Kind = ContextMenuItemKind;
-    // The rows ahead of the separator do nothing yet, so they show disabled.
     std::vector<ContextMenuItem> items = {
         {.kind = Kind::Toggle,
          .id = "fullwidthInput",
          .label = LoadResourceString(IDS_MENU_FULLWIDTH),
-         .enabled = false},
-        {.kind = Kind::Toggle,
-         .id = "outputToSimplified",
-         .label = LoadResourceString(IDS_MENU_SIMPLIFIED),
-         .enabled = false},
-        {.kind = Kind::Action,
-         .id = "reverseLookup",
-         .label = LoadResourceString(IDS_MENU_FIND_INPUT_CODE),
-         .enabled = false},
-        {Kind::Separator},
-        {Kind::Action, "settings", LoadResourceString(IDS_MENU_SETTINGS)},
-        {Kind::Action, "about", LoadResourceString(IDS_MENU_ABOUT)},
+         .accelerator = fullwidthOffered
+                            ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
+                            : std::wstring(),
+         .checked = fullwidthOffered && state.fullwidth.On(*engine),
+         .enabled = fullwidthOffered},
     };
+    items.push_back({Kind::Separator});
+    items.push_back(
+        {Kind::Action, "settings", LoadResourceString(IDS_MENU_SETTINGS)});
+    items.push_back({Kind::Action, "about", LoadResourceString(IDS_MENU_ABOUT)});
     // Centered on the button it came from, along whichever way the taskbar
     // runs. The tray reports the button with its origin in pixels but its
     // size in DIPs, so the size is scaled back by the monitor's DPI; a
@@ -1195,8 +1209,17 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (eventValue == nullptr || !eventValue->IsObject()) {
             return R"({"handled":false,"render":[]})";
         }
-        EngineSession::KeyReply reply =
-            client->session->HandleKey(ParseWebKeyEvent(*eventValue));
+        const InputEngine &engine = *client->session->Engine();
+        EngineSession::KeyReply reply = client->session->HandleKey(
+            ParseWebKeyEvent(*eventValue), state.fullwidth.On(engine));
+        if (reply.toggleFullwidth && !state.fullwidth.Toggle(engine)) {
+            // The mode stays as it was, so the press types the space it would
+            // have, as in alphanumeric mode; the composition has ended
+            // either way.
+            RenderOp space{RenderOp::Kind::Commit};
+            space.text = state.fullwidth.On(engine) ? "\xE3\x80\x80" : " ";
+            reply.render.push_back(std::move(space));
+        }
         // Undelivered mouse ops ride the next reply the TIP will apply;
         // an unhandled reply is discarded by the TIP, so those keep
         // waiting for the doorbell's pullRender instead.
@@ -1301,6 +1324,7 @@ int wmain(int argc, wchar_t **argv) {
     if (std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot()) {
         ApplySettings(state, std::move(*settings));
     }
+    state.fullwidth.Reload();
     PipeServer server(
         &loop,
         [&](const std::string &request, uint64_t connection, DWORD clientPid,

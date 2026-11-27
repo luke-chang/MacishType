@@ -12,6 +12,7 @@ int main() {
     MacishType::Windows::TestEngineId(checks);
     MacishType::Windows::TestEngineOrder(checks);
     MacishType::Windows::TestFontCoverageScan(checks);
+    MacishType::Windows::TestFullwidthToggle(checks);
     MacishType::Windows::TestHostStates(checks);
     MacishType::Windows::TestJsonReader(checks);
     MacishType::Windows::TestKeyTap(checks);

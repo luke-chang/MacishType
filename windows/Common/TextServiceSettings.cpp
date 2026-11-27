@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <string>
 
@@ -40,7 +41,10 @@ TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
     return settings;
 }
 
-TextServiceSettings ReadTextServiceSettings() {
+namespace {
+
+// Null when it cannot be opened, which a missing key is quiet about.
+RegistryKey OpenTextServiceKey() {
     LSTATUS status = ERROR_SUCCESS;
     RegistryKey key =
         RegistryKey::Open(HKEY_CURRENT_USER, TextServiceKeyPath().c_str(),
@@ -53,9 +57,31 @@ TextServiceSettings ReadTextServiceSettings() {
             MACISHTYPE_ERROR() << "cannot read the text service key, error "
                                << status;
         }
-        return {};
     }
-    return ReadTextServiceSettings(key);
+    return key;
+}
+
+} // namespace
+
+TextServiceSettings ReadTextServiceSettings() {
+    RegistryKey key = OpenTextServiceKey();
+    return key ? ReadTextServiceSettings(key) : TextServiceSettings();
+}
+
+bool FullwidthState::EngineOn(std::string_view id) const {
+    std::wstring name = Widen(id);
+    return std::ranges::any_of(engines, [&name](const std::wstring &entry) {
+        return SameIgnoringCase(entry, name);
+    });
+}
+
+FullwidthState ReadFullwidthState() {
+    FullwidthState state;
+    if (RegistryKey key = OpenTextServiceKey()) {
+        state.engines = key.ReadMultiString(Names::c_FullwidthEngines)
+                            .value_or(std::vector<std::wstring>());
+    }
+    return state;
 }
 
 unsigned int TextServiceSettingsChangedMessage() {

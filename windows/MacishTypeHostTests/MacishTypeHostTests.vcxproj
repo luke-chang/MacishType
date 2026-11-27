@@ -142,6 +142,7 @@
     <ClCompile Include="EngineIdTests.cpp" />
     <ClCompile Include="EngineOrderTests.cpp" />
     <ClCompile Include="FontCoverageScanTests.cpp" />
+    <ClCompile Include="FullwidthToggleTests.cpp" />
     <ClCompile Include="HostStatesTests.cpp" />
     <ClCompile Include="JsonReaderTests.cpp" />
     <ClCompile Include="KeyTapTests.cpp" />

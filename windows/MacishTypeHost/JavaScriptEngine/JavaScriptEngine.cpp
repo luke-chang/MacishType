@@ -165,6 +165,10 @@ bool JavaScriptEngine::AssociatedModeEnabled() const {
     return _associatedEnabled;
 }
 
+bool JavaScriptEngine::FullwidthInput() const {
+    return _info.manifest.fullwidthInput;
+}
+
 void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
     if (settings.enableAssociatedMode == _storedAssociatedMode &&
         settings.manifestSettingsJson == _storedSettingsJson) {

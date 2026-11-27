@@ -27,7 +27,7 @@
 //     the context ids it holds (they belonged to the previous host).
 //   {"method":"activate","context":0,"callback":123456,"engine":"..."}
 //     -> {"ok":true,"context":7,"engine":"...","label":"...","name":"...",
-//         "render":[...]}
+//         "fullwidthInput":true,"render":[...]}
 //     Sent only in chinese mode: alphanumeric is the TIP's own per-thread
 //     mode with no session behind it, so a thread typing English never
 //     reaches the host. context 0 (or one the host does not know) asks
@@ -40,7 +40,11 @@
 //     the last one left off. label is the engine's badge text (one CJK
 //     glyph or up to two Latin letters), which the TIP draws as the mode
 //     icon, and name the engine's name in the user's language, which the
-//     TIP spells out on the langbar button and its tooltip. callback is
+//     TIP spells out on the langbar button and its tooltip. fullwidthInput
+//     says whether the engine declares the capability; whether its
+//     full-width mode is on the TIP reads from the text service key
+//     (fullwidthEngines), which the host writes as the user turns a mode
+//     over, broadcasting TextServiceSettingsChangedMessage(). callback is
 //     the TIP's doorbell hwnd as uint32 (window handles are 32-bit
 //     significant). render hands over what was still queued for the
 //     context, such as the closing ops of a session the host ended; the
@@ -86,7 +90,7 @@
 //     (render is empty) until the pick. A chordReleased that arrives
 //     inside the delay picks without the flyout ever showing.
 //   {"method":"showContextMenu","context":7,"callback":123456,
-//    "engine":"...","x":3046,"y":2112,
+//    "alphanumeric":false,"engine":"...","x":3046,"y":2112,
 //    "anchor":{"left":3026,"top":2072,"right":3058,"bottom":2120}}
 //     -> {"ok":true,"render":[...]}
 //     Opens the input method's menu for the right click at (x, y), which
@@ -96,7 +100,10 @@
 //     DPI and centers the menu on the result, or on the click when the
 //     result misses it. engine is the thread's choice, as for activate:
 //     the menu's settings row opens that engine's page in the settings
-//     app. Opening ends the session and takes the flyout over the way
+//     app, and its full-width row turns that engine's mode over.
+//     alphanumeric is the mode in effect, the keyboard being off included:
+//     the rows that act on an engine go, and full-width shows disabled.
+//     Opening ends the session and takes the flyout over the way
 //     showSwitcher does.
 //   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}
 //     A key for the open flyout, which never has the keyboard focus
@@ -121,7 +128,7 @@
 //     alphanumeric:true for the TIP's own entry; the TIP acts on it with
 //     menuSelect or its own mode switch. closed follows every pick and
 //     comes alone for a dismissal; the TIP takes its keys back on it.
-//     The menu's rows report nothing yet, so it only ever sends closed.
+//     The menu's rows act in the host, so it only ever sends closed.
 //   {"method":"dismissMenu","callback":123456}  -> {"ok":true}
 //     Takes the flyout down at its owner's request: a click elsewhere
 //     during the HUD, a chord over the menu, a mode change, the TIP going
@@ -129,7 +136,7 @@
 //     event follows.
 //   {"method":"menuSelect","context":7,"engine":"js:array30"}
 //     -> {"ok":true,"rebuilt":true,"engine":"...","label":"...","name":"...",
-//         "render":[...]}
+//         "fullwidthInput":true,"render":[...]}
 //     Switches to the engine named. The reply echoes the resulting state
 //     and render finalizes the previous session's composition.
 //     rebuilt=false means the host has no session for the context (it does
@@ -137,6 +144,14 @@
 //     of trusting the echo.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
+//     For an engine that declares fullwidthInput, Shift + Space never
+//     reaches the engine: the host answers handled and, unless the key
+//     repeats, ends any composition the way a focus loss does (render
+//     commits the staged prefix) and turns the engine's full-width mode
+//     over (see activate). An engine that failed to load lets every key
+//     through, this one and the full-width conversion included.
+//     When the mode cannot be stored, the press types the space it would
+//     have instead (U+3000 with the mode on), as in alphanumeric mode.
 //     A key from a context other than the active one, or one whose session
 //     the host ended, answers
 //     {"handled":false,"inactive":true}: the TIP re-activates and sends

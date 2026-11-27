@@ -359,6 +359,10 @@ public:
     // enableAssociatedMode setting). Read as a session activates.
     virtual bool AssociatedModeEnabled() const { return false; }
 
+    // Whether the engine offers the host's full-width mode (the contract's
+    // fullwidthInput capability). Read on every key.
+    virtual bool FullwidthInput() const { return false; }
+
     // The user's settings for this engine, given whenever they change.
     // They reach a session as it activates, never one already running.
     virtual void ApplyUserSettings(const EngineUserSettings &settings) {

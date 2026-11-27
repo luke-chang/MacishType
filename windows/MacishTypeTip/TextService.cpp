@@ -302,12 +302,14 @@ std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
 }
 
 std::string ContextMenuRequest(uint32_t context, HWND callback,
-                               const std::string &engineId, POINT point,
-                               const RECT *area) {
+                               bool alphanumeric, const std::string &engineId,
+                               POINT point, const RECT *area) {
     std::string json = R"({"method":"showContextMenu","context":)";
     json += std::to_string(context);
     json += R"(,"callback":)";
     json += std::to_string(HwndToWire(callback));
+    json += R"(,"alphanumeric":)";
+    json += alphanumeric ? "true" : "false";
     json += R"(,"engine":")";
     AppendJsonEscaped(json, engineId);
     json += R"(","x":)";
@@ -784,7 +786,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
             reinterpret_cast<void **>(&langBarMgr)))) {
         _button = new (std::nothrow) InputModeButton(
             this, AlphanumericInEffect(), _keyboardOff, _lightTheme,
-            DisplayedLabel(), _engineName);
+            FullwidthShown(), DisplayedLabel(), _engineName);
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
             if (FAILED(hr)) {
@@ -876,6 +878,8 @@ STDMETHODIMP TextService::Deactivate() {
     _engineId.clear();
     _engineLabel.clear();
     _engineName.clear();
+    _engineFullwidthInput = false;
+    _fullwidthState = {};
     _clientId = TF_CLIENTID_NULL;
     return S_OK;
 }
@@ -976,10 +980,8 @@ void TextService::SetKeyboardOff(bool off, const char *source) {
     _keyboardOff = off;
     MACISHTYPE_DEBUG() << "keyboard " << (off ? "off" : "on")
                        << " (source=" << source << ") " << ProcessTag();
-    // The switcher offers what the old state allowed.
-    if (_openFlyout == Flyout::Switcher) {
-        DismissMenu("keyboard");
-    }
+    // Either flyout offers what the old state allowed.
+    DismissMenu("keyboard");
     if (off) {
         // Gestures under way belong to the state just left, and their
         // key-ups may now be left alone. Verdicts stay: a press tested
@@ -1116,11 +1118,17 @@ void TextService::SyncModeFromReply(const JsonValue &reply,
     // The mode itself is this thread's to own; the reply only names the
     // engine actually serving the session.
     const std::string &engine = reply.StringField("engine");
-    if (!engine.empty() && engine != _engineId) {
-        _engineId = engine;
-        MACISHTYPE_DEBUG() << "engine -> " << engine << " (source="
-                           << source << ")";
+    if (!engine.empty()) {
+        if (engine != _engineId) {
+            _engineId = engine;
+            MACISHTYPE_DEBUG() << "engine -> " << engine << " (source="
+                               << source << ")";
+        }
+        _engineFullwidthInput = reply.BoolField("fullwidthInput");
     }
+    // Read again in case a broadcast went missing; the callers update the
+    // badge.
+    _fullwidthState = ReadFullwidthState();
     const std::string &label = reply.StringField("label");
     if (!label.empty()) {
         _engineLabel = Widen(label);
@@ -1794,7 +1802,12 @@ void TextService::UpdateModeButton() {
         return;
     }
     _button->UpdateState(AlphanumericInEffect(), _keyboardOff, _lightTheme,
-                         DisplayedLabel(), _engineName);
+                         FullwidthShown(), DisplayedLabel(), _engineName);
+}
+
+void TextService::RefreshFullwidth() {
+    _fullwidthState = ReadFullwidthState();
+    UpdateModeButton();
 }
 
 void TextService::SwitchMode(bool alphanumeric, const char *source) {
@@ -1917,9 +1930,13 @@ void TextService::ShowContextMenu(POINT point, const RECT *area) {
     if (MenuOpen()) {
         return;
     }
+    // Judged by the focus, as for the switcher: a click has no key to have
+    // judged it.
+    SettleKeyboardOff("menu");
     std::optional<JsonValue> reply = RequestFlyout(
         Flyout::ContextMenu, "showContextMenu",
-        ContextMenuRequest(_context, _messageWindow, _engineId, point, area));
+        ContextMenuRequest(_context, _messageWindow, AlphanumericInEffect(),
+                           _engineId, point, area));
     if (!reply) {
         return;
     }
@@ -2122,6 +2139,7 @@ void TextService::OnDisplayChanged() {
 }
 
 void TextService::OnTextServiceSettingsChanged() {
+    RefreshFullwidth();
     if (_button != nullptr) {
         _button->Refresh(TF_LBI_TOOLTIP);
     }

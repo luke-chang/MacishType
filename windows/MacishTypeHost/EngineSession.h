@@ -59,16 +59,25 @@ public:
     struct KeyReply {
         bool handled = false;
         std::vector<RenderOp> render;
+        // The key asks for the engine's full-width mode to turn over.
+        bool toggleFullwidth = false;
     };
 
-    KeyReply HandleKey(const WebKeyEvent &event);
+    // For an engine that declares fullwidthInput, Shift + Space is the
+    // host's: it ends any composition, candidates or message the way a
+    // focus loss does, and asks for the mode to turn over. With `fullwidth`
+    // (the mode on) a key the engine declines while nothing composes
+    // commits its full-width form. An engine that failed to load gets
+    // neither.
+    KeyReply HandleKey(const WebKeyEvent &event, bool fullwidth);
     // The app is terminating the composition: returns the staged prefix
     // the TIP rewrites to and resets the session.
     std::string FocusOut();
-    // Finalizes through the render sink ahead of teardown: commits the
-    // staged prefix, or ends the composition when nothing is staged, and
-    // closes the window. A window shown with nothing composing closes
-    // the same way, so the TIP stops tracking it.
+    // Ends whatever is under way: commits the staged prefix, or ends the
+    // composition when nothing is staged, and closes the window. A window
+    // shown with nothing composing closes the same way, so the TIP stops
+    // tracking it. The ops ride the reply of a key being handled, the
+    // render sink otherwise.
     void Terminate();
 
     // CandidateWindowDelegate
@@ -79,6 +88,12 @@ public:
 
 private:
     bool Composing() const { return !_markedText.empty(); }
+    // Nothing composes, and the window shows neither candidates nor a
+    // message, under which every key is the engine's.
+    bool Idle() const {
+        return !Composing() && !_isAssociating && !_window->HasCandidates() &&
+               !_window->HasMessage();
+    }
     // The only writer of _markedText, and it rewrites ill-formed UTF-8.
     void SetMarkedText(std::string text);
     const GraphemeIndex &MarkedIndex();
