@@ -154,7 +154,12 @@ Notes:
   Debian-family, `/usr/lib64/fcitx5` on RPM-family). If you edit the file
   by hand, keep that directory or every other addon breaks.
 - `environment.d` is read at login; until then `make restart` passes the
-  variable itself.
+  variable itself — except when kwin launched fcitx5 as its Wayland input
+  method (KDE Plasma's virtual keyboard setting). That fcitx5 cannot be
+  replaced, so `make restart` kills it and kwin relaunches it with kwin's
+  own environment; it refuses when that environment lacks the variable.
+  On such a desktop, run `make dev-env` and log in again before the first
+  `make debug`.
 - **Skipping this bites after the next re-login**: the autostarted fcitx5
   comes up without the variable, fails to load the addon, and prunes its
   input methods from `~/.config/fcitx5/profile` on save.
@@ -215,7 +220,8 @@ the one you were typing in.
   first. Without the variable the package carries the addon alone and engines
   are installed separately.
 - `make restart` — restart fcitx5; `LOG_DEBUG=1` enables per-key Debug
-  logging (including engine `console.debug`).
+  logging (including engine `console.debug`). An fcitx5 that kwin launched
+  is killed and relaunched by kwin (see [First-time setup](#first-time-setup)).
 - `make clean` — remove the build directory.
 - `make clean-resources` — remove the downloaded data tables and the
   cache/stamp.

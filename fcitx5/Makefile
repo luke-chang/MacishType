@@ -41,9 +41,12 @@ VERSION_STAMP ?= $(shell scripts/VersionStamp.sh)
 # Window for `make log-history`, systemd time syntax (override:
 # LOG_SHOW_LAST=24h).
 LOG_SHOW_LAST = 1h
-# Both launch paths land in the user journal: the session-autostarted
-# fcitx5 under its desktop identifier, `make restart` under systemd-cat's.
-LOG_MATCH = -t fcitx5 -t org.fcitx.Fcitx5.desktop
+# Every launch path lands in the user journal: the session-autostarted
+# fcitx5 under its desktop identifier, `make restart` under systemd-cat's,
+# and the one kwin launches as its Wayland input method under kwin's own
+# identifier, which only the process name tells apart from kwin's lines.
+LOG_MATCH = SYSLOG_IDENTIFIER=fcitx5 SYSLOG_IDENTIFIER=org.fcitx.Fcitx5.desktop \
+	+ _COMM=fcitx5
 # fcitx5 log lines carry their source file; matching this repo's sources
 # scopes the stream to the addon (the moral equivalent of the macOS
 # Makefile's subsystem filter). Derived from src/, so new files join
@@ -169,10 +172,11 @@ debug:
 # Restarts the LIVE fcitx5 with the user-dir addon visible — interrupts
 # typing, so run it yourself. Output goes to the user journal (see `make
 # log`), same as a session-autostarted fcitx5. Per-key Debug logging is
-# off by default; enable with LOG_DEBUG=1.
+# off by default; enable with LOG_DEBUG=1. An fcitx5 that kwin launched is
+# killed for kwin to relaunch, which sees the user-dir addon only when
+# `make dev-env` was in place at login.
 restart:
-	FCITX_ADDON_DIRS="$(ADDON_DIRS)" systemd-cat -t fcitx5 \
-	    fcitx5 -rd $(if $(LOG_DEBUG),--verbose macishtype=5)
+	@LOG_DEBUG="$(LOG_DEBUG)" scripts/Restart.sh "$(ADDON_DIRS)" "$(USER_LIB)"
 
 # User-dir install; no root needed. Engine folders go into
 # ~/.local/share/fcitx5/macishtype/engines/<name>/. The freshness check keeps
@@ -214,7 +218,7 @@ dev-uninstall:
 # Persists ADDON_DIRS for login sessions. Without it the session-autostarted
 # fcitx5 comes up unable to see the dev install and prunes its input methods
 # from the profile on save. Read at the next login; until then `make restart`
-# passes the same value itself.
+# passes the same value itself, except to an fcitx5 that kwin launched.
 dev-env:
 	@mkdir -p $(dir $(ENV_CONF))
 	@printf 'FCITX_ADDON_DIRS=%s\n' "$(ADDON_DIRS)" > $(ENV_CONF)
@@ -261,8 +265,8 @@ install:
 # last `make install`, and restarts fcitx5 so the removal takes effect —
 # fcitx5 then drops this addon's entries from the profile, which is
 # the correct cleanup for a real removal. Switching to a dev install
-# instead? Run `make debug` first so the addon never disappears and the
-# profile keeps its entries.
+# instead? Run `make dev-env`, log in again, then `make debug` first so the
+# addon never disappears and the profile keeps its entries.
 #
 # Preloaded engines are removed outright rather than through the manifest,
 # which records only the last install: a package that once carried engines
@@ -277,11 +281,16 @@ uninstall:
 	    /usr/share/fcitx5/macishtype /usr/share/doc/fcitx5-macishtype \
 	    2> /dev/null || true
 	$(MAKE) restart
+	@# A kwin-launched fcitx5 is killed rather than shut down, so the addon
+	@# never removes its icon links; with no dev install left, nothing
+	@# serves them anymore.
+	@[ -f $(USER_LIB)/libmacishtype.so ] || $(MAKE) -s remove-icon-links
 
 # Crash backstop. The addon removes its own icon theme links when it shuts
-# down after being uninstalled out from under a running fcitx5; this manual
-# target covers the one gap — a crash/SIGKILL where that destructor never
-# ran. Only symlinks are removed, matching the addon's own sweep rule.
+# down after being uninstalled out from under a running fcitx5; this target
+# covers a crash or SIGKILL where that destructor never ran, and `uninstall`
+# runs it for the same reason. Only symlinks are removed, matching the
+# addon's own sweep rule.
 #
 # Never run this against a live install: the addon serves panels the theme
 # NAME, so deleting the links makes every panel show a missing icon — worse
