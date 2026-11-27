@@ -312,6 +312,9 @@ class CandidateWindow {
     /// callback dismissed the window between two of its own steps. A message's
     /// `duration` running out also hides, between events.
     private(set) var hideCount = 0
+    /// Bumped by every list or message applied, so a caller can tell another
+    /// update a synchronous callback sent from its own.
+    private(set) var updateCount = 0
 
     /// Up but fully transparent while its placement waits on the client:
     /// shown for every check, seen only after `show(near:)`.
@@ -375,8 +378,13 @@ class CandidateWindow {
     var isVisible: Bool { activeImpl.isVisible }
 
     /// A candidate window the engine can act on. A message rides the same
-    /// panel but is not one.
-    var hasCandidates: Bool { messageText == nil && activeImpl.isVisible }
+    /// panel but is not one. A list being applied counts already: its first
+    /// selection is announced before the panel shows.
+    var hasCandidates: Bool {
+        messageText == nil && (activeImpl.isVisible || applyingCandidates)
+    }
+
+    private var applyingCandidates = false
 
     /// False under a suspended highlight (`initialHighlight: -1`) until a
     /// navigation reveals one.
@@ -413,6 +421,9 @@ class CandidateWindow {
         messageText = nil
         activeImpl.rowsSelectable = true
         if let configuration { engineConfiguration = configuration }
+        updateCount += 1
+        applyingCandidates = true
+        defer { applyingCandidates = false }
         // Leaving a message needs a push even when the engine's configuration
         // is unchanged: the message's derived one outlives `messageText`.
         activeImpl.updateCandidates(candidates, initialHighlight: initialHighlight,
@@ -445,6 +456,7 @@ class CandidateWindow {
     /// untouched, so `currentConfiguration` keeps reporting what candidates
     /// would use.
     private func renderMessage(_ text: String) {
+        updateCount += 1
         messageText = text
         activeImpl.rowsSelectable = false
         var cfg = engineConfiguration
@@ -481,6 +493,7 @@ class CandidateWindow {
         compositionStartX = 0
         setCompositionEndXProvider(nil)
         messageText = nil
+        applyingCandidates = false
         activeImpl.hide()
     }
 

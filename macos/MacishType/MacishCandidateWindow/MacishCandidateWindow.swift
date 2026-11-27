@@ -95,11 +95,17 @@ class MacishCandidateWindow: CandidateWindowImpl {
             }
         }
 
+        let hides = owner?.hideCount
+        let updates = owner?.updateCount
         activePanel.updateCandidates(candidates, initialIndex: initialHighlight)
 
         if let pending = pendingTransition {
-            activePanel.show(near: pending.nearRect)
-            pending.oldPanel.hide()
+            // The selection hook may have hidden the window or sent another
+            // list, which then has the panels as it left them.
+            if owner?.hideCount == hides, owner?.updateCount == updates {
+                activePanel.show(near: pending.nearRect)
+            }
+            if pending.oldPanel !== activePanel { pending.oldPanel.hide() }
         }
     }
 

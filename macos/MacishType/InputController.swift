@@ -732,12 +732,15 @@ class InputController: IMKInputController {
     }
 
     /// Applies a window update and returns the hide count it left, or nil
-    /// when it hid the window: a hook that hides it, as ending the
-    /// composition does, must not see it shown again.
+    /// when a hook took the window over: one that hides it, as ending the
+    /// composition does, must not see it shown again, and one that sent
+    /// another update has placed that itself.
     private func applyKeepingWindow(_ update: () -> Void) -> Int? {
-        let hides = CandidateWindow.shared.hideCount
+        let window = CandidateWindow.shared
+        let hides = window.hideCount
+        let updates = window.updateCount
         update()
-        return CandidateWindow.shared.hideCount == hides ? hides : nil
+        return window.hideCount == hides && window.updateCount == updates + 1 ? hides : nil
     }
 
     // MARK: - Late Placement
@@ -792,8 +795,9 @@ class InputController: IMKInputController {
     /// end.
     private func scheduleLatePlacement(anchorText: String, client: IMKTextInput, hides: Int) {
         latePlacementRequest = (anchorText, client, hides)
-        if CandidateWindow.shared.isConcealed, latePlacement != nil { return }
+        // Also for a burst: a list that switched panels has its new one down.
         CandidateWindow.shared.showConcealed()
+        if CandidateWindow.shared.isConcealed, latePlacement != nil { return }
         latePlacement?.cancel()
         latePlacement = Task { [weak self] in
             try? await Task.sleep(for: Self.lateAnchorDelay)

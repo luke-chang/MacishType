@@ -794,9 +794,11 @@ source of truth. Highlights:
   return-value contract.
 - `candidateSelectionChanged(event)` — after the highlight moves (e.g.
   arrow keys). It also fires while a candidate update is being applied,
-  as the highlight lands on `initialHighlight`; with
-  `initialHighlight: -1` it waits for the first navigation to reveal the
-  highlight. Same return-value contract as `candidateConfirmed`.
+  as the highlight lands on `initialHighlight`, and the list already
+  counts as up there (`event.candidateWindow.isVisible` is `true` and
+  window verbs act on it); with `initialHighlight: -1` it waits for the
+  first navigation to reveal the highlight. Same return-value contract as
+  `candidateConfirmed`.
 - `compositionEnded()` — fires when the composition ends from outside the
   engine's calls: an in-app commit (mouse click elsewhere, Cmd+A), session
   `deactivate()` (app switch, focus loss), or a key the host keeps for
@@ -1232,7 +1234,7 @@ that is up, per-update overrides included (see
 
 | Field | Description |
 |---|---|
-| `isVisible` | Whether a candidate window is on screen. A [message](#updatemessagetext-options) is not one, so this reads `false` while a message shows. |
+| `isVisible` | Whether a candidate list is up, including while its first selection is announced (see `candidateSelectionChanged` under [Lifecycle](#lifecycle)). A [message](#updatemessagetext-options) is not one, so this reads `false` while a message shows. |
 | `pageStart` / `pageEnd` | Half-open range `[pageStart, pageEnd)` into the full candidate list: the candidates the current index labels address. Both `0` when no window is visible. |
 
 `pageStart` plus a page-relative index is the `absoluteIndex` that

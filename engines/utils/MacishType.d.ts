@@ -35,7 +35,10 @@ export type NavigationDirection =
  * All values are read-only — mutations go through `updateCandidates`.
  */
 export interface CandidateWindowState {
-  /** Whether the candidate window is currently shown on screen. */
+  /**
+   * Whether a candidate list is up, including while its first selection is
+   * announced.
+   */
   readonly isVisible: boolean;
   /** Characters used as on-screen index labels, e.g. "1234567890". */
   readonly indexLabels: string;
@@ -535,7 +538,7 @@ export interface InputEngine {
   /**
    * Called when the highlighted candidate changes (e.g. after
    * navigation), including as a candidate update applies its
-   * `initialHighlight`.
+   * `initialHighlight`, where the list already counts as up.
    *
    * Return `true` to mark as handled. Returning `false` / `undefined`
    * (including omitting the method) makes the host fall back to its
