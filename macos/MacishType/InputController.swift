@@ -384,7 +384,9 @@ class InputController: IMKInputController {
             }
         }
         // A preceding tier may have flushed (hiding the window and resetting the
-        // context), so re-query the window state for handleKey.
+        // context), so re-query the window state for handleKey, and read
+        // idleness as handleKey sees it.
+        let wasIdle = !engineContext.isComposing
         let result = engine.handleKey(
             context: engineContext,
             keyEvent: keyEvent,
@@ -397,8 +399,22 @@ class InputController: IMKInputController {
             }
         }
         executeActions(result.actions, client: client)
-        if !result.isHandled { placement.keyPassedToClient() }
+        if !result.isHandled {
+            if wasIdle { endDeclinedIdleKey(client: client) }
+            placement.keyPassedToClient()
+        }
         return result.isHandled
+    }
+
+    /// A key the engine declines with nothing composing ends whatever it has
+    /// up, including what its actions for that key raised: a composition they
+    /// started is flushed, and otherwise the list or message goes.
+    private func endDeclinedIdleKey(client: IMKTextInput) {
+        if engineContext.isComposing {
+            executeActions([.flushStaged()], client: client)
+        } else if CandidateWindow.shared.isVisible {
+            hideCandidateWindow()
+        }
     }
 
     // MARK: - Action Executor
