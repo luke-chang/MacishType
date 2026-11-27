@@ -47,10 +47,16 @@ struct KeyboardEventMappingTests {
         #expect(KeyboardEventMapping.location(for: 76) == 3)
     }
 
-    @Test func locationsDistinguishSides() {
-        #expect(KeyboardEventMapping.location(for: 56) == 1)  // ShiftLeft
-        #expect(KeyboardEventMapping.location(for: 60) == 2)  // ShiftRight
+    @Test func locationsAreStandardOrNumpad() {
         #expect(KeyboardEventMapping.location(for: 82) == 3)  // Numpad0
         #expect(KeyboardEventMapping.location(for: 0) == 0)   // KeyA
+    }
+
+    /// The modifiers, Caps Lock and Fn sit at 54...63; keypad Clear and the
+    /// JIS input-source keys are ordinary keys.
+    @Test func stateOnlyKeysAreTheModifiersCapsLockAndFn() {
+        for keyCode in UInt16(0)...200 {
+            #expect(KeyboardEventMapping.isStateOnlyKey(keyCode) == (54...63).contains(keyCode))
+        }
     }
 }

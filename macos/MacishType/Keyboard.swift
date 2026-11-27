@@ -81,8 +81,20 @@ enum KeyboardEventMapping {
     }
 
     static func location(for keyCode: UInt16) -> Int {
-        macKeyCodeToLocation[keyCode] ?? 0
+        numpadKeyCodes.contains(keyCode) ? 3 : 0
     }
+
+    /// Modifier and lock keys: they only change the keyboard's state, and
+    /// pressed on their own they never reach engines.
+    static func isStateOnlyKey(_ keyCode: UInt16) -> Bool {
+        stateOnlyKeyCodes.contains(keyCode)
+    }
+
+    private static let stateOnlyKeyCodes: Set<UInt16> = Set([
+        kVK_Command, kVK_RightCommand, kVK_Shift, kVK_RightShift,
+        kVK_Option, kVK_RightOption, kVK_Control, kVK_RightControl,
+        kVK_CapsLock, kVK_Function,
+    ].map { UInt16($0) })
 
     private static let macKeyCodeToWebCode: [UInt16: String] = [
         // Letters (kVK_ANSI_A..M, scattered per ADB layout)
@@ -175,14 +187,6 @@ enum KeyboardEventMapping {
         115: "Home", 116: "PageUp", 119: "End", 121: "PageDown",
         114: "Help",
 
-        // Modifier keys (rarely fire as keyDown; usually .flagsChanged)
-        54: "Meta", 55: "Meta",
-        56: "Shift", 60: "Shift",
-        57: "CapsLock",
-        58: "Alt", 61: "Alt",
-        59: "Control", 62: "Control",
-        63: "Fn",
-
         // F-keys
         96: "F5", 97: "F6", 98: "F7", 99: "F3",
         100: "F8", 101: "F9", 103: "F11", 105: "F13",
@@ -199,17 +203,11 @@ enum KeyboardEventMapping {
         72: "AudioVolumeUp", 73: "AudioVolumeDown", 74: "AudioVolumeMute",
     ]
 
-    private static let macKeyCodeToLocation: [UInt16: Int] = [
-        // Left side modifier keys
-        55: 1, 56: 1, 58: 1, 59: 1,
-
-        // Right side modifier keys
-        54: 2, 60: 2, 61: 2, 62: 2,
-
-        // Numpad — includes Clear (71), Enter (76), and the operators because
-        // they live physically in the numpad cluster regardless of W3C code.
-        65: 3, 67: 3, 69: 3, 71: 3, 75: 3, 76: 3, 78: 3, 81: 3,
-        82: 3, 83: 3, 84: 3, 85: 3, 86: 3, 87: 3, 88: 3, 89: 3,
-        91: 3, 92: 3, 95: 3,
+    /// Includes Clear (71), Enter (76), and the operators because they live
+    /// physically in the numpad cluster regardless of W3C code.
+    private static let numpadKeyCodes: Set<UInt16> = [
+        65, 67, 69, 71, 75, 76, 78, 81,
+        82, 83, 84, 85, 86, 87, 88, 89,
+        91, 92, 95,
     ]
 }

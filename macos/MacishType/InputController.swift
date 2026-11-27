@@ -315,6 +315,8 @@ class InputController: IMKInputController {
             CandidateWindow.shared.shiftHeld = event.modifierFlags.contains(.shift)
             return false
         }
+        // The same keys can come as a keyDown; they still stay off the engine.
+        if KeyboardEventMapping.isStateOnlyKey(event.keyCode) { return false }
         guard let client = sender as? IMKTextInput,
               let engine, let engineContext else { return false }
         var themeStale = false
