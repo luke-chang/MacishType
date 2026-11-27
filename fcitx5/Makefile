@@ -275,25 +275,41 @@ install:
 	sudo cmake --install $(BUILD_DIR)
 	$(MAKE) restart
 
-# Removes a production install, using the manifest cmake wrote during the
-# last `make install`, and restarts fcitx5 so the removal takes effect —
-# fcitx5 then drops this addon's entries from the profile, which is
+# Every path `make install` writes, all named after this addon. Keep it in
+# step with the install() rules in CMakeLists.txt, src/CMakeLists.txt and
+# po/CMakeLists.txt.
+SYSTEM_PATHS = $(SYSTEM_LIB)/libmacishtype.so \
+	/usr/share/fcitx5/addon/macishtype.conf \
+	/usr/share/fcitx5/macishtype \
+	/usr/share/locale/*/LC_MESSAGES/fcitx5-macishtype.mo \
+	/usr/share/doc/fcitx5-macishtype
+
+# Removes a production install and restarts fcitx5 so the removal takes
+# effect — fcitx5 then drops this addon's entries from the profile, which is
 # the correct cleanup for a real removal. Switching to a dev install
 # instead? Run `make dev-env`, log in again, then `make debug` first so the
 # addon never disappears and the profile keeps its entries.
 #
-# Preloaded engines are removed outright rather than through the manifest,
-# which records only the last install: a package that once carried engines
-# would otherwise leave them behind. The user-layer engines directory in
-# ~/.local/share is never touched.
+# Removal goes by the fixed paths in SYSTEM_PATHS, so it works without a
+# build directory and also takes what an older version (preloaded engines
+# included) left behind. A package's files are left to its package manager.
+# The user-layer engines directory in ~/.local/share is never touched.
 uninstall:
-	@test -f $(BUILD_DIR)/install_manifest.txt || \
-	    { echo "No install manifest; nothing recorded to uninstall." >&2; exit 1; }
-	sudo xargs rm -f < $(BUILD_DIR)/install_manifest.txt
-	sudo rm -rf /usr/share/fcitx5/macishtype/engines
-	@sudo rmdir /usr/share/fcitx5/macishtype/tables \
-	    /usr/share/fcitx5/macishtype /usr/share/doc/fcitx5-macishtype \
-	    2> /dev/null || true
+	@for path in $(SYSTEM_LIB)/libmacishtype.so \
+	    /usr/share/fcitx5/addon/macishtype.conf; do \
+	    if package=$$(rpm -qf --qf '%{NAME}\n' "$$path" 2> /dev/null) || \
+	        package=$$(dpkg -S "$$path" 2> /dev/null); then \
+	        echo "$$path belongs to the $${package%%:*} package; remove it" >&2; \
+	        echo "with the package manager instead." >&2; \
+	        exit 1; \
+	    fi; \
+	done
+	@for path in $(SYSTEM_PATHS); do \
+	    [ -e "$$path" ] && exit 0; \
+	done; \
+	echo "No system install found." >&2; \
+	exit 1
+	sudo rm -rf $(SYSTEM_PATHS)
 	$(MAKE) restart
 	@# A kwin-launched fcitx5 is killed rather than shut down, so the addon
 	@# never removes its icon links; with no dev install left, nothing

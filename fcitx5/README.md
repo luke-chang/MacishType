@@ -117,8 +117,10 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
 
 ### Uninstall
 
-`make uninstall` — removes the production install (per cmake's manifest, plus
-any preloaded engines) and restarts fcitx5.
+`make uninstall` — removes the production install (every path `make install`
+writes, preloaded engines and files from older versions included) and
+restarts fcitx5. An install from a native package is left to the package
+manager.
 
 User data stays behind, and is yours to remove:
 

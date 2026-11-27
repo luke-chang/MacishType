@@ -33,6 +33,9 @@ include("${FCITX_INSTALL_CMAKECONFIG_DIR}/Fcitx5Utils/Fcitx5CompilerSettings.cma
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../jshost" jshost EXCLUDE_FROM_ALL)
 
+# `make uninstall` removes the fixed paths in the Makefile's SYSTEM_PATHS:
+# an install() destination added here, in po/ or in src/ must be listed
+# there too.
 add_subdirectory(po)
 add_subdirectory(src)
 
