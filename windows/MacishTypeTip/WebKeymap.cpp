@@ -164,13 +164,6 @@ const char *NamedKey(UINT virtualKey) {
     case VK_BACK: return "Backspace";
     case VK_TAB: return "Tab";
     case VK_ESCAPE: return "Escape";
-    case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: return "Shift";
-    case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: return "Control";
-    case VK_MENU: case VK_LMENU: case VK_RMENU: return "Alt";
-    case VK_LWIN: case VK_RWIN: return "Meta";
-    case VK_CAPITAL: return "CapsLock";
-    case VK_NUMLOCK: return "NumLock";
-    case VK_SCROLL: return "ScrollLock";
     case VK_LEFT: return "ArrowLeft";
     case VK_RIGHT: return "ArrowRight";
     case VK_UP: return "ArrowUp";
@@ -261,17 +254,9 @@ WebKeyEvent TranslateKeyEvent(WPARAM wparam, LPARAM lparam) {
     event.capsLock = (GetKeyState(VK_CAPITAL) & 0x1) != 0;
     event.numLock = (GetKeyState(VK_NUMLOCK) & 0x1) != 0;
 
-    // Location: modifier side from the physical code, numpad from the
-    // code family.
-    if (event.code == "ShiftLeft" || event.code == "ControlLeft" ||
-        event.code == "AltLeft" || event.code == "MetaLeft") {
-        event.location = 1;
-    } else if (event.code == "ShiftRight" || event.code == "ControlRight" ||
-               event.code == "AltRight" || event.code == "MetaRight") {
-        event.location = 2;
-    } else if (event.code.rfind("Numpad", 0) == 0) {
-        event.location = 3;
-    }
+    // W3C KeyboardEvent.location by physical position. The left/right
+    // values belong to modifier keys, which never reach engines.
+    event.location = event.code.starts_with("Numpad") ? 3 : 0;
 
     // `key`: named keys first, then the layout's character.
     if (const char *named = NamedKey(virtualKey); named[0] != '\0') {

@@ -453,10 +453,11 @@ void CollapseSelectionAt(ITfContext *context, TfEditCookie cookie,
     caret->Release();
 }
 
-// Modifier-only presses never reach engines (contract parity: the
-// macOS/fcitx5 hosts filter them before the engine), so the RPC — and its
-// autorepeat while held — is skippable without behavior change.
-bool IsModifierOnlyKey(WPARAM wparam) {
+// A modifier, lock or level-shift key pressed alone only changes the
+// keyboard's state and never reaches engines (the contract's handleKey), so
+// the RPC, and its autorepeat while held, is skipped. AltGr arrives as
+// VK_RMENU with a synthesized VK_LCONTROL.
+bool IsStateOnlyKey(WPARAM wparam) {
     switch (wparam) {
     case VK_SHIFT:
     case VK_LSHIFT:
@@ -470,6 +471,8 @@ bool IsModifierOnlyKey(WPARAM wparam) {
     case VK_LWIN:
     case VK_RWIN:
     case VK_CAPITAL:
+    case VK_NUMLOCK:
+    case VK_SCROLL:
         return true;
     default:
         return false;
@@ -1202,7 +1205,7 @@ TextService::KeyVerdict *TextService::ReusableVerdict(WPARAM wparam,
 
 std::optional<TextService::KeyVerdict>
 TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
-    if (IsModifierOnlyKey(wparam)) {
+    if (IsStateOnlyKey(wparam)) {
         return std::nullopt;
     }
     // The key handlers already ran EnsureSessionActive; a still-inactive
@@ -1307,9 +1310,9 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
         return S_OK;
     }
     GestureKeyDown(wparam, lparam);
-    // Modifier presses are never queried; they must not disturb the
+    // State-only presses are never queried; they must not disturb the
     // verdicts of keys still waiting for their down phase.
-    if (IsModifierOnlyKey(wparam)) {
+    if (IsStateOnlyKey(wparam)) {
         *eaten = FALSE;
         return S_OK;
     }
@@ -1382,7 +1385,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
         return S_OK;
     }
     GestureKeyDown(wparam, lparam);
-    if (IsModifierOnlyKey(wparam)) {
+    if (IsStateOnlyKey(wparam)) {
         *eaten = FALSE;
         return S_OK;
     }
@@ -1479,7 +1482,7 @@ void TextService::KeyUp(ITfContext *context, WPARAM wparam, LPARAM lparam,
     MarkVerdictReleased(wparam);
     // Win32 controls act on the key-up, so the switcher's keys are taken on
     // the way up as well; the modifiers keep passing, or the chords break.
-    *eaten = MenuOpen() && !IsModifierOnlyKey(wparam) ? TRUE : FALSE;
+    *eaten = MenuOpen() && !IsStateOnlyKey(wparam) ? TRUE : FALSE;
 }
 
 STDMETHODIMP TextService::OnPreservedKey(ITfContext *, REFGUID, BOOL *eaten) {
