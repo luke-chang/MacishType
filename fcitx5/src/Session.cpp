@@ -241,9 +241,7 @@ void EngineSession::activate(AssociatedSelectionKeys selectionKeys) {
     activated_ = true;
     // The host releases its reverse index once no session is active.
     host_->incrementActive();
-    windowConfig_ = resolvedCandidateWindowConfig(*host_);
-    associatedWindowConfig_ = withAssociatedSelectionKeys(
-        windowConfig_, selectionKeys, declaredAssociatedIndexLabels(*host_));
+    associatedSelectionKeys_ = selectionKeys;
     host_->invokeHook(instanceId_, "activate", JS_UNDEFINED);
 }
 
@@ -463,12 +461,7 @@ void EngineSession::applyUpdateCandidates(UpdateCandidatesAction action) {
         return;
     }
 
-    // Per-update overrides start from the session base config. In associated
-    // mode that base is the policy snapshot, so the engine's own updates
-    // during the session keep the resolved selection keys.
-    windowConfig_ = associating_
-                        ? associatedWindowConfig_
-                        : resolvedCandidateWindowConfig(*host_);
+    windowConfig_ = baselineWindowConfig();
     applyCandidateWindowOverrides(windowConfig_, action.window);
 
     int total = static_cast<int>(candidates_.size());
@@ -492,8 +485,6 @@ void EngineSession::applyUpdateMessage(UpdateMessageAction action) {
         }
         return;
     }
-    // windowConfig_ stays as it is: candidateWindow keeps reporting what
-    // candidates would use, and a message is not a candidate window.
     renderAuxOnly(PanelContent::Message, std::move(action.text));
     startMessageCountdown(action.duration);
 }
@@ -586,6 +577,16 @@ fcitx::CommonCandidateList *EngineSession::panelList() const {
 
 fcitx::CommonCandidateList *EngineSession::candidateList() const {
     return candidatesVisible() ? panelList() : nullptr;
+}
+
+CandidateWindowConfig EngineSession::baselineWindowConfig() const {
+    CandidateWindowConfig config = resolvedCandidateWindowConfig(*host_);
+    if (!associating_) {
+        return config;
+    }
+    return withAssociatedSelectionKeys(std::move(config),
+                                       associatedSelectionKeys_,
+                                       declaredAssociatedIndexLabels(*host_));
 }
 
 int EngineSession::selectedIndex() const {
@@ -763,7 +764,7 @@ void EngineSession::renderReverseLookup(std::vector<ActionCandidate> rows) {
             reverseLookupPage(direction == "pageForward");
         });
     int total = static_cast<int>(candidates_.size());
-    int pageSize = std::max(1, windowConfig_.pageSize);
+    int pageSize = std::max(1, resolvedCandidateWindowConfig(*host_).pageSize);
     list->setPageSize(pageSize);
     list->setLayoutHint(fcitx::CandidateLayoutHint::Vertical);
     list->setLabels(std::vector<std::string>(pageSize, ""));
@@ -1010,7 +1011,6 @@ void EngineSession::clearCompositionState() {
     markedText_.clear();
     stagedText_.clear();
     associating_ = false;
-    windowConfig_ = resolvedCandidateWindowConfig(*host_);
 }
 
 // Event objects -----------------------------------------------------------
@@ -1024,8 +1024,9 @@ JSValue EngineSession::makeEvent(const WebKeyEvent *web,
                          panel_ == PanelContent::Message ? auxText_ : noMessage,
                          associating_, candidatesVisible(),
                          currentPageRange()};
-    return host_->makeEvent(staging, web, candidate, absoluteIndex,
-                            windowConfig_);
+    return host_->makeEvent(
+        staging, web, candidate, absoluteIndex,
+        candidatesVisible() ? windowConfig_ : baselineWindowConfig());
 }
 
 } // namespace MacishType::Fcitx5

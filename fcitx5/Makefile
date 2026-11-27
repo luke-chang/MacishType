@@ -157,6 +157,7 @@ test: build
 	test/TextArguments.sh
 	test/CandidateArguments.sh
 	test/IntegerOptions.sh
+	test/WindowConfig.sh
 
 # Development install into ~/.local plus a fcitx5 restart. Restarting
 # interrupts typing in the current session — run this yourself.

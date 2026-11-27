@@ -57,9 +57,9 @@ public:
     // not count). No-op unless engineIdle().
     void showNotice(std::string text, int durationMilliseconds);
 
-    // Resolves the candidate window configuration for this activation (the
-    // selection keys are an addon setting, so they can change between two)
-    // and runs the activate hook. No-op while already activated.
+    // Fixes the associated-mode selection keys for this activation (an addon
+    // setting, so they can change between two) and runs the activate hook.
+    // No-op while already activated.
     void activate(AssociatedSelectionKeys selectionKeys);
     // Client reset (in-app commit, cursor move): abandon the composition,
     // matching fcitx5's reset semantics.
@@ -159,6 +159,10 @@ private:
     bool candidatesVisible() const {
         return panel_ == PanelContent::Candidates;
     }
+    // What a list opened now without overrides would use: the engine's
+    // configuration as it stands, in associated mode under the selection
+    // keys this activation fixed.
+    CandidateWindowConfig baselineWindowConfig() const;
     // Absolute index of the selected candidate, or -1 when none (suspended).
     int selectedIndex() const;
     // Absolute range of the candidates the current index labels address.
@@ -194,10 +198,11 @@ private:
     // (see panelList()), not here.
     std::vector<ActionCandidate> candidates_;
     PanelContent panel_ = PanelContent::None;
+    // The configuration of the engine's list on screen, per-update overrides
+    // included; read only while candidatesVisible().
     CandidateWindowConfig windowConfig_;
-    // Associated-mode window behavior, resolved at activate — the policy
-    // holds still while the session is active.
-    CandidateWindowConfig associatedWindowConfig_;
+    AssociatedSelectionKeys associatedSelectionKeys_ =
+        AssociatedSelectionKeys::FollowEngine;
 
     // Reverse-lookup mode ownership: its handleKey branch owns keys while the
     // flag is set, and the token is the host lookup it must cancel. What the
