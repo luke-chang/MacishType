@@ -433,13 +433,18 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
         _engine->HandleKey(context, *_state, event, windowState);
     reply.handled = result.handled;
     ApplyActions(std::move(result.actions));
-    if (!reply.handled && fullwidthOffered && fullwidth.on && !wasComposing) {
-        // A commit, which also closes a list or a message the engine shows
-        // with nothing composing: the typing has moved past it.
-        if (std::optional<std::string> text = fullwidthTextFor(event)) {
-            ApplyActions({EngineAction::FlushStaged(std::move(*text))});
-            reply.handled = true;
-        }
+    if (reply.handled || wasComposing) {
+        return reply;
+    }
+    std::string text;
+    if (fullwidthOffered && fullwidth.on) {
+        text = fullwidthTextFor(event).value_or(std::string());
+    }
+    reply.handled = !text.empty();
+    // The flush also takes down a list or message shown with nothing
+    // composing.
+    if (reply.handled || !Idle()) {
+        ApplyActions({EngineAction::FlushStaged(std::move(text))});
     }
     return reply;
 }
