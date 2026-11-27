@@ -33,6 +33,8 @@ export type NavigationDirection =
 /**
  * Snapshot of the candidate window at the moment `handleKey` fires.
  * All values are read-only — mutations go through `updateCandidates`.
+ * With no candidate window up, the configuration fields hold the values
+ * a list opened without overrides would use.
  */
 export interface CandidateWindowState {
   /**

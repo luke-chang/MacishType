@@ -1230,7 +1230,9 @@ entered. Its configuration fields — `indexLabels`, `pageSize`,
 `layoutDirection`, `handleNavigationKeys`, `handleIndexLabelKeys`,
 `indexLabelDigitsRequireShift` — hold the effective values for the window
 that is up, per-update overrides included (see
-[`candidateWindow`](#candidatewindow-optional)). The rest is live state:
+[`candidateWindow`](#candidatewindow-optional)). With no candidate window
+up, a message included, they hold the values a list opened without
+overrides would use. The rest is live state:
 
 | Field | Description |
 |---|---|
@@ -1439,7 +1441,8 @@ Settings UI, the actual candidate window uses 18 but
 effective state during a key event, use `event.candidateWindow`.
 
 **Don't confuse with `event.candidateWindow`** (on `KeyEvent`) — that's
-a per-event snapshot of what the user is currently seeing; this is the
+a per-event snapshot of the window's effective configuration (see
+[Candidate window snapshot](#candidate-window-snapshot)); this is the
 engine's override cache.
 
 `Object.assign(manifest.candidateWindow, { ... })` works — each field

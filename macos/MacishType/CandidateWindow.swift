@@ -284,12 +284,11 @@ class CandidateWindow {
 
     private var engineConfiguration = CandidateWindowConfiguration()
 
-    /// Live configuration currently applied. `InputController` reads it
-    /// to drive policy-gated key dispatch and to build the
-    /// `CandidateWindowState` snapshot passed to engine hooks, so
-    /// engines see the effective indexLabels / pageSize (including
-    /// per-update overrides).
-    var currentConfiguration: CandidateWindowConfiguration { engineConfiguration }
+    /// The configuration the list up was applied with, per-update overrides
+    /// included; nil with no list up.
+    var currentConfiguration: CandidateWindowConfiguration? {
+        hasCandidates ? engineConfiguration : nil
+    }
 
     /// What the panel is currently rendering with: `engineConfiguration`, or
     /// the message's derived form while one is up.
@@ -452,9 +451,7 @@ class CandidateWindow {
         renderMessage(text)
     }
 
-    /// Horizontal so the row sizes to its text. `engineConfiguration` is left
-    /// untouched, so `currentConfiguration` keeps reporting what candidates
-    /// would use.
+    /// Horizontal so the row sizes to its text.
     private func renderMessage(_ text: String) {
         updateCount += 1
         messageText = text

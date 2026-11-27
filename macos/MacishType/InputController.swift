@@ -436,11 +436,7 @@ class InputController: IMKInputController {
                 let effective = staged < 0 ? text.count : Self.clampIndex(staged, to: text.count)
                 engineContext.stagedText = String(text.prefix(effective))
             case .updateCandidates(let candidates, let anchorAt, let initialHighlight, let configure):
-                // Associated mode rebases every update on the associated policy,
-                // so engine-driven refreshes keep the policy window.
-                var cfg = engineContext.isAssociating
-                    ? engine.associatedCandidateWindowConfiguration
-                    : engine.candidateWindowConfiguration
+                var cfg = baselineCandidateWindowConfiguration
                 configure?(&cfg)
                 updateCandidates(candidates, anchorAt: anchorAt,
                                  initialHighlight: initialHighlight,
@@ -938,18 +934,26 @@ extension InputController: CandidateWindowDelegate {
 
 private extension InputController {
     func currentCandidateWindowState() -> CandidateWindowState {
-        CandidateWindowState(
-            isVisible: CandidateWindow.shared.hasCandidates,
-            configuration: CandidateWindow.shared.currentConfiguration,
-            message: CandidateWindow.shared.messageText,
-            pageRange: CandidateWindow.shared.pageRange)
+        let window = CandidateWindow.shared
+        return CandidateWindowState(
+            isVisible: window.hasCandidates,
+            configuration: window.currentConfiguration ?? baselineCandidateWindowConfiguration,
+            message: window.messageText,
+            pageRange: window.pageRange)
+    }
+
+    /// Associated mode rebases every update on the associated policy, so
+    /// engine-driven refreshes keep the policy window.
+    var baselineCandidateWindowConfiguration: CandidateWindowConfiguration {
+        engineContext.isAssociating
+            ? engine.associatedCandidateWindowConfiguration
+            : engine.candidateWindowConfiguration
     }
 
     /// Policy-gated candidate-window dispatch. Returns true if the key
     /// was consumed. No-op when the window is hidden.
     func dispatchCandidateWindowKey(_ keyEvent: KeyEventInput) -> Bool {
-        guard CandidateWindow.shared.hasCandidates else { return false }
-        let cfg = CandidateWindow.shared.currentConfiguration
+        guard let cfg = CandidateWindow.shared.currentConfiguration else { return false }
         let pureMods = keyEvent.pureModifiers
         if !pureMods.intersection([.command, .control]).isEmpty { return false }
 
