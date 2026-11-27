@@ -219,8 +219,9 @@ private:
         bool eraseTail = false;
     };
 
-    // One physical press's backend verdict, produced by the first query
-    // (usually OnTestKeyDown) and consumed by the matching OnKeyDown.
+    // One physical press's verdict, the backend's or alphanumeric mode's
+    // own, produced by the first query (usually OnTestKeyDown) and consumed
+    // by the matching OnKeyDown.
     // One slot per key, so concurrent presses (rollover) keep theirs.
     struct KeyVerdict {
         WPARAM wparam = 0;
@@ -241,11 +242,18 @@ private:
         bool claimed = false;
         CommitEdit commitEdit;
         JsonValue reply;
+        // Alphanumeric mode's own press, decided here rather than by the
+        // backend: the full-width toggle to turn over (a held key's repeats
+        // are taken without it), or the full-width text the key types.
+        bool alphanumericToggle = false;
+        std::string alphanumericText;
     };
 
     KeyVerdict *FindVerdict(WPARAM wparam, LPARAM lparam);
     void StoreVerdict(KeyVerdict verdict);
     void DropVerdict(WPARAM wparam);
+    // The press's verdict, out of its slot.
+    std::optional<KeyVerdict> TakeVerdict(WPARAM wparam, LPARAM lparam);
     void MarkVerdictReleased(WPARAM wparam);
     // The verdict a test phase answers with: this press's own, not a
     // repeat's and not one already released.
@@ -357,9 +365,22 @@ private:
     // Whether the badge marks full-width characters as on: where the keyboard
     // is off nothing types them.
     bool FullwidthShown() const {
-        return !AlphanumericInEffect() && _engineFullwidthInput &&
-               _fullwidthState.EngineOn(_engineId);
+        if (_keyboardOff) {
+            return false;
+        }
+        return _alphanumeric ? _fullwidthState.alphanumeric
+                             : _engineFullwidthInput &&
+                                   _fullwidthState.EngineOn(_engineId);
     }
+    // Alphanumeric mode's verdict on a press, handled when the key is the
+    // mode's own: Shift + Space turns its full-width mode over, and with
+    // that mode on a key that has a full-width form types that form. None
+    // is where there is no context to write into.
+    KeyVerdict AlphanumericVerdict(ITfContext *context, WPARAM wparam,
+                                   LPARAM lparam) const;
+    // Asks the host to turn alphanumeric mode's full-width mode over;
+    // whether it did.
+    bool ToggleAlphanumericFullwidth();
     // See _keyboardOff.
     bool AlphanumericInEffect() const {
         return _alphanumeric || _keyboardOff;
@@ -515,8 +536,9 @@ private:
     std::wstring _engineName;
     // Whether the same engine declares fullwidthInput.
     bool _engineFullwidthInput = false;
-    // The full-width modes as last read from the text service key: on every
-    // activate or switch reply, and whenever the host broadcasts a change.
+    // The full-width modes as last read from the text service key: on
+    // activation, on every activate or switch reply, whenever the host
+    // broadcasts a change, and after this thread turned alphanumeric's over.
     FullwidthState _fullwidthState;
     bool _chordArmed = false;
     // While a flyout is up every key is taken and the navigation ones

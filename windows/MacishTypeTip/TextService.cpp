@@ -7,6 +7,8 @@
 #include <memory>
 #include <utility>
 
+#include "MacishType/Fullwidth.h"
+
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
 #include "../Common/TextServiceSettings.h"
@@ -302,14 +304,17 @@ std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
 }
 
 std::string ContextMenuRequest(uint32_t context, HWND callback,
-                               bool alphanumeric, const std::string &engineId,
-                               POINT point, const RECT *area) {
+                               bool alphanumeric, bool keyboardOff,
+                               const std::string &engineId, POINT point,
+                               const RECT *area) {
     std::string json = R"({"method":"showContextMenu","context":)";
     json += std::to_string(context);
     json += R"(,"callback":)";
     json += std::to_string(HwndToWire(callback));
     json += R"(,"alphanumeric":)";
     json += alphanumeric ? "true" : "false";
+    json += R"(,"keyboardOff":)";
+    json += keyboardOff ? "true" : "false";
     json += R"(,"engine":")";
     AppendJsonEscaped(json, engineId);
     json += R"(","x":)";
@@ -780,6 +785,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
     ResetKeyGestures();
     _lightTheme = TaskbarUsesLightTheme();
     _keyboardOff = FocusKeyboardOff();
+    _fullwidthState = ReadFullwidthState();
     ITfLangBarItemMgr *langBarMgr = nullptr;
     if (SUCCEEDED(_threadMgr->QueryInterface(
             IID_ITfLangBarItemMgr,
@@ -1023,6 +1029,9 @@ STDMETHODIMP TextService::OnSetThreadFocus() {
     // menu's search only reports the leaving), so the keyboard state is
     // judged again from the focus.
     SettleKeyboardOff("thread focus");
+    // Alphanumeric typing reads the full-width modes on every key, and no
+    // reply refreshes them there: a broadcast that went missing heals here.
+    RefreshFullwidth();
     // Trails the document focus by ~100 ms: a focused thread whose
     // activate did not land (the backend was mid-restart) gets a second
     // chance before the first key.
@@ -1156,6 +1165,17 @@ void TextService::StoreVerdict(KeyVerdict verdict) {
         _pendingVerdicts.erase(_pendingVerdicts.begin());
     }
     _pendingVerdicts.push_back(std::move(verdict));
+}
+
+std::optional<TextService::KeyVerdict>
+TextService::TakeVerdict(WPARAM wparam, LPARAM lparam) {
+    KeyVerdict *pending = FindVerdict(wparam, lparam);
+    if (pending == nullptr) {
+        return std::nullopt;
+    }
+    KeyVerdict verdict = std::move(*pending);
+    DropVerdict(wparam);
+    return verdict;
 }
 
 void TextService::DropVerdict(WPARAM wparam) {
@@ -1302,16 +1322,11 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
     }
     EnsureSessionActive();
     BackfillEndOp();
-    if (_alphanumeric) {
-        // Direct input never reaches the backend. Whatever is left to
-        // flush (a switch's end op, mouse ops) goes through the async
-        // apply -- the test phase must not write the document -- and the
-        // key itself passes untouched.
-        if (!_pulledRender.empty()) {
-            RequestApplyPulled(context);
-        }
-        *eaten = FALSE;
-        return S_OK;
+    if (_alphanumeric && !_pulledRender.empty()) {
+        // Alphanumeric typing never reaches the backend. Whatever is left
+        // to flush (a switch's end op, mouse ops) goes through the async
+        // apply: the test phase must not write the document.
+        RequestApplyPulled(context);
     }
     // An initial press may be tested more than once and the engine must
     // see it only once, so an already-answered press reuses its verdict.
@@ -1324,6 +1339,16 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext *context, WPARAM wparam,
         return S_OK;
     }
     DropVerdict(wparam);
+    if (_alphanumeric) {
+        // The key passes untouched unless it is the mode's own, which the
+        // down phase acts on.
+        KeyVerdict verdict = AlphanumericVerdict(context, wparam, lparam);
+        *eaten = verdict.handled ? TRUE : FALSE;
+        if (verdict.handled) {
+            StoreVerdict(std::move(verdict));
+        }
+        return S_OK;
+    }
     if (auto verdict = QueryBackend(context, wparam, lparam)) {
         *eaten = verdict->handled ? TRUE : FALSE;
         if (!verdict->handled || verdict->claimed) {
@@ -1368,6 +1393,26 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     }
     EnsureSessionActive();
     BackfillEndOp();
+    KeyVerdict alphanumeric;
+    if (_alphanumeric) {
+        std::optional<KeyVerdict> tested = TakeVerdict(wparam, lparam);
+        // Some hosts skip the test phase.
+        alphanumeric = tested ? std::move(*tested)
+                              : AlphanumericVerdict(context, wparam, lparam);
+        // With no host to turn it over, the toggle types the space it
+        // would have (U+3000 in full-width).
+        if (alphanumeric.alphanumericToggle &&
+            !ToggleAlphanumericFullwidth()) {
+            alphanumeric.alphanumericText =
+                _fullwidthState.alphanumeric ? "\xE3\x80\x80" : " ";
+        }
+        if (!alphanumeric.alphanumericText.empty()) {
+            // Typed by the drain below, after whatever it lands first.
+            RenderOp op{RenderOp::Kind::Commit};
+            op.text = alphanumeric.alphanumericText;
+            _pulledRender.push_back(std::move(op));
+        }
+    }
     if (!_pulledRender.empty()) {
         // Pending ops (a mode switch's end op included) must land before
         // this key reaches the app; the key stack may take a synchronous
@@ -1387,18 +1432,15 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
     }
     if (_alphanumeric) {
         // Direct input: the drain above already landed anything queued,
-        // and no sink follows a context that only sees passthrough keys.
-        *eaten = FALSE;
+        // and no sink follows a context that sees no composition.
+        *eaten = alphanumeric.handled ? TRUE : FALSE;
         return S_OK;
     }
     // Pulled ops and layout tracking follow the context of the last key
     // the engine saw.
     TrackContext(context);
-    std::optional<KeyVerdict> verdict;
-    if (KeyVerdict *pending = FindVerdict(wparam, lparam)) {
-        verdict = std::move(*pending);
-        DropVerdict(wparam);
-    } else {
+    std::optional<KeyVerdict> verdict = TakeVerdict(wparam, lparam);
+    if (!verdict) {
         // Some hosts skip the test phase; pay the RPC here instead.
         verdict = QueryBackend(context, wparam, lparam);
     }
@@ -1810,6 +1852,45 @@ void TextService::RefreshFullwidth() {
     UpdateModeButton();
 }
 
+TextService::KeyVerdict
+TextService::AlphanumericVerdict(ITfContext *context, WPARAM wparam,
+                                 LPARAM lparam) const {
+    KeyVerdict verdict;
+    verdict.wparam = wparam;
+    verdict.identity = KeyIdentity(lparam);
+    // Half-width typing translates Space alone, for the toggle.
+    if (context == nullptr ||
+        (wparam != VK_SPACE && !_fullwidthState.alphanumeric)) {
+        return verdict;
+    }
+    WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
+    if (IsFullwidthToggle(event)) {
+        // A held toggle repeats; only the press itself turns it over.
+        verdict.handled = true;
+        verdict.alphanumericToggle = !event.repeat;
+        return verdict;
+    }
+    if (_fullwidthState.alphanumeric) {
+        verdict.alphanumericText =
+            fullwidthTextFor(event).value_or(std::string());
+    }
+    verdict.handled = !verdict.alphanumericText.empty();
+    return verdict;
+}
+
+bool TextService::ToggleAlphanumericFullwidth() {
+    auto reply = CallBackend(R"({"method":"toggleAlphanumericFullwidth"})");
+    JsonValue parsed;
+    if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
+        MACISHTYPE_ERROR() << "alphanumeric full-width not turned over: "
+                           << (reply ? *reply : std::string("no host"));
+        return false;
+    }
+    // The broadcast saying so reaches this thread only once the key is done.
+    RefreshFullwidth();
+    return true;
+}
+
 void TextService::SwitchMode(bool alphanumeric, const char *source) {
     _alphanumeric = alphanumeric;
     if (alphanumeric && _sessionActive) {
@@ -1936,7 +2017,7 @@ void TextService::ShowContextMenu(POINT point, const RECT *area) {
     std::optional<JsonValue> reply = RequestFlyout(
         Flyout::ContextMenu, "showContextMenu",
         ContextMenuRequest(_context, _messageWindow, AlphanumericInEffect(),
-                           _engineId, point, area));
+                           _keyboardOff, _engineId, point, area));
     if (!reply) {
         return;
     }
@@ -2249,7 +2330,9 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
     } else {
         // A background thread has no session to end or start (losing
         // focus ended it); it only keeps its own state current, and the
-        // next focus gain acts on it.
+        // next focus gain acts on it. The previous mode's per-press caches
+        // must not answer for this one.
+        DiscardPressCaches();
         _alphanumeric = alphanumeric;
         if (alphanumeric) {
             TrackContext(nullptr);

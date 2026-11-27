@@ -179,9 +179,10 @@ struct BackendState {
     };
     std::optional<MenuOwner> menuOwner;
     // The engine the open context menu acts on: its settings row opens the
-    // engine's page, its full-width row the engine's mode. Empty when every
-    // engine is off.
+    // engine's page, its full-width row the engine's mode unless the caller
+    // was alphanumeric. Empty when every engine is off.
     std::string contextMenuEngine;
+    bool contextMenuAlphanumeric = false;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
     // window of the TIP they were raised for: a TIP that lost its flyout to
     // another one still has its closed event to pull, and must not take the
@@ -883,9 +884,11 @@ void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
     switch (kind) {
     case ContextMenuEvent::Picked:
         if (id == "fullwidthInput") {
-            // The engine may have left while the menu was up.
-            if (const InputEngine *engine =
-                    state.engines.FindInRotation(state.contextMenuEngine)) {
+            if (state.contextMenuAlphanumeric) {
+                state.fullwidth.ToggleAlphanumeric();
+            } else if (const InputEngine *engine = state.engines.FindInRotation(
+                           state.contextMenuEngine)) {
+                // The engine may have left while the menu was up.
                 state.fullwidth.Toggle(*engine);
             }
         } else if (id == "settings") {
@@ -999,10 +1002,13 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
         EngineFor(state, client, request.StringField("engine"));
     state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
     // Alphanumeric, the caller's keyboard being off included, types on no
-    // engine: full-width shows disabled.
+    // engine: full-width is alphanumeric's own, shown disabled where the
+    // keyboard is off.
     bool alphanumeric = request.BoolField("alphanumeric");
+    state.contextMenuAlphanumeric = alphanumeric;
     bool fullwidthOffered =
-        !alphanumeric && engine != nullptr && engine->FullwidthInput();
+        alphanumeric ? !request.BoolField("keyboardOff")
+                     : engine != nullptr && engine->FullwidthInput();
     using Kind = ContextMenuItemKind;
     std::vector<ContextMenuItem> items = {
         {.kind = Kind::Toggle,
@@ -1011,7 +1017,9 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
          .accelerator = fullwidthOffered
                             ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
                             : std::wstring(),
-         .checked = fullwidthOffered && state.fullwidth.On(*engine),
+         .checked = fullwidthOffered &&
+                    (alphanumeric ? state.fullwidth.AlphanumericOn()
+                                  : state.fullwidth.On(*engine)),
          .enabled = fullwidthOffered},
     };
     items.push_back({Kind::Separator});
@@ -1258,6 +1266,11 @@ std::string Dispatch(BackendState &state, const std::string &request,
         }
         json += R"("})";
         return json;
+    }
+    if (method == "toggleAlphanumericFullwidth") {
+        return state.fullwidth.ToggleAlphanumeric()
+                   ? R"({"ok":true})"
+                   : R"({"ok":false,"error":"not-stored"})";
     }
     // Past the TIP's verbs, none is a sandbox's to call: the states'
     // reasons can carry local paths, and a reload ends every application's

@@ -94,6 +94,7 @@ TextServiceSettings ReadTextServiceSettings();
 // Which full-width modes the user turned on, as the host stored them.
 struct FullwidthState {
     std::vector<std::wstring> engines;
+    bool alphanumeric = false;
 
     // Whether engine `id`'s (UTF-8, as the host names engines) is on, ids
     // matched as engineOrder matches them.

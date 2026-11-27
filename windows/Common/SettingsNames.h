@@ -93,6 +93,11 @@ inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitMax = 10000;
 // out an engine whose folder has surely gone.
 inline constexpr wchar_t c_FullwidthEngines[] = L"fullwidthEngines";
 
+// REG_DWORD under the text service key, written by the host alone: 1 while
+// alphanumeric mode types full-width characters, in every application;
+// absent otherwise.
+inline constexpr wchar_t c_AlphanumericFullwidth[] = L"alphanumericFullwidth";
+
 // Volatile, so it is gone at logoff rather than kept on disk. The settings
 // app creates it with REG_OPTION_VOLATILE under the root key, opened or
 // created first without the flag: RegCreateKeyEx makes every key it

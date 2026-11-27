@@ -29,8 +29,9 @@
 //     -> {"ok":true,"context":7,"engine":"...","label":"...","name":"...",
 //         "fullwidthInput":true,"render":[...]}
 //     Sent only in chinese mode: alphanumeric is the TIP's own per-thread
-//     mode with no session behind it, so a thread typing English never
-//     reaches the host. context 0 (or one the host does not know) asks
+//     mode with no session behind it, so a thread typing English reaches
+//     the host only to turn its full-width mode over
+//     (toggleAlphanumericFullwidth). context 0 (or one the host does not know) asks
 //     for a new one; the reply names the context the session runs under.
 //     An activate always starts the session afresh and makes it the
 //     active one, deactivating whichever context was active before.
@@ -90,7 +91,7 @@
 //     (render is empty) until the pick. A chordReleased that arrives
 //     inside the delay picks without the flyout ever showing.
 //   {"method":"showContextMenu","context":7,"callback":123456,
-//    "alphanumeric":false,"engine":"...","x":3046,"y":2112,
+//    "alphanumeric":false,"keyboardOff":false,"engine":"...","x":3046,"y":2112,
 //    "anchor":{"left":3026,"top":2072,"right":3058,"bottom":2120}}
 //     -> {"ok":true,"render":[...]}
 //     Opens the input method's menu for the right click at (x, y), which
@@ -102,7 +103,9 @@
 //     the menu's settings row opens that engine's page in the settings
 //     app, and its full-width row turns that engine's mode over.
 //     alphanumeric is the mode in effect, the keyboard being off included:
-//     the rows that act on an engine go, and full-width shows disabled.
+//     the rows that act on an engine go, and the full-width row turns
+//     alphanumeric mode's over instead (alphanumericFullwidth), disabled
+//     where keyboardOff says the keyboard is off.
 //     Opening ends the session and takes the flyout over the way
 //     showSwitcher does.
 //   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}
@@ -172,6 +175,12 @@
 //     because its engine went away. sessionEnded, present only then, has
 //     the TIP activate again at once.
 //   {"method":"focusOut","context":7} -> {"ok":true,"staged":"ab"}
+//   {"method":"toggleAlphanumericFullwidth"} -> {"ok":true}
+//     Shift + Space in alphanumeric mode: turns its full-width mode over
+//     (alphanumericFullwidth in the text service key), broadcasting
+//     TextServiceSettingsChangedMessage() as for an engine's; ok is false
+//     when the value could not be stored. The TIP types the full-width
+//     characters itself.
 //   {"method":"reload"}      -> {"ok":true}
 //     Rediscovers the engines, ending every context's session.
 //   {"method":"engineStates","callback":123456}

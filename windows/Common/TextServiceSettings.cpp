@@ -80,6 +80,8 @@ FullwidthState ReadFullwidthState() {
     if (RegistryKey key = OpenTextServiceKey()) {
         state.engines = key.ReadMultiString(Names::c_FullwidthEngines)
                             .value_or(std::vector<std::wstring>());
+        state.alphanumeric =
+            key.ReadDword(Names::c_AlphanumericFullwidth).value_or(0) == 1;
     }
     return state;
 }
