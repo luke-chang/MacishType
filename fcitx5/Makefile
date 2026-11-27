@@ -20,9 +20,10 @@ USER_SHARE := $(HOME)/.local/share/fcitx5
 # Where the addon links engine icons at runtime (XDG data home, not fcitx's
 # own data directory).
 ICON_LINK_DIR := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/icons/hicolor
+SYSTEM_LIB := $(shell test/SystemAddonDir.sh)
 # FCITX_ADDON_DIRS replaces fcitx5's default addon search path, so the
 # system directory must stay listed.
-ADDON_DIRS := $(USER_LIB):$(shell test/SystemAddonDir.sh)
+ADDON_DIRS := $(USER_LIB):$(SYSTEM_LIB)
 # Where `make dev-env` persists ADDON_DIRS for login sessions (systemd reads
 # environment.d under the XDG config home).
 ENV_CONF := $(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME),$(HOME)/.config)/environment.d/90-fcitx5-macishtype.conf
@@ -181,7 +182,20 @@ restart:
 # User-dir install; no root needed. Engine folders go into
 # ~/.local/share/fcitx5/macishtype/engines/<name>/. The freshness check keeps
 # stale data tables from being copied silently (`make prepare` to sync).
+#
+# Next to a system install it needs `make dev-env`: fcitx5 finds the scripts
+# below in ~/.local ahead of /usr, but the library only through
+# FCITX_ADDON_DIRS, so a login session without it pairs the system library
+# with these scripts.
 dev-install:
+	@if { [ -f $(SYSTEM_LIB)/libmacishtype.so ] || \
+	    [ -f /usr/share/fcitx5/addon/macishtype.conf ]; } && \
+	    ! grep -qxF 'FCITX_ADDON_DIRS=$(ADDON_DIRS)' $(ENV_CONF) 2> /dev/null; then \
+	    echo "A system install exists, and login sessions would pair its" >&2; \
+	    echo "library with the dev install's scripts. Run \`make dev-env\`" >&2; \
+	    echo "and log in again, or remove the system install first." >&2; \
+	    exit 1; \
+	fi
 	@../scripts/ExternalResources.py --check
 	install -D -m 755 $(BUILD_DIR)/src/libmacishtype.so $(USER_LIB)/libmacishtype.so
 	install -D -m 644 $(BUILD_DIR)/src/macishtype-addon.conf $(USER_SHARE)/addon/macishtype.conf

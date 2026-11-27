@@ -162,7 +162,12 @@ Notes:
   `make debug`.
 - **Skipping this bites after the next re-login**: the autostarted fcitx5
   comes up without the variable, fails to load the addon, and prunes its
-  input methods from `~/.config/fcitx5/profile` on save.
+  input methods from `~/.config/fcitx5/profile` on save. Next to a system
+  install it fails quietly instead: fcitx5 loads the system library with
+  the dev install's scripts, and when the two versions disagree, engines
+  break in ways that are hard to trace (such as every `fetch()` failing). So
+  `make dev-install` refuses to run beside a system install until
+  `make dev-env` has been run.
 - Before a production `make install`, run `make dev-uninstall` — user-dir
   files shadow the system install.
 
