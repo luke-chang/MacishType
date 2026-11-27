@@ -1232,16 +1232,13 @@ std::string Dispatch(BackendState &state, const std::string &request,
             space.text = state.fullwidth.On(engine) ? "\xE3\x80\x80" : " ";
             reply.render.push_back(std::move(space));
         }
-        // Undelivered mouse ops ride the next reply the TIP will apply;
-        // an unhandled reply is discarded by the TIP, so those keep
-        // waiting for the doorbell's pullRender instead.
-        if (reply.handled && !client->pendingRender.empty()) {
-            reply.render.insert(
-                reply.render.begin(),
-                std::make_move_iterator(client->pendingRender.begin()),
-                std::make_move_iterator(client->pendingRender.end()));
-            client->pendingRender.clear();
-        }
+        // Ops queued outside a key (a mouse pick, a message running out)
+        // go ahead of the key's own; the doorbell's pullRender would land
+        // them after these.
+        std::vector<RenderOp> queued = TakePendingRender(client);
+        reply.render.insert(reply.render.begin(),
+                            std::make_move_iterator(queued.begin()),
+                            std::make_move_iterator(queued.end()));
         return KeyReplyJson(reply);
     }
     if (method == "candidates") {

@@ -438,12 +438,15 @@ private:
     void ApplyRenderOps(ITfContext *context, TfEditCookie cookie,
                         const std::vector<RenderOp> &ops,
                         std::vector<Forward> *forwards);
-    // Absorbs _pulledRender under the given cookie (both the key path's
-    // sync session and the pull path's async session drain first —
-    // whichever wins the document lock applies the mouse ops).
+    // Absorbs _pulledRender under the given cookie.
     void DrainPulled(ITfContext *context, TfEditCookie cookie,
                      std::vector<Forward> *forwards);
     void RequestApplyPulled(ITfContext *context);
+    // Lands _pulledRender before the key goes on: in a synchronous session
+    // when the store grants one, through the async path otherwise, late
+    // but in order. Whichever session drains first leaves the other
+    // nothing to do.
+    void DrainPulledBeforeKey(ITfContext *context);
 
     void SetCompositionText(ITfContext *context, TfEditCookie cookie,
                             const RenderOp &op);

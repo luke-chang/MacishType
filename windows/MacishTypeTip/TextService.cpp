@@ -1416,23 +1416,9 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext *context, WPARAM wparam,
             _pulledRender.push_back(std::move(op));
         }
     }
-    if (!_pulledRender.empty()) {
-        // Pending ops (a mode switch's end op included) must land before
-        // this key reaches the app; the key stack may take a synchronous
-        // session, with the async path as the fallback. Whichever drains
-        // first leaves the other nothing to do.
-        auto forwards = std::make_shared<std::vector<Forward>>();
-        bool applied = RunEditSession(
-            context, TF_ES_SYNC | TF_ES_READWRITE,
-            [this, context, forwards](TfEditCookie cookie) {
-                DrainPulled(context, cookie, forwards.get());
-            });
-        SendForwards(*forwards);
-        if (!applied) {
-            MACISHTYPE_DEBUG() << "pre-key drain fell back to async";
-            RequestApplyPulled(context);
-        }
-    }
+    // Pending ops (a mode switch's end op included) must land before this
+    // key reaches the app.
+    DrainPulledBeforeKey(context);
     if (_alphanumeric) {
         // Direct input: the drain above already landed anything queued,
         // and no sink follows a context that sees no composition.
@@ -2644,13 +2630,14 @@ void TextService::ApplyVerdictRender(ITfContext *context,
 
 void TextService::ApplyRender(ITfContext *context, const JsonValue &reply,
                               const CommitEdit &edit) {
-    const JsonValue *render = reply.Field("render");
-    if (render == nullptr) {
-        return;
-    }
-    std::vector<RenderOp> ops = ParseRenderOps(*render);
+    // Behind whatever was pulled earlier, in one drain; the edit goes to
+    // the reply's last commit only.
+    const size_t replyStart = _pulledRender.size();
+    QueueRenderOps(reply);
     if (!edit.append.empty() || edit.eraseTail) {
-        for (auto op = ops.rbegin(); op != ops.rend(); ++op) {
+        const auto replyEnd =
+            _pulledRender.rend() - static_cast<std::ptrdiff_t>(replyStart);
+        for (auto op = _pulledRender.rbegin(); op != replyEnd; ++op) {
             if (op->kind != RenderOp::Kind::Commit) {
                 continue;
             }
@@ -2662,17 +2649,7 @@ void TextService::ApplyRender(ITfContext *context, const JsonValue &reply,
             break;
         }
     }
-    if (ops.empty() && _pulledRender.empty()) {
-        return;
-    }
-    auto forwards = std::make_shared<std::vector<Forward>>();
-    RunEditSession(context, TF_ES_SYNC | TF_ES_READWRITE,
-                   [this, context, ops = std::move(ops), forwards](
-                       TfEditCookie cookie) {
-                       DrainPulled(context, cookie, forwards.get());
-                       ApplyRenderOps(context, cookie, ops, forwards.get());
-                   });
-    SendForwards(*forwards);
+    DrainPulledBeforeKey(context);
 }
 
 void TextService::OnRenderPending() {
@@ -2717,6 +2694,24 @@ void TextService::RequestApplyPulled(ITfContext *context) {
                        DrainPulled(context, cookie, &forwards);
                        SendForwards(forwards);
                    });
+}
+
+void TextService::DrainPulledBeforeKey(ITfContext *context) {
+    if (_pulledRender.empty()) {
+        return;
+    }
+    auto forwards = std::make_shared<std::vector<Forward>>();
+    bool applied = RunEditSession(
+        context, TF_ES_SYNC | TF_ES_READWRITE,
+        [this, context, forwards](TfEditCookie cookie) {
+            DrainPulled(context, cookie, forwards.get());
+        });
+    SendForwards(*forwards);
+    if (!applied) {
+        // The ops land late, possibly after a key that goes on to the app.
+        MACISHTYPE_NOTICE() << "pre-key drain fell back to async";
+        RequestApplyPulled(context);
+    }
 }
 
 namespace {

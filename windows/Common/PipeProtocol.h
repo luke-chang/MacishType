@@ -147,6 +147,8 @@
 //     of trusting the echo.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
+//     The TIP applies render whether or not the key is handled, before the
+//     key goes on; it starts with whatever was queued for pullRender.
 //     For an engine that declares fullwidthInput, and unless
 //     shiftSpaceTogglesFullwidth in the text service key is off, Shift +
 //     Space never reaches the engine: the host answers handled and, unless
