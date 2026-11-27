@@ -35,6 +35,14 @@ inline std::optional<DWORD> ReadDwordInRange(const RegistryKey &key,
     return std::nullopt;
 }
 
+// A REG_DWORD of 0 or 1; nullopt for anything else.
+inline std::optional<bool> ReadBool(const RegistryKey &key,
+                                    const wchar_t *name,
+                                    const IgnoredSetting &ignored) {
+    std::optional<DWORD> value = ReadDwordInRange(key, name, 0, 1, ignored);
+    return value ? std::optional<bool>(*value == 1) : std::nullopt;
+}
+
 // A REG_SZ; nullopt for anything else.
 inline std::optional<std::wstring>
 ReadStringValue(const RegistryKey &key, const wchar_t *name,

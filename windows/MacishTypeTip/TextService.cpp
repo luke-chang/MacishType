@@ -1864,7 +1864,7 @@ TextService::AlphanumericVerdict(ITfContext *context, WPARAM wparam,
         return verdict;
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
-    if (IsFullwidthToggle(event)) {
+    if (TogglesFullwidth(event)) {
         // A held toggle repeats; only the press itself turns it over.
         verdict.handled = true;
         verdict.alphanumericToggle = !event.repeat;

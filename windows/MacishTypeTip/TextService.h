@@ -373,9 +373,10 @@ private:
                                    _fullwidthState.EngineOn(_engineId);
     }
     // Alphanumeric mode's verdict on a press, handled when the key is the
-    // mode's own: Shift + Space turns its full-width mode over, and with
-    // that mode on a key that has a full-width form types that form. None
-    // is where there is no context to write into.
+    // mode's own: Shift + Space turns its full-width mode over (unless the
+    // user turned that key off), and with that mode on a key that has a
+    // full-width form types that form. None is where there is no context to
+    // write into.
     KeyVerdict AlphanumericVerdict(ITfContext *context, WPARAM wparam,
                                    LPARAM lparam) const;
     // Asks the host to turn alphanumeric mode's full-width mode over;

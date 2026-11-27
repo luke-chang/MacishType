@@ -86,6 +86,15 @@ inline constexpr wchar_t c_AlphanumericModeKeyHoldLimit[] =
 inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitDefault = 500;
 inline constexpr uint32_t c_AlphanumericModeKeyHoldLimitMax = 10000;
 
+// REG_DWORD 0 or 1 under the text service key: whether Shift + Space turns
+// full-width characters on and off, in alphanumeric mode and for an engine
+// that declares fullwidthInput. Off, it is a key like any other: it reaches
+// the engine or the application, or types U+3000 in full-width
+// alphanumeric mode.
+inline constexpr wchar_t c_ShiftSpaceTogglesFullwidth[] =
+    L"shiftSpaceTogglesFullwidth";
+inline constexpr bool c_ShiftSpaceTogglesFullwidthDefault = true;
+
 // REG_MULTI_SZ under the text service key, written by the host alone: the
 // ids of the engines whose full-width mode is on, shared by every
 // application. It counts only for an engine that declares fullwidthInput,

@@ -353,7 +353,7 @@ void EngineSession::ApplyActions(std::vector<EngineAction> actions) {
 }
 
 EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
-                                                 bool fullwidth) {
+                                                 Fullwidth fullwidth) {
     KeyReply reply;
     _currentReply = &reply;
     struct ReplyScope {
@@ -362,7 +362,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
     } scope{this};
 
     bool fullwidthOffered = _engine->FullwidthInput() && HasInstance();
-    if (fullwidthOffered && IsFullwidthToggle(event)) {
+    if (fullwidthOffered && fullwidth.toggle) {
         reply.handled = true;
         // A held key repeats; only the press itself acts.
         if (!event.repeat) {
@@ -433,7 +433,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
         _engine->HandleKey(context, *_state, event, windowState);
     reply.handled = result.handled;
     ApplyActions(std::move(result.actions));
-    if (!reply.handled && fullwidthOffered && fullwidth && !wasComposing) {
+    if (!reply.handled && fullwidthOffered && fullwidth.on && !wasComposing) {
         // A commit, which also closes a list or a message the engine shows
         // with nothing composing: the typing has moved past it.
         if (std::optional<std::string> text = fullwidthTextFor(event)) {

@@ -80,13 +80,21 @@ bool WriteSelectionKeys(AssociatedSelectionKeys keys) {
                        keys == AssociatedSelectionKeys::FollowEngine);
 }
 
-// Sandboxed TIPs read it as soon as they hear of the change, so the key's
-// grant to them comes first.
+// The text service key's values: sandboxed TIPs read them as soon as they
+// hear of a change or on their next key, so the key's grant to them comes
+// first.
 bool WriteAlphanumericModeKey(AlphanumericModeKey key) {
     EnsureTextServiceKey();
     return WriteString(TextServiceKeyPath(), Names::c_AlphanumericModeKey,
                        std::wstring(AlphanumericModeKeyName(key)),
                        key == c_AlphanumericModeKeyDefault);
+}
+
+bool WriteShiftSpaceTogglesFullwidth(bool on) {
+    EnsureTextServiceKey();
+    return WriteDword(TextServiceKeyPath(),
+                      Names::c_ShiftSpaceTogglesFullwidth, on,
+                      Names::c_ShiftSpaceTogglesFullwidthDefault);
 }
 
 bool WriteEngineOrder(const std::vector<std::wstring> &shown) {

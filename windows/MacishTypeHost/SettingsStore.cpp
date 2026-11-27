@@ -53,13 +53,6 @@ IgnoredSetting Reporter(std::wstring where) {
     };
 }
 
-// A REG_DWORD of 0 or 1; nullopt for anything else.
-std::optional<bool> ReadBool(const RegistryKey &key, const wchar_t *name,
-                             const IgnoredSetting &report) {
-    std::optional<DWORD> value = ReadDwordInRange(key, name, 0, 1, report);
-    return value ? std::optional<bool>(*value == 1) : std::nullopt;
-}
-
 // A REG_DWORD in the font size range; the default for anything else.
 int ReadFontSize(const RegistryKey &key, const IgnoredSetting &report) {
     return static_cast<int>(
@@ -95,10 +88,10 @@ ReadAssociatedKeys(const RegistryKey &root, const IgnoredSetting &report) {
 // changes: every snapshot reads it.
 LSTATUS g_textServiceKeyError = ERROR_SUCCESS;
 
-// Read the way the TIP reads it, every value it would ignore reported.
-// The host acts on none of it, so a key that cannot be read leaves the
-// default rather than failing the snapshot.
-AlphanumericModeKey ReadAlphanumericModeKey(const RegistryKey &root) {
+// Read the way the TIP reads it, every value it would ignore reported. A
+// key that cannot be read leaves the defaults rather than failing the
+// snapshot, as the TIP does.
+TextServiceSettings ReadTextService(const RegistryKey &root) {
     LSTATUS status = ERROR_SUCCESS;
     RegistryKey key = RegistryKey::Open(root.Get(), Names::c_TextServicePath,
                                         KEY_READ, &status);
@@ -109,10 +102,9 @@ AlphanumericModeKey ReadAlphanumericModeKey(const RegistryKey &root) {
             MACISHTYPE_ERROR() << "cannot read the text service key, error "
                                << status;
         }
-        return c_AlphanumericModeKeyDefault;
+        return {};
     }
-    return ReadTextServiceSettings(key, Reporter(Names::c_TextServicePath))
-        .alphanumericModeKey;
+    return ReadTextServiceSettings(key, Reporter(Names::c_TextServicePath));
 }
 
 std::vector<std::wstring> ReadEngineOrder(const RegistryKey &root) {
@@ -195,7 +187,7 @@ std::optional<SettingsSnapshot> ReadSnapshot() {
         ReadAssociatedKeys(root, report)
             .value_or(settings.associatedModeSelectionKeys);
     settings.engineOrder = ReadEngineOrder(root);
-    settings.alphanumericModeKey = ReadAlphanumericModeKey(root);
+    settings.textService = ReadTextService(root);
     std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
         engines = ReadEngineSettings(root);
     if (!engines) {

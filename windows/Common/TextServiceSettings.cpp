@@ -38,6 +38,9 @@ TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
         ReadDwordInRange(key, Names::c_AlphanumericModeKeyHoldLimit, 0,
                          Names::c_AlphanumericModeKeyHoldLimitMax, ignored)
             .value_or(settings.holdLimitMilliseconds);
+    settings.shiftSpaceTogglesFullwidth =
+        ReadBool(key, Names::c_ShiftSpaceTogglesFullwidth, ignored)
+            .value_or(settings.shiftSpaceTogglesFullwidth);
     return settings;
 }
 
@@ -66,6 +69,11 @@ RegistryKey OpenTextServiceKey() {
 TextServiceSettings ReadTextServiceSettings() {
     RegistryKey key = OpenTextServiceKey();
     return key ? ReadTextServiceSettings(key) : TextServiceSettings();
+}
+
+bool TogglesFullwidth(const WebKeyEvent &event) {
+    return IsFullwidthToggle(event) &&
+           ReadTextServiceSettings().shiftSpaceTogglesFullwidth;
 }
 
 bool FullwidthState::EngineOn(std::string_view id) const {

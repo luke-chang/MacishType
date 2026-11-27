@@ -50,6 +50,8 @@ BEGIN
     IDS_KEY_LEFT_SHIFT "左側 Shift 鍵"
     IDS_KEY_RIGHT_SHIFT "右側 Shift 鍵"
     IDS_KEY_CAPS_LOCK "Caps Lock 鍵"
+    IDS_FULLWIDTH_TOGGLE "以 Shift + 空格切換全形英數符號"
+    IDS_FULLWIDTH_TOGGLE_DESCRIPTION "英數模式一律適用；使用引擎時，只對支援全形的引擎有效。"
 
     IDS_FILES_CHANGED "檔案在上次載入後發生變動"
     IDS_LOAD_FAILED "引擎載入失敗"
@@ -108,6 +110,8 @@ BEGIN
     IDS_KEY_LEFT_SHIFT "Left Shift"
     IDS_KEY_RIGHT_SHIFT "Right Shift"
     IDS_KEY_CAPS_LOCK "Caps Lock"
+    IDS_FULLWIDTH_TOGGLE "Toggle full-width characters with Shift + Space"
+    IDS_FULLWIDTH_TOGGLE_DESCRIPTION "Always works in alphanumeric mode; with an engine, only when the engine supports full-width."
 
     IDS_FILES_CHANGED "Changed on disk since it was last loaded."
     IDS_LOAD_FAILED "Engine load failed"

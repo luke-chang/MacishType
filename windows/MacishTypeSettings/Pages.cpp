@@ -161,7 +161,7 @@ void GeneralPage(Widget &page) {
     std::vector<std::wstring> modeKeyLabels;
     int modeKey = 0;
     for (const auto &[choice, label] : c_AlphanumericModeKeys) {
-        if (choice == settings.alphanumericModeKey) {
+        if (choice == settings.textService.alphanumericModeKey) {
             modeKey = static_cast<int>(modeKeyLabels.size());
         }
         modeKeyLabels.push_back(LoadResourceString(label));
@@ -203,6 +203,13 @@ void GeneralPage(Widget &page) {
                                  TextServiceSettingsChangedMessage(), 0, 0);
                 }
                 SettingsWritten(written);
+            })));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE8D2', LoadResourceString(IDS_FULLWIDTH_TOGGLE),
+        LoadResourceString(IDS_FULLWIDTH_TOGGLE_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(
+            settings.textService.shiftSpaceTogglesFullwidth, [](bool on) {
+                SettingsWritten(WriteShiftSpaceTogglesFullwidth(on));
             })));
     page.Add(std::make_unique<SettingsCard>(
         L'\xE767', LoadResourceString(IDS_ALERT_SOUND),

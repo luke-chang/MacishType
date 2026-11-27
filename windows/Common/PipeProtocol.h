@@ -147,12 +147,13 @@
 //     of trusting the echo.
 //   {"method":"keyEvent","context":7,"event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}
-//     For an engine that declares fullwidthInput, Shift + Space never
-//     reaches the engine: the host answers handled and, unless the key
-//     repeats, ends any composition the way a focus loss does (render
-//     commits the staged prefix) and turns the engine's full-width mode
-//     over (see activate). An engine that failed to load lets every key
-//     through, this one and the full-width conversion included.
+//     For an engine that declares fullwidthInput, and unless
+//     shiftSpaceTogglesFullwidth in the text service key is off, Shift +
+//     Space never reaches the engine: the host answers handled and, unless
+//     the key repeats, ends any composition the way a focus loss does
+//     (render commits the staged prefix) and turns the engine's full-width
+//     mode over (see activate). An engine that failed to load lets every
+//     key through, this one and the full-width conversion included.
 //     When the mode cannot be stored, the press types the space it would
 //     have instead (U+3000 with the mode on), as in alphanumeric mode.
 //     A key from a context other than the active one, or one whose session
@@ -176,7 +177,8 @@
 //     the TIP activate again at once.
 //   {"method":"focusOut","context":7} -> {"ok":true,"staged":"ab"}
 //   {"method":"toggleAlphanumericFullwidth"} -> {"ok":true}
-//     Shift + Space in alphanumeric mode: turns its full-width mode over
+//     Shift + Space in alphanumeric mode, unless shiftSpaceTogglesFullwidth
+//     is off: turns its full-width mode over
 //     (alphanumericFullwidth in the text service key), broadcasting
 //     TextServiceSettingsChangedMessage() as for an engine's; ok is false
 //     when the value could not be stored. The TIP types the full-width

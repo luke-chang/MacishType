@@ -63,13 +63,19 @@ public:
         bool toggleFullwidth = false;
     };
 
-    // For an engine that declares fullwidthInput, Shift + Space is the
-    // host's: it ends any composition, candidates or message the way a
-    // focus loss does, and asks for the mode to turn over. With `fullwidth`
-    // (the mode on) a key the engine declines while nothing composes
-    // commits its full-width form. An engine that failed to load gets
-    // neither.
-    KeyReply HandleKey(const WebKeyEvent &event, bool fullwidth);
+    // How a key meets the engine's full-width mode.
+    struct Fullwidth {
+        bool on = false;
+        // The key turns the mode over (TogglesFullwidth).
+        bool toggle = false;
+    };
+
+    // For an engine that declares fullwidthInput, the toggle is the host's:
+    // it ends any composition, candidates or message the way a focus loss
+    // does, and asks for the mode to turn over. With the mode on, a key the
+    // engine declines while nothing composes commits its full-width form.
+    // An engine that failed to load gets neither.
+    KeyReply HandleKey(const WebKeyEvent &event, Fullwidth fullwidth);
     // The app is terminating the composition: returns the staged prefix
     // the TIP rewrites to and resets the session.
     std::string FocusOut();

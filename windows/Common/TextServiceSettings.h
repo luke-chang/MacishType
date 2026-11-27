@@ -9,6 +9,7 @@
 
 #include "SettingsNames.h"
 #include "SettingsValues.h"
+#include "WebKeyEvent.h"
 
 // The settings the TIP reads for itself, under the text service key.
 
@@ -77,6 +78,10 @@ struct TextServiceSettings {
     // 0 means no limit.
     uint32_t holdLimitMilliseconds =
         SettingsNames::c_AlphanumericModeKeyHoldLimitDefault;
+    bool shiftSpaceTogglesFullwidth =
+        SettingsNames::c_ShiftSpaceTogglesFullwidthDefault;
+
+    bool operator==(const TextServiceSettings &) const = default;
 };
 
 // The text service key's path under HKEY_CURRENT_USER.
@@ -90,6 +95,10 @@ TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
 // The same for the TIP, which opens the key itself: quiet, and all defaults
 // when the key cannot be opened.
 TextServiceSettings ReadTextServiceSettings();
+
+// Whether `event` turns full-width characters over: Shift + Space, with the
+// user's switch on, which is read for that key alone and fresh each time.
+bool TogglesFullwidth(const WebKeyEvent &event);
 
 // Which full-width modes the user turned on, as the host stored them.
 struct FullwidthState {

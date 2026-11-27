@@ -53,6 +53,8 @@ void TestTextServiceSettings(Checks &checks) {
     checks.Expect(TextServiceSettings().alphanumericModeKey ==
                       AlphanumericModeKey::Shift,
                   "Shift is the default");
+    checks.Expect(TextServiceSettings().shiftSpaceTogglesFullwidth,
+                  "Shift + Space toggles full-width by default");
 }
 
 } // namespace MacishType::Windows

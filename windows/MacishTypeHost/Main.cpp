@@ -1014,9 +1014,11 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
         {.kind = Kind::Toggle,
          .id = "fullwidthInput",
          .label = LoadResourceString(IDS_MENU_FULLWIDTH),
-         .accelerator = fullwidthOffered
-                            ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
-                            : std::wstring(),
+         .accelerator =
+             fullwidthOffered &&
+                     ReadTextServiceSettings().shiftSpaceTogglesFullwidth
+                 ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
+                 : std::wstring(),
          .checked = fullwidthOffered &&
                     (alphanumeric ? state.fullwidth.AlphanumericOn()
                                   : state.fullwidth.On(*engine)),
@@ -1218,8 +1220,10 @@ std::string Dispatch(BackendState &state, const std::string &request,
             return R"({"handled":false,"render":[]})";
         }
         const InputEngine &engine = *client->session->Engine();
+        MacishType::WebKeyEvent event = ParseWebKeyEvent(*eventValue);
         EngineSession::KeyReply reply = client->session->HandleKey(
-            ParseWebKeyEvent(*eventValue), state.fullwidth.On(engine));
+            event, {.on = state.fullwidth.On(engine),
+                    .toggle = TogglesFullwidth(event)});
         if (reply.toggleFullwidth && !state.fullwidth.Toggle(engine)) {
             // The mode stays as it was, so the press types the space it would
             // have, as in alphanumeric mode; the composition has ended
