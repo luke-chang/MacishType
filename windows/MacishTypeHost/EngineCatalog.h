@@ -116,6 +116,8 @@ private:
     // Puts the JS engines in discovery order and lists every engine and the
     // rotation from them, after any change to which engines there are.
     void Relist(const SettingsSnapshot &settings);
+    // Logs when the rotation turns empty, or stays empty for another
+    // reason.
     void RebuildRotation(const SettingsSnapshot &settings);
     // By id, which outlasts the pointer of an engine replaced in place.
     std::vector<std::string> RotationIds() const;
@@ -135,6 +137,8 @@ private:
     // reach the native engines.
     std::vector<InputEngine *> _engines = NativeEngines();
     std::vector<InputEngine *> _rotation;
+    // Why the rotation was empty when last built; empty when it was not.
+    std::string_view _emptyReason;
     // An id, because a reload rebuilds the lists.
     std::string _lastUsedId;
 };

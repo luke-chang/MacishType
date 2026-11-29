@@ -190,10 +190,6 @@ bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {
     }
     std::vector<InputEngine *> previous = _rotation;
     RebuildRotation(settings);
-    if (_rotation.empty() && !previous.empty()) {
-        MACISHTYPE_NOTICE() << "every engine is turned off; input is "
-                               "alphanumeric only";
-    }
     return _rotation != previous;
 }
 
@@ -291,6 +287,15 @@ void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
                          [](const InputEngine *engine) {
                              return Widen(engine->Id());
                          });
+    std::string_view emptyReason;
+    if (_rotation.empty()) {
+        emptyReason =
+            _engines.empty() ? "no engine found" : "every engine is turned off";
+    }
+    if (!emptyReason.empty() && emptyReason != _emptyReason) {
+        MACISHTYPE_NOTICE() << emptyReason << "; input is alphanumeric only";
+    }
+    _emptyReason = emptyReason;
 }
 
 } // namespace MacishType::Windows
