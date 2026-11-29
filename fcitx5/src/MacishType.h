@@ -268,8 +268,9 @@ private:
     // macOS host's status prompt semantics.
     void handleSessionlessKey(EngineInfo &engine, fcitx::KeyEvent &keyEvent);
     // Hands a key to the context's active session, unless it is one of the
-    // host's toggle keys (full-width, Simplified output), which the host
-    // always takes for itself.
+    // host's hotkeys (full-width, Simplified output, Find Input Code), which
+    // the host takes for itself, checked in the order the settings list
+    // them.
     void dispatchToSession(const EngineInfo *engine, EngineSession &session,
                            fcitx::KeyEvent &keyEvent);
     void showFailurePrompt(fcitx::InputContext *inputContext);

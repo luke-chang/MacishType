@@ -64,6 +64,30 @@ std::string menuConfigPath(const std::string &engineId) {
 
 constexpr int kToggleNoticeMilliseconds = 1000;
 
+// Logs every key bound to more than one hotkey option. Only the first one the
+// key handling checks ever sees it, on an engine where both apply.
+void noticeHotkeyConflicts(const MacishTypeConfig &config) {
+    // In the order dispatchToSession checks them, the order the settings
+    // list them in.
+    const std::array<const fcitx::KeyListOption *, 3> hotkeys{
+        &config.fullwidthToggleKey, &config.simplifiedToggleKey,
+        &config.findInputCodeKey};
+    for (size_t first = 0; first < hotkeys.size(); first++) {
+        for (size_t later = first + 1; later < hotkeys.size(); later++) {
+            for (const auto &key : hotkeys[later]->value()) {
+                if (key.checkKeyList(hotkeys[first]->value())) {
+                    MACISHTYPE_NOTICE()
+                        << key.toString() << " is bound to both "
+                        << hotkeys[first]->path() << " and "
+                        << hotkeys[later]->path() << "; "
+                        << hotkeys[first]->path()
+                        << " takes it where both apply";
+                }
+            }
+        }
+    }
+}
+
 // Resolves the per-input-method orientation token to a concrete direction.
 // "system" (and any absent/unknown token) follows the sole fcitx global that
 // carries a candidate direction — classicui's "Vertical Candidate List" —
@@ -256,6 +280,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
         libraryPath_ = dlInfo.dli_fname;
     }
     fcitx::readAsIni(config_, "conf/macishtype.conf");
+    noticeHotkeyConflicts(config_);
     alertSound_.setEnabled(*config_.alertSound);
     // Registered once; attached per input context only for engines that
     // declare the reverseLookup capability (see composeStatusActions).
@@ -473,6 +498,7 @@ std::vector<fcitx::InputMethodEntry> InputMethodEngine::listInputMethods() {
 void InputMethodEngine::setConfig(const fcitx::RawConfig &raw) {
     config_.load(raw, true);
     fcitx::safeSaveAsIni(config_, "conf/macishtype.conf");
+    noticeHotkeyConflicts(config_);
     // Refresh the actions' displayed hotkeys (matching reads config_ live,
     // so it already tracks the new values).
     findInputCodeAction_.setHotkey(config_.findInputCodeKey.value());
@@ -573,18 +599,7 @@ void applyPromptPreedit(fcitx::InputContext *inputContext,
 
 void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
                                  fcitx::KeyEvent &keyEvent) {
-    // Find Input Code hotkey (before session dispatch): only for a capability
-    // engine with an active session; consumes the key and shows the reverse
-    // lookup. Without one (load failed / not yet built) the key falls
-    // through so a modifier combo still reaches the client.
     auto *engine = engineForEntry(entry);
-    if (!keyEvent.isRelease() &&
-        keyEvent.key().checkKeyList(config_.findInputCodeKey.value()) &&
-        engine != nullptr && engine->manifest.reverseLookup &&
-        triggerFindInputCode(keyEvent.inputContext())) {
-        keyEvent.filterAndAccept();
-        return;
-    }
     auto found = sessions_.find(keyEvent.inputContext());
     if (found == sessions_.end()) {
         if (engine != nullptr) {
@@ -626,6 +641,16 @@ void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
                     enabled ? translated("Simplified Chinese conversion on")
                             : translated("Simplified Chinese conversion off"),
                     kToggleNoticeMilliseconds);
+            }
+            return;
+        }
+        // Find Input Code shows the lookup for the selection, once per press.
+        if (keyEvent.key().checkKeyList(config_.findInputCodeKey.value()) &&
+            engine->manifest.reverseLookup) {
+            keyEvent.filterAndAccept();
+            if (!repeat) {
+                session.showReverseLookup(
+                    resolveLookupQuery(keyEvent.inputContext()));
             }
             return;
         }

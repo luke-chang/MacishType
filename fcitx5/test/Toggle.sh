@@ -16,7 +16,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 
 log=/tmp/fcitx5-macishtype-toggle.log
 confhome="$(mktemp -d)"
-trap 'rm -rf "$confhome"' EXIT
+conflicthome="$(mktemp -d)"
+trap 'rm -rf "$confhome" "$conflicthome"' EXIT
 
 check() {
     if printf '%s\n' "$2" | grep -qF "$3"; then
@@ -116,6 +117,8 @@ check "the toggle key flips it back on" "$logtext" \
 check_re "idle, the flip shows a notice" "$out" "$simplified_notice"
 check_count "the JS self-write does not echo togglechange" "$logtext" \
     'togglefx togglechange' 2
+check_absent "the default hotkeys do not overlap" "$logtext" \
+    'is bound to both'
 
 selfwrite_line="$(printf '%s\n' "$logtext" | grep -an "togglefx self-write" | head -1 | cut -d: -f1)"
 change_line="$(printf '%s\n' "$logtext" | grep -an "togglefx togglechange" | head -1 | cut -d: -f1)"
@@ -150,6 +153,33 @@ check "Control+Shift+F is an ordinary key once the toggle key moved" \
 check "the rebound key flips it" "$logtext" \
     'togglefx togglechange key=outputToSimplified value=false'
 check "and the commit after it stays as written" "$out" "$(commit '國語')"
+
+# A key bound to two hotkey options is logged, from a save and from the
+# config read at startup: only the first one checked sees it.
+conflict='Shift+space is bound to both FullwidthToggleKey and SimplifiedToggleKey'
+ISOLATED_LOG="$log" "$root/test/Isolated.sh" togglefixture \
+    setaddonconfig:macishtype:SimplifiedToggleKey=Shift+space > /dev/null
+check "a key bound to two hotkey options is logged on save" "$(cat "$log")" \
+    "$conflict"
+mkdir -p "$conflicthome/fcitx5/conf"
+printf '[FullwidthToggleKey]\n0=Shift+space\n\n[SimplifiedToggleKey]\n0=Shift+space\n' \
+    > "$conflicthome/fcitx5/conf/macishtype.conf"
+ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$conflicthome" \
+    "$root/test/Isolated.sh" togglefixture > /dev/null
+check "and at startup" "$(cat "$log")" "$conflict"
+
+# The hotkeys are checked in the order the settings list them, so a toggle
+# keeps a key it shares with Find Input Code. menufixture declares both
+# fullwidthInput and reverseLookup; with nothing selected, Find Input Code
+# shows its hint (Control+Alt+L 108:46:12, the default key).
+hint='"auxUp": "(先選取文字再執行尋找輸入碼|Select text first, then run Find Input Code)"'
+out="$("$root/test/Isolated.sh" menufixture 108:46:12)"
+check_re "Find Input Code shows its hint on its own key" "$out" "$hint"
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" menufixture \
+    setaddonconfig:macishtype:FindInputCodeKey=Shift+space 32:65:1)"
+check "the full-width toggle takes a key it shares with Find Input Code" \
+    "$(cat "$log")" 'menufixture: full-width on'
+check_absent_re "and Find Input Code does not open" "$out" "$hint"
 
 # The status-area action: its icon pair tracks the state, and a click flips
 # it. kimpanel's TriggerProperty activates on a coarse timer, so the flip is
