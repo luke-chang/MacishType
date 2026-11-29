@@ -129,7 +129,9 @@ std::unique_ptr<Widget> BuildPane() {
     pane->Add(std::make_unique<NavItem>(L"general", L'\xE713', L"",
                                         LoadResourceString(IDS_GENERAL), false,
                                         false));
-    pane->Add(std::make_unique<Separator>());
+    if (!Engines().empty()) {
+        pane->Add(std::make_unique<Separator>());
+    }
     for (const Engine &engine : Engines()) {
         EngineText label = DisplayName(engine);
         NavItem *item = pane->Add(std::make_unique<NavItem>(
@@ -219,6 +221,9 @@ void GeneralPage(Widget &page) {
     };
     for (const Engine &engine : Engines()) {
         list->Add(std::make_unique<EngineOrderRow>(engine));
+    }
+    if (Engines().empty()) {
+        list->Add(std::make_unique<EngineOrderPlaceholder>());
     }
     page.Add(std::move(list));
     page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));

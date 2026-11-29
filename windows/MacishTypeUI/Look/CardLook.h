@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <string_view>
 
 #include "Primitives.h"
 
@@ -52,5 +53,9 @@ struct ReorderItemVisual {
 void DrawReorderItem(Canvas &canvas, D2D1_RECT_F rect,
                      const ReorderItemVisual &visual,
                      const std::function<void()> &content);
+// What stands in for the rows of a reorderable list with none: a card,
+// with `text` where a card's text starts past its icon.
+void DrawReorderPlaceholder(Canvas &canvas, D2D1_RECT_F rect,
+                            std::wstring_view text);
 
 } // namespace MacishType::Windows::Look

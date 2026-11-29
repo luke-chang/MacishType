@@ -9,7 +9,8 @@ namespace MacishType::Windows {
 class ReorderItem;
 
 // A list whose rows the pointer drags into a new order, as a WinUI ListView
-// that reorders its items. Its children are ReorderItems.
+// that reorders its items. Its children are ReorderItems, or while it has
+// none, one widget that stands in for them.
 class ReorderList : public Widget {
 public:
     float Layout(float left, float top, float width) override;

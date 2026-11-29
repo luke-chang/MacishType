@@ -143,4 +143,16 @@ void DrawReorderItem(Canvas &canvas, D2D1_RECT_F rect,
     canvas.PopOffset();
 }
 
+void DrawReorderPlaceholder(Canvas &canvas, D2D1_RECT_F rect,
+                            std::wstring_view text) {
+    const Palette &colors = Colors();
+    canvas.FillRounded(rect, 4, colors.cardBackground);
+    canvas.StrokeRounded(rect, 4, colors.cardStroke, OutlineWidth(canvas));
+    canvas.Text(text, Font().body.Get(),
+                D2D1::RectF(rect.left + c_CardPadding + c_CardIconSpace,
+                            rect.top, rect.right - c_CardPadding, rect.bottom),
+                colors.textSecondary, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+}
+
 } // namespace MacishType::Windows::Look

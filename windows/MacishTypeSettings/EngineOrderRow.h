@@ -36,6 +36,15 @@ private:
     bool _dimmed;
 };
 
+// The order list's only child while there is no engine.
+class EngineOrderPlaceholder : public Widget {
+public:
+    EngineOrderPlaceholder();
+    float Layout(float left, float top, float width) override;
+    void Draw(Canvas &canvas) override;
+    CONTROLTYPEID ControlType() const override { return UIA_TextControlTypeId; }
+};
+
 // The "..." button of an engine's row on the page, if the page shows one.
 Widget *EngineMenuButton(const std::wstring &engineId);
 

@@ -1,10 +1,13 @@
 #include "EngineOrderRow.h"
 
 #include "../MacishTypeUI/Controls/MenuFlyout.h"
+#include "../MacishTypeUI/Look/CardLook.h"
 
 namespace MacishType::Windows {
 
 namespace {
+
+constexpr float c_RowHeight = 68;
 
 // Whether `engine` came with MacishType: the native one, or a JS one from
 // the built-in engine directory.
@@ -55,9 +58,9 @@ void EngineOrderRow::OpenMenu() {
 }
 
 float EngineOrderRow::Layout(float left, float top, float width) {
-    bounds = D2D1::RectF(left, top, left + width, top + 68);
+    bounds = D2D1::RectF(left, top, left + width, top + c_RowHeight);
     MenuButton()->Layout(left + width - 16 - 40, top + 18, 40);
-    return 68;
+    return c_RowHeight;
 }
 
 void EngineOrderRow::DrawContent(Canvas &canvas) {
@@ -94,6 +97,19 @@ bool RowMenuButton::PreferredTabStop() const {
 
 void RowMenuButton::OnTabbedAway() {
     g_lastTabbedEngine = static_cast<const EngineOrderRow *>(parent)->engineId;
+}
+
+EngineOrderPlaceholder::EngineOrderPlaceholder() {
+    name = LoadResourceString(IDS_NO_ENGINES);
+}
+
+float EngineOrderPlaceholder::Layout(float left, float top, float width) {
+    bounds = D2D1::RectF(left, top, left + width, top + c_RowHeight);
+    return c_RowHeight;
+}
+
+void EngineOrderPlaceholder::Draw(Canvas &canvas) {
+    Look::DrawReorderPlaceholder(canvas, bounds, name);
 }
 
 Widget *EngineMenuButton(const std::wstring &engineId) {
