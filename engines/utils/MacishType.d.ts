@@ -621,9 +621,9 @@ export interface MenuChangeEvent {
 
 /**
  * Fired on `globalThis` when a capability toggle changes from the host
- * side (the user flipping its IME-menu entry). Read `manifest.toggle`
- * for the new value. The engine's own writes do NOT fire it — engines
- * never hear their own echo.
+ * side (the user flipping its IME-menu entry or pressing the host's toggle
+ * key). Read `manifest.toggle` for the new value. The engine's own writes do
+ * NOT fire it — engines never hear their own echo.
  */
 export interface ToggleChangeEvent {
   readonly type: "togglechange";

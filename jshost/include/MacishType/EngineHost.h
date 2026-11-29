@@ -34,10 +34,10 @@ namespace MacishType {
 // first activate of the corresponding input method.
 class JsEngineHost {
 public:
-    // Backs one `manifest.toggle` key with host-side state (e.g. the shared
-    // Chinese conversion toggle). The key set is host availability, not a
-    // manifest declaration: a key exists exactly while a delegate is
-    // installed.
+    // Backs one `manifest.toggle` key with host-side state (e.g. the
+    // Traditional→Simplified output toggle). The key set is host
+    // availability, not a manifest declaration: a key exists exactly while a
+    // delegate is installed.
     struct ToggleDelegate {
         std::function<bool()> get;
         std::function<void(bool)> set;

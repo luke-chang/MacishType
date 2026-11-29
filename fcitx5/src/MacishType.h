@@ -24,6 +24,7 @@
 
 #include <MacishType/EngineHost.h>
 #include <MacishType/Intl.h>
+#include <MacishType/TraditionalToSimplified.h>
 
 #include "AlertSound.h"
 #include "CoreAdapters.h"
@@ -51,7 +52,8 @@ inline FieldAnnotation associatedSelectionKeysAnnotation() {
 FCITX_CONFIGURATION(
     MacishTypeConfig,
     // configtool renders options in declaration order: typing behavior first,
-    // then engine maintenance, with the reload toggle above its notification.
+    // then engine maintenance, with the reload toggle above its notification,
+    // then the hotkeys in the order of their status-area actions.
     PickerOption associatedSelectionKeys{
         this, "AssociatedSelectionKeys",
         translated("Associated word selection keys"),
@@ -70,24 +72,50 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> notifyOnReload{
         this, "NotifyOnReload",
         translated("Notify on engine folder changes"), true};
+    // Toggles full-width characters for engines that declare fullwidthInput,
+    // ending whatever the engine has up first. Empty clears it (the
+    // status-area action still toggles).
+    fcitx::KeyListOption fullwidthToggleKey{
+        this, "FullwidthToggleKey", translated("Use Full-Width Characters"),
+        {fcitx::Key("Shift+space")}, fcitx::KeyListConstrain()};
+    // Toggles Simplified Chinese output for engines where outputToSimplified
+    // is available. The default is fcitx's own conversion hotkey. Empty
+    // clears it (the status-area action still toggles).
+    fcitx::KeyListOption simplifiedToggleKey{
+        this, "SimplifiedToggleKey",
+        translated("Convert to Simplified Chinese"),
+        {fcitx::Key("Control+Shift+F")}, fcitx::KeyListConstrain()};
     // Hotkey that opens Find Input Code (reverse lookup) for the selected
     // text. Empty clears it (status-area action still triggers). Default
     // Ctrl+Alt+L (GNOME's screen lock is Super+L, so no conflict there);
     // the modifier spells out as "Control" — fcitx drops the "Ctrl" alias.
     fcitx::KeyListOption findInputCodeKey{
         this, "FindInputCodeKey", translated("Find Input Code"),
-        {fcitx::Key("Control+Alt+L")}, fcitx::KeyListConstrain()};
-    // Toggles full-width characters for engines that declare fullwidthInput,
-    // ending whatever the engine has up first. Empty clears it (the
-    // status-area action still toggles).
-    fcitx::KeyListOption fullwidthToggleKey{
-        this, "FullwidthToggleKey", translated("Use Full-Width Characters"),
-        {fcitx::Key("Shift+space")}, fcitx::KeyListConstrain()};);
+        {fcitx::Key("Control+Alt+L")}, fcitx::KeyListConstrain()};);
 
-// The engines whose full-width mode is on, by id; see fullwidthActive().
-FCITX_CONFIGURATION(FullwidthState,
+FCITX_CONFIGURATION(EngineSwitchState,
                     fcitx::Option<std::vector<std::string>> engines{
                         this, "Engines", "Engines"};);
+
+// A host-owned per-engine switch (full-width, Simplified output), shared by
+// every context and persisted as the ids of the engines it is on for. An
+// engine that loses the capability keeps its entry, so the user's choice
+// survives a manifest edit.
+class EngineSwitch {
+public:
+    explicit EngineSwitch(const char *path) : path_(path) {}
+
+    void load();
+    bool any() const { return !state_.engines->empty(); }
+    bool on(const std::string &engineId) const;
+    // Turns the engine's switch on or off and saves it; false when it
+    // already was.
+    bool set(const std::string &engineId, bool enabled);
+
+private:
+    const char *path_;
+    EngineSwitchState state_;
+};
 
 class InputMethodEngine;
 
@@ -120,13 +148,19 @@ private:
     std::string label_;
 };
 
-// The fullwidthInput toggle as a status-area action, one for every engine:
-// the context's input method says whose state it shows and flips. State
-// travels as the same checkbox icon pair as MenuItemAction, for the same
-// reason.
-class FullwidthAction final : public fcitx::Action {
+// An EngineSwitch as a status-area action, one for every engine: the
+// context's input method says whose state it shows and flips. State travels
+// as the same checkbox icon pair as MenuItemAction, for the same reason.
+class EngineSwitchAction final : public fcitx::Action {
 public:
-    explicit FullwidthAction(InputMethodEngine *engine) : engine_(engine) {}
+    using Check = bool (InputMethodEngine::*)(const EngineInfo &) const;
+    using Flip = bool (InputMethodEngine::*)(const std::string &);
+
+    // `label` is an untranslated msgid.
+    EngineSwitchAction(InputMethodEngine *engine, const char *label,
+                       Check available, Check active, Flip flip)
+        : engine_(engine), label_(label), available_(available),
+          active_(active), flip_(flip) {}
 
     std::string shortText(fcitx::InputContext *) const override;
     std::string icon(fcitx::InputContext *inputContext) const override;
@@ -134,6 +168,10 @@ public:
 
 private:
     InputMethodEngine *engine_;
+    const char *label_;
+    Check available_;
+    Check active_;
+    Flip flip_;
 };
 
 class InputMethodEngine final : public fcitx::InputMethodEngineV2 {
@@ -172,10 +210,10 @@ public:
                fcitx::InputContextEvent &event) override;
 
 private:
-    // MenuItemAction's and FullwidthAction's virtuals resolve state through
-    // the private read/flip surfaces below.
+    // The status-area actions' virtuals resolve state through the private
+    // read/flip surfaces below.
     friend class MenuItemAction;
-    friend class FullwidthAction;
+    friend class EngineSwitchAction;
 
     // The addon-wide associated-mode policy, as sessions consume it.
     AssociatedSelectionKeys associatedSelectionKeys() const;
@@ -229,8 +267,9 @@ private:
     // engine), otherwise renders the load-failure prompt, mirroring the
     // macOS host's status prompt semantics.
     void handleSessionlessKey(EngineInfo &engine, fcitx::KeyEvent &keyEvent);
-    // Hands a key to the context's active session, unless it is the
-    // full-width toggle key, which the host always takes for itself.
+    // Hands a key to the context's active session, unless it is one of the
+    // host's toggle keys (full-width, Simplified output), which the host
+    // always takes for itself.
     void dispatchToSession(const EngineInfo *engine, EngineSession &session,
                            fcitx::KeyEvent &keyEvent);
     void showFailurePrompt(fcitx::InputContext *inputContext);
@@ -243,6 +282,8 @@ private:
     // JS is on the stack (a manifest.menu self-write).
     void composeStatusActions(const EngineInfo &engine,
                               fcitx::InputContext *inputContext);
+    // The same for every active session.
+    void recomposeAllStatusActions();
     void rebuildEngineMenuActions(const EngineInfo &engine);
     // Menu-value persistence, in macishtype/menu/<engineId>.conf.
     JsEngineHost::MenuStore menuStoreForEngine(const EngineInfo &engine);
@@ -252,13 +293,11 @@ private:
     bool menuItemValue(const std::string &engineId, const std::string &key);
     void flipMenuItem(const std::string &engineId, const std::string &key);
     bool currentUIIsKimpanel() const;
-    // Full-width state per engine id, persisted in
-    // macishtype/state/fullwidth.conf. Active needs the declared capability
-    // too, so an engine that drops it keeps its user's choice for when the
-    // declaration returns.
+    bool fullwidthAvailable(const EngineInfo &engine) const {
+        return engine.manifest.fullwidthInput;
+    }
     bool fullwidthActive(const EngineInfo &engine) const;
-    // Flips and persists the engine's state, refreshes the action on every
-    // context using the engine, and returns the new state.
+    // Returns the new state.
     bool toggleFullwidth(const std::string &engineId);
     // The engine the context's current input method serves, if it is ours.
     EngineInfo *engineForContext(fcitx::InputContext *inputContext);
@@ -268,30 +307,20 @@ private:
     bool triggerFindInputCode(fcitx::InputContext *inputContext);
     std::string resolveLookupQuery(fcitx::InputContext *inputContext);
 
-    // chttrans enablement for one input method, via its addon config (the
-    // same state its hotkey toggles and persists).
-    bool chttransEnabled(const std::string &inputMethodName);
-    void setChttransEnabled(const std::string &inputMethodName, bool enabled);
-    // Whether the host can deliver `outputToSimplified` for this engine.
-    // chttrans only converts Traditional→Simplified on IMs it classifies
-    // as Traditional Chinese (zh_TW / zh_HK); on Simplified-Chinese IMs it
-    // converts the other way and elsewhere it is inert, so both count as
-    // unsupported regardless of the declared capability.
-    bool outputToSimplifiedAvailable(const EngineInfo &engine);
-    // Observes chttrans's toggle action so user flips (hotkey or menu
-    // entry, which both end in Action::update) reach engines as
-    // `togglechange`.
-    void watchChttransToggle();
-    // Defers the reconcile to the next loop iteration: the Update signal
-    // can fire while another engine's JS is on the stack (a manifest.toggle
-    // write ends in action->update), and a nested togglechange handler
-    // would run inside that host's armed watchdog window.
-    void scheduleChttransReconcile();
-    // Compares every tracked engine's chttrans state against the last
-    // known value and dispatches `togglechange` on real deltas. JS
-    // self-writes record the new value first, so their action-update echo
-    // produces none.
-    void reconcileChttransToggles();
+    bool outputToSimplifiedAvailable(const EngineInfo &engine) const;
+    bool outputToSimplifiedActive(const EngineInfo &engine) const;
+    // The engine's own writes; they never come back as togglechange.
+    void setOutputToSimplified(const std::string &engineId, bool enabled);
+    // A user flip (the hotkey or the status-area action): flips the state
+    // and tells the engine through togglechange. Returns the state the
+    // engine's listener left.
+    bool toggleOutputToSimplified(const std::string &engineId);
+    // The CommitFilter hook: converts what a context commits while its
+    // engine's Simplified output is on. Covers fcitx's own focus-out commit
+    // of the staged prefix too; a client that commits on unfocus itself
+    // (ClientUnfocusCommit) takes the preedit as shown, out of our reach.
+    void convertCommit(fcitx::InputContext *inputContext, std::string &text);
+    void updateSwitchAction(fcitx::Action &action, const std::string &engineId);
 
     // Scopes hot reloads to relevant changes, mirroring the macOS host's
     // tracked-file set: while an engine is live, only files it expressed
@@ -432,24 +461,28 @@ private:
     // Where this addon's library was loaded from; empty when unknown. The
     // destructor's uninstall probe.
     std::filesystem::path libraryPath_;
-    // Last chttrans enablement pushed to / observed for each engine with an
-    // available outputToSimplified toggle, keyed by engine id; the delta
-    // detector behind reconcileChttransToggles().
-    struct ChttransToggleState {
-        std::string inputMethodName;
-        bool enabled = false;
-    };
-    std::map<std::string, ChttransToggleState> chttransToggleStates_;
-    std::unique_ptr<fcitx::EventSource> chttransReconcileDefer_;
-    fcitx::ScopedConnection chttransUpdateConnection_;
     // Find Input Code status-area action (present only on capability engines)
     // and its Activated connection.
     fcitx::SimpleAction findInputCodeAction_;
     fcitx::ScopedConnection findInputCodeConn_;
-    // Full-width status-area action (present only on capability engines),
-    // and the engines whose full-width state is on.
-    FullwidthAction fullwidthAction_{this};
-    FullwidthState fullwidthState_;
+    // The host-owned switches and their status-area actions (attached only
+    // where available). The state files sit under macishtype/state/ because
+    // macishtype/<name>.conf belongs to an engine named <name>.
+    EngineSwitch fullwidthSwitch_{"macishtype/state/fullwidth.conf"};
+    EngineSwitchAction fullwidthAction_{
+        this, "Use Full-Width Characters",
+        &InputMethodEngine::fullwidthAvailable,
+        &InputMethodEngine::fullwidthActive,
+        &InputMethodEngine::toggleFullwidth};
+    EngineSwitch simplifiedSwitch_{"macishtype/state/simplified.conf"};
+    EngineSwitchAction simplifiedAction_{
+        this, "Convert to Simplified Chinese",
+        &InputMethodEngine::outputToSimplifiedAvailable,
+        &InputMethodEngine::outputToSimplifiedActive,
+        &InputMethodEngine::toggleOutputToSimplified};
+    TraditionalToSimplified traditionalToSimplified_{intlCache_};
+    // Declared after what it reads, so it disconnects first.
+    fcitx::ScopedConnection commitFilterConnection_;
     // Engines whose on-disk edits await the user's pull (AutoReloadEngines
     // off); served by the Update button (rescanEngineFolders) or by the
     // engine's next load, whichever comes first.

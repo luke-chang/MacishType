@@ -89,8 +89,6 @@ check "localeCompare and toLocale*String go through Intl" "$out" \
     'intl-builtins -1 -1 1.234.567,5 2026/9/27'
 check "Date defaults are added over a frozen options object" "$out" \
     'intl-frozen 1/1/1970'
-check "outputToSimplified stays unavailable without a Traditional-Chinese language" "$out" \
-    'toggle-nonchinese value=undefined keys=[]'
 check "console.error prints an Error's message" "$out" \
     'console-error Error: logged by console'
 check "console.error prints an Error's frames" "$out" \

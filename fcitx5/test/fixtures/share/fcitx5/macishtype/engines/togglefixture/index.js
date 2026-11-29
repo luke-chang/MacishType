@@ -1,9 +1,13 @@
-// Exercises the capability-backed manifest.toggle surface end to end:
+// Exercises the capability-backed manifest.toggle surface and the
+// conversion behind it end to end:
 //   eval          - the key exists (and reads) from the first evaluated
-//                   statement, before any session
+//                   statement, before any session; the manifest declares no
+//                   language, so the capability alone makes it available
 //   self-write    - a JS write acts immediately and fires NO togglechange
-//   togglechange  - a host-side flip (the chttrans hotkey) dispatches the
-//                   event with the changed key
+//   togglechange  - a host-side flip (the toggle key or the status-area
+//                   action) dispatches the event with the changed key
+//   read          - the current value
+// a and b commit Traditional text; s stages it, for a focus-out to commit.
 console.log(
   `togglefx eval value=${String(manifest.toggle.outputToSimplified)} ` +
     `keys=${JSON.stringify(Object.keys(manifest.toggle))}`,
@@ -23,14 +27,18 @@ export default class {
       console.log(
         `togglefx self-write value=${String(manifest.toggle.outputToSimplified)}`,
       );
-      event.commit("w");
+      event.commit("國語");
       return true;
     }
     if (event.key === "b") {
       console.log(
         `togglefx read value=${String(manifest.toggle.outputToSimplified)}`,
       );
-      event.commit("r");
+      event.commit("國語");
+      return true;
+    }
+    if (event.key === "s") {
+      event.updateMarkedText("頭髮", { staged: -1 });
       return true;
     }
     return false;

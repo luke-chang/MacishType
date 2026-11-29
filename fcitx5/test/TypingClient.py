@@ -203,7 +203,7 @@ def main():
             keys.append(("setsurrounding", spec[len("setsurrounding:"):]))
             continue
         # "setaddonconfig:ADDON:KEY=V1[,V2...]" writes one list option of an
-        # addon's config through DBus SetConfig (e.g. chttrans EnabledIM).
+        # addon's config through DBus SetConfig (e.g. a toggle key).
         if spec.startswith("setaddonconfig:"):
             addon, _, assignment = spec[len("setaddonconfig:"):].partition(":")
             key, _, value = assignment.partition("=")

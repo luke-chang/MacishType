@@ -95,6 +95,9 @@ props2="$(printf '%s\n' "$out" | grep -F '"seq": 2' || true)"
 check "the panel impersonation came up" "$out" '"event": "kimpanel", "ready": true'
 check "the first toggle is composed" "$props1" \
     'macishtype-menu-menufixture-0:'
+check_order "the capability entries run full-width, Simplified output, Find Input Code" \
+    "$props1" macishtype-fullwidth macishtype-simplified \
+    macishtype-find-input-code
 check_order "custom items follow the capability entry, in declared order" \
     "$props1" macishtype-find-input-code \
     macishtype-menu-menufixture-0 macishtype-menu-menufixture-2 \

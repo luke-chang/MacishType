@@ -123,8 +123,8 @@ struct ManifestData {
     bool reverseLookup = false;
     // Tri-state manifest `capabilities.outputToSimplified`: true force-
     // enables, false force-disables, nullopt (absent or malformed) falls
-    // back to the language gate. Host-only; the addon resolves availability
-    // against what chttrans can actually deliver.
+    // back to the language gate. Host-only; see outputToSimplifiedRequested()
+    // in shared's TraditionalToSimplified.h.
     std::optional<bool> outputToSimplified;
 };
 

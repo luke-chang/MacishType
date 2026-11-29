@@ -1,17 +1,22 @@
 #!/bin/sh
-# The outputToSimplified capability backs manifest.toggle with chttrans:
-# available on Traditional-Chinese engines from the first evaluated
-# statement, a JS write flips chttrans without echoing togglechange, and a
-# user flip (the chttrans hotkey, Control+Shift+F) reaches the engine as
-# togglechange. capability false removes the surface entirely, and a
-# malformed capability flag is warned about and treated as undeclared.
+# The outputToSimplified capability: the host owns a Traditional→Simplified
+# commit conversion (ICU's Hant-Hans), per engine and persisted, toggled by
+# SimplifiedToggleKey (default Control+Shift+F), by the status-area action,
+# or by the engine through manifest.toggle. Declared true it is available
+# without a language, absent it follows an intendedLanguage starting with
+# zh-Hant, and declared false removes it. What the engine commits and what
+# fcitx commits from the preedit on a focus-out convert; the preedit itself
+# stays as the engine wrote it.
+# jshost/tests/RunContractTests.py does NOT parse this file (its checks need
+# key presses and fcitx5's own key handling).
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$MACISHTYPE_TEST_INSTALLED" ] || make -s -C "$root" dev-install > /dev/null
 
-onlog=/tmp/fcitx5-macishtype-toggle-on.log
-offlog=/tmp/fcitx5-macishtype-toggle-off.log
+log=/tmp/fcitx5-macishtype-toggle.log
+confhome="$(mktemp -d)"
+trap 'rm -rf "$confhome"' EXIT
 
 check() {
     if printf '%s\n' "$2" | grep -qF "$3"; then
@@ -23,71 +28,180 @@ check() {
     fi
 }
 
-# a = JS self-write (-> true), 70:41:5 = Control+Shift+F pressed by the
-# user (chttrans's toggle hotkey, -> false), b = read back; then a config
-# write that bypasses the toggle action (the configtool path, -> true)
-# followed by a refocus, whose activate boundary must reconcile it.
-ISOLATED_LOG="$onlog" "$root/test/Isolated.sh" togglefixture \
-    a "70:41:5" b \
-    "setaddonconfig:chttrans:EnabledIM=macishtype-togglefixture" \
-    refocus > /dev/null
-out="$(cat "$onlog")"
+check_absent() {
+    if printf '%s\n' "$2" | grep -qF "$3"; then
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    else
+        echo "PASS: $1"
+    fi
+}
 
-# Positive control: the negative "does not pull in chttrans" greps below
-# are only meaningful while this exact core log line exists.
-check "the capable engine pulls in chttrans" "$out" \
-    'Loaded addon chttrans'
-check "the toggle exists (and reads false) from the first evaluated statement" \
-    "$out" 'togglefx eval value=false keys=["outputToSimplified"]'
-check "a JS write acts immediately" "$out" \
+check_re() {
+    if printf '%s\n' "$2" | grep -qE "$3"; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    fi
+}
+
+check_absent_re() {
+    if printf '%s\n' "$2" | grep -qE "$3"; then
+        echo "FAIL: $1" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    else
+        echo "PASS: $1"
+    fi
+}
+
+check_count() {
+    count="$(printf '%s\n' "$2" | grep -cF "$3" || true)"
+    if [ "$count" = "$4" ]; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1 (expected $4, saw $count)" >&2
+        printf '%s\n' "$2" | tail -20 >&2
+        exit 1
+    fi
+}
+
+# The n-th key-result line, for keys that commit nothing either way.
+key_result() {
+    printf '%s\n' "$1" | grep '"event": "key-result"' | sed -n "${2}p"
+}
+
+commit() {
+    printf '"event": "commit", "text": "%s"' "$1"
+}
+
+simplified_notice='"auxUp": "(啟用簡體中文轉換|Simplified Chinese conversion on)"'
+traditional_notice='"auxUp": "(停用簡體中文轉換|Simplified Chinese conversion off)"'
+
+# Keys: a 97:38 (self-write on, commits 國語), s 115:39 (stages 頭髮),
+# b 98:56 (reads, commits 國語), Control+Shift+F 70:41:5. The first refocus
+# has fcitx commit the staged text with the toggle on; the toggle key then
+# flips it off mid-composition, and the second refocus commits under that.
+out="$(ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$confhome" \
+    "$root/test/Isolated.sh" togglefixture \
+    97:38 115:39 refocus 115:39 70:41:5 refocus 98:56 70:41:5)"
+logtext="$(cat "$log")"
+
+check "the toggle exists (and reads false) from the first evaluated statement, with no language declared" \
+    "$logtext" 'togglefx eval value=false keys=["outputToSimplified"]'
+check "a JS write acts immediately" "$logtext" \
     'togglefx self-write value=true'
-check "the user hotkey flip reaches the engine as togglechange" "$out" \
+check "what the engine commits converts" "$out" "$(commit '国语')"
+check "the staged text shows as the engine wrote it" "$out" \
+    '"event": "preedit", "text": "頭髮"'
+check_absent "the preedit is never converted" "$out" \
+    '"event": "preedit", "text": "头发"'
+check_count "fcitx's focus-out commit of the staged text converts" "$out" \
+    "$(commit '头发')" 1
+check "the toggle key is consumed" "$(key_result "$out" 4)" \
+    '"keyval": 70, "handled": true'
+check "the user flip reaches the engine as togglechange" "$logtext" \
     'togglefx togglechange key=outputToSimplified value=false'
-check "the flipped value reads back" "$out" \
-    'togglefx read value=false'
-check "a config write that bypasses the action reconciles at activate" \
-    "$out" 'togglefx togglechange key=outputToSimplified value=true'
+check "a flip mid-composition leaves it composing, and its commit follows the flip" \
+    "$out" "$(commit '頭髮')"
+check_absent_re "and shows no notice over the composition" "$out" \
+    "$traditional_notice"
+check "the flipped value reads back" "$logtext" 'togglefx read value=false'
+check "off, the engine's commit stays as written" "$out" "$(commit '國語')"
+check "the toggle key flips it back on" "$logtext" \
+    'togglefx togglechange key=outputToSimplified value=true'
+check_re "idle, the flip shows a notice" "$out" "$simplified_notice"
+check_count "the JS self-write does not echo togglechange" "$logtext" \
+    'togglefx togglechange' 2
 
-count="$(grep -ac "togglefx togglechange" "$onlog" || true)"
-if [ "$count" = "2" ]; then
-    echo "PASS: the JS self-write does not echo togglechange"
-else
-    echo "FAIL: expected exactly two togglechange lines, saw $count" >&2
-    grep -a "togglefx" "$onlog" >&2
-    exit 1
-fi
-
-selfwrite_line="$(grep -an "togglefx self-write" "$onlog" | head -1 | cut -d: -f1)"
-change_line="$(grep -an "togglefx togglechange" "$onlog" | head -1 | cut -d: -f1)"
+selfwrite_line="$(printf '%s\n' "$logtext" | grep -an "togglefx self-write" | head -1 | cut -d: -f1)"
+change_line="$(printf '%s\n' "$logtext" | grep -an "togglefx togglechange" | head -1 | cut -d: -f1)"
 if [ -n "$selfwrite_line" ] && [ -n "$change_line" ] &&
     [ "$selfwrite_line" -lt "$change_line" ]; then
-    echo "PASS: togglechange follows the self-write (hotkey flip, not echo)"
+    echo "PASS: togglechange follows the self-write (key flip, not echo)"
 else
     echo "FAIL: unexpected order (self-write at $selfwrite_line, togglechange at $change_line)" >&2
     exit 1
 fi
 
-# 32:65:1 = Shift+Space, the default full-width toggle key, which only a
-# declared fullwidthInput takes.
-offout="$(ISOLATED_LOG="$offlog" "$root/test/Isolated.sh" toggleofffixture \
-    a 32:65:1)"
-out="$(cat "$offlog")"
+# Switching input methods by hand commits the staged text during the
+# engine's deactivate, which still converts.
+out="$("$root/test/Isolated.sh" togglefixture 97:38 115:39 \
+    switchim:keyboard-us)"
+check "a staged text committed by an input method switch converts" "$out" \
+    "$(commit '头发')"
 
-check "capability false removes the manifest.toggle key" "$out" \
+# Same config home, fresh daemon: the state persisted. A rebound toggle key
+# (Control+period 46:60:4) takes over, and Control+Shift+F then reaches the
+# engine like any other key.
+out="$(ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$confhome" \
+    "$root/test/Isolated.sh" togglefixture \
+    98:56 setaddonconfig:macishtype:SimplifiedToggleKey=Control+period \
+    70:41:5 46:60:4 98:56)"
+logtext="$(cat "$log")"
+
+check "the state survives a restart" "$logtext" 'togglefx eval value=true'
+check "and the commit converts" "$out" "$(commit '国语')"
+check "Control+Shift+F is an ordinary key once the toggle key moved" \
+    "$(key_result "$out" 2)" '"keyval": 70, "handled": false'
+check "the rebound key flips it" "$logtext" \
+    'togglefx togglechange key=outputToSimplified value=false'
+check "and the commit after it stays as written" "$out" "$(commit '國語')"
+
+# The status-area action: its icon pair tracks the state, and a click flips
+# it. kimpanel's TriggerProperty activates on a coarse timer, so the flip is
+# awaited through the engine's log line.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" togglefixture --kimpanel \
+    sleep:300 props \
+    trigger:macishtype-simplified 'waitlog:1:togglefx togglechange' \
+    sleep:300 props 98:56)"
+logtext="$(cat "$log")"
+props1="$(printf '%s\n' "$out" | grep -F '"seq": 1' || true)"
+props2="$(printf '%s\n' "$out" | grep -F '"seq": 2' || true)"
+
+check "the panel impersonation came up" "$out" '"event": "kimpanel", "ready": true'
+check_re "the action is composed, unchecked" "$props1" \
+    'macishtype-simplified:(轉換輸出為簡體中文|Convert to Simplified Chinese):macishtype\.checkbox-symbolic:'
+check_re "a click checks it" "$props2" \
+    'macishtype-simplified:[^:"]*:macishtype\.checkbox-checked-symbolic:'
+check "the click reaches the engine as togglechange" "$logtext" \
+    'togglefx togglechange key=outputToSimplified value=true'
+check "and turns the conversion on" "$out" "$(commit '国语')"
+check_absent_re "a click shows no notice" "$out" "$simplified_notice"
+
+# capability false removes the toggle even for a Traditional-Chinese engine,
+# and the toggle key goes to the engine. 32:65:1 = Shift+Space, the default
+# full-width toggle key, which only a declared fullwidthInput takes.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" toggleofffixture \
+    a 32:65:1 70:41:5)"
+logtext="$(cat "$log")"
+
+check "capability false removes the manifest.toggle key" "$logtext" \
     'toggleofffx eval value=undefined keys=[]'
-check "a write to the unavailable key is ignored" "$out" \
+check "a write to the unavailable key is ignored" "$logtext" \
     'toggleofffx write-after value=undefined'
-check "the ignored write is warned about" "$out" \
+check "the ignored write is warned about" "$logtext" \
     'toggle: write to unavailable key ignored'
-check "a malformed capability flag is warned about" "$out" \
+check "a malformed capability flag is warned about" "$logtext" \
     'capabilities.fullwidthInput must be a boolean'
 check "the malformed fullwidthInput leaves the toggle key to the engine" \
-    "$offout" '"keyval": 32, "handled": false'
+    "$out" '"keyval": 32, "handled": false'
+check "capability false leaves Control+Shift+F to the engine" \
+    "$(key_result "$out" 3)" '"keyval": 70, "handled": false'
 
-if grep -qa "Loaded addon chttrans" "$offlog"; then
-    echo "FAIL: chttrans loaded for a capability-false engine" >&2
-    exit 1
-else
-    echo "PASS: capability false does not pull in chttrans"
-fi
+# Undeclared, the language gate decides: zh-Hant opens it, and no language
+# keeps it closed. In the second run the full-width action is the positive
+# control: the properties that lack the Simplified action did arrive.
+ISOLATED_LOG="$log" "$root/test/Isolated.sh" togglegatefixture > /dev/null
+check "a zh-Hant intendedLanguage makes the toggle available" \
+    "$(cat "$log")" 'togglegatefx eval keys=["outputToSimplified"]'
+
+out="$("$root/test/Isolated.sh" fullwidthfixture --kimpanel sleep:300 props)"
+check "an engine without a language composes its other actions" "$out" \
+    'macishtype-fullwidth:'
+check_absent "but no Simplified action" "$out" 'macishtype-simplified:'
+
 echo "Toggle-capability checks passed."

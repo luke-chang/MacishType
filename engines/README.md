@@ -399,9 +399,9 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
 
 Controls the Traditional→Simplified commit transform, a stateful host
 feature: the host owns the conversion, the persisted on/off value, and one
-fixed IME-menu entry (title, shortcut, and position are not customizable —
-another platform's host may surface the toggle elsewhere than a menu). The
-flag is tri-state:
+fixed IME-menu entry (the engine cannot customize its title, shortcut, or
+position — another platform's host may surface the toggle elsewhere than a
+menu). The flag is tri-state:
 
 - **absent** — available when the engine's resolved language is `zh-Hant`
   (the language gate).
@@ -410,9 +410,15 @@ flag is tri-state:
 
 A malformed value is treated as undeclared (back to the language gate) and
 logged. While available, the live value is readable and writable
-from JS via [`manifest.toggle`](#manifesttoggle), and changes from the IME
-menu fire [`togglechange`](#event-togglechange). There is no method to
+from JS via [`manifest.toggle`](#manifesttoggle), and changes from the host
+side fire [`togglechange`](#event-togglechange). There is no method to
 implement.
+
+A host may also give the toggle a key of its own (Control+Shift+F by default
+on fcitx5, user-configurable). While the toggle is available, that key is the
+host's and never reaches the engine. Unlike the full-width toggle key it
+leaves a composition alone: the conversion applies to whatever commits after
+the flip.
 
 ### `settings` (optional)
 
@@ -1581,8 +1587,8 @@ are logged and silently ignored.
 ##### Event: `togglechange`
 
 Fired when a capability toggle changes from the host side — the user
-flipping the IME-menu entry. The callback receives
-`{ type: "togglechange", key }` where `key` names the toggle that
+flipping the IME-menu entry or pressing the host's toggle key. The callback
+receives `{ type: "togglechange", key }` where `key` names the toggle that
 changed; read `manifest.toggle` for the new value. The engine's own
 writes to `manifest.toggle` do not fire it — engines never hear their
 own echo.

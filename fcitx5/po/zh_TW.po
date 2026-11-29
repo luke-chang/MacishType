@@ -139,3 +139,12 @@ msgstr "全形英數符號"
 
 msgid "Half-width characters"
 msgstr "半形英數符號"
+
+msgid "Convert to Simplified Chinese"
+msgstr "轉換輸出為簡體中文"
+
+msgid "Simplified Chinese conversion on"
+msgstr "啟用簡體中文轉換"
+
+msgid "Simplified Chinese conversion off"
+msgstr "停用簡體中文轉換"

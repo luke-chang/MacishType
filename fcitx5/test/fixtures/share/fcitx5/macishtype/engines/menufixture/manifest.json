@@ -2,7 +2,7 @@
   "entry": "index.js",
   "name": { "en": "Menu Fixture" },
   "intendedLanguage": "zh-Hant",
-  "capabilities": { "reverseLookup": true },
+  "capabilities": { "reverseLookup": true, "fullwidthInput": true },
   "settings": [
     {
       "title": { "en": "General" },

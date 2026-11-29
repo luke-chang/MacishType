@@ -130,8 +130,6 @@ check_count "only the keypad digit committed a full-width 1" "$out" \
     "$(commit '１')" 1
 check_count "full-width stays on across the composition" "$out" \
     "$(commit 'ａ')" 3
-check_absent "fcitx5's own fullwidth module is not pulled in" "$logtext" \
-    'Loaded addon fullwidth'
 
 # The toggle key is the host's whatever the engine has up, and each time it
 # ends that as a focus loss does before toggling: a composition (x 120:53

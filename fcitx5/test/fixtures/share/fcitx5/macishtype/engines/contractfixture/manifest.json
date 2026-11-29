@@ -5,7 +5,6 @@
     "aa": "AA",
     "zz": "ZZ"
   },
-  "capabilities": { "outputToSimplified": true },
   "modules": { "__proto__": true },
   "menu": [
     { "key": "toString", "type": "toggle", "label": { "en": "To string" }, "default": true }

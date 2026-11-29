@@ -62,10 +62,6 @@ std::string menuConfigPath(const std::string &engineId) {
     return "macishtype/menu/" + engineId + ".conf";
 }
 
-// In a subdirectory for the same reason: an engine named "fullwidth" owns
-// macishtype/fullwidth.conf.
-constexpr const char *kFullwidthStatePath = "macishtype/state/fullwidth.conf";
-
 constexpr int kToggleNoticeMilliseconds = 1000;
 
 // Resolves the per-input-method orientation token to a concrete direction.
@@ -189,25 +185,53 @@ void MenuItemAction::activate(fcitx::InputContext *inputContext) {
     }
 }
 
-std::string FullwidthAction::shortText(fcitx::InputContext *) const {
-    return translated("Use Full-Width Characters");
+void EngineSwitch::load() {
+    fcitx::readAsIni(state_, fcitx::StandardPathsType::PkgConfig, path_);
 }
 
-std::string FullwidthAction::icon(fcitx::InputContext *inputContext) const {
-    const auto *engine = engine_->engineForContext(inputContext);
-    return checkboxIcon(engine != nullptr && engine_->fullwidthActive(*engine));
+bool EngineSwitch::on(const std::string &engineId) const {
+    const auto &engines = *state_.engines;
+    return std::find(engines.begin(), engines.end(), engineId) !=
+           engines.end();
 }
 
-void FullwidthAction::activate(fcitx::InputContext *inputContext) {
-    // A stale panel can still click the action for an engine that no longer
-    // declares the capability; its stored choice stays as the user left it.
+bool EngineSwitch::set(const std::string &engineId, bool enabled) {
+    if (on(engineId) == enabled) {
+        return false;
+    }
+    auto engines = *state_.engines;
+    if (enabled) {
+        engines.push_back(engineId);
+    } else {
+        engines.erase(std::find(engines.begin(), engines.end(), engineId));
+    }
+    state_.engines.setValue(std::move(engines));
+    if (!fcitx::safeSaveAsIni(state_, fcitx::StandardPathsType::PkgConfig,
+                              path_)) {
+        MACISHTYPE_ERROR() << "Failed to save the engine state to " << path_;
+    }
+    return true;
+}
+
+std::string EngineSwitchAction::shortText(fcitx::InputContext *) const {
+    return translated(label_);
+}
+
+std::string EngineSwitchAction::icon(fcitx::InputContext *inputContext) const {
     const auto *engine = engine_->engineForContext(inputContext);
-    if (engine == nullptr || !engine->manifest.fullwidthInput) {
+    return checkboxIcon(engine != nullptr && (engine_->*active_)(*engine));
+}
+
+void EngineSwitchAction::activate(fcitx::InputContext *inputContext) {
+    // A stale panel can still click the action for an engine that has lost
+    // the capability; its stored choice stays as the user left it.
+    const auto *engine = engine_->engineForContext(inputContext);
+    if (engine == nullptr || !(engine_->*available_)(*engine)) {
         return;
     }
-    engine_->toggleFullwidth(engine->id);
+    (engine_->*flip_)(engine->id);
     // A tray-menu click arrives after the session was parked, out of the
-    // contexts toggleFullwidth refreshes.
+    // contexts the flip refreshes.
     update(inputContext);
 }
 
@@ -246,8 +270,15 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     fullwidthAction_.setHotkey(config_.fullwidthToggleKey.value());
     fullwidthAction_.registerAction("macishtype-fullwidth",
                                     &instance_->userInterfaceManager());
-    fcitx::readAsIni(fullwidthState_, fcitx::StandardPathsType::PkgConfig,
-                     kFullwidthStatePath);
+    fullwidthSwitch_.load();
+    simplifiedAction_.setHotkey(config_.simplifiedToggleKey.value());
+    simplifiedAction_.registerAction("macishtype-simplified",
+                                     &instance_->userInterfaceManager());
+    simplifiedSwitch_.load();
+    commitFilterConnection_ = instance_->connect<fcitx::Instance::CommitFilter>(
+        [this](fcitx::InputContext *inputContext, std::string &text) {
+            convertCommit(inputContext, text);
+        });
     // Before the watcher: its callbacks reach refreshEngineIcon, so IconLinks
     // has to exist for the whole lifetime in which any callback can run.
     iconLinks_ = std::make_unique<IconLinks>(&instance_->eventLoop());
@@ -332,13 +363,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     // was last composed — so redo it for every live session.
     uiChangedWatcher_ = instance_->watchEvent(
         fcitx::EventType::UIChanged, fcitx::EventWatcherPhase::Default,
-        [this](fcitx::Event &) {
-            for (const auto &[inputContext, session] : sessions_) {
-                if (const auto *engine = engineById(session->engineId())) {
-                    composeStatusActions(*engine, inputContext);
-                }
-            }
-        });
+        [this](fcitx::Event &) { recomposeAllStatusActions(); });
     // A context's session goes with it, without running the engine's hooks:
     // whatever they queued would touch the dying context. A context outside
     // any focus group is destroyed without a focus-out, so its session can
@@ -448,10 +473,11 @@ std::vector<fcitx::InputMethodEntry> InputMethodEngine::listInputMethods() {
 void InputMethodEngine::setConfig(const fcitx::RawConfig &raw) {
     config_.load(raw, true);
     fcitx::safeSaveAsIni(config_, "conf/macishtype.conf");
-    // Refresh the action's displayed hotkey (matching is read live in
-    // keyEvent, so functional matching already tracks the new value).
+    // Refresh the actions' displayed hotkeys (matching reads config_ live,
+    // so it already tracks the new values).
     findInputCodeAction_.setHotkey(config_.findInputCodeKey.value());
     fullwidthAction_.setHotkey(config_.fullwidthToggleKey.value());
+    simplifiedAction_.setHotkey(config_.simplifiedToggleKey.value());
     alertSound_.setEnabled(*config_.alertSound);
 }
 
@@ -572,20 +598,37 @@ void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
 void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
                                           EngineSession &session,
                                           fcitx::KeyEvent &keyEvent) {
-    if (engine != nullptr && engine->manifest.fullwidthInput &&
-        !keyEvent.isRelease() &&
-        keyEvent.key().checkKeyList(config_.fullwidthToggleKey.value())) {
-        keyEvent.filterAndAccept();
+    if (engine != nullptr && !keyEvent.isRelease()) {
         // A held key repeats; only the press itself toggles.
-        if (keyEvent.rawKey().states().test(fcitx::KeyState::Repeat)) {
+        const bool repeat =
+            keyEvent.rawKey().states().test(fcitx::KeyState::Repeat);
+        if (keyEvent.key().checkKeyList(config_.fullwidthToggleKey.value()) &&
+            fullwidthAvailable(*engine)) {
+            keyEvent.filterAndAccept();
+            if (!repeat) {
+                session.yieldToHost();
+                const bool enabled = toggleFullwidth(engine->id);
+                session.showNotice(enabled
+                                       ? translated("Full-width characters")
+                                       : translated("Half-width characters"),
+                                   kToggleNoticeMilliseconds);
+            }
             return;
         }
-        session.yieldToHost();
-        const bool enabled = toggleFullwidth(engine->id);
-        session.showNotice(enabled ? translated("Full-width characters")
-                                   : translated("Half-width characters"),
-                           kToggleNoticeMilliseconds);
-        return;
+        // Unlike full-width, this toggle leaves the composition alone: the
+        // conversion applies when the composition commits.
+        if (keyEvent.key().checkKeyList(config_.simplifiedToggleKey.value()) &&
+            outputToSimplifiedAvailable(*engine)) {
+            keyEvent.filterAndAccept();
+            if (!repeat) {
+                const bool enabled = toggleOutputToSimplified(engine->id);
+                session.showNotice(
+                    enabled ? translated("Simplified Chinese conversion on")
+                            : translated("Simplified Chinese conversion off"),
+                    kToggleNoticeMilliseconds);
+            }
+            return;
+        }
     }
     session.handleKey(keyEvent,
                       engine != nullptr && fullwidthActive(*engine));
@@ -713,10 +756,6 @@ InputMethodEngine::startSession(const EngineInfo &engine, JsEngineHost *host,
         host->setLayoutVertical(
             resolveLayoutVertical(settings->second->layoutDirection()));
     }
-    // Config edits that bypass the toggle action (fcitx5-configtool writing
-    // chttrans's EnabledIM) raise no Action::Update, so catch up here. Kept
-    // out of composeStatusActions, which must never dispatch into JS.
-    reconcileChttransToggles();
     std::unique_ptr<EngineSession> session;
     if (auto kept = keptSessions_.find(inputContext);
         kept != keptSessions_.end()) {
@@ -747,23 +786,17 @@ void InputMethodEngine::composeStatusActions(
     // it is what makes mid-session recomposition safe.
     statusArea.clearGroup(fcitx::StatusGroup::InputMethod);
 
-    // The shared Traditional→Simplified conversion follows the resolved
-    // outputToSimplified capability (chttrans is OnDemand and registers its
-    // toggle action on load); the status-area action also arms its hotkey
-    // and commit filter.
-    if (outputToSimplifiedAvailable(engine)) {
-        if (auto *action =
-                instance_->userInterfaceManager().lookupAction("chttrans")) {
-            statusArea.addAction(fcitx::StatusGroup::InputMethod, action);
-        }
-    }
-
     // Engines declaring the `fullwidthInput` capability get the full-width
     // mode toggle, the stand-in for macOS's Option+key trigger (Alt+key is a
     // shortcut modifier here).
-    if (engine.manifest.fullwidthInput) {
+    if (fullwidthAvailable(engine)) {
         statusArea.addAction(fcitx::StatusGroup::InputMethod,
                              &fullwidthAction_);
+    }
+
+    if (outputToSimplifiedAvailable(engine)) {
+        statusArea.addAction(fcitx::StatusGroup::InputMethod,
+                             &simplifiedAction_);
     }
 
     if (engine.manifest.reverseLookup) {
@@ -805,6 +838,14 @@ void InputMethodEngine::composeStatusActions(
         }
         statusArea.addAction(fcitx::StatusGroup::InputMethod, action);
         haveMenuItems = true;
+    }
+}
+
+void InputMethodEngine::recomposeAllStatusActions() {
+    for (const auto &[inputContext, session] : sessions_) {
+        if (const auto *engine = engineById(session->engineId())) {
+            composeStatusActions(*engine, inputContext);
+        }
     }
 }
 
@@ -918,36 +959,25 @@ bool InputMethodEngine::currentUIIsKimpanel() const {
 }
 
 bool InputMethodEngine::fullwidthActive(const EngineInfo &engine) const {
-    const auto &engines = *fullwidthState_.engines;
-    return engine.manifest.fullwidthInput &&
-           std::find(engines.begin(), engines.end(), engine.id) !=
-               engines.end();
+    return fullwidthAvailable(engine) && fullwidthSwitch_.on(engine.id);
 }
 
 bool InputMethodEngine::toggleFullwidth(const std::string &engineId) {
-    auto engines = *fullwidthState_.engines;
-    auto found = std::find(engines.begin(), engines.end(), engineId);
-    const bool enabled = found == engines.end();
-    if (enabled) {
-        engines.push_back(engineId);
-    } else {
-        engines.erase(found);
-    }
-    fullwidthState_.engines.setValue(std::move(engines));
-    if (!fcitx::safeSaveAsIni(fullwidthState_,
-                              fcitx::StandardPathsType::PkgConfig,
-                              kFullwidthStatePath)) {
-        MACISHTYPE_ERROR() << "Failed to save the full-width state to "
-                           << kFullwidthStatePath;
-    }
+    const bool enabled = !fullwidthSwitch_.on(engineId);
+    fullwidthSwitch_.set(engineId, enabled);
     MACISHTYPE_INFO() << engineId << ": full-width "
                       << (enabled ? "on" : "off");
+    updateSwitchAction(fullwidthAction_, engineId);
+    return enabled;
+}
+
+void InputMethodEngine::updateSwitchAction(fcitx::Action &action,
+                                           const std::string &engineId) {
     for (const auto &[inputContext, session] : sessions_) {
         if (session->engineId() == engineId) {
-            fullwidthAction_.update(inputContext);
+            action.update(inputContext);
         }
     }
-    return enabled;
 }
 
 EngineInfo *
@@ -1137,7 +1167,6 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // gone, and reloadEngine's re-resolve does not run on this path, so
         // nothing else clears the bookkeeping.
         watcher_->unwatchStorage(name);
-        chttransToggleStates_.erase(name);
         failedHosts_[name] = HostFailure::FolderGone;
         pendingReloads_.erase(name);
         staleEngines_.erase(name);
@@ -1197,33 +1226,23 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
         return nullptr;
     }
     auto settings = engineSettings_.find(engine.id);
-    // `manifest.toggle.outputToSimplified` proxies chttrans while the
-    // capability resolves available, so the engine's writes and the
-    // chttrans hotkey flip one switch. Installed before load because
-    // engines may read the toggle while their entry module evaluates.
-    // Manifest `menu` keys are a separate namespace and never alias it.
+    // `manifest.toggle.outputToSimplified` reads and writes the same switch
+    // as the hotkey and the status-area action while the capability resolves
+    // available. Installed before load because engines may read the toggle
+    // while their entry module evaluates. Manifest `menu` keys are a separate
+    // namespace and never alias it.
     std::map<std::string, JsEngineHost::ToggleDelegate> toggleDelegates;
     if (outputToSimplifiedAvailable(engine)) {
-        std::string inputMethodName = uniqueNameForEngine(engine);
-        chttransToggleStates_[engine.id] = ChttransToggleState{
-            inputMethodName, chttransEnabled(inputMethodName)};
         toggleDelegates.emplace(
             "outputToSimplified",
             JsEngineHost::ToggleDelegate{
-                [this, inputMethodName]() {
-                    return chttransEnabled(inputMethodName);
+                [this, engineId = engine.id]() {
+                    return simplifiedSwitch_.on(engineId);
                 },
-                [this, engineId = engine.id, inputMethodName](bool enabled) {
-                    // Record before writing so the action-update echo is
-                    // not re-dispatched as togglechange (no self-echo).
-                    if (auto state = chttransToggleStates_.find(engineId);
-                        state != chttransToggleStates_.end()) {
-                        state->second.enabled = enabled;
-                    }
-                    setChttransEnabled(inputMethodName, enabled);
+                [this, engineId = engine.id](bool enabled) {
+                    setOutputToSimplified(engineId, enabled);
                 },
             });
-        watchChttransToggle();
     }
     auto host = JsEngineHost::load({
         .engineId = engine.id,
@@ -1244,7 +1263,6 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
                               "changes on disk: "
                            << engine.id;
         failedHosts_[engine.id] = HostFailure::Load;
-        chttransToggleStates_.erase(engine.id);
         noteEngineChange(engine.id, EngineChange::LoadFailed);
         return nullptr;
     }
@@ -1290,127 +1308,63 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
     return loadedHost;
 }
 
-bool InputMethodEngine::outputToSimplifiedAvailable(const EngineInfo &engine) {
-    if (engine.manifest.outputToSimplified.has_value() &&
-        !*engine.manifest.outputToSimplified) {
-        return false;
-    }
-    // chttrans classifies IMs by fcitx language code; only the Traditional
-    // Chinese codes get the Traditional→Simplified direction this toggle
-    // promises, so the spec's "true lifts the language gate" arm cannot
-    // widen availability on this host.
-    const auto &language = engine.manifest.languageCode;
-    if (language != "zh_TW" && language != "zh_HK") {
-        return false;
-    }
-    return instance_->addonManager().addon("chttrans", true) != nullptr;
+bool InputMethodEngine::outputToSimplifiedAvailable(
+    const EngineInfo &engine) const {
+    return outputToSimplifiedRequested(engine.manifest.outputToSimplified,
+                                       engine.manifest.intendedLanguage) &&
+           traditionalToSimplified_.available();
 }
 
-void InputMethodEngine::watchChttransToggle() {
-    if (chttransUpdateConnection_.connected()) {
-        return;
-    }
-    auto *action = instance_->userInterfaceManager().lookupAction("chttrans");
-    if (action == nullptr) {
-        return;
-    }
-    // Both user paths (hotkey and menu entry) funnel through chttrans's
-    // toggle(), which always fires Action::Update on its action.
-    chttransUpdateConnection_ = action->connect<fcitx::Action::Update>(
-        [this](fcitx::InputContext *) { scheduleChttransReconcile(); });
+bool InputMethodEngine::outputToSimplifiedActive(
+    const EngineInfo &engine) const {
+    return outputToSimplifiedAvailable(engine) &&
+           simplifiedSwitch_.on(engine.id);
 }
 
-void InputMethodEngine::scheduleChttransReconcile() {
-    if (chttransReconcileDefer_) {
+void InputMethodEngine::setOutputToSimplified(const std::string &engineId,
+                                              bool enabled) {
+    if (!simplifiedSwitch_.set(engineId, enabled)) {
         return;
     }
-    chttransReconcileDefer_ =
-        instance_->eventLoop().addDeferEvent([this](fcitx::EventSource *) {
-            auto *self = this;
-            self->chttransReconcileDefer_.reset();
-            self->reconcileChttransToggles();
-            return true;
-        });
+    MACISHTYPE_INFO() << engineId << ": Simplified Chinese output "
+                      << (enabled ? "on" : "off");
+    updateSwitchAction(simplifiedAction_, engineId);
 }
 
-void InputMethodEngine::reconcileChttransToggles() {
-    for (auto &[engineId, state] : chttransToggleStates_) {
-        bool enabled = chttransEnabled(state.inputMethodName);
-        if (enabled == state.enabled) {
-            continue;
-        }
-        state.enabled = enabled;
-        if (auto host = hosts_.find(engineId); host != hosts_.end()) {
-            host->second->dispatchToggleChange("outputToSimplified");
-        }
+bool InputMethodEngine::toggleOutputToSimplified(const std::string &engineId) {
+    const bool enabled = !simplifiedSwitch_.on(engineId);
+    setOutputToSimplified(engineId, enabled);
+    if (auto host = hosts_.find(engineId); host != hosts_.end()) {
+        host->second->dispatchToggleChange("outputToSimplified");
     }
+    // The engine's togglechange listener may have written it back.
+    return simplifiedSwitch_.on(engineId);
 }
 
-bool InputMethodEngine::chttransEnabled(const std::string &inputMethodName) {
-    auto *chttrans = instance_->addonManager().addon("chttrans", true);
-    if (chttrans == nullptr) {
-        return false;
-    }
-    const auto *config = chttrans->getConfig();
-    if (config == nullptr) {
-        return false;
-    }
-    fcitx::RawConfig raw;
-    config->save(raw);
-    auto enabledList = raw.get("EnabledIM");
-    if (!enabledList) {
-        return false;
-    }
-    for (const auto &index : enabledList->subItems()) {
-        auto item = enabledList->get(index);
-        if (item && item->value() == inputMethodName) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void InputMethodEngine::setChttransEnabled(const std::string &inputMethodName,
-                                           bool enabled) {
-    auto *chttrans = instance_->addonManager().addon("chttrans", true);
-    if (chttrans == nullptr) {
-        MACISHTYPE_NOTICE() << "outputToSimplified: chttrans is unavailable";
+void InputMethodEngine::convertCommit(fcitx::InputContext *inputContext,
+                                      std::string &text) {
+    // Every context's commits come through here, most of them other input
+    // methods'.
+    if (!simplifiedSwitch_.any()) {
         return;
     }
-    const auto *config = chttrans->getConfig();
-    if (config == nullptr) {
+    const EngineInfo *engine = engineForContext(inputContext);
+    if (engine == nullptr) {
         return;
     }
-    fcitx::RawConfig raw;
-    config->save(raw);
-    std::vector<std::string> names;
-    if (auto enabledList = raw.get("EnabledIM")) {
-        for (const auto &index : enabledList->subItems()) {
-            auto item = enabledList->get(index);
-            if (item && !item->value().empty() &&
-                item->value() != inputMethodName) {
-                names.push_back(item->value());
-            }
-        }
+    // The committing session's engine over the context's: an activate that
+    // ends a session still active for another engine commits its staged text
+    // after the context has switched input methods.
+    if (auto session = sessions_.find(inputContext);
+        session != sessions_.end()) {
+        engine = engineById(session->second->engineId());
     }
-    if (enabled) {
-        names.push_back(inputMethodName);
-    }
-    raw.remove("EnabledIM");
-    // chttrans loads the config partially: an absent EnabledIM node means
-    // "keep the old list", so the node must exist even when empty.
-    raw.get("EnabledIM", true);
-    for (size_t i = 0; i < names.size(); i++) {
-        raw.setValueByPath("EnabledIM/" + std::to_string(i), names[i]);
-    }
-    chttrans->setConfig(raw);
-    // chttrans's own hotkey path refreshes its status action after a
-    // toggle; mirror that so menus show the new state on first open.
-    if (auto *action =
-            instance_->userInterfaceManager().lookupAction("chttrans")) {
-        for (const auto &[inputContext, session] : sessions_) {
-            FCITX_UNUSED(session);
-            action->update(inputContext);
+    if (engine != nullptr && outputToSimplifiedActive(*engine)) {
+        text = traditionalToSimplified_.convert(text);
+        if (!traditionalToSimplified_.available()) {
+            // The transform failed to open, once: take the toggle down where
+            // it shows.
+            recomposeAllStatusActions();
         }
     }
 }
@@ -1558,9 +1512,6 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
 
     auto affected = endSessionsOf(engineId);
     hosts_.erase(engineId);
-    // buildHost re-seeds this when the reloaded manifest still resolves the
-    // toggle available.
-    chttransToggleStates_.erase(engineId);
 
     EngineInfo *engine = engineById(engineId);
     if (engine == nullptr) {

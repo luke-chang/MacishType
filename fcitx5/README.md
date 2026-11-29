@@ -33,9 +33,6 @@ this host and on the macOS one ([`macos/`](../macos/)).
   ```sh
   mkdir -p ~/.config/autostart && cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart
   ```
-- `fcitx5-chinese-addons` — its `chttrans` module backs the
-  `outputToSimplified` capability (Debian also splits it out as
-  `fcitx5-module-chttrans`). Without it, that capability stays off.
 - On GNOME the candidate window is rendered by the kimpanel Shell
   extension: install
   [Input Method Panel](https://extensions.gnome.org/extension/261/kimpanel/)
@@ -60,7 +57,7 @@ On Debian/Ubuntu, everything above is:
 
 ```sh
 sudo apt install build-essential cmake ninja-build pkgconf git \
-    fcitx5 fcitx5-module-chttrans \
+    fcitx5 \
     fcitx5-modules-dev libfcitx5core-dev libfontconfig-dev libicu-dev \
     gettext python3 python3-gi python3-fonttools dbus
 ```
@@ -69,7 +66,7 @@ On Fedora:
 
 ```sh
 sudo dnf install gcc-c++ cmake ninja-build pkgconf git gettext \
-    fcitx5 fcitx5-devel fcitx5-chinese-addons \
+    fcitx5 fcitx5-devel \
     fontconfig-devel libicu-devel rpm-build \
     python3 python3-gobject python3-fonttools dbus-daemon glibc-langpack-zh
 ```
