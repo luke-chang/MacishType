@@ -108,9 +108,9 @@ check_absent "dividers are not composed on kimpanel" "$props1" \
 check_absent "dividers are not composed on kimpanel (second divider)" \
     "$props1" 'macishtype-menu-menufixture-3:'
 check_re "an unchecked toggle carries the empty-checkbox icon" "$props1" \
-    'macishtype-menu-menufixture-0:[^:"]*:checkbox-symbolic:'
+    'macishtype-menu-menufixture-0:[^:"]*:macishtype\.checkbox-symbolic:'
 check_re "a default-true toggle starts checked (icon present)" "$props1" \
-    'macishtype-menu-menufixture-2:[^:"]*:checkbox-checked-symbolic:'
+    'macishtype-menu-menufixture-2:[^:"]*:macishtype\.checkbox-checked-symbolic:'
 
 check "the first flip reaches the engine as a keyless menuchange" \
     "$logtext" \
@@ -119,7 +119,7 @@ check "the second flip reads the first one's value back" "$logtext" \
     'menufx menuchange key=undefined strict=true verbose=false extra=false'
 
 check_re "the flipped toggle now carries the checked icon" "$props2" \
-    'macishtype-menu-menufixture-0:[^:"]*:checkbox-checked-symbolic:'
+    'macishtype-menu-menufixture-0:[^:"]*:macishtype\.checkbox-checked-symbolic:'
 check_absent "a disabledWhen-true toggle is not composed" "$props2" \
     'macishtype-menu-menufixture-2:'
 
@@ -194,5 +194,5 @@ props31="$(printf '%s\n' "$out3" | grep -F '"seq": 1' || true)"
 check "the rebuilt actions are still addressable" "$props31" \
     'macishtype-menu-menufixture-0:'
 check_re "the rebuilt action still reflects the flipped state" "$props31" \
-    'macishtype-menu-menufixture-0:[^:"]*:checkbox-checked-symbolic:'
+    'macishtype-menu-menufixture-0:[^:"]*:macishtype\.checkbox-checked-symbolic:'
 echo "MenuUi checks passed."

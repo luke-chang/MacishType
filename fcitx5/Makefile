@@ -17,9 +17,10 @@ BUILD_TYPE ?= RelWithDebInfo
 PRELOAD_ENGINES ?=
 USER_LIB := $(HOME)/.local/lib/fcitx5
 USER_SHARE := $(HOME)/.local/share/fcitx5
-# Where the addon links engine icons at runtime (XDG data home, not fcitx's
-# own data directory).
-ICON_LINK_DIR := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/icons/hicolor
+# The user's hicolor theme (XDG data home, not fcitx's own data directory):
+# the addon links engine icons there at runtime, and dev-install puts the
+# addon's own icons there.
+USER_HICOLOR := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/icons/hicolor
 SYSTEM_LIB := $(shell test/SystemAddonDir.sh)
 # FCITX_ADDON_DIRS replaces fcitx5's default addon search path, so the
 # system directory must stay listed.
@@ -212,6 +213,15 @@ dev-install:
 	    SymbolNames.zh-Hant.txt McBopomofo.LICENSE.txt CLDR.LICENSE.txt; do \
 	    install -D -m 644 ../tables/$$t $(USER_SHARE)/macishtype/tables/$$t; \
 	done
+	@# A new file in a directory toolkits already scanned goes unseen until
+	@# the theme directory's mtime moves (see IconLinks::refreshNow). Only a
+	@# real change moves it: every move makes the whole desktop rescan.
+	@changed=; for icon in icons/*.svg; do \
+	    dest=$(USER_HICOLOR)/scalable/status/$${icon#icons/}; \
+	    cmp -s $$icon $$dest && continue; \
+	    install -D -m 644 $$icon $$dest || exit 1; changed=1; \
+	done; \
+	[ -z "$$changed" ] || touch $(USER_HICOLOR) $(dir $(USER_HICOLOR))
 
 # Reverses dev-install but keeps user data (the engines folder). Run this
 # before switching to `make install`: user-dir files shadow the system
@@ -226,6 +236,10 @@ dev-uninstall:
 	rm -f $(USER_SHARE)/macishtype/runtime.js
 	rm -rf $(USER_SHARE)/macishtype/tables
 	rm -f $(HOME)/.local/share/locale/*/LC_MESSAGES/fcitx5-macishtype.mo
+	rm -f $(USER_HICOLOR)/scalable/status/macishtype.*.svg
+	@# A user icon-theme.cache (xdg-icon-resource writes one) would keep
+	@# pointing at the removed files until the theme directory moves past it.
+	@touch -c $(USER_HICOLOR) $(dir $(USER_HICOLOR))
 	@rmdir $(USER_SHARE)/macishtype/engines $(USER_SHARE)/macishtype \
 	    2> /dev/null || true
 
@@ -282,6 +296,7 @@ SYSTEM_PATHS = $(SYSTEM_LIB)/libmacishtype.so \
 	/usr/share/fcitx5/addon/macishtype.conf \
 	/usr/share/fcitx5/macishtype \
 	/usr/share/locale/*/LC_MESSAGES/fcitx5-macishtype.mo \
+	/usr/share/icons/hicolor/scalable/status/macishtype.*.svg \
 	/usr/share/doc/fcitx5-macishtype
 
 # Removes a production install and restarts fcitx5 so the removal takes
@@ -310,6 +325,16 @@ uninstall:
 	echo "No system install found." >&2; \
 	exit 1
 	sudo rm -rf $(SYSTEM_PATHS)
+	@# Same reason as the cache refresh in CMakeLists.txt: deleting files
+	@# leaves the theme directory's mtime, and so a stale cache, as it was.
+	@# A failure only warns: the restart and link cleanup below still run.
+	@theme=/usr/share/icons/hicolor; \
+	[ -f $$theme/icon-theme.cache ] || exit 0; \
+	tool=$$(command -v gtk-update-icon-cache || \
+	    command -v gtk4-update-icon-cache); \
+	[ -n "$$tool" ] && sudo "$$tool" --quiet --force $$theme || \
+	    echo "Could not rebuild $$theme/icon-theme.cache; it still lists" \
+	        "the removed icons." >&2
 	$(MAKE) restart
 	@# A kwin-launched fcitx5 is killed rather than shut down, so the addon
 	@# never removes its icon links; with no dev install left, nothing
@@ -326,7 +351,7 @@ uninstall:
 # NAME, so deleting the links makes every panel show a missing icon — worse
 # than before, and the next reload recreates them anyway.
 remove-icon-links:
-	@find $(ICON_LINK_DIR) -maxdepth 3 -mindepth 3 -type l \
+	@find $(USER_HICOLOR) -maxdepth 3 -mindepth 3 -type l \
 	    -name 'macishtype-*' -delete 2> /dev/null || true
 
 # Native package for the current environment: deb on Debian-family, rpm on

@@ -125,6 +125,37 @@ foreach(engine IN LISTS macishtype_preload)
             PATTERN ".git*" EXCLUDE)
 endforeach()
 
+# The addon's own icons; their names are constrained, see checkboxIcon() in
+# src/MacishType.cpp. The Makefile's dev-install globs the same folder.
+file(GLOB macishtype_icons "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")
+if(NOT macishtype_icons)
+    message(FATAL_ERROR "icons/ holds no SVGs; status-area toggles need them")
+endif()
+install(FILES ${macishtype_icons}
+        DESTINATION "share/icons/hicolor/scalable/status")
+# Toolkits trust a theme's icon-theme.cache while it is newer than the theme
+# directory, which adding a file to a subdirectory does not change, so the
+# icons above stay invisible until the cache is rebuilt. Packages get that
+# from their manager's icon triggers; a direct install refreshes it here.
+install(CODE [[
+    set(macishtype_theme "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor")
+    if("$ENV{DESTDIR}" STREQUAL ""
+       AND EXISTS "${macishtype_theme}/icon-theme.cache")
+        find_program(macishtype_cache_tool
+                     NAMES gtk-update-icon-cache gtk4-update-icon-cache)
+        if(macishtype_cache_tool)
+            execute_process(COMMAND "${macishtype_cache_tool}" --quiet --force
+                                    "${macishtype_theme}"
+                            RESULT_VARIABLE macishtype_cache_result)
+        endif()
+        if(NOT macishtype_cache_result STREQUAL "0")
+            message(WARNING "Could not rebuild ${macishtype_theme}/"
+                            "icon-theme.cache; GTK panels will not find the "
+                            "toggle icons until it is rebuilt.")
+        endif()
+    endif()
+]])
+
 # Debian policy: every package documents its licensing under
 # /usr/share/doc/<package>/copyright (DEP-5 format).
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/copyright"

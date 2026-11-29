@@ -222,9 +222,9 @@ props2="$(printf '%s\n' "$out" | grep -F '"seq": 2' || true)"
 
 check "the panel impersonation came up" "$out" '"event": "kimpanel", "ready": true'
 check_re "the action is composed, unchecked" "$props1" \
-    'macishtype-fullwidth:(使用全形英數符號|Use Full-Width Characters):checkbox-symbolic:'
+    'macishtype-fullwidth:(使用全形英數符號|Use Full-Width Characters):macishtype\.checkbox-symbolic:'
 check_re "a click checks it" "$props2" \
-    'macishtype-fullwidth:[^:"]*:checkbox-checked-symbolic:'
+    'macishtype-fullwidth:[^:"]*:macishtype\.checkbox-checked-symbolic:'
 check "and turns full-width on" "$out" "$(commit 'ａ')"
 check_absent_re "a click shows no notice" "$out" "$full_notice"
 

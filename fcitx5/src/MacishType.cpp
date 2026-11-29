@@ -160,9 +160,15 @@ std::string escapeMarkup(const std::string &text) {
     return escaped;
 }
 
-// The checked state of a status-area toggle (see MenuItemAction).
+// The checked state of a status-area toggle (see MenuItemAction), drawn by
+// the addon's own pair in fcitx5/icons/. KIconLoader strips trailing
+// -components within the current theme before it falls back to hicolor, so
+// the leading component must be one no theme ships; the dot keeps the names
+// clear of the macishtype-<engine> icons IconLinks installs, since an engine
+// id cannot contain one.
 const char *checkboxIcon(bool checked) {
-    return checked ? "checkbox-checked-symbolic" : "checkbox-symbolic";
+    return checked ? "macishtype.checkbox-checked-symbolic"
+                   : "macishtype.checkbox-symbolic";
 }
 
 } // namespace
