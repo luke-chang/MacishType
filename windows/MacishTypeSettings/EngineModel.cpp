@@ -123,13 +123,15 @@ std::vector<Engine> ReadEngines() {
         !AssociatedDictionaryPath(c_HostLanguage).empty();
     std::vector<JsEngineInfo> found = DiscoverJsEngines(PreferredLanguages());
     std::vector<Engine> engines;
-    engines.reserve(found.size() + 1);
-    Engine &native = engines.emplace_back();
-    native.id = Widen(c_ExampleEngineId);
-    native.name = Widen(c_ExampleEngineName);
-    native.badge = Widen(c_ExampleEngineLabel);
-    native.native = true;
-    native.associatedDefault = c_ExampleEngineAssociatedModeDefault;
+    engines.reserve(found.size() + (c_HasExampleEngine ? 1 : 0));
+    if constexpr (c_HasExampleEngine) {
+        Engine &native = engines.emplace_back();
+        native.id = Widen(c_ExampleEngineId);
+        native.name = Widen(c_ExampleEngineName);
+        native.badge = Widen(c_ExampleEngineLabel);
+        native.native = true;
+        native.associatedDefault = c_ExampleEngineAssociatedModeDefault;
+    }
     for (JsEngineInfo &info : found) {
         Engine &engine = engines.emplace_back();
         engine.id = Widen(JsEngineId(info));

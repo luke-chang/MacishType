@@ -51,7 +51,7 @@
 //     context, such as the closing ops of a session the host ended; the
 //     TIP applies it before anything the new session renders, except on a
 //     focus change, where it belongs to the document focus left and the
-//     TIP drops it. With every engine turned off the reply is
+//     TIP drops it. With no engine turned on the reply is
 //     {"ok":false,"error":"no-engine","render":[...]} and no context is
 //     issued: the TIP switches the thread to alphanumeric.
 //   {"method":"deactivate","context":7,"release":true}

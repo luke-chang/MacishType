@@ -180,7 +180,7 @@ struct BackendState {
     std::optional<MenuOwner> menuOwner;
     // The engine the open context menu acts on: its settings row opens the
     // engine's page, its full-width row the engine's mode unless the caller
-    // was alphanumeric. Empty when every engine is off.
+    // was alphanumeric. Empty when no engine is turned on.
     std::string contextMenuEngine;
     bool contextMenuAlphanumeric = false;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
@@ -575,7 +575,7 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
 }
 
 // The engine a request names, else the one the client was on, else where a
-// context the host has not seen starts; null when every engine is off.
+// context the host has not seen starts; null when no engine is turned on.
 InputEngine *EngineFor(const BackendState &state, const Client *client,
                        const std::string &requested) {
     if (InputEngine *engine = state.engines.FindInRotation(requested)) {
@@ -997,7 +997,7 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
         render = EndClientSession(state, *client);
     }
     // Settings opens on the caller's engine, as an activate would pick it,
-    // and on the general page when every engine is off.
+    // and on the general page when no engine is turned on.
     const InputEngine *engine =
         EngineFor(state, client, request.StringField("engine"));
     state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
@@ -1112,7 +1112,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         InputEngine *engine =
             EngineFor(state, client, parsed.StringField("engine"));
         if (engine == nullptr) {
-            // Every engine is turned off: the thread types alphanumeric.
+            // No engine is turned on: the thread types alphanumeric.
             std::string json = R"({"ok":false,"error":"no-engine","render":)";
             AppendRenderOpsJson(json, TakePendingRender(client));
             json += "}";

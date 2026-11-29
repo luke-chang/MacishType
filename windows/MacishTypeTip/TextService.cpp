@@ -1112,7 +1112,7 @@ void TextService::EnsureSessionActive() {
         SyncModeFromReply(parsed, "activate");
         UpdateModeButton();
     } else if (_noEngine) {
-        // Every engine is turned off: the thread types alphanumeric until
+        // No engine is turned on: the thread types alphanumeric until
         // the user switches back. Keys pass through meanwhile, there being
         // no session to take them.
         PostMessageW(_messageWindow, c_NoEngineMessage, 0, 0);

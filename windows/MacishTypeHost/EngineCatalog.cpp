@@ -218,6 +218,14 @@ InputEngine *EngineCatalog::LastUsed() const {
     return _rotation.empty() ? nullptr : _rotation.front();
 }
 
+std::vector<InputEngine *> EngineCatalog::NativeEngines() {
+#ifdef MACISHTYPE_NO_EXAMPLE_ENGINE
+    return {};
+#else
+    return {&_example};
+#endif
+}
+
 JavaScriptEngine *EngineCatalog::JsEngine(const InputEngine &engine) const {
     for (const auto &candidate : _jsEngines) {
         if (candidate.get() == &engine) {
@@ -265,7 +273,7 @@ void EngineCatalog::Relist(const SettingsSnapshot &settings) {
                   return DiscoveredBefore(left->Layer(), left->Folder(),
                                           right->Layer(), right->Folder());
               });
-    _engines.assign({&_example});
+    _engines = NativeEngines();
     for (const auto &engine : _jsEngines) {
         _engines.push_back(engine.get());
     }

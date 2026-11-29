@@ -22,9 +22,9 @@ struct JsEngineInfo;
 struct SettingsSnapshot;
 
 // The engines this host runs, in discovery order (the native engine first,
-// then the built-in JS engines and the user's, each by folder name), and
-// the rotation the user steps through. It knows nothing of the sessions
-// running on them.
+// in a build that has one, then the built-in JS engines and the user's,
+// each by folder name), and the rotation the user steps through. It knows
+// nothing of the sessions running on them.
 class EngineCatalog {
 public:
     // What hears that the engine in folder `folder`, whose storage is
@@ -95,8 +95,8 @@ public:
 
     // Every engine, in discovery order.
     const std::vector<InputEngine *> &All() const { return _engines; }
-    // What the switcher lists, in order; empty when every engine is turned
-    // off.
+    // What the switcher lists, in order; empty when there is no engine or
+    // every one is turned off.
     const std::vector<InputEngine *> &Rotation() const { return _rotation; }
     InputEngine *FindInRotation(const std::string &id) const;
     bool InRotation(const InputEngine *engine) const;
@@ -107,6 +107,8 @@ public:
     void Use(const InputEngine &engine) { _lastUsedId = engine.Id(); }
 
 private:
+    // The engines built into the host, which every listing starts with.
+    std::vector<InputEngine *> NativeEngines();
     JavaScriptEngine *JsEngine(const InputEngine &engine) const;
     // The engine `info` describes, set up with `settings`.
     std::unique_ptr<JavaScriptEngine> Admit(JsEngineInfo info,
@@ -125,10 +127,14 @@ private:
     FetchRecoveryHook _fetchRecovered;
     // Read once: a reload keeps them.
     std::vector<std::string> _languages;
+#ifndef MACISHTYPE_NO_EXAMPLE_ENGINE
     ExampleEngine _example;
+#endif
     std::vector<std::unique_ptr<JavaScriptEngine>> _jsEngines;
-    std::vector<InputEngine *> _engines{&_example};
-    std::vector<InputEngine *> _rotation{&_example};
+    // Listed from the start, so settings applied before the first discovery
+    // reach the native engines.
+    std::vector<InputEngine *> _engines = NativeEngines();
+    std::vector<InputEngine *> _rotation;
     // An id, because a reload rebuilds the lists.
     std::string _lastUsedId;
 };

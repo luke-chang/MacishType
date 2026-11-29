@@ -48,11 +48,12 @@
       <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
   </ItemDefinitionGroup>
-  <!-- Acted on by MacishType/Log.h; a shipping build carries no debug
-       lines. -->
+  <!-- A shipping build carries no debug lines (MacishType/Log.h) and no
+       native example engine (ExampleEngineInfo.h, and the host's
+       EngineCatalog). -->
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
-      <PreprocessorDefinitions>MACISHTYPE_LOG_NO_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>MACISHTYPE_LOG_NO_DEBUG;MACISHTYPE_NO_EXAMPLE_ENGINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
 </Project>

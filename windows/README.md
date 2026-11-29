@@ -49,7 +49,9 @@ it lists them all.
      every user, asking for administrator rights once.
    - `-BuiltInEngines array30` (comma-separated, or `all` for every folder
      in [`engines/`](../engines/) with a manifest) also installs those
-     engines as built-in ones, which covers step 3 for them.
+     engines as built-in ones, which covers step 3 for them. Release has no
+     engine of its own: with no engine installed, MacishType types only
+     alphanumeric.
    - It cannot be in place alongside the development install
      (`.\make.ps1 debug`); it says what to remove first.
 2. Answer its questions:
@@ -140,6 +142,8 @@ when an app in a sandbox or run as administrator needs one.
 Windows Settings as in step 4 of [First install](#first-install).
 `-BuiltInEngines array30,example` (or `all`) fills `bin\engines` with
 built-in engines on every `debug`; without it that folder is left empty.
+Debug builds also carry a native example engine, so the input method types
+even with no engine folder in place; Release builds leave it out.
 
 To develop an engine in place, link its folder into the engines folder
 with a junction, and edits reach the host as you save. For the engines in
