@@ -1,10 +1,23 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: fcitx5-macishtype
 Upstream-Contact: Luke Chang <luke1209@gmail.com>
+Comment:
+ The data tables under /usr/share/fcitx5/macishtype/tables are derived from
+ the McBopomofo phrase corpus (MIT) and Unicode CLDR annotations (Unicode
+ License); the corresponding license texts ship alongside the tables.
 
 Files: *
 Copyright: 2026 Luke Chang
 License: MIT
+
+Files: jshost/external/quickjs-ng/*
+Copyright: @macishtype_quickjs_copyright@
+License: MIT
+Comment: Statically linked into libmacishtype.so.
+
+Files: jshost/external/quickjs-ng/libunicode-table.h
+Copyright: @macishtype_unicode_copyright@
+License: Unicode-3.0
 
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -25,9 +38,5 @@ License: MIT
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Comment:
- libmacishtype.so statically links quickjs-ng
- (https://github.com/quickjs-ng/quickjs, MIT). The data tables under
- /usr/share/fcitx5/macishtype/tables are derived from the McBopomofo phrase
- corpus (MIT) and Unicode CLDR annotations (Unicode License); the
- corresponding license texts ship alongside the tables.
+License: Unicode-3.0
+@macishtype_unicode_notice@

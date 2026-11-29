@@ -157,8 +157,66 @@ install(CODE [[
 ]])
 
 # Debian policy: every package documents its licensing under
-# /usr/share/doc/<package>/copyright (DEP-5 format).
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/copyright"
+# /usr/share/doc/<package>/copyright (DEP-5 format). The statically linked
+# quickjs-ng's copyright lines, and the Unicode notice heading its generated
+# tables, are read from the submodule so they follow it across bumps; either
+# one going missing fails the configure instead of shipping without it.
+set(macishtype_quickjs "${CMAKE_CURRENT_SOURCE_DIR}/../jshost/external/quickjs-ng")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${macishtype_quickjs}/LICENSE"
+    "${macishtype_quickjs}/libunicode-table.h")
+
+file(STRINGS "${macishtype_quickjs}/LICENSE" macishtype_quickjs_title
+     LIMIT_COUNT 1 ENCODING UTF-8)
+if(NOT macishtype_quickjs_title MATCHES "^The MIT License")
+    message(FATAL_ERROR "quickjs-ng's LICENSE is no longer MIT; "
+                        "update the quickjs-ng paragraph in copyright.in")
+endif()
+file(STRINGS "${macishtype_quickjs}/LICENSE" macishtype_quickjs_copyright
+     REGEX "^Copyright \\(c\\) " ENCODING UTF-8)
+if(NOT macishtype_quickjs_copyright)
+    message(FATAL_ERROR "No copyright lines in ${macishtype_quickjs}/LICENSE")
+endif()
+list(TRANSFORM macishtype_quickjs_copyright REPLACE "^Copyright \\(c\\) " "")
+# Continuation lines align under the first holder.
+list(JOIN macishtype_quickjs_copyright "\n           "
+     macishtype_quickjs_copyright)
+
+file(READ "${macishtype_quickjs}/libunicode-table.h" macishtype_unicode_notice
+     LIMIT 16384)
+string(FIND "${macishtype_unicode_notice}" "UNICODE LICENSE V3"
+       macishtype_notice_begin)
+if(macishtype_notice_begin EQUAL -1)
+    message(FATAL_ERROR
+            "No Unicode notice heading ${macishtype_quickjs}/libunicode-table.h")
+endif()
+string(SUBSTRING "${macishtype_unicode_notice}" ${macishtype_notice_begin} -1
+       macishtype_unicode_notice)
+string(FIND "${macishtype_unicode_notice}" "*/" macishtype_notice_end)
+if(macishtype_notice_end EQUAL -1)
+    message(FATAL_ERROR "Unterminated Unicode notice in "
+                        "${macishtype_quickjs}/libunicode-table.h")
+endif()
+string(SUBSTRING "${macishtype_unicode_notice}" 0 ${macishtype_notice_end}
+       macishtype_unicode_notice)
+string(STRIP "${macishtype_unicode_notice}" macishtype_unicode_notice)
+if(NOT macishtype_unicode_notice MATCHES "Copyright © ([^\n]+)")
+    message(FATAL_ERROR "No copyright line in the Unicode notice of "
+                        "${macishtype_quickjs}/libunicode-table.h")
+endif()
+set(macishtype_unicode_copyright "${CMAKE_MATCH_1}")
+# DEP-5 license text: every line indented one space, blank lines as ` .`.
+# Two passes, because a match consumes the newline the next blank line
+# would start from.
+string(REPLACE "\n\n" "\n.\n" macishtype_unicode_notice
+       "${macishtype_unicode_notice}")
+string(REPLACE "\n\n" "\n.\n" macishtype_unicode_notice
+       "${macishtype_unicode_notice}")
+string(REPLACE "\n" "\n " macishtype_unicode_notice
+       " ${macishtype_unicode_notice}")
+
+configure_file(copyright.in copyright @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/copyright"
         DESTINATION "share/doc/fcitx5-macishtype")
 
 # Native packages (`make package`): CPack assembles them from the install rules
@@ -200,7 +258,7 @@ set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "fcitx5 (>= 5.1.13), fcitx5-modules")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "fcitx5-module-chttrans, libcanberra0")
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
-set(CPACK_RPM_PACKAGE_LICENSE "MIT")
+set(CPACK_RPM_PACKAGE_LICENSE "MIT AND Unicode-3.0")
 # CPackRPM reads its own description variable and otherwise falls back to
 # CMake's generic boilerplate.
 set(CPACK_RPM_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}")
