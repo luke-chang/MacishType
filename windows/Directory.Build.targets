@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Imported at the end of every project in this tree, which is what
+     Directory.Build.props cannot offer: the platform toolset defines its own
+     item definitions and resolves the Windows SDK properties in between, and
+     the last definition wins. Everything here needs one or the other. -->
+<Project>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
+      <!-- The x86 linker rejects ehcont; signret needs Arm pointer
+           authentication, which the x64 toolset has no header for. -->
+      <GuardEHContMetadata Condition="'$(Platform)'!='Win32'">true</GuardEHContMetadata>
+      <GuardSignedReturns Condition="'$(Platform)'=='ARM64' Or '$(Platform)'=='ARM64EC'">true</GuardSignedReturns>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- Release binaries are the ones that ship, so they carry no trace of the
+       machine that built them. The three settings are one decision:
+
+       /pathmap maps the repo root out of std::source_location and the debug
+       info, but cl.exe ignores it (D9007) without /experimental:deterministic.
+       That mode rejects /ZI, which is why this is release only: debug builds
+       keep edit-and-continue and their absolute paths.
+
+       It also cannot read back the cache incremental link time code
+       generation leaves behind, so any release build that recompiles anything
+       fails with C1354 (corrupt ipdb). The x86 toolset defaults to that
+       incremental mode where arm64 and arm64ec use the full one; asking for
+       full everywhere fixes the failure and makes the platforms consistent.
+
+       /pathmap does not reach the debug directory entry the linker writes,
+       which is otherwise an absolute path to the pdb. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <AdditionalOptions>/experimental:deterministic /pathmap:$(MacishTypeRepoRoot)=. %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <!-- The toolset lists the ATL and .NET Framework SDK library directories
+       whether or not they are installed. SetBuildDefaultEnvironmentVariables
+       copies LibraryPath into LIB, and the C# compiler that builds vcpkg's
+       inline tasks warns (CS1668) about every entry that does not exist. -->
+  <Target Name="MacishTypeDropMissingLibraryPaths"
+          BeforeTargets="SetBuildDefaultEnvironmentVariables">
+    <ItemGroup>
+      <_MacishTypeLibraryPath Include="$(LibraryPath)" />
+      <_MacishTypeLibraryPathPresent Include="@(_MacishTypeLibraryPath)"
+                                     Condition="Exists('%(Identity)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <LibraryPath>@(_MacishTypeLibraryPathPresent)</LibraryPath>
+    </PropertyGroup>
+  </Target>
+  <!-- The projects that log through ETW compile MacishType.man for the
+       provider guid and the channel value. mc.exe output does not depend on
+       the architecture it runs as, and x86 is the SDK tool flavor the rest of
+       the VC toolchain reaches for. Letting -h and -r default to the working
+       directory sidesteps quoting a path that ends in a backslash. -->
+  <PropertyGroup>
+    <MacishTypeMessageCompiler>$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x86\mc.exe</MacishTypeMessageCompiler>
+  </PropertyGroup>
+  <Target Name="MacishTypeCompileEventManifest"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings'"
+          BeforeTargets="ClCompile;ResourceCompile"
+          Inputs="$(SolutionDir)MacishType.man"
+          Outputs="$(IntDir)MacishTypeEtw.h;$(IntDir)MacishTypeEtw.rc;$(IntDir)MacishTypeEtwTEMP.BIN">
+    <MakeDir Directories="$(IntDir)" />
+    <Exec WorkingDirectory="$(IntDir)"
+          Command="&quot;$(MacishTypeMessageCompiler)&quot; -um -z MacishTypeEtw &quot;$(SolutionDir)MacishType.man&quot;" />
+  </Target>
+  <!-- The shipping binaries carry the commit and day they were built
+       from: VersionInfo.rc2 and VersionStamp.cpp read the stamp from this
+       header. It is rewritten only when the stamp changes, so a clean tree
+       relinks nothing and a dirty tree pays one small translation unit and
+       a relink per minute. Without git on PATH (a bare VS install) the hash
+       reads "unknown" instead of failing the build. MacishTypeVersionStamp
+       set on the command line wins; make.ps1 sets it so the binaries of one
+       build, and the package made from them, share one value. git's stderr
+       is dropped because ConsoleOutput would otherwise fold it into the
+       hash. -->
+  <Target Name="MacishTypeWriteBuildInfo"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings' or '$(MSBuildProjectName)'=='MacishTypeInstallerActions'"
+          BeforeTargets="ClCompile;ResourceCompile">
+    <Exec Condition="'$(MacishTypeVersionStamp)'==''"
+          Command="git -C &quot;$(MacishTypeRepoRoot)&quot; rev-parse --short=7 HEAD 2&gt;nul"
+          ConsoleToMSBuild="true" IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_MacishTypeGitHash" />
+      <Output TaskParameter="ExitCode" PropertyName="_MacishTypeGitHashExit" />
+    </Exec>
+    <Exec Condition="'$(MacishTypeVersionStamp)'=='' and '$(_MacishTypeGitHashExit)'=='0'"
+          Command="git -C &quot;$(MacishTypeRepoRoot)&quot; diff --quiet HEAD 2&gt;nul"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_MacishTypeGitDirtyExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(MacishTypeVersionStamp)'==''">
+      <_MacishTypeGitHash Condition="'$(_MacishTypeGitHashExit)'!='0'">unknown</_MacishTypeGitHash>
+      <_MacishTypeDirty Condition="'$(_MacishTypeGitDirtyExit)'=='1'">.dirty.$([System.DateTime]::Now.ToString('HHmm'))</_MacishTypeDirty>
+      <MacishTypeVersionStamp>$([System.DateTime]::Now.ToString('yyyyMMdd')).$(_MacishTypeGitHash)$(_MacishTypeDirty)</MacishTypeVersionStamp>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_MacishTypeBuildDebug>0</_MacishTypeBuildDebug>
+      <_MacishTypeBuildDebug Condition="'$(Configuration)'=='Debug'">1</_MacishTypeBuildDebug>
+    </PropertyGroup>
+    <ItemGroup>
+      <_MacishTypeBuildInfoLine Include="// Generated at build time by Directory.Build.targets. Do not edit." />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_STAMP &quot;$(MacishTypeVersionStamp)&quot;" />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_DEBUG $(_MacishTypeBuildDebug)" />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_TARGET_FILENAME &quot;$(TargetFileName)&quot;" />
+      <_MacishTypeBuildInfoLine Include="#define MACISHTYPE_BUILD_INTERNAL_NAME &quot;$(ProjectName)&quot;" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(IntDir)BuildInfo.h" Lines="@(_MacishTypeBuildInfoLine)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

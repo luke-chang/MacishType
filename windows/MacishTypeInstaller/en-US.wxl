@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-US" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="ProductLanguage" Value="1033" />
+  <String Id="PackageDescription" Value="MacishType input method" />
+  <String Id="SettingsShortcutName" Value="MacishType Settings" />
+  <String Id="RequiresWindows11" Value="MacishType requires Windows 11 or later." />
+  <String Id="UnsupportedProcessor" Value="MacishType runs on x64 and Arm64 processors only." />
+  <String Id="NewerVersionInstalled" Value="A newer version of MacishType is already installed." />
+  <String Id="OptionsDlgTitle" Value="{\WixUI_Font_Title}Options" />
+  <String Id="OptionsDlgDescription" Value="Choose what Setup sets up for you." />
+  <String Id="UpgradeOptionsDlgDescription" Value="Parts of Windows are still using the earlier version of MacishType." />
+  <String Id="OptionsAddKeyboard" Value="Add MacishType to my keyboard list" />
+  <String Id="OptionsAddKeyboardNote" Value="Chinese (Traditional, Taiwan) is added to your languages too if it is not there." />
+  <String Id="OptionsSetDefault" Value="Make it my default input method" />
+  <String Id="OptionsRestartExplorer" Value="Restart the desktop after setup" />
+  <String Id="OptionsRestartExplorerNote" Value="The desktop and Start menu then use the new version right away, without signing out. The taskbar disappears for a moment, and open folder windows close." />
+</WixLocalization>

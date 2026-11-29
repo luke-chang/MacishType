@@ -1,0 +1,15 @@
+{
+  "dependencies": [
+    {
+      "name": "quickjs-ng",
+      "default-features": false
+    }
+  ],
+  "overrides": [
+    {
+      "name": "quickjs-ng",
+      "version": "0.18.0"
+    }
+  ],
+  "builtin-baseline": "771b0a2e7c473c3a6bee56553be4d5bb32bb653c"
+}

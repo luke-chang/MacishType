@@ -1,0 +1,43 @@
+// The VERSIONINFO of every binary whose .rc includes this. That .rc defines
+// MACISHTYPE_FILE_DESCRIPTION and MACISHTYPE_FILETYPE and includes Version.h.
+#pragma code_page(65001)
+
+#include <winver.h>
+#include <BuildInfo.h>
+
+#if MACISHTYPE_BUILD_DEBUG
+#define MACISHTYPE_FILEFLAGS VS_FF_DEBUG
+#else
+#define MACISHTYPE_FILEFLAGS 0
+#endif
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION MACISHTYPE_VERSION_MAJOR,MACISHTYPE_VERSION_MINOR,MACISHTYPE_VERSION_PATCH,0
+PRODUCTVERSION MACISHTYPE_VERSION_MAJOR,MACISHTYPE_VERSION_MINOR,MACISHTYPE_VERSION_PATCH,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS MACISHTYPE_FILEFLAGS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE MACISHTYPE_FILETYPE
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Luke Chang"
+            VALUE "FileDescription", MACISHTYPE_FILE_DESCRIPTION
+            VALUE "FileVersion", MACISHTYPE_VERSION_FULL
+            VALUE "InternalName", MACISHTYPE_BUILD_INTERNAL_NAME
+            VALUE "LegalCopyright", "Copyright © 2026 Luke Chang"
+            VALUE "OriginalFilename", MACISHTYPE_BUILD_TARGET_FILENAME
+            VALUE "ProductName", "MacishType"
+            // Explorer's "File version" shows the fixed FILEVERSION, so the
+            // full version reaches the Details tab only through this string.
+            VALUE "ProductVersion", MACISHTYPE_VERSION_FULL
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

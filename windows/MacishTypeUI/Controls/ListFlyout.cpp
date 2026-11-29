@@ -1,0 +1,161 @@
+#include "ListFlyout.h"
+
+#include <algorithm>
+
+#include "../Look/Metrics.h"
+#include "../Platform/D2DDevices.h"
+#include "../Platform/DWriteHelpers.h"
+#include "../Platform/UICompositor.h"
+
+namespace MacishType::Windows {
+
+ListFlyout::ListFlyout(const wchar_t *className)
+    : FlyoutBase(className, Look::c_FlyoutRadius, Look::c_MenuShadow) {}
+
+void ListFlyout::Close() {
+    if (!IsOpen()) {
+        return;
+    }
+    _onChoose = nullptr;
+    FlyoutBase::Close();
+}
+
+bool ListFlyout::OnKey(UINT key, bool) {
+    int current = HoveredPart() >= 0 ? HoveredPart() : _selected;
+    switch (key) {
+    case VK_ESCAPE:
+    case VK_TAB:
+        Close();
+        return key == VK_ESCAPE;
+    case VK_UP:
+    case VK_DOWN: {
+        int step = key == VK_DOWN ? 1 : -1;
+        int next = NextEnabled(
+            current >= 0 ? current
+                         : (step > 0 ? -1 : static_cast<int>(_items.size())),
+            step);
+        if (next >= 0) {
+            SetHover(next, true);
+            Render();
+        }
+        return true;
+    }
+    case VK_RETURN:
+    case VK_SPACE:
+        Choose(current);
+        return true;
+    }
+    return true;
+}
+
+bool ListFlyout::Begin(Window &owner, int anchorId,
+                       std::vector<PopupItem> items, int selected,
+                       bool keyboard, std::function<void(int)> onChoose) {
+    owner.ClosePopup();
+    owner.CancelTooltip();
+    if (!Prepare(owner)) {
+        return false;
+    }
+    SetAnchor(anchorId);
+    _items = std::move(items);
+    _selected = selected;
+    _onChoose = std::move(onChoose);
+    SetHover(!keyboard           ? -1
+             : Enabled(selected) ? selected
+                                 : NextEnabled(-1, 1),
+             keyboard);
+    return true;
+}
+
+void ListFlyout::ShowAt(float panelLeft, float panelTop, D2D1_SIZE_F panel) {
+    PlaceOnWorkArea(panelLeft, panelTop, panel);
+    _reveal.StopAnimation(L"TopInset");
+    _reveal.StopAnimation(L"BottomInset");
+    _reveal.TopInset(0);
+    _reveal.BottomInset(0);
+    StopReveal();
+    Reveal();
+    Open();
+}
+
+void ListFlyout::OnCreated() {
+    _reveal = UICompositor().CreateInsetClip();
+    Root().Clip(_reveal);
+}
+
+void ListFlyout::DrawContent(Canvas &canvas) {
+    for (int i = 0; i < static_cast<int>(_items.size()); i++) {
+        DrawRow(canvas, i);
+    }
+}
+
+bool ListFlyout::Enabled(int index) const {
+    return index >= 0 && index < static_cast<int>(_items.size()) &&
+           _items[static_cast<size_t>(index)].enabled;
+}
+
+bool ListFlyout::HasGlyphs() const {
+    return std::any_of(_items.begin(), _items.end(),
+                       [](const PopupItem &item) { return item.glyph; });
+}
+
+float ListFlyout::WidestText(std::wstring PopupItem::*field,
+                             IDWriteTextFormat *format) const {
+    float widest = 0;
+    for (const auto &item : _items) {
+        widest = std::max(widest, MeasureTextWidth(UIDevices().dwrite.Get(),
+                                                   format, item.*field));
+    }
+    return widest;
+}
+
+D2D1_RECT_F ListFlyout::SlotRect(int index) const {
+    RowMetrics rows = Rows();
+    D2D1_RECT_F panel = Panel();
+    float top =
+        panel.top + rows.padding + rows.pitch * static_cast<float>(index);
+    return D2D1::RectF(panel.left, top, panel.right, top + rows.pitch);
+}
+
+D2D1_RECT_F ListFlyout::RowRect(int index) const {
+    RowMetrics rows = Rows();
+    D2D1_RECT_F slot = SlotRect(index);
+    return D2D1::RectF(slot.left + rows.side, slot.top + rows.inset,
+                       slot.right - rows.side, slot.bottom - rows.inset);
+}
+
+int ListFlyout::PartAt(D2D1_POINT_2F point) const {
+    for (int i = 0; i < static_cast<int>(_items.size()); i++) {
+        D2D1_RECT_F row = RowRect(i);
+        D2D1_RECT_F slot = SlotRect(i);
+        if (Contains(D2D1::RectF(row.left, slot.top, row.right, slot.bottom),
+                     point)) {
+            return Enabled(i) ? i : -1;
+        }
+    }
+    return -1;
+}
+
+void ListFlyout::Choose(int index) {
+    if (index >= 0 && !Enabled(index)) {
+        return;
+    }
+    auto onChoose = std::move(_onChoose);
+    Close();
+    if (onChoose && index >= 0) {
+        onChoose(index);
+    }
+}
+
+int ListFlyout::NextEnabled(int from, int step) const {
+    int count = static_cast<int>(_items.size());
+    for (int i = 1; i <= count; i++) {
+        int index = ((from + step * i) % count + count) % count;
+        if (Enabled(index)) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+} // namespace MacishType::Windows

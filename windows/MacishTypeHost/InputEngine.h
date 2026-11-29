@@ -1,0 +1,404 @@
+#pragma once
+
+#include <any>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "MacishType/IndexLabels.h"
+#include "MacishType/PageRange.h"
+
+#include "../Common/HostLocale.h"
+#include "../Common/WebKeyEvent.h"
+
+namespace MacishType::Windows {
+
+struct EngineUserSettings;
+
+struct Candidate {
+    std::string text;
+    std::string annotation;
+    // Opaque to the host: rides along unchanged to CandidateConfirmed and
+    // CandidateSelectionChanged.
+    std::any payload;
+};
+
+// Per-publish overrides of the engine's declared window configuration (the
+// contract's updateCandidates options); an absent field keeps the base.
+struct CandidateOptions {
+    std::optional<int> pageSize;
+    std::optional<std::string> indexLabels;
+    std::optional<bool> vertical;
+    std::optional<bool> handleNavigationKeys;
+    std::optional<bool> handleIndexLabelKeys;
+    std::optional<bool> indexLabelDigitsRequireShift;
+};
+
+// The contract's mutator vocabulary in declarative form.
+struct EngineAction {
+    enum class Kind {
+        UpdateMarkedText,
+        UpdateCandidates,
+        UpdateMessage,
+        Commit,
+        CommitSelectedCandidate,
+        CommitCandidateAtIndex,
+        NavigateCandidates,
+        ResetContext,
+        FlushStaged,
+        EnterAssociatedMode,
+        Beep,
+    };
+
+    Kind kind;
+    std::string text;
+    std::vector<Candidate> candidates;
+    // UpdateMarkedText options; all indices count grapheme clusters
+    // (contract vocabulary). cursor omitted = end of text, and 0 is
+    // distinct from omission; a negative staged stages the whole text.
+    std::optional<int> cursor;
+    std::optional<int> staged;
+    std::optional<std::pair<int, int>> emphasis;
+    // EnterAssociatedMode follow-ups; nullopt = host dictionary lookup.
+    std::optional<std::vector<Candidate>> associatedCandidates;
+    // UpdateCandidates and UpdateMessage options (contract vocabulary).
+    int anchorAt = 0;
+    // UpdateMessage: milliseconds until the message retires; 0 or less keeps
+    // it up.
+    int duration = 0;
+    int initialHighlight = 0;
+    CandidateOptions options;
+    int index = -1;
+    std::string direction;
+    bool wrapping = false;
+    bool append = false;
+
+    static EngineAction
+    UpdateMarkedText(std::string marked,
+                     std::optional<int> cursor = std::nullopt,
+                     std::optional<int> staged = std::nullopt,
+                     std::optional<std::pair<int, int>> emphasis =
+                         std::nullopt) {
+        EngineAction action{Kind::UpdateMarkedText};
+        action.text = std::move(marked);
+        action.cursor = cursor;
+        action.staged = staged;
+        action.emphasis = emphasis;
+        return action;
+    }
+    static EngineAction UpdateCandidates(std::vector<Candidate> items) {
+        EngineAction action{Kind::UpdateCandidates};
+        action.candidates = std::move(items);
+        return action;
+    }
+    // A message takes the candidate list's place: empty text withdraws a
+    // showing message and is a no-op while candidates show.
+    static EngineAction UpdateMessage(std::string text, int anchorAt = 0,
+                                      int duration = 0) {
+        EngineAction action{Kind::UpdateMessage};
+        action.text = std::move(text);
+        action.anchorAt = anchorAt;
+        action.duration = duration;
+        return action;
+    }
+    // Carries the committed candidate in candidates[0]; the host reports it
+    // to CandidateConfirmed with index -1.
+    static EngineAction Commit(Candidate candidate) {
+        EngineAction action{Kind::Commit};
+        action.candidates.push_back(std::move(candidate));
+        return action;
+    }
+    static EngineAction Commit(std::string text) {
+        return Commit(Candidate{std::move(text), {}});
+    }
+    static EngineAction ResetContext() {
+        return EngineAction{Kind::ResetContext};
+    }
+    static EngineAction FlushStaged(std::string append = {}) {
+        EngineAction action{Kind::FlushStaged};
+        action.text = std::move(append);
+        return action;
+    }
+    // An explicit empty list commits heldText without associating.
+    static EngineAction EnterAssociatedMode(
+        std::string heldText,
+        std::optional<std::vector<Candidate>> candidates = std::nullopt) {
+        EngineAction action{Kind::EnterAssociatedMode};
+        action.text = std::move(heldText);
+        action.associatedCandidates = std::move(candidates);
+        return action;
+    }
+    static EngineAction CommitSelectedCandidate() {
+        return EngineAction{Kind::CommitSelectedCandidate};
+    }
+    static EngineAction CommitCandidateAtIndex(int index) {
+        EngineAction action{Kind::CommitCandidateAtIndex};
+        action.index = index;
+        return action;
+    }
+    static EngineAction NavigateCandidates(std::string direction,
+                                           bool wrapping = false) {
+        EngineAction action{Kind::NavigateCandidates};
+        action.direction = std::move(direction);
+        action.wrapping = wrapping;
+        return action;
+    }
+    static EngineAction Beep() { return EngineAction{Kind::Beep}; }
+};
+
+struct EngineHandleResult {
+    bool handled = false;
+    std::vector<EngineAction> actions;
+
+    static EngineHandleResult Handled(std::vector<EngineAction> actions) {
+        return {true, std::move(actions)};
+    }
+    static EngineHandleResult HandledEmpty() { return {true, {}}; }
+    static EngineHandleResult NotHandled() { return {false, {}}; }
+    // Fall back with mutators: the actions still apply, then the host
+    // layers its default behavior on top of them.
+    static EngineHandleResult NotHandled(std::vector<EngineAction> actions) {
+        return {false, std::move(actions)};
+    }
+};
+
+// Read-only snapshot of the session for one engine call.
+struct EngineContext {
+    std::string markedText;
+    std::string stagedText;
+    // The message shown in the candidate list's place; empty when none.
+    std::string message;
+    bool isComposing = false;
+    bool isAssociating = false;
+};
+
+// The engine's own per-session state, created by InputEngine::CreateState
+// and handed to every hook of that session. Engines that carry composing
+// state between calls subclass this; the base serves engines that derive
+// everything from the context.
+class EngineState {
+public:
+    virtual ~EngineState() = default;
+    // Fires on every composition end, teardown included; keep it
+    // idempotent.
+    virtual void Reset() {}
+};
+
+// Whether an engine can type, for the status the settings app shows. It
+// follows the latest instance construction, so decisions read whether the
+// module loaded and whether a session holds an instance instead.
+struct EngineLoadStatus {
+    enum class State {
+        NotTried,
+        Loaded,
+        Failed,
+    };
+    State state = State::NotTried;
+    // Why it failed (loading it, or constructing an instance); empty
+    // otherwise.
+    std::string error;
+
+    bool operator==(const EngineLoadStatus &) const = default;
+};
+
+enum class NavigationDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    ItemForward,
+    ItemBackward,
+    PageForward,
+    PageBackward,
+};
+
+// Effective candidate window behavior. The policy helpers live here so
+// the session's key gate, the window, and the engines read one
+// vocabulary.
+struct CandidateWindowConfiguration {
+    std::string indexLabels = "1234567890";
+    int pageSize = 9;
+    bool vertical = false;
+    int fontSize = 14;
+    bool handleNavigationKeys = true;
+    bool handleIndexLabelKeys = true;
+    // Digit labels answer to Shift plus the digit's physical key, and a
+    // bare digit selects nothing.
+    bool indexLabelDigitsRequireShift = false;
+    // The window may offer the expanded (multi-column) view; when false,
+    // Left/Right page instead of collapsing/expanding and Tab does nothing.
+    bool expandable = true;
+    // Panel-level text drawn with the candidate list; empty draws nothing.
+    std::string prompt;
+
+    // Page-relative index of the label the key selects, by the rule in
+    // indexLabelPositionForKey.
+    std::optional<int> CandidateIndexFor(const WebKeyEvent &event) const;
+    // Whether the page's label slots include a digit that takes Shift.
+    bool ShiftGatesDigitLabels() const;
+};
+
+// Contract vocabulary for `navigateCandidates` directions.
+std::optional<NavigationDirection>
+NavigationDirectionFor(std::string_view direction);
+
+// The navigation a key asks of a window showing candidates, as the session
+// dispatches it and navigationIntent hands it to engines: the shared rule
+// (navigationIntent in WebKeyEvent.h) with every direction wrapping, less
+// Tab, which toggles the expanded view.
+std::optional<NavigationIntent> NavigationIntentFor(const WebKeyEvent &event);
+
+struct CandidateWindowState {
+    bool isVisible = false;
+    CandidateWindowConfiguration configuration;
+    // The candidates the index labels address; {0, 0} while no candidates show.
+    PageRange page;
+};
+
+// The native engine interface: single-layer HandleKey returning a
+// declarative action list. Engines are singletons and per-session state
+// lives in the EngineState they create; the session serializes
+// Activate/Deactivate, and the candidate window owns paging and
+// selection.
+class InputEngine {
+public:
+    virtual ~InputEngine() = default;
+
+    virtual std::string Id() const = 0;
+
+    // Badge text for status surfaces: one CJK glyph or up to two Latin
+    // letters (the engines contract's label vocabulary).
+    virtual std::string Label() const = 0;
+
+    // The name menus and tooltips spell out (the contract's manifest
+    // name), resolved against the host's preferred languages -- which an
+    // engine that has any receives when it is constructed.
+    virtual std::string Name() const { return Label(); }
+
+    // An engine that loads lazily reports how loading and its last
+    // instance went; one built into the host is loaded from the start.
+    virtual EngineLoadStatus LoadStatus() const {
+        return {EngineLoadStatus::State::Loaded};
+    }
+
+    // The window configuration the engine declares (the contract's manifest
+    // candidateWindow block), engine writes included. A session reads it
+    // afresh each time, so a write applies from the next list; a publish's
+    // options layer on top.
+    virtual CandidateWindowConfiguration WindowConfiguration() const {
+        return {};
+    }
+
+    // The engine's preference for the associated-mode window's keys (the
+    // contract's associatedModeIndexLabels), which the user's setting can
+    // override; nullopt when it states none. Taken like WindowConfiguration.
+    virtual std::optional<AssociatedIndexLabels>
+    AssociatedModeIndexLabels() const {
+        return std::nullopt;
+    }
+
+    // The candidate text size the engine sets (the contract's fontSize),
+    // which wins over the user's; nullopt when it sets none. Taken like
+    // WindowConfiguration, whose own fontSize it replaces.
+    virtual std::optional<int> CandidateFontSize() const {
+        return std::nullopt;
+    }
+
+    virtual std::unique_ptr<EngineState> CreateState() {
+        return std::make_unique<EngineState>();
+    }
+    // Whether `state` holds what the engine types with; false for a session
+    // whose setup failed.
+    virtual bool HasInstance(const EngineState &) const { return true; }
+
+    virtual void Activate(EngineState &state) { (void)state; }
+    virtual void Deactivate(EngineState &state) { (void)state; }
+
+    virtual EngineHandleResult HandleKey(const EngineContext &context,
+                                         EngineState &state,
+                                         const WebKeyEvent &event,
+                                         const CandidateWindowState &window) = 0;
+
+    // Called in associated mode for keys the candidate window did not
+    // handle. Handled stops the key; NotHandled makes the session flush
+    // the held text and reprocess the key via HandleKey. The base body is
+    // the contract's host default for engines that do not override.
+    virtual EngineHandleResult
+    HandleAssociatedKey(const EngineContext &context, EngineState &state,
+                        const WebKeyEvent &event,
+                        const CandidateWindowState &window) {
+        (void)context;
+        (void)state;
+        (void)window;
+        if (isEscapeLikeKey(event)) {
+            return EngineHandleResult::Handled(
+                {EngineAction::FlushStaged()});
+        }
+        return EngineHandleResult::NotHandled();
+    }
+
+    // The host ended the composition from outside the engine's own
+    // actions: an in-app termination (focus loss, mouse click elsewhere)
+    // or session teardown. Clear the session's composing state; the
+    // teardown path can fire with nothing composing, so keep it
+    // idempotent.
+    virtual void CompositionEnded(EngineState &state) { (void)state; }
+
+    // Language key for host data tables (the contract's intendedLanguage).
+    virtual std::string IntendedLanguage() const { return c_HostLanguage; }
+
+    // Whether a committed single character may open the associated-mode
+    // window from the host dictionary (the contract's
+    // enableAssociatedMode setting). Read as a session activates.
+    virtual bool AssociatedModeEnabled() const { return false; }
+
+    // Whether the engine offers the host's full-width mode (the contract's
+    // fullwidthInput capability). Read on every key.
+    virtual bool FullwidthInput() const { return false; }
+
+    // The user's settings for this engine, given whenever they change.
+    // They reach a session as it activates, never one already running.
+    virtual void ApplyUserSettings(const EngineUserSettings &settings) {
+        (void)settings;
+    }
+
+    // The window confirmed a candidate (index key, Enter, mouse click);
+    // a null candidate (index -1) is a suspended highlight's empty
+    // commit. NotHandled = the host layers its default commit on the
+    // returned actions.
+    virtual EngineHandleResult
+    CandidateConfirmed(const EngineContext &context, EngineState &state,
+                       const Candidate *candidate, int absoluteIndex,
+                       const CandidateWindowState &window) {
+        (void)context;
+        (void)state;
+        (void)candidate;
+        (void)absoluteIndex;
+        (void)window;
+        return EngineHandleResult::NotHandled();
+    }
+
+    // The window's selection moved (navigation, hover) or a publish
+    // declared its initial highlight. NotHandled = no host reaction; the
+    // returned actions apply either way.
+    virtual EngineHandleResult
+    CandidateSelectionChanged(const EngineContext &context, EngineState &state,
+                              const Candidate &candidate, int absoluteIndex,
+                              const CandidateWindowState &window) {
+        (void)context;
+        (void)state;
+        (void)candidate;
+        (void)absoluteIndex;
+        (void)window;
+        return EngineHandleResult::NotHandled();
+    }
+};
+
+} // namespace MacishType::Windows

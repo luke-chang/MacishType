@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared compiler defaults, imported automatically by every project in
+     this tree. A project's own explicit setting overrides these, so anything
+     that has to win over the platform toolset lives in
+     Directory.Build.targets instead. -->
+<Project>
+  <!-- Collect all build output under build\ instead of the default
+       solution-level exe/dll and per-project obj directories. -->
+  <PropertyGroup>
+    <!-- Defined here so building a .vcxproj directly still lands there. -->
+    <SolutionDir Condition="'$(SolutionDir)'==''">$(MSBuildThisFileDirectory)</SolutionDir>
+    <OutDir>$(SolutionDir)build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)build\obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <MacishTypeRepoRoot>$([System.IO.Path]::GetFullPath('$(SolutionDir)..'))</MacishTypeRepoRoot>
+  </PropertyGroup>
+  <!-- The installer project restores NuGet packages, which writes beside
+       the project file unless told where its intermediate files go. -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)'=='.wixproj'">
+    <BaseIntermediateOutputPath>$(SolutionDir)build\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <!-- Selects the -static triplet, which has to match the RuntimeLibrary in
+       Directory.Build.targets. The overlay adds /guard:ehcont to what the
+       ports are built with, so the mitigation covers them too; see
+       Triplets\x64-windows-static.cmake. -->
+  <PropertyGroup>
+    <VcpkgUseStatic>true</VcpkgUseStatic>
+    <VcpkgAdditionalInstallOptions>--overlay-triplets=$(MSBuildThisFileDirectory)Triplets</VcpkgAdditionalInstallOptions>
+  </PropertyGroup>
+  <!-- The triplets build quickjs-ng against the release CRT in either
+       configuration, so a debug link pulls both default libraries;
+       excluding the release one leaves the process a single heap. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <Link>
+      <AdditionalOptions>%(AdditionalOptions) /NODEFAULTLIB:LIBCMT</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <PreprocessorDefinitions>NOMINMAX;WIN32_LEAN_AND_MEAN;_WIN32_WINNT=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- IntDir carries the event manifest header Directory.Build.targets
+           generates. -->
+      <AdditionalIncludeDirectories>$(IntDir);$(MacishTypeRepoRoot)\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <!-- A shipping build carries no debug lines (MacishType/Log.h) and no
+       native example engine (ExampleEngineInfo.h, and the host's
+       EngineCatalog). -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>MACISHTYPE_LOG_NO_DEBUG;MACISHTYPE_NO_EXAMPLE_ENGINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

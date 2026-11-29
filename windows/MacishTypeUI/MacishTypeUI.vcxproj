@@ -1,0 +1,239 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{4c60416e-cba3-43bc-8b9f-91fa4c834c08}</ProjectGuid>
+    <RootNamespace>MacishTypeUI</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="Vcpkg">
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
+    <ClCompile>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Controls\Button.cpp" />
+    <ClCompile Include="Controls\CheckBox.cpp" />
+    <ClCompile Include="Controls\ComboBox.cpp" />
+    <ClCompile Include="Controls\ComboBoxDropdown.cpp" />
+    <ClCompile Include="Controls\ConfirmFlyout.cpp" />
+    <ClCompile Include="Controls\ControlLook.cpp" />
+    <ClCompile Include="Controls\ExpanderItem.cpp" />
+    <ClCompile Include="Controls\FluentWindow.cpp" />
+    <ClCompile Include="Controls\FlyoutBase.cpp" />
+    <ClCompile Include="Controls\GlyphButton.cpp" />
+    <ClCompile Include="Controls\InfoBar.cpp" />
+    <ClCompile Include="Controls\Label.cpp" />
+    <ClCompile Include="Controls\Link.cpp" />
+    <ClCompile Include="Controls\ListFlyout.cpp" />
+    <ClCompile Include="Controls\MenuFlyout.cpp" />
+    <ClCompile Include="Controls\NavigationPane.cpp" />
+    <ClCompile Include="Controls\NavigationView.cpp" />
+    <ClCompile Include="Controls\NavItem.cpp" />
+    <ClCompile Include="Controls\PaneToggle.cpp" />
+    <ClCompile Include="Controls\RadioButtons.cpp" />
+    <ClCompile Include="Controls\ReorderList.cpp" />
+    <ClCompile Include="Controls\ScrollViewer.cpp" />
+    <ClCompile Include="Controls\SectionFooter.cpp" />
+    <ClCompile Include="Controls\SectionHeader.cpp" />
+    <ClCompile Include="Controls\Separator.cpp" />
+    <ClCompile Include="Controls\SettingsCard.cpp" />
+    <ClCompile Include="Controls\SettingsExpander.cpp" />
+    <ClCompile Include="Controls\SpinFlyout.cpp" />
+    <ClCompile Include="Controls\StackPanel.cpp" />
+    <ClCompile Include="Controls\TextBox.cpp" />
+    <ClCompile Include="Controls\TextBoxProvider.cpp" />
+    <ClCompile Include="Controls\ToggleSwitch.cpp" />
+    <ClCompile Include="Controls\ToolTip.cpp" />
+    <ClCompile Include="Core\Application.cpp" />
+    <ClCompile Include="Core\Popup.cpp" />
+    <ClCompile Include="Core\Surface.cpp" />
+    <ClCompile Include="Core\Uia.cpp" />
+    <ClCompile Include="Core\Widget.cpp" />
+    <ClCompile Include="Core\Window.cpp" />
+    <ClCompile Include="Look\ButtonLook.cpp" />
+    <ClCompile Include="Look\CardLook.cpp" />
+    <ClCompile Include="Look\FlyoutLook.cpp" />
+    <ClCompile Include="Look\InputLook.cpp" />
+    <ClCompile Include="Look\NavigationLook.cpp" />
+    <ClCompile Include="Look\Primitives.cpp" />
+    <ClCompile Include="Look\Theme.cpp" />
+    <ClCompile Include="Look\WindowLook.cpp" />
+    <ClCompile Include="Platform\Canvas.cpp" />
+    <ClCompile Include="Platform\Material.cpp" />
+    <ClCompile Include="Platform\ResourceBitmap.cpp" />
+    <ClCompile Include="Platform\SystemTheme.cpp" />
+    <ClCompile Include="Platform\ThreadGraphics.cpp" />
+    <ClCompile Include="Platform\UIEffects.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Controls\Button.h" />
+    <ClInclude Include="Controls\CheckBox.h" />
+    <ClInclude Include="Controls\ComboBox.h" />
+    <ClInclude Include="Controls\ComboBoxDropdown.h" />
+    <ClInclude Include="Controls\ConfirmFlyout.h" />
+    <ClInclude Include="Controls\ControlLook.h" />
+    <ClInclude Include="Controls\ExpanderItem.h" />
+    <ClInclude Include="Controls\FluentWindow.h" />
+    <ClInclude Include="Controls\FlyoutBase.h" />
+    <ClInclude Include="Controls\GlyphButton.h" />
+    <ClInclude Include="Controls\InfoBar.h" />
+    <ClInclude Include="Controls\Label.h" />
+    <ClInclude Include="Controls\Link.h" />
+    <ClInclude Include="Controls\ListFlyout.h" />
+    <ClInclude Include="Controls\MenuFlyout.h" />
+    <ClInclude Include="Controls\NavigationPane.h" />
+    <ClInclude Include="Controls\NavigationView.h" />
+    <ClInclude Include="Controls\NavItem.h" />
+    <ClInclude Include="Controls\PaneToggle.h" />
+    <ClInclude Include="Controls\RadioButtons.h" />
+    <ClInclude Include="Controls\ReorderList.h" />
+    <ClInclude Include="Controls\ScrollViewer.h" />
+    <ClInclude Include="Controls\SectionFooter.h" />
+    <ClInclude Include="Controls\SectionHeader.h" />
+    <ClInclude Include="Controls\Separator.h" />
+    <ClInclude Include="Controls\SettingsCard.h" />
+    <ClInclude Include="Controls\SettingsExpander.h" />
+    <ClInclude Include="Controls\SpinFlyout.h" />
+    <ClInclude Include="Controls\StackPanel.h" />
+    <ClInclude Include="Controls\TextBox.h" />
+    <ClInclude Include="Controls\TextBoxProvider.h" />
+    <ClInclude Include="Controls\ToggleSwitch.h" />
+    <ClInclude Include="Controls\ToolTip.h" />
+    <ClInclude Include="Core\Application.h" />
+    <ClInclude Include="Core\Popup.h" />
+    <ClInclude Include="Core\Surface.h" />
+    <ClInclude Include="Core\Uia.h" />
+    <ClInclude Include="Core\Widget.h" />
+    <ClInclude Include="Core\Window.h" />
+    <ClInclude Include="Look\ButtonLook.h" />
+    <ClInclude Include="Look\CardLook.h" />
+    <ClInclude Include="Look\FlyoutLook.h" />
+    <ClInclude Include="Look\InputLook.h" />
+    <ClInclude Include="Look\Metrics.h" />
+    <ClInclude Include="Look\Motion.h" />
+    <ClInclude Include="Look\NavigationLook.h" />
+    <ClInclude Include="Look\Primitives.h" />
+    <ClInclude Include="Look\Theme.h" />
+    <ClInclude Include="Look\WindowLook.h" />
+    <ClInclude Include="Platform\Canvas.h" />
+    <ClInclude Include="Platform\D2DDevices.h" />
+    <ClInclude Include="Platform\D2DHelpers.h" />
+    <ClInclude Include="Platform\DWriteHelpers.h" />
+    <ClInclude Include="Platform\Easing.h" />
+    <ClInclude Include="Platform\Material.h" />
+    <ClInclude Include="Platform\MonitorDpi.h" />
+    <ClInclude Include="Platform\ResourceBitmap.h" />
+    <ClInclude Include="Platform\ResourceStrings.h" />
+    <ClInclude Include="Platform\SystemTheme.h" />
+    <ClInclude Include="Platform\ThreadGraphics.h" />
+    <ClInclude Include="Platform\UICompositor.h" />
+    <ClInclude Include="Platform\UIEffects.h" />
+    <ClInclude Include="Platform\WindowComposition.h" />
+    <ClInclude Include="UIStrings.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="UIStrings.rc2" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

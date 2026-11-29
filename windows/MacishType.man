@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ETW provider and event log channel MacishTypeTip.dll and
+     MacishTypeHost.exe log through. Events are self-describing
+     (TraceLogging), so per the SDK a manifest for such a provider declares
+     only the provider and its channels and omits event definitions.
+
+     The GUID is the standard ETW hash of the provider name, so tools that
+     take "*MacishType" resolve to it. The other two copies are
+     Common\EtwLogSink.cpp, which checks its literal against the header
+     mc.exe generates from this file, and Scripts\EtwTail.cs, which
+     recomputes the hash rather than copying the value.
+
+     mc.exe compiles this into the resources of MacishTypeHost.exe; the
+     resource paths below are placeholders that wevtutil's /rf and /mf
+     replace with the service directory copy at registration time. -->
+<instrumentationManifest xmlns="http://schemas.microsoft.com/win/2004/08/events">
+  <instrumentation>
+    <events>
+      <provider name="MacishType"
+                guid="{6B5FB4F5-4E51-5D2C-5BDA-2D39C84922EF}"
+                symbol="MacishTypeProvider"
+                resourceFileName="MacishTypeHost.exe"
+                messageFileName="MacishTypeHost.exe">
+        <channels>
+          <!-- Notice and above carry this channel and so land on disk; Info
+               and Debug carry no channel and only ever reach a live trace
+               session. enabled defaults to false, and Application isolation
+               is what grants interactive users read and AppContainers
+               write. -->
+          <channel name="MacishType/Operational"
+                   chid="Operational"
+                   symbol="MACISHTYPE_CHANNEL"
+                   type="Operational"
+                   enabled="true"
+                   isolation="Application"
+                   value="16"/>
+        </channels>
+      </provider>
+    </events>
+  </instrumentation>
+</instrumentationManifest>

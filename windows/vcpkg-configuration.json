@@ -1,0 +1,6 @@
+{
+  "$comment": "Ports holds quickjs-ng at the release jshost/external/quickjs-ng pins, which the registry does not carry yet: the registry's recipe with only the version and SHA512 changed.",
+  "overlay-ports": [
+    "Ports"
+  ]
+}

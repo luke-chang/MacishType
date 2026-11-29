@@ -1,0 +1,16 @@
+build/
+
+# The installer package `make.ps1 package` leaves here.
+/MacishType*.msi
+
+# Visual Studio user caches, per-user settings, and per-user browsing
+# organization.
+.vs/
+*.vcxproj.user
+*.vcxproj.filters
+
+# Resource editor scratch file, regenerated whenever a .rc is opened.
+*.aps
+
+# vcpkg manifest mode installs the dependencies next to vcpkg.json.
+vcpkg_installed/

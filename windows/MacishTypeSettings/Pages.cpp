@@ -1,0 +1,368 @@
+#include "App.h"
+
+#include <shellapi.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <system_error>
+#include <utility>
+
+#include "../Common/Log.h"
+#include "../Common/ModulePath.h"
+#include "../Common/SettingsNames.h"
+#include "../Common/StringConvert.h"
+#include "../Common/ToggleHotkeys.h"
+#include "../Common/Version.h"
+#include "../Common/VersionStamp.h"
+#include "../MacishTypeUI/Controls/Button.h"
+#include "../MacishTypeUI/Controls/ComboBox.h"
+#include "../MacishTypeUI/Controls/ConfirmFlyout.h"
+#include "../MacishTypeUI/Controls/ExpanderItem.h"
+#include "../MacishTypeUI/Controls/Label.h"
+#include "../MacishTypeUI/Controls/Link.h"
+#include "../MacishTypeUI/Controls/NavItem.h"
+#include "../MacishTypeUI/Controls/NavigationPane.h"
+#include "../MacishTypeUI/Controls/SectionHeader.h"
+#include "../MacishTypeUI/Controls/Separator.h"
+#include "../MacishTypeUI/Controls/SettingsCard.h"
+#include "../MacishTypeUI/Controls/SettingsExpander.h"
+#include "../MacishTypeUI/Controls/StackPanel.h"
+#include "../MacishTypeUI/Controls/ToggleSwitch.h"
+#include "CtrlShiftOption.h"
+#include "EngineOrderRow.h"
+#include "NavHeader.h"
+#include "SettingsWriter.h"
+
+namespace MacishType::Windows {
+
+namespace {
+
+// The UI's string `format` with an engine's name for its "%1".
+EngineText WithEngineName(unsigned int format, const std::wstring &name,
+                          const std::wstring &language) {
+    size_t at = 0;
+    EngineText text{FormatString(LoadResourceString(format), name, &at)};
+    if (at != std::wstring::npos) {
+        text.nameRun = {
+            {static_cast<UINT32>(at), static_cast<UINT32>(name.size())},
+            language};
+    }
+    return text;
+}
+
+} // namespace
+
+EngineText DisplayName(const Engine &engine) {
+    if (!engine.enabled) {
+        return WithEngineName(IDS_DISABLED_ENGINE, engine.name,
+                              engine.language);
+    }
+    return {engine.name,
+            {{0, static_cast<UINT32>(engine.name.size())}, engine.language}};
+}
+
+std::wstring VersionText() {
+    std::wstring version = Widen(MACISHTYPE_VERSION);
+#ifdef _DEBUG
+    version += L'd';
+#endif
+    return FormatString(LoadResourceString(IDS_VERSION), version);
+}
+
+int EngineIndex(const std::wstring &engineId) {
+    const Engine *engine = FindEngine(Engines(), engineId);
+    return engine != nullptr ? static_cast<int>(engine - Engines().data()) : -1;
+}
+
+namespace {
+
+// Writes `order` as engineOrder; the model takes it from the reread.
+void SaveEngineOrder(const std::vector<std::wstring> &order) {
+    SettingsWritten(WriteEngineOrder(order));
+    RebuildPane();
+}
+
+void OpenEnginesFolder() {
+    std::filesystem::path directory = EnginesDirectory(EngineLayer::User);
+    if (directory.empty()) {
+        MACISHTYPE_ERROR() << "settings: no local app data folder for the "
+                              "engines";
+        return;
+    }
+    // Opened even so: the folder may be there all the same, and if it is
+    // not, the shell tells the user.
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    if (error) {
+        MACISHTYPE_ERROR() << "settings: cannot create "
+                           << Narrow(directory.wstring()) << ", error "
+                           << error.value();
+    }
+    ShellExecuteW(TheApp().window->Hwnd(), L"open", directory.c_str(), nullptr,
+                  nullptr, SW_SHOWNORMAL);
+}
+
+} // namespace
+
+void MoveEngine(const std::wstring &engineId, int to) {
+    int from = EngineIndex(engineId);
+    if (from < 0) {
+        return;
+    }
+    std::vector<std::wstring> order;
+    for (const Engine &engine : Engines()) {
+        order.push_back(engine.id);
+    }
+    std::wstring moved = std::move(order[static_cast<size_t>(from)]);
+    order.erase(order.begin() + from);
+    order.insert(order.begin() +
+                     std::clamp(to, 0, static_cast<int>(order.size())),
+                 std::move(moved));
+    SaveEngineOrder(order);
+    RefreshPage();
+}
+
+std::unique_ptr<Widget> BuildPane() {
+    auto pane = std::make_unique<NavigationPane>();
+    pane->name = LoadResourceString(IDS_CATEGORIES);
+    pane->Add(std::make_unique<NavHeader>());
+    pane->Add(std::make_unique<NavItem>(L"general", L'\xE713', L"",
+                                        LoadResourceString(IDS_GENERAL), false,
+                                        false));
+    if (!Engines().empty()) {
+        pane->Add(std::make_unique<Separator>());
+    }
+    for (const Engine &engine : Engines()) {
+        EngineText label = DisplayName(engine);
+        NavItem *item = pane->Add(std::make_unique<NavItem>(
+            engine.id, L'\0', engine.badge, std::move(label.text),
+            !engine.enabled, engine.load.state == LoadState::Failed));
+        item->labelRun = std::move(label.nameRun);
+    }
+    pane->footer = pane->Add(std::make_unique<NavItem>(
+        L"about", L'\xE946', L"", LoadResourceString(IDS_ABOUT), false, false));
+    pane->Select(TheApp().pageId);
+    pane->onInvoke = [](const std::wstring &pageId) { ShowPage(pageId); };
+    return pane;
+}
+
+namespace {
+
+// In the order the selection keys menu lists them.
+constexpr AssociatedSelectionKeys c_SelectionKeys[] = {
+    AssociatedSelectionKeys::FollowEngine, AssociatedSelectionKeys::Numbers,
+    AssociatedSelectionKeys::ShiftNumbers};
+
+// The alphanumeric mode key menu, in its order.
+constexpr std::pair<AlphanumericModeKey, UINT> c_AlphanumericModeKeys[] = {
+    {AlphanumericModeKey::None, IDS_KEY_NONE},
+    {AlphanumericModeKey::Shift, IDS_KEY_SHIFT},
+    {AlphanumericModeKey::LeftShift, IDS_KEY_LEFT_SHIFT},
+    {AlphanumericModeKey::RightShift, IDS_KEY_RIGHT_SHIFT},
+    {AlphanumericModeKey::CapsLock, IDS_KEY_CAPS_LOCK}};
+
+// Turning the switch on while the shell's hotkeys hold Ctrl+Shift asks
+// first, since it turns them off.
+std::unique_ptr<SettingsCard> CtrlShiftCard(bool on) {
+    auto toggle = std::make_unique<ToggleSwitch>(on, [](bool turnedOn) {
+        SettingsWritten(turnedOn ? TakeOverCtrlShift() : GiveBackCtrlShift());
+    });
+    toggle->allowChange = [widget = toggle.get()](bool turningOn) {
+        if (!turningOn || !SystemHoldsCtrlShift(HKEY_CURRENT_USER)) {
+            return true;
+        }
+        // As a flip does; a failed write brings the switch back off.
+        ConfirmFlyout::Shared().Open(
+            widget, LoadResourceString(IDS_CTRL_SHIFT_QUESTION), {},
+            LoadResourceString(IDS_CTRL_SHIFT_DETAIL),
+            LoadResourceString(IDS_CTRL_SHIFT_TURN_OFF), [widget] {
+                widget->SetOn(true);
+                SettingsWritten(TakeOverCtrlShift());
+            });
+        return false;
+    };
+    return std::make_unique<SettingsCard>(
+        L'\xE8AB', LoadResourceString(IDS_CTRL_SHIFT_CYCLES),
+        LoadResourceString(IDS_CTRL_SHIFT_CYCLES_DESCRIPTION),
+        std::move(toggle));
+}
+
+void GeneralPage(Widget &page) {
+    const SettingsSnapshot &settings = Settings();
+    const AssociatedSelectionKeys *selectionKeys = std::ranges::find(
+        c_SelectionKeys, settings.associatedModeSelectionKeys);
+    std::vector<std::wstring> modeKeyLabels;
+    int modeKey = 0;
+    for (const auto &[choice, label] : c_AlphanumericModeKeys) {
+        if (choice == settings.textService.alphanumericModeKey) {
+            modeKey = static_cast<int>(modeKeyLabels.size());
+        }
+        modeKeyLabels.push_back(LoadResourceString(label));
+    }
+    page.Add(
+        std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
+    auto open = std::make_unique<Button>(
+        LoadResourceString(IDS_OPEN_ENGINES_FOLDER), true, OpenEnginesFolder);
+    // A settings card keeps its button this wide at least.
+    open->minWidth = 120;
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE8CB', LoadResourceString(IDS_ENGINES),
+        LoadResourceString(IDS_ENGINES_DESCRIPTION), std::move(open)));
+    auto list = std::make_unique<ReorderList>();
+    list->name = LoadResourceString(IDS_ENGINE_ORDER);
+    list->onReordered = [rows = list.get()] {
+        std::vector<std::wstring> order;
+        for (auto &row : rows->children) {
+            order.push_back(static_cast<EngineOrderRow *>(row.get())->engineId);
+        }
+        if (!std::ranges::equal(order, Engines(), {}, {}, &Engine::id)) {
+            SaveEngineOrder(order);
+        }
+    };
+    for (const Engine &engine : Engines()) {
+        list->Add(std::make_unique<EngineOrderRow>(engine));
+    }
+    if (Engines().empty()) {
+        list->Add(std::make_unique<EngineOrderPlaceholder>());
+    }
+    page.Add(std::move(list));
+    page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE92E', LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY),
+        LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY_DESCRIPTION),
+        std::make_unique<ComboBox>(
+            std::move(modeKeyLabels), modeKey, [](int index) {
+                bool written = WriteAlphanumericModeKey(
+                    c_AlphanumericModeKeys[index].first);
+                if (written) {
+                    PostMessageW(HWND_BROADCAST,
+                                 TextServiceSettingsChangedMessage(), 0, 0);
+                }
+                SettingsWritten(written);
+            })));
+    page.Add(CtrlShiftCard(settings.textService.ctrlShiftCyclesEngines));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE8D2', LoadResourceString(IDS_FULLWIDTH_TOGGLE),
+        LoadResourceString(IDS_FULLWIDTH_TOGGLE_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(
+            settings.textService.shiftSpaceTogglesFullwidth, [](bool on) {
+                SettingsWritten(WriteTextServiceBool(
+                    SettingsNames::c_ShiftSpaceTogglesFullwidth, on,
+                    SettingsNames::c_ShiftSpaceTogglesFullwidthDefault));
+            })));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE767', LoadResourceString(IDS_ALERT_SOUND),
+        LoadResourceString(IDS_ALERT_SOUND_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(settings.engineAlertSounds, [](bool on) {
+            SettingsWritten(WriteRootBool(SettingsNames::c_EngineAlertSounds, on,
+                                          SettingsNames::c_EngineAlertSoundsDefault));
+        })));
+    page.Add(std::make_unique<SectionHeader>(
+        LoadResourceString(IDS_PREDICTIVE_COMPLETIONS)));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE765', LoadResourceString(IDS_SELECTION_KEYS),
+        LoadResourceString(IDS_SELECTION_KEYS_DESCRIPTION),
+        std::make_unique<ComboBox>(
+            std::vector<std::wstring>{
+                LoadResourceString(IDS_FOLLOW_ENGINE),
+                LoadResourceString(IDS_NUMBER_KEYS),
+                LoadResourceString(IDS_SHIFT_NUMBER_KEYS)},
+            static_cast<int>(selectionKeys - std::begin(c_SelectionKeys)),
+            [](int index) {
+                SettingsWritten(WriteSelectionKeys(c_SelectionKeys[index]));
+            })));
+    page.Add(std::make_unique<SectionHeader>(
+        LoadResourceString(IDS_EXTERNAL_ENGINES)));
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE895', LoadResourceString(IDS_RELOAD_AUTOMATICALLY),
+        LoadResourceString(IDS_RELOAD_AUTOMATICALLY_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(
+            settings.autoReloadOnEngineModified, [](bool on) {
+                SettingsWritten(WriteRootBool(
+                    SettingsNames::c_AutoReloadOnEngineModified, on,
+                    SettingsNames::c_AutoReloadOnEngineModifiedDefault));
+            })));
+}
+
+// The file names mirror the licenses make.ps1's Get-InstalledResources and
+// MacishTypeInstaller\Package.wxs install.
+std::wstring LicenseFile(const wchar_t *file) {
+    return (ModuleDirectory() / L"licenses" / file).wstring();
+}
+
+// A link whose accessible name says what it is about as well: the card or
+// item around it is not in the UI Automation tree.
+std::unique_ptr<Link> SubjectLink(const std::wstring &subject,
+                                  std::wstring text, std::wstring target) {
+    auto link = std::make_unique<Link>(std::move(text), std::move(target));
+    link->name = subject + L", " + link->name;
+    return link;
+}
+
+std::unique_ptr<SettingsCard> ThirdPartyCard(const std::wstring &name,
+                                             UINT purpose, std::wstring terms,
+                                             std::wstring target) {
+    return std::make_unique<SettingsCard>(
+        L'\0', name, LoadResourceString(purpose),
+        SubjectLink(name, std::move(terms), std::move(target)));
+}
+
+void AboutPage(Widget &page) {
+    // The build stamp follows the version's '+'.
+    std::wstring full = Widen(VersionFull());
+    size_t plus = full.find(L'+');
+    std::wstring stamp =
+        plus == std::wstring::npos ? std::wstring() : full.substr(plus + 1);
+    auto expander = std::make_unique<SettingsExpander>(
+        L'\0', &AppIcon, L"MacishType", L"© 2026 Luke Chang",
+        std::make_unique<Label>(VersionText()), true);
+    expander->AddItem(
+        std::make_unique<ExpanderItem>(LoadResourceString(IDS_BUILD), L"",
+                                       std::make_unique<Label>(stamp), false));
+    expander->AddItem(std::make_unique<ExpanderItem>(
+        LoadResourceString(IDS_AUTHOR), L"",
+        std::make_unique<Label>(L"Luke Chang"), false));
+    std::wstring license = LoadResourceString(IDS_LICENSE);
+    expander->AddItem(std::make_unique<ExpanderItem>(
+        license, L"",
+        SubjectLink(license, L"MIT", LicenseFile(L"MacishType.LICENSE.txt")),
+        false));
+    page.Add(std::move(expander));
+
+    page.Add(
+        std::make_unique<SectionHeader>(LoadResourceString(IDS_THIRD_PARTY)));
+    page.Add(ThirdPartyCard(L"quickjs-ng", IDS_QUICKJS_PURPOSE, L"MIT",
+                            LicenseFile(L"quickjs-ng.LICENSE.txt")));
+    page.Add(ThirdPartyCard(LoadResourceString(IDS_MCBOPOMOFO),
+                            IDS_MCBOPOMOFO_PURPOSE, L"MIT",
+                            LicenseFile(L"McBopomofo.LICENSE.txt")));
+    page.Add(ThirdPartyCard(L"Unicode CLDR", IDS_CLDR_PURPOSE,
+                            L"Unicode License v3",
+                            LicenseFile(L"CLDR.LICENSE.txt")));
+    // These tables ship only inside the built-in engine of that id, and their
+    // upstream has no license file: its page states the terms.
+    if (EngineFolderPresent(EngineLayer::BuiltIn, L"array30")) {
+        page.Add(ThirdPartyCard(LoadResourceString(IDS_ARRAY_TABLES),
+                                IDS_ARRAY_TABLES_PURPOSE, L"gontera/array30",
+                                L"https://github.com/gontera/array30"));
+    }
+}
+
+} // namespace
+
+PageContent BuildPage(const std::wstring &pageId) {
+    if (const Engine *engine = FindEngine(Engines(), pageId)) {
+        return {BuildEnginePage(*engine), engine->name, engine->language};
+    }
+    PageContent page{std::make_unique<StackPanel>(4.0f)};
+    if (pageId == L"about") {
+        page.title = LoadResourceString(IDS_ABOUT);
+        AboutPage(*page.root);
+    } else {
+        page.title = LoadResourceString(IDS_GENERAL);
+        GeneralPage(*page.root);
+    }
+    return page;
+}
+
+} // namespace MacishType::Windows

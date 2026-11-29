@@ -1,0 +1,30 @@
+<Solution>
+  <Configurations>
+    <Platform Name="ARM64" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="CandidateWindowPreview/CandidateWindowPreview.vcxproj" Id="53bee0ba-5404-41bd-9c4f-14b0dc225a29">
+    <Build Project="false" />
+  </Project>
+  <Project Path="Common/Common.vcxitems" Id="4121f9d5-b403-45f6-a629-331124df9068" />
+  <Project Path="Imported/JsHost/JsHost.vcxproj" Id="7c3d9e21-4b5a-4f0e-9a6d-2e8f1c5b7a90" />
+  <Project Path="Imported/JsHostCli/JsHostCli.vcxproj" Id="b1e4a7f3-2c6d-4e8b-8f21-5d9a3c7e6b42">
+    <Build Project="false" />
+  </Project>
+  <Project Path="Imported/Shared/Shared.vcxproj" Id="3f8a2d6c-9b1e-4c47-a5d0-6e2b7c9f1a83" />
+  <Project Path="MacishTypeHost/CandidateWindow.vcxitems" Id="6ccf0f15-6a45-44c9-9781-f11c518b0f41" />
+  <Project Path="MacishTypeHost/EngineSettings.vcxitems" Id="ffabab23-4333-460f-a1d5-1ebcf77f28d1" />
+  <Project Path="MacishTypeHost/MacishTypeHost.vcxproj" Id="8bf7b3b8-5282-4f8f-9c6b-c603f110020f" />
+  <Project Path="MacishTypeHostTests/MacishTypeHostTests.vcxproj" Id="76c0107f-0457-4d8e-91a8-e8b7ec62f0f9">
+    <Build Project="false" />
+  </Project>
+  <Project Path="MacishTypeInstallerActions/MacishTypeInstallerActions.vcxproj" Id="606d3aa4-bbe0-414b-a96a-83d36fb83db3">
+    <Platform Solution="*|ARM64" Project="x64" />
+    <Build Project="false" />
+  </Project>
+  <Project Path="MacishTypeSettings/MacishTypeSettings.vcxproj" Id="ccc8baf3-22b3-400a-a199-a04d667a6130" />
+  <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
+    <Platform Solution="*|ARM64" Project="ARM64EC" />
+  </Project>
+  <Project Path="MacishTypeUI/MacishTypeUI.vcxproj" Id="4c60416e-cba3-43bc-8b9f-91fa4c834c08" />
+</Solution>

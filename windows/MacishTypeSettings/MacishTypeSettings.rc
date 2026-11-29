@@ -1,0 +1,171 @@
+// Hand-written: the resource editor rewrites this file and drops the
+// include below. Keep the pragma on line 3 -- VS preserves UTF-8 only there.
+#pragma code_page(65001)
+
+#include "Resource.h"
+
+IDI_APPICON ICON "..\\Resources\\AppIcon.ico"
+
+#ifndef APSTUDIO_INVOKED
+#include "..\Common\Version.h"
+#define MACISHTYPE_FILE_DESCRIPTION "MacishType Settings"
+#define MACISHTYPE_FILETYPE VFT_APP
+#include "..\Common\VersionInfo.rc2"
+
+// The string tables come last: their LANGUAGE statements carry over to
+// whatever follows. One block per shipped language; zh-Hant (0x7C04) covers
+// every Traditional Chinese locale on the user's fallback chain, and
+// everything else lands on en-US.
+
+// 0x7C04 = zh-Hant (primary 0x04, sublang 0x1F; no symbolic name).
+LANGUAGE 0x04, 0x1F
+STRINGTABLE
+BEGIN
+    IDS_TITLE "MacishType 設定"
+    IDS_CATEGORIES "設定類別"
+    IDS_GENERAL "一般"
+    IDS_ABOUT "關於"
+    IDS_DISABLED_ENGINE "%1（已停用）"
+
+    IDS_INPUT_METHODS "輸入法"
+    IDS_ENGINES "輸入法引擎"
+    IDS_ENGINES_DESCRIPTION "切換面板依照這個順序排列。拖曳或用「…」調整順序。要安裝引擎，將它的資料夾複製到引擎目錄即可。"
+    IDS_OPEN_ENGINES_FOLDER "開啟引擎目錄"
+    IDS_ENGINE_ORDER "輸入法引擎順序"
+    IDS_NO_ENGINES "尚未安裝引擎"
+    IDS_INPUT "輸入"
+    IDS_ALERT_SOUND "允許引擎發出提示音"
+    IDS_ALERT_SOUND_DESCRIPTION "由引擎決定何時發聲。是否真的聽得到取決於系統的「聲音」設定。"
+    IDS_SELECTION_KEYS "選字鍵"
+    IDS_SELECTION_KEYS_DESCRIPTION "依引擎設定採用引擎宣告的選字鍵，未宣告時使用數字鍵。"
+    IDS_FOLLOW_ENGINE "依引擎設定"
+    IDS_NUMBER_KEYS "數字鍵"
+    IDS_SHIFT_NUMBER_KEYS "Shift + 數字鍵"
+    IDS_EXTERNAL_ENGINES "外部引擎"
+    IDS_RELOAD_AUTOMATICALLY "檔案變動時自動重新載入"
+    IDS_RELOAD_AUTOMATICALLY_DESCRIPTION "關閉時，需在該引擎的設定中手動重新載入。"
+    IDS_ALPHANUMERIC_MODE_KEY "英數模式切換鍵"
+    IDS_ALPHANUMERIC_MODE_KEY_DESCRIPTION "單獨按一下這個鍵，在引擎與英數模式之間切換。Ctrl + 空格不受這個設定影響。選 Caps Lock 時，按住它或按 Shift + Caps Lock 可以切換大寫。"
+    IDS_KEY_NONE "不使用"
+    IDS_KEY_SHIFT "左側和右側 Shift 鍵"
+    IDS_KEY_LEFT_SHIFT "左側 Shift 鍵"
+    IDS_KEY_RIGHT_SHIFT "右側 Shift 鍵"
+    IDS_KEY_CAPS_LOCK "Caps Lock 鍵"
+    IDS_FULLWIDTH_TOGGLE "以 Shift + 空格切換全形英數符號"
+    IDS_FULLWIDTH_TOGGLE_DESCRIPTION "英數模式一律適用；使用引擎時，只對支援全形的引擎有效。"
+
+    IDS_FILES_CHANGED "檔案在上次載入後發生變動"
+    IDS_LOAD_FAILED "引擎載入失敗"
+    IDS_RELOAD "重新載入"
+    IDS_ENABLE_ENGINE "啟用此輸入法"
+    IDS_ENABLE_ENGINE_DESCRIPTION "停用之後，不會出現在切換面板中"
+    IDS_CANDIDATE_WINDOW "候選字視窗"
+    IDS_FONT_SIZE "字體大小"
+    IDS_TYPING "輸入行為"
+    IDS_PREDICTIONS "顯示關聯字"
+    IDS_PREDICTIVE_COMPLETIONS "關聯字"
+
+    IDS_BUILT_IN "內建"
+    IDS_JAVASCRIPT_ENGINE "JavaScript 引擎"
+    IDS_MORE_OPTIONS "更多選項"
+    IDS_MORE_OPTIONS_FOR "%1 的更多選項"
+    IDS_ENGINE_SETTINGS "選項"
+    IDS_MOVE_UP "上移"
+    IDS_MOVE_DOWN "下移"
+
+    IDS_CTRL_SHIFT_CYCLES "以 Ctrl + Shift 切換引擎"
+    IDS_CTRL_SHIFT_CYCLES_DESCRIPTION "單獨按一下 Ctrl + Shift，依切換面板的順序換到下一個引擎。開啟這個選項會停用系統以 Ctrl + Shift 切換輸入方式的功能；關閉選項或解除安裝 MacishType 時恢復。"
+    IDS_CTRL_SHIFT_QUESTION "要停用系統的 Ctrl + Shift 嗎？"
+    IDS_CTRL_SHIFT_DETAIL "Windows 目前以 Ctrl + Shift 切換輸入方式。MacishType 要用它切換引擎，得先停用系統的熱鍵；關閉這個選項或解除安裝 MacishType 時會恢復。"
+    IDS_CTRL_SHIFT_TURN_OFF "停用"
+
+    IDS_VERSION "版本 %1"
+    IDS_BUILD "建置號"
+    IDS_AUTHOR "作者"
+    IDS_LICENSE "授權條款"
+    IDS_THIRD_PARTY "第三方軟體"
+    IDS_QUICKJS_PURPOSE "執行以 JavaScript 寫成的引擎"
+    IDS_MCBOPOMOFO "小麥注音輸入法"
+    IDS_MCBOPOMOFO_PURPOSE "關聯字與字頻"
+    IDS_CLDR_PURPOSE "符號名稱"
+    IDS_ARRAY_TABLES "行列輸入法鍵碼表"
+    IDS_ARRAY_TABLES_PURPOSE "行列 30 的鍵碼表與詞庫"
+END
+
+// 0x0409 = en-US.
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    IDS_TITLE "MacishType Settings"
+    IDS_CATEGORIES "Settings categories"
+    IDS_GENERAL "General"
+    IDS_ABOUT "About"
+    IDS_DISABLED_ENGINE "%1 (Off)"
+
+    IDS_INPUT_METHODS "Input methods"
+    IDS_ENGINES "Input method engines"
+    IDS_ENGINES_DESCRIPTION "The switcher lists them in this order. Drag them, or use “…”, to reorder. To install an engine, copy its folder into the engines folder."
+    IDS_OPEN_ENGINES_FOLDER "Open engines folder"
+    IDS_ENGINE_ORDER "Input method engine order"
+    IDS_NO_ENGINES "No engines installed"
+    IDS_INPUT "Input"
+    IDS_ALERT_SOUND "Allow engines to play the alert sound"
+    IDS_ALERT_SOUND_DESCRIPTION "Engines decide when to play it. Whether it is heard depends on Sound settings."
+    IDS_SELECTION_KEYS "Selection keys"
+    IDS_SELECTION_KEYS_DESCRIPTION "Follow engine uses the engine's declared selection keys — number keys when it declares none."
+    IDS_FOLLOW_ENGINE "Follow engine"
+    IDS_NUMBER_KEYS "Number keys"
+    IDS_SHIFT_NUMBER_KEYS "Shift + number keys"
+    IDS_EXTERNAL_ENGINES "External engines"
+    IDS_RELOAD_AUTOMATICALLY "Reload automatically when files change"
+    IDS_RELOAD_AUTOMATICALLY_DESCRIPTION "When off, reload it manually from the engine's settings."
+    IDS_ALPHANUMERIC_MODE_KEY "Alphanumeric mode toggle key"
+    IDS_ALPHANUMERIC_MODE_KEY_DESCRIPTION "Press this key on its own to switch between the engine and alphanumeric mode. Ctrl + Space is not affected by this setting. With Caps Lock, hold it or press Shift + Caps Lock to turn capitals on or off."
+    IDS_KEY_NONE "None"
+    IDS_KEY_SHIFT "Left and right Shift"
+    IDS_KEY_LEFT_SHIFT "Left Shift"
+    IDS_KEY_RIGHT_SHIFT "Right Shift"
+    IDS_KEY_CAPS_LOCK "Caps Lock"
+    IDS_FULLWIDTH_TOGGLE "Toggle full-width characters with Shift + Space"
+    IDS_FULLWIDTH_TOGGLE_DESCRIPTION "Always works in alphanumeric mode; with an engine, only when the engine supports full-width."
+
+    IDS_FILES_CHANGED "Changed on disk since it was last loaded."
+    IDS_LOAD_FAILED "Engine load failed"
+    IDS_RELOAD "Reload"
+    IDS_ENABLE_ENGINE "Enable this input method"
+    IDS_ENABLE_ENGINE_DESCRIPTION "When off, it is left out of the switcher"
+    IDS_CANDIDATE_WINDOW "Candidate window"
+    IDS_FONT_SIZE "Font size"
+    IDS_TYPING "Typing"
+    IDS_PREDICTIONS "Show predictive completions"
+    IDS_PREDICTIVE_COMPLETIONS "Predictive completions"
+
+    IDS_BUILT_IN "Built-in"
+    IDS_JAVASCRIPT_ENGINE "JavaScript engine"
+    IDS_MORE_OPTIONS "More options"
+    IDS_MORE_OPTIONS_FOR "More options for %1"
+    IDS_ENGINE_SETTINGS "Options"
+    IDS_MOVE_UP "Move up"
+    IDS_MOVE_DOWN "Move down"
+
+    IDS_CTRL_SHIFT_CYCLES "Switch engines with Ctrl + Shift"
+    IDS_CTRL_SHIFT_CYCLES_DESCRIPTION "Press Ctrl + Shift on their own to switch to the next engine in the switcher's order. Turning this on turns off switching input methods with Ctrl + Shift in Windows; turning this off or uninstalling MacishType restores it."
+    IDS_CTRL_SHIFT_QUESTION "Turn off the system's Ctrl + Shift?"
+    IDS_CTRL_SHIFT_DETAIL "Windows uses Ctrl + Shift to switch input methods. MacishType needs it to switch engines, so the system's hotkey is turned off first. Turning this option off or uninstalling MacishType restores it."
+    IDS_CTRL_SHIFT_TURN_OFF "Turn off"
+
+    IDS_VERSION "Version %1"
+    IDS_BUILD "Build"
+    IDS_AUTHOR "Author"
+    IDS_LICENSE "License"
+    IDS_THIRD_PARTY "Third-party software"
+    IDS_QUICKJS_PURPOSE "Runs engines written in JavaScript"
+    IDS_MCBOPOMOFO "McBopomofo"
+    IDS_MCBOPOMOFO_PURPOSE "Predictive completions and word frequencies"
+    IDS_CLDR_PURPOSE "Symbol names"
+    IDS_ARRAY_TABLES "Array input method tables"
+    IDS_ARRAY_TABLES_PURPOSE "Array 30 key tables and phrases"
+END
+
+#include "..\MacishTypeUI\UIStrings.rc2"
+#endif

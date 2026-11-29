@@ -1,0 +1,45 @@
+// MacishTypeUI's own strings, which each app's .rc includes after its other
+// resources, as the LANGUAGE statements here carry over. One LANGUAGE block
+// per shipped language: zh-Hant (0x7C04) covers every Traditional Chinese
+// locale on the user's fallback chain; everything else lands on en-US.
+#pragma code_page(65001)
+
+#include "UIStrings.h"
+
+// 0x7C04 = zh-Hant (primary 0x04, sublang 0x1F; no symbolic name).
+LANGUAGE 0x04, 0x1F
+STRINGTABLE
+BEGIN
+    IDS_UI_LANGUAGE "zh-TW"
+    IDS_UI_ON "開啟"
+    IDS_UI_OFF "關閉"
+    IDS_UI_NAME_SEPARATOR "："
+    IDS_UI_TOGGLE_NAVIGATION "切換導覽"
+    IDS_UI_CUT "剪下"
+    IDS_UI_COPY "複製"
+    IDS_UI_PASTE "貼上"
+    IDS_UI_SELECT_ALL "全選"
+    IDS_UI_CUT_KEYS "Ctrl+X"
+    IDS_UI_COPY_KEYS "Ctrl+C"
+    IDS_UI_PASTE_KEYS "Ctrl+V"
+    IDS_UI_SELECT_ALL_KEYS "Ctrl+A"
+END
+
+// 0x0409 = en-US.
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    IDS_UI_LANGUAGE "en-US"
+    IDS_UI_ON "On"
+    IDS_UI_OFF "Off"
+    IDS_UI_NAME_SEPARATOR ": "
+    IDS_UI_TOGGLE_NAVIGATION "Toggle navigation"
+    IDS_UI_CUT "Cut"
+    IDS_UI_COPY "Copy"
+    IDS_UI_PASTE "Paste"
+    IDS_UI_SELECT_ALL "Select All"
+    IDS_UI_CUT_KEYS "Ctrl+X"
+    IDS_UI_COPY_KEYS "Ctrl+C"
+    IDS_UI_PASTE_KEYS "Ctrl+V"
+    IDS_UI_SELECT_ALL_KEYS "Ctrl+A"
+END

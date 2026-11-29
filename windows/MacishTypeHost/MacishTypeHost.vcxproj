@@ -1,0 +1,258 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|ARM64">
+      <Configuration>Debug</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{8bf7b3b8-5282-4f8f-9c6b-c603f110020f}</ProjectGuid>
+    <RootNamespace>MacishTypeHost</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+    <Import Project="..\Common\Common.vcxitems" Label="Shared" />
+    <Import Project="CandidateWindow.vcxitems" Label="Shared" />
+    <Import Project="EngineSettings.vcxitems" Label="Shared" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="Vcpkg">
+    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
+    <ClCompile>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;MACISHTYPE_ICU_WINDOWS_SYSTEM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MacishTypeRepoRoot)\jshost\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>icu.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <DelayLoadDLLs>icu.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <StackReserveSize>8388608</StackReserveSize>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <Manifest Include="App.manifest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="EngineCatalog.cpp" />
+    <ClCompile Include="EngineReloads.cpp" />
+    <ClCompile Include="EngineSession.cpp" />
+    <ClCompile Include="EngineWatcher.cpp" />
+    <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
+    <ClCompile Include="Flyouts\ContextMenuFlyout.cpp" />
+    <ClCompile Include="Flyouts\ContextMenuPanel.cpp" />
+    <ClCompile Include="Flyouts\FlyoutShield.cpp" />
+    <ClCompile Include="Flyouts\FlyoutTheme.cpp" />
+    <ClCompile Include="Flyouts\FlyoutWindow.cpp" />
+    <ClCompile Include="Flyouts\SwitcherFlyout.cpp" />
+    <ClCompile Include="Flyouts\SwitcherList.cpp" />
+    <ClCompile Include="Flyouts\SwitcherPanel.cpp" />
+    <ClCompile Include="FontCoverage.cpp" />
+    <ClCompile Include="FontCoverageScan.cpp" />
+    <ClCompile Include="FullwidthStore.cpp" />
+    <ClCompile Include="IcuProbe.cpp" />
+    <ClCompile Include="JavaScriptEngine\JavaScriptEngine.cpp" />
+    <ClCompile Include="JavaScriptEngine\JsHostEventLoop.cpp" />
+    <ClCompile Include="JavaScriptEngine\JsHostServices.cpp" />
+    <ClCompile Include="LoopWait.cpp" />
+    <ClCompile Include="Main.cpp" />
+    <ClCompile Include="PipeServer.cpp" />
+    <ClCompile Include="RegistryWatcher.cpp" />
+    <ClCompile Include="ReloadPolicy.cpp" />
+    <ClCompile Include="SettingsApp.cpp" />
+    <ClCompile Include="SettingsWatcher.cpp" />
+    <ClCompile Include="StartupGate.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="AlertSound.h" />
+    <ClInclude Include="EngineCatalog.h" />
+    <ClInclude Include="EngineFolderChange.h" />
+    <ClInclude Include="EngineReloads.h" />
+    <ClInclude Include="EngineSession.h" />
+    <ClInclude Include="EngineWatcher.h" />
+    <ClInclude Include="ExampleEngine\ExampleEngine.h" />
+    <ClInclude Include="Flyouts\ContextMenuFlyout.h" />
+    <ClInclude Include="Flyouts\ContextMenuMetrics.h" />
+    <ClInclude Include="Flyouts\ContextMenuPanel.h" />
+    <ClInclude Include="Flyouts\ContextMenuTypes.h" />
+    <ClInclude Include="Flyouts\FlyoutDrawing.h" />
+    <ClInclude Include="Flyouts\FlyoutKey.h" />
+    <ClInclude Include="Flyouts\FlyoutProxy.h" />
+    <ClInclude Include="Flyouts\FlyoutProxyImpl.h" />
+    <ClInclude Include="Flyouts\FlyoutShield.h" />
+    <ClInclude Include="Flyouts\FlyoutStrings.h" />
+    <ClInclude Include="Flyouts\FlyoutTheme.h" />
+    <ClInclude Include="Flyouts\FlyoutTiming.h" />
+    <ClInclude Include="Flyouts\FlyoutWindow.h" />
+    <ClInclude Include="Flyouts\SwitcherFlyout.h" />
+    <ClInclude Include="Flyouts\SwitcherList.h" />
+    <ClInclude Include="Flyouts\SwitcherMetrics.h" />
+    <ClInclude Include="Flyouts\SwitcherPanel.h" />
+    <ClInclude Include="Flyouts\SwitcherTypes.h" />
+    <ClInclude Include="FontCoverage.h" />
+    <ClInclude Include="FontCoverageScan.h" />
+    <ClInclude Include="FullwidthStore.h" />
+    <ClInclude Include="IcuProbe.h" />
+    <ClInclude Include="JavaScriptEngine\JavaScriptEngine.h" />
+    <ClInclude Include="JavaScriptEngine\JsEngineState.h" />
+    <ClInclude Include="JavaScriptEngine\JsHostEventLoop.h" />
+    <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
+    <ClInclude Include="LoopWait.h" />
+    <ClInclude Include="PipeServer.h" />
+    <ClInclude Include="RegistryWatcher.h" />
+    <ClInclude Include="ReloadPolicy.h" />
+    <ClInclude Include="Resource.h" />
+    <ClInclude Include="SettingsApp.h" />
+    <ClInclude Include="SettingsWatcher.h" />
+    <ClInclude Include="StartupGate.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />
+    <ResourceCompile Include="Flyouts\FlyoutStrings.rc" />
+    <ResourceCompile Include="MacishTypeHost.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Imported\JsHost\JsHost.vcxproj">
+      <Project>{7c3d9e21-4b5a-4f0e-9a6d-2e8f1c5b7a90}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Imported\Shared\Shared.vcxproj">
+      <Project>{3f8a2d6c-9b1e-4c47-a5d0-6e2b7c9f1a83}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\MacishTypeUI\MacishTypeUI.vcxproj">
+      <Project>{4c60416e-cba3-43bc-8b9f-91fa4c834c08}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>
