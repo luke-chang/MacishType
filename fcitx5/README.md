@@ -5,7 +5,8 @@ method engines on an embedded
 [quickjs-ng](https://github.com/quickjs-ng/quickjs) runtime. Any engine
 written against the MacishType contract ([`engines/`](../engines/)) — the
 ones bundled in this repo or one you write yourself — runs unmodified on
-this host and on the macOS one ([`macos/`](../macos/)).
+this host and on the macOS and Windows ones ([`macos/`](../macos/),
+[`windows/`](../windows/)).
 
 ## Highlights
 

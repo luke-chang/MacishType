@@ -231,7 +231,7 @@ def mode_prepare(entries):
                 fail(f"✗ Failed to download {url}",
                      f"  {error}",
                      "  Check your network connection and retry"
-                     " `make prepare`.")
+                     " `make prepare` (`.\\make.ps1 prepare` on Windows).")
         if proc == "-":
             write_atomically(out_path(out),
                              lambda tmp: shutil.copyfile(cached, tmp))

@@ -1,25 +1,29 @@
 # MacishType
 
-A macOS input method that replicates the native input experience — a
-system-look candidate window, built-in input methods (currently Array 行列),
-and user extension through external JavaScript engines and drop-in `.cin`
-tables.
+MacishType is an input method for macOS, Windows, and Linux that feels
+native on each, with Array 行列 built in. Engines written in JavaScript
+follow one contract and run unmodified on all three platforms.
 
-The JavaScript engine contract is cross-platform: the same engine folder
-runs unmodified on the Linux host, a fcitx5 addon in [`fcitx5/`](fcitx5/).
+- **macOS** — built on InputMethodKit, with a candidate window in the
+  system's own style and drop-in `.cin` tables
+- **Windows** — built on TSF, following Fluent Design across its interface
+- **Linux** — built on fcitx5, with every engine as an input method of its
+  own
 
 ## Repository layout
 
 - [`macos/`](macos/) — the macOS input method: InputMethodKit host, candidate window, Settings UI, and build system
+- [`windows/`](windows/) — the Windows input method: TSF text service, per-user host process with the candidate window and engines, settings app, installer, and build system
 - [`fcitx5/`](fcitx5/) — the Linux input method: fcitx5 addon and build system
-- [`jshost/`](jshost/) — the platform-independent QuickJS engine host the fcitx5 addon embeds; owns the quickjs-ng submodule
-- [`engines/`](engines/) — cross-platform JavaScript engines and the engine contract ([`README.md`](engines/README.md), mirrored in TypeScript by [`utils/MacishType.d.ts`](engines/utils/MacishType.d.ts))
+- [`jshost/`](jshost/) — the platform-independent QuickJS engine host that the fcitx5 addon and the Windows host process embed; owns the quickjs-ng submodule, and Windows takes the same release through vcpkg
 - [`shared/`](shared/) — the platform-independent library every host links (log facade, ICU grapheme cache, UTF-8 validation, associated-phrase dictionary) plus [`js/globals.js`](shared/js/globals.js), the contract globals every host evaluates before an engine
-- [`scripts/`](scripts/) — the shared external-resources pipeline; `make prepare` on either platform downloads the pinned data tables into `tables/` at the repo root (gitignored)
+- [`engines/`](engines/) — cross-platform JavaScript engines and the engine contract ([`README.md`](engines/README.md), mirrored in TypeScript by [`utils/MacishType.d.ts`](engines/utils/MacishType.d.ts))
+- [`scripts/`](scripts/) — the shared external-resources pipeline; `make prepare` (`.\make.ps1 prepare` on Windows) downloads the pinned data tables into `tables/` at the repo root (gitignored)
 
 ## Start here
 
 - Installing or developing on macOS: [`macos/README.md`](macos/README.md)
+- Installing or developing on Windows: [`windows/README.md`](windows/README.md)
 - Installing or developing on Linux: [`fcitx5/README.md`](fcitx5/README.md) (note: building needs the quickjs-ng submodule — clone with `--recurse-submodules`)
 - Writing an engine: [`engines/README.md`](engines/README.md)
 

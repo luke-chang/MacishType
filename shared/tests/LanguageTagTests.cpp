@@ -1,6 +1,6 @@
 // The script rule behind navigator.languages. The zh, sr, and plain cases
 // mirror macOS's LanguageTagTests, which reach the same CLDR data through
-// Locale.Language, so the two hosts stay locked to one answer; languages
+// Locale.Language, so every host stays locked to one answer; languages
 // whose likely script CLDR has moved between releases are left out.
 
 #include <string>

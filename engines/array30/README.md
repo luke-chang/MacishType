@@ -23,14 +23,20 @@ JS engine API end to end.
 
    - **macOS** — open MacishType's **Settings → JS → Engine folder → Choose
      Folder…** and pick this folder.
-   - **Linux (fcitx5)** — the addon can ship this engine already: `make
-     install PRELOAD_ENGINES=array30` (or `make package` with the same variable)
-     puts it in the system layer with the data tables in place, so neither
-     step here is needed — see
-     [`fcitx5/README.md`](../../fcitx5/README.md#first-install). To place it
-     by hand instead, put this folder in the addon's engine directory, copied
-     or symlinked, then add **Array (行列)** in `fcitx5-configtool` → **Input
-     Method** → **Add**:
+   - **Windows** — `.\make.ps1 install-engines` in `windows\` installs it as a
+     copy or a junction and runs step 1 for you. By hand, run step 1 with
+     `python` instead of `python3`, then copy or link this folder into the
+     engines folder:
+
+     ```powershell
+     New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\MacishType\engines" | Out-Null
+     Copy-Item -Recurse . "$env:LOCALAPPDATA\MacishType\engines\array30"
+     # or a junction instead, to edit the engine in place
+     New-Item -ItemType Junction -Path "$env:LOCALAPPDATA\MacishType\engines\array30" -Target (Get-Location)
+     ```
+   - **Linux (fcitx5)** — `make install-engines` in `fcitx5/` installs it as a
+     copy or a symlink and runs step 1 for you. By hand, after step 1, put
+     this folder in the addon's engine directory, copied or symlinked:
 
      ```sh
      mkdir -p ~/.local/share/fcitx5/macishtype/engines
@@ -39,7 +45,10 @@ JS engine API end to end.
      ln -s "$(pwd)" ~/.local/share/fcitx5/macishtype/engines/array30
      ```
 
-   Either way the host watches the folder and hot-reloads on edit, so
+     Either way, then add **Array (行列)** in `fcitx5-configtool` → **Input
+     Method** → **Add**.
+
+   On every platform the host watches the folder and hot-reloads on edit, so
    iterating doesn't require restarting the input method.
 
 ## Features
@@ -52,10 +61,10 @@ JS engine API end to end.
   matches any code containing the given radicals in any order.
 - **Symbol groups** via `w` / `hg` + digit, shown as a group menu and then a
   named symbol list.
-- **Full-width** input, triggered per host: on macOS a one-shot
-  `Option` + key commits the full-width form; on fcitx5 it is a mode the host
-  owns, toggled with Shift+Space (configurable) or from the full-width entry
-  in the input method's status area.
+- **Full-width** input, triggered per host: on macOS a one-shot `Option` + key
+  commits the full-width form; on Windows and fcitx5 it is a mode the host
+  owns, toggled with Shift+Space (a configurable key on fcitx5) or from the
+  full-width entry in the input method's menu.
 - **Character set** picker in the host's engine settings (standard / all
   displayable / full) that filters candidates by installed-font coverage.
 - **Error feedback** — input that leads nowhere beeps; a number that selects
@@ -65,7 +74,7 @@ JS engine API end to end.
   Code window: main codes as radical readouts, then short codes as
   `readout+selectionKey` annotated 簡碼. macOS opens it from the IME menu;
   fcitx5 from the input method's status area or the hotkey configured in
-  `fcitx5-configtool` (default `Ctrl+Alt+L`).
+  `fcitx5-configtool` (default `Ctrl+Alt+L`). Windows has no such window yet.
 
 ## Tests
 

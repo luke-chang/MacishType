@@ -30,7 +30,11 @@ natives, the manifest parser — stays in [`jshost/`](../jshost/).
 
 ## Consumers
 
-- `jshost/` links it `PUBLIC`, so the fcitx5 addon gets it transitively.
+- `jshost/` links it `PUBLIC`, so everything that embeds jshost gets it too:
+  on Windows the host and the settings app, where the `Shared` project of
+  [`windows/MacishType.slnx`](../windows/MacishType.slnx) builds it, and on
+  Linux the fcitx5 addon.
+- The Windows text service compiles in only the log facade (`src/Log.cpp`).
 - A host whose engines are native links it directly and never pulls in
   QuickJS. Keeping that possible is why this library exists, so the
   acceptance check is that `libmacishtype-shared.a` plus ICU links a

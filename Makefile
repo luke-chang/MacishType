@@ -9,7 +9,7 @@ ifeq ($(UNAME_S),Darwin)
 else ifeq ($(UNAME_S),Linux)
   PLATFORM_DIR := fcitx5
 else
-  $(error Unsupported host OS "$(UNAME_S)"; run make inside a platform directory)
+  $(error Unsupported host OS "$(UNAME_S)"; run make inside a platform directory, or .\make.ps1 inside windows/ on Windows)
 endif
 
 # Goals answered here rather than forwarded — repo-wide work that belongs to no

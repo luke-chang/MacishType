@@ -4,8 +4,10 @@ A MacishType JavaScript engine is a folder the host loads and watches;
 while automatic reloading is on (the default), edits show up without a
 relaunch. How the folder reaches the host is per platform: on macOS the
 user picks it through **Settings → JS → Engine folder → Choose Folder…**
-(loaded via a security-scoped bookmark, watched with FSEvents); on fcitx5
-it sits in — or is symlinked into —
+(loaded via a security-scoped bookmark, watched with FSEvents); on Windows
+it sits in — or is linked into with a junction —
+`%LOCALAPPDATA%\MacishType\engines\<name>\` (watched with
+`ReadDirectoryChangesW`); on fcitx5 it sits in — or is symlinked into —
 `~/.local/share/fcitx5/macishtype/engines/<name>/` (watched with inotify).
 
 ## Required layout
@@ -47,10 +49,11 @@ module's `export default` must be a class — see [The JS module](#the-js-module
 
 ### `name` (optional)
 
-Display name for the engine, shown in the Settings window title appended to
-the host's slot label — e.g. with a `name` of `"行列"` the title reads
-`"JS (行列)"`. Omitting it (or a value that resolves empty) leaves just the
-slot label.
+Display name for the engine. On macOS it is shown in the Settings window
+title appended to the host's slot label — e.g. with a `name` of `"行列"` the
+title reads `"JS (行列)"`; omitting it (or a value that resolves empty)
+leaves just the slot label. On Windows it is the engine's row in the engine
+switcher and its line in the taskbar badge's tooltip.
 
 Accepts a literal string or a [Localizable](#localizable) locale map:
 
@@ -67,10 +70,11 @@ locale, or `undefined` when undeclared).
 Short text identifying the engine in space-constrained host UI (status
 areas, panels). A plain string, not a `Localizable` map. Hosts that need a
 label and find none fall back to the resolved `name` and shorten it to fit
-the surface — e.g. fcitx5's status area shows one CJK glyph or two Latin
-letters, while its input-method switch popup shows the full text.
+the surface — e.g. the Windows taskbar badge and fcitx5's status area show
+one CJK glyph or two Latin letters, while fcitx5's input-method switch popup
+shows the full text.
 
-Currently only supported by fcitx5-macishtype.
+Not supported on macOS.
 
 ### `icon` (optional)
 
@@ -93,10 +97,12 @@ BCP 47 language tag declaring the language this engine targets. Each host
 falls back to its own default when the field is omitted: on macOS the
 `TISIntendedLanguage` declared for the engine slot in Info.plist (fixed at
 install time, so declaring the field is how a loaded engine targets a
-different language); on fcitx5 there is no per-slot value and the resolved
-language stays empty — the engine still types fine, but the language-keyed
-features (the `symbolNames` / `wordFrequency` module tables, the host's
-associated-words dictionary, the `outputToSimplified` gate) stay off.
+different language); on Windows the system's display language, in the
+language-and-script form described below (`zh-TW` becomes `zh-Hant`); on
+fcitx5 there is no per-slot value and the resolved language stays empty —
+the engine still types fine, but the language-keyed features (the
+`symbolNames` / `wordFrequency` module tables, the host's associated-words
+dictionary, the `outputToSimplified` gate) stay off.
 
 Use the **in-bundle localization** convention — the same tags as your
 `Localizable` map keys (language + script, e.g. `zh-Hant`, `en`, `ja`). This
@@ -104,8 +110,9 @@ is **not** the region style that `navigator.language` reports (`zh-TW`); the
 two describe different things (engine target vs. user preference) and the
 host matches this value exactly, so `zh-TW` would not resolve.
 
-Currently consumed by the associated-mode dictionary lookup (see
-[`system`](#system)); future host features may read it too.
+Read by the language-keyed features above (see [`system`](#system) for the
+associated-mode dictionary lookup), and on Windows to decide which language
+the engine is listed under. Future host features may read it too.
 
 ### `candidateWindow` (optional)
 
@@ -137,8 +144,8 @@ ignores sections for implementations it does not provide.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| ★ `layoutDirection` | `"horizontal"` \| `"vertical"` | `"horizontal"` | Candidate row vs. column. |
-| ★ `fontSize` | integer 8–36 | `16` | Point size for candidate text. |
+| ★ `layoutDirection` | `"horizontal"` \| `"vertical"` | `"horizontal"` | Candidate row vs. column. The Windows host draws a column either way. |
+| ★ `fontSize` | integer 8–36 | `16` on macOS, `14` on Windows | Point size for candidate text. fcitx5 accepts it, but the size comes from the fcitx5 theme. |
 | `indexLabels` | string | `"1234567890"` | Per-candidate label characters; ASCII-printable only (0x20-0x7E), which includes space (see below). |
 | `pageSize` | integer 1–11 | `9` | Candidates per page. |
 | `handleNavigationKeys` | boolean | `true` | When true, the host intercepts standard nav keys (arrows / Tab / Page / Home / End) and Enter while the candidate window is visible — `handleKey` / `handleAssociatedKey` never see them. Set false to route those keys to the engine. One case stays with the engine either way: in associated mode with nothing highlighted, Enter has no candidate to commit, so it dismisses like any other unhandled key. |
@@ -253,6 +260,11 @@ declared, otherwise the host's default (see that section). `fontCoverage` is
 computed live from installed fonts (locale-independent) and stays current: when
 fonts are installed/removed `query` reflects the new coverage with no reload,
 and a [`fontcoveragechange`](#event-fontcoveragechange) event fires.
+
+On Windows, coverage is the union of every installed font, and the candidate
+window draws all of it. The system's own font fallback is a fixed list,
+though: a character that only a font the user installed covers may show as a
+box once committed to an app relying on that fallback (Notepad, for one).
 
 ```jsonc
 "modules": {
@@ -543,7 +555,7 @@ locale map:
 "label": { "en": "Show associated words", "zh-Hant": "顯示關聯字" }
 ```
 
-Both hosts resolve the map the same way, against the user's preferred
+Every host resolves the map the same way, against the user's preferred
 languages: a `zh-Hant` or `zh-Hans` key covers the matching Chinese
 regions (`zh-TW`, `zh-HK`, `zh-CN`, …), and a base-language key (`ja`)
 covers its regional variants (`ja-JP`). Keys are case-sensitive. When
@@ -941,7 +953,7 @@ Replace the candidate list shown in the candidate window.
   - `annotation` *(string)* — optional disambiguator shown beside the candidate (e.g. description of a symbol).
   - `payload` *(any)* — opaque value round-tripped back via `candidateConfirmed` / `candidateSelectionChanged`, so engines can attach IDs without parsing display text.
 - Pass an **empty array** to hide the window.
-- `options.anchorAt` *(integer, default `0`)* — cursor position in `markedText` where the window's left edge anchors. Clamped into `0...markedText.length`: `0` = before the first character, `length` = after the last. The index resolves against the marked text as the host applies this update, which includes an `updateMarkedText` queued ahead of it in the same batch; marked-text rewrites that land later — from `candidateSelectionChanged`, for instance — leave the anchor where this update put it. Currently only supported by the macOS host — under fcitx5, window placement is frontend-driven.
+- `options.anchorAt` *(integer, default `0`)* — cursor position in `markedText` where the window's left edge anchors. Clamped into `0...markedText.length`: `0` = before the first character, `length` = after the last. The index resolves against the marked text as the host applies this update, which includes an `updateMarkedText` queued ahead of it in the same batch; marked-text rewrites that land later — from `candidateSelectionChanged`, for instance — leave the anchor where this update put it. Not supported under fcitx5, where window placement is frontend-driven.
 - `options.initialHighlight` *(integer, default `0`)* — initial selection. `0` highlights the first candidate; a positive `n` highlights absolute index `n` (clamped to the displayed range, independent of `pageSize`); `-1` suspends the initial highlight — the first navigation action reveals it and normal behavior resumes.
 - `options.layoutDirection` *(`"horizontal"` \| `"vertical"`)* — override the candidate window's layout direction for this update only.
 - `options.indexLabels` *(string)* — override the index-label characters for this update only. Same `""`-collapses-vs-`" "`-blank-slot semantics as the manifest field.
@@ -1173,8 +1185,8 @@ being heard.
   (`event.key === "Escape"`) so that remapped keys and the keypad's keys
   with NumLock off count as the keys they name. Its case is the
   platform's own, and platforms split on Caps Lock: with Caps Lock on,
-  `Shift`+`a` reads `"A"` on macOS and `"a"` on fcitx5 — the same split a
-  browser reports on each.
+  `Shift`+`a` reads `"A"` on macOS and `"a"` on Windows and fcitx5 — the
+  same split a browser reports on each.
   Recommended convention for an engine that emits a letter directly: take the
   letter from `key`, then pick the case from `shiftKey` and
   `getModifierState("CapsLock")` under whatever rule the engine wants, rather
@@ -1186,7 +1198,8 @@ being heard.
   position still reports `"KeyA"`, while `key` reflects the layout's actual
   output. Use this for "which physical key was pressed".
 - `altKey` / `ctrlKey` / `shiftKey` / `metaKey` — modifier booleans. macOS
-  Option maps to `altKey`, Command maps to `metaKey`.
+  Option maps to `altKey`; `metaKey` is Command on macOS, the Windows key on
+  Windows, and Super on fcitx5.
 - `repeat` — true on auto-repeated keydowns past the OS repeat delay.
 - `location` — `0` standard / `3` numpad. The web spec's `1` / `2` mark
   the two sides of a modifier key, which never arrives on its own (see
@@ -1198,12 +1211,13 @@ being heard.
 - `getModifierState(key)` — query individual states (`"Shift"`, `"Control"`,
   `"Alt"`, `"Meta"`, `"CapsLock"`). `"NumLock"` and `"AltGraph"` are
   host-dependent, as in browsers: both read `false` on macOS (the NumLock
-  position is Clear there), while fcitx5 reports the live state — NumLock
-  from Mod2, AltGraph from Mod5. Mod2 does not arrive in a GNOME Wayland
-  session, so NumLock reads `false` there too. Every other web-spec string
-  (`"Fn"` / `"ScrollLock"` / `"Hyper"` / `"Super"` / `"Symbol"` / `"OS"` /
-  etc.) returns `false` on both hosts; fcitx5 folds Super into `"Meta"` per
-  the Linux convention.
+  position is Clear there). Windows reports the live NumLock state, while
+  AltGraph reads `false` because keys arrive as typed on the US layout.
+  fcitx5 reports the live state of both — NumLock from Mod2, AltGraph from
+  Mod5. Mod2 does not arrive in a GNOME Wayland session, so NumLock reads
+  `false` there too. Every other web-spec string (`"Fn"` / `"ScrollLock"` /
+  `"Hyper"` / `"Super"` / `"Symbol"` / `"OS"` / etc.) returns `false` on
+  every host; fcitx5 folds Super into `"Meta"` per the Linux convention.
 - `keyIgnoringModifiers` *(host extension, not in the web spec)* — the
   layout-aware character with Option / Command / Control stripped (Shift and
   Caps Lock preserved, so its case is the one this key would type without
@@ -1313,10 +1327,10 @@ The host injects `console`, `manifest`, `navigator`, `localStorage`,
 
 No `require`, `process`, `setTimeout`, or network APIs are exposed.
 Engines run inside JavaScriptCore on macOS and QuickJS on other platforms
-(fcitx5-macishtype). `fetch` is a read-only file API for engine-folder
+(Windows and fcitx5). `fetch` is a read-only file API for engine-folder
 resources, not network access.
 
-`Intl` is available on both platforms — native on macOS (JavaScriptCore),
+`Intl` is available on every platform — native on macOS (JavaScriptCore),
 host-provided on QuickJS. Rely on `Intl.Segmenter` (`grapheme`, `word`,
 `sentence`), `Intl.DateTimeFormat`, `Intl.NumberFormat`, `Intl.PluralRules`,
 and `Intl.Collator`, using their common options; a host may implement only a
@@ -1387,10 +1401,11 @@ unless an `Error` argument already prints its own frames.
 
 Uncaught exceptions also appear in the log with a stack trace.
 
-View engine logs with `make log-js` (in `macos/` or `fcitx5/`), or directly:
+View engine logs on each platform:
 
-- **macOS**: Console.app filter `subsystem:net.lukechang.inputmethod.MacishType category:JavaScript`, or `log stream --predicate 'subsystem == "net.lukechang.inputmethod.MacishType" AND category == "JavaScript"' --level debug --style compact`
-- **fcitx5**: the user journal, `macishtype` log category, each line prefixed with `[<engineId>]`
+- **macOS**: `make log-js` in `macos/`, or directly with the Console.app filter `subsystem:net.lukechang.inputmethod.MacishType category:JavaScript`, or `log stream --predicate 'subsystem == "net.lukechang.inputmethod.MacishType" AND category == "JavaScript"' --level debug --style compact`
+- **Windows**: `.\make.ps1 log` in `windows\` shows every level live; `warn` and `error` also go to the `MacishType/Operational` event log, which `.\make.ps1 log-history` reads. Each line starts with `[js:<folder>]`, or `[js:builtin:<folder>]` for a built-in engine. Release builds drop `debug`.
+- **fcitx5**: `make log-js` in `fcitx5/`, or directly the user journal, `macishtype` log category, each line prefixed with `[<engineId>]`
 
 #### `manifest`
 
@@ -1660,20 +1675,24 @@ product, platform, optional host framework, JS engine:
 
 ```
 MacishType/0.1.0 (macOS 26.5.0) JavaScriptCore/21624
+MacishType/0.1.0 (Windows 10.0.26100; x64) quickjs-ng/0.15.1
 MacishType/0.1.0 (Wayland; Linux x86_64; Ubuntu 26.04) fcitx5/5.1.19 quickjs-ng/0.15.1
 ```
 
 - **Product** (`MacishType/{ver}`) — stable across ports. `{ver}` is the
   host build's version.
 - **Platform** (`(…)`) — OS and environment, `; `-separated. macOS emits
-  `macOS {osVer}`; fcitx5-macishtype emits `{displayServer}; Linux {arch};
-  {distro}`, where `displayServer` (`Wayland`/`X11`) and `distro` may be
-  absent but the literal `Linux` is always present.
+  `macOS {osVer}`; Windows emits `Windows {osVer}; {arch}`, where `osVer`
+  (`major.minor.build`) and `arch` (`x64`/`ARM64`/`x86`) may be absent but
+  the literal `Windows` is always present; fcitx5-macishtype emits
+  `{displayServer}; Linux {arch}; {distro}`, where `displayServer`
+  (`Wayland`/`X11`) and `distro` may be absent but the literal `Linux` is
+  always present.
 - **Host framework** (`{name}/{ver}`) — present only when the host is an
-  add-on to a separate framework (e.g. `fcitx5/5.1.19`); omitted on macOS,
-  where the host app itself is the product.
+  add-on to a separate framework (e.g. `fcitx5/5.1.19`); omitted on macOS
+  and Windows, where the host app itself is the product.
 - **JS engine** (`{name}/{ver}`) — `JavaScriptCore` on macOS,
-  `quickjs-ng` under fcitx5-macishtype.
+  `quickjs-ng` on Windows and under fcitx5-macishtype.
 
 #### `fetch(path)`
 
@@ -1860,7 +1879,7 @@ previously written into).
 ##### Event: `storage`
 
 Fired when `_storage/` files are modified **outside** this engine —
-typically the user editing them in Finder or via the shell. The
+typically the user editing them in a file manager or the shell. The
 engine's own `setItem` / `removeItem` / `clear` do **not** trigger
 it (matches the Web Storage spec: storage events fire in *other*
 contexts).

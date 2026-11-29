@@ -1,5 +1,6 @@
-# Pinned external resources—edit by hand to bump versions, or run
-# `make update-resources` (from macos/ or fcitx5/).
+# Pinned external resources—edit by hand to bump versions, or run the
+# update-resources target from macos/, windows\ or fcitx5/
+# (`make update-resources`; `.\make.ps1 update-resources` on Windows).
 #
 # Each line: <output-path-relative-to-repo-root> <source-url> <processor-or-dash> [section]
 #   "<processor>"  scripts/<processor> is invoked with (input, output, url, [section]).

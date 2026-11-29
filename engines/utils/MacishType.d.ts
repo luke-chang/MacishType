@@ -1,9 +1,9 @@
 // Type definitions for JavaScript engines loaded by MacishType.
 //
 // MacishType hosts bridge to user-supplied engines through an embedded
-// JavaScript runtime (JavaScriptCore on macOS, QuickJS on fcitx5). The
-// engine module's default export is duck-typed: the host calls each
-// method only if defined, so every member of `InputEngine` is optional.
+// JavaScript runtime (JavaScriptCore on macOS, QuickJS on Windows and
+// fcitx5). The engine module's default export is duck-typed: the host calls
+// each method only if defined, so every member of `InputEngine` is optional.
 //
 // Usage:
 //   // In TypeScript
@@ -178,8 +178,7 @@ export interface CandidateUpdateOptions {
    * first character, `length` = after the last. Grapheme clusters,
    * not UTF-16. Resolved against the marked text as the host applies
    * this update; rewrites that land later leave the anchor in place.
-   * Currently only supported by the macOS host — under fcitx5, window
-   * placement is frontend-driven.
+   * Not supported under fcitx5, where window placement is frontend-driven.
    */
   anchorAt?: number;
   /**
@@ -388,13 +387,16 @@ export interface KeyEvent extends EventContext, EventMutators {
    * `"ArrowLeft"` / `"Numpad0"` / `"F1"`.
    */
   readonly code: string;
-  /** True when Option is held. (macOS Option maps to web Alt.) */
+  /** True when Alt is held (Option on macOS). */
   readonly altKey: boolean;
   /** True when Control is held. */
   readonly ctrlKey: boolean;
   /** True when Shift is held. */
   readonly shiftKey: boolean;
-  /** True when Command is held. (macOS Command maps to web Meta.) */
+  /**
+   * True when Meta is held: Command on macOS, the Windows key on Windows,
+   * Super on fcitx5.
+   */
   readonly metaKey: boolean;
   /**
    * True when this keydown was synthesized by the OS as a result of the user
@@ -419,11 +421,11 @@ export interface KeyEvent extends EventContext, EventMutators {
    *
    * Live states: `"Shift"` / `"Control"` / `"Alt"` / `"Meta"` (same as the
    * boolean `*Key` properties above), `"CapsLock"`, plus `"NumLock"` and
-   * `"AltGraph"` — those last two host-dependent, as in browsers: `false`
-   * on macOS, live on fcitx5 (NumLock only where the frontend forwards
-   * Mod2).
+   * `"AltGraph"` — those last two host-dependent, as in browsers: both
+   * `false` on macOS; on Windows NumLock is live and AltGraph `false`; both
+   * live on fcitx5 (NumLock only where the frontend forwards Mod2).
    *
-   * Every other web-spec string returns `false` on both hosts.
+   * Every other web-spec string returns `false` on every host.
    * See README for the per-host details.
    */
   getModifierState(key: string): boolean;
@@ -752,9 +754,7 @@ export interface Manifest {
   /**
    * Engine display name from manifest.json `name`, resolved for the active
    * locale. `undefined` only when the manifest omits `name`; a present-but-
-   * empty value resolves to `""`. The Settings window title appends it to the
-   * host's slot label (e.g. "JS" becomes "JS (<name>)"), skipping the parens
-   * when the value is blank.
+   * empty value resolves to `""`.
    */
   readonly name?: string;
 
@@ -828,13 +828,13 @@ declare global {
 
   /**
    * Fired when `_storage/` files are modified outside this engine
-   * (e.g. user editing them in Finder/CLI). The engine's own
-   * setItem/removeItem/clear do NOT fire here.
+   * (e.g. the user editing them in a file manager or the shell). The
+   * engine's own setItem/removeItem/clear do NOT fire here.
    *
    * Field types follow the Web Storage spec (matches `lib.dom.d.ts`
    * declaration-merging): `key` and `storageArea` are nullable per
-   * spec, though in this host they're always non-null at dispatch
-   * — engines can null-check defensively or assume non-null.
+   * spec, though every host dispatches them non-null — engines can
+   * null-check defensively or assume non-null.
    * `oldValue` is always `null` (host doesn't cache prior values).
    * `newValue` is lazy — disk is only read when a listener actually
    * accesses it, then frozen for subsequent accesses.

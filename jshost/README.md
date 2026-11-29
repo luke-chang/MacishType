@@ -27,18 +27,26 @@ JavaScriptCore host and does not use it.
 - [`../shared/`](../shared/) — the platform-independent library this one
   links `PUBLIC`; `Logger` and the `MACISHTYPE_*` facade live there, and
   `setHostServices()` forwards the seam's logger into it
-- [`external/quickjs-ng/`](external/quickjs-ng/) — the JS
-  interpreter, pinned as the repo's only git submodule
+- [`external/quickjs-ng/`](external/quickjs-ng/) — the JS interpreter,
+  pinned as the repo's only git submodule; Windows takes the same release
+  through vcpkg ([`windows/vcpkg.json`](../windows/vcpkg.json))
 - [`CMakePresets.json`](CMakePresets.json) — build presets; this directory
-  is a standalone CMake project (`cmake --preset linux-release` from
-  here), mirroring how each platform directory is self-sufficient.
-  `linux-sanitize` builds it with ASan and UBSan, and with quickjs-ng's GC
-  stress (a full GC before each object allocation, for refcount errors), as
-  a Debug build so assertions run; the contract tests take it with `--cli
+  is a standalone CMake project (`cmake --preset linux-release` from here),
+  mirroring how each platform directory is self-sufficient. The CMake
+  project serves Linux; on Windows the solution builds the same sources as
+  its `JsHost` and `JsHostCli` projects. `linux-sanitize` builds it with
+  ASan and UBSan, and with quickjs-ng's GC stress (a full GC before each
+  object allocation, for refcount errors), as a Debug build so assertions
+  run; the contract tests take it with `--cli
   jshost/build/linux-sanitize/macishtype-jshost-cli`
 
 ## Consumers
 
+- `windows/` builds it as the `JsHost` project of
+  [`windows/MacishType.slnx`](../windows/MacishType.slnx), its sources
+  listed one by one to match `CMakeLists.txt`, and links it into the host
+  and the settings app; the host's seam implementations live in
+  `windows/MacishTypeHost/JavaScriptEngine/`.
 - `fcitx5/` adds this directory with `add_subdirectory` and links
   `macishtype-jshost` into the addon `.so`; its seam implementations live in
   the addon source.

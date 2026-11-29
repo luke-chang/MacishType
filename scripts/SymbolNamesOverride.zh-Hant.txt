@@ -1,7 +1,7 @@
 # Traditional Chinese symbol names — hand-maintained master table, seeded
 # from macOS CoreChineseEngine. CLDR zh-Hant is merged *under* this (this
-# file wins). Edit here, then run `make prepare` to regenerate the
-# consolidated table.
+# file wins). Edit here, then run `make prepare` (`.\make.ps1 prepare` on
+# Windows) to regenerate the consolidated table.
 # format: symbol<TAB>name
 
 !	驚嘆號
