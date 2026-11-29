@@ -10,4 +10,8 @@ foreach(po_file ${po_files})
     install(FILES "${mo_file}"
             DESTINATION "share/locale/${lang}/LC_MESSAGES"
             RENAME "fcitx5-macishtype.mo")
+    list(APPEND locale_dirs "${CMAKE_INSTALL_PREFIX}/share/locale/${lang}"
+         "${CMAKE_INSTALL_PREFIX}/share/locale/${lang}/LC_MESSAGES")
 endforeach()
+# The system owns these directories; the parent keeps them out of the RPM.
+set(macishtype_locale_dirs "${locale_dirs}" PARENT_SCOPE)

@@ -268,6 +268,18 @@ set(CPACK_RPM_PACKAGE_RECOMMENDS "fcitx5-chinese-addons libcanberra")
 # rpmbuild stamps the build machine's hostname into the header, where the
 # source path mapping cannot reach it.
 set(CPACK_RPM_SPEC_MORE_DEFINE "%define _buildhost reproducible")
+# CPackRPM claims every directory on the way to an installed file; these
+# belong to fcitx5, filesystem and hicolor-icon-theme instead.
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    "${FCITX_INSTALL_LIBDIR}/fcitx5"
+    "${FCITX_INSTALL_PKGDATADIR}"
+    "${FCITX_INSTALL_PKGDATADIR}/addon"
+    "${CMAKE_INSTALL_PREFIX}/share/locale"
+    ${macishtype_locale_dirs}
+    "${CMAKE_INSTALL_PREFIX}/share/icons"
+    "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor"
+    "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable"
+    "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable/status")
 # The install rules carry fcitx5-derived absolute paths, which DESTDIR
 # staging cannot turn into a relocatable package. CPack requests one by
 # default; opting out here matches what the package actually is.
