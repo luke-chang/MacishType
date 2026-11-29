@@ -25,6 +25,12 @@ public:
         return _on ? ToggleState_On : ToggleState_Off;
     }
     void Toggle() override;
+    // Moves the switch to `on` as a flip does, without calling onChange.
+    void SetOn(bool on);
+
+    // Asked before a flip with the state it would give; false keeps the
+    // switch as it is.
+    std::function<bool(bool)> allowChange;
 
 private:
     bool _on;

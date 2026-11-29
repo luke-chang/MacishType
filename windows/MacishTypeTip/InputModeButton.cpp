@@ -439,7 +439,7 @@ constexpr std::pair<AlphanumericModeKey, unsigned int> c_ToggleLines[] = {
 
 // Four lines in the shape the system's own input indicator uses. The name
 // line is left out until a reply has named the engine, and the Ctrl+Shift
-// line while the shell holds that chord, which turns ours off. The last
+// line unless that chord switches engines (CtrlShiftCyclesEngines). The last
 // line names the alphanumeric mode key too. Where the keyboard is off no
 // key switches anything, and the two key lines go.
 std::wstring InputModeButton::TooltipText() const {
@@ -452,7 +452,7 @@ std::wstring InputModeButton::TooltipText() const {
         return tooltip;
     }
     tooltip += L"\r\n\r\n";
-    if (!SystemHoldsCtrlShift()) {
+    if (CtrlShiftCyclesEngines()) {
         tooltip += LoadModeString(IDS_TOOLTIP_CYCLE_ENGINE);
         tooltip += L"\r\n";
     }

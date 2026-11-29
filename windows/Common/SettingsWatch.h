@@ -8,6 +8,11 @@
 
 namespace MacishType::Windows {
 
+// What a watch asks to hear of: names and values changing, from any thread.
+inline constexpr DWORD c_SettingsNotifyFilter = REG_NOTIFY_CHANGE_NAME |
+                                                REG_NOTIFY_CHANGE_LAST_SET |
+                                                REG_NOTIFY_THREAD_AGNOSTIC;
+
 // Asks for the next change under the settings key, signaling `event`. Opens
 // the key into `key` when it holds none, and makes it again when the request
 // finds it deleted (regedit removing the whole tree). Thread-agnostic, so
@@ -17,9 +22,6 @@ namespace MacishType::Windows {
 // its grant to sandboxes come back whenever they are deleted. Doing it
 // first keeps it from waking this watch.
 inline LSTATUS WatchSettings(RegistryKey &key, HANDLE event) {
-    constexpr DWORD c_NotifyFilter = REG_NOTIFY_CHANGE_NAME |
-                                     REG_NOTIFY_CHANGE_LAST_SET |
-                                     REG_NOTIFY_THREAD_AGNOSTIC;
     LSTATUS status = ERROR_SUCCESS;
     for (int attempt = 0; attempt < 2; attempt++) {
         if (!key) {
@@ -31,8 +33,8 @@ inline LSTATUS WatchSettings(RegistryKey &key, HANDLE event) {
             }
         }
         EnsureTextServiceKey();
-        status = RegNotifyChangeKeyValue(key.Get(), TRUE, c_NotifyFilter,
-                                         event, TRUE);
+        status = RegNotifyChangeKeyValue(key.Get(), TRUE,
+                                         c_SettingsNotifyFilter, event, TRUE);
         if (status != ERROR_KEY_DELETED) {
             return status;
         }

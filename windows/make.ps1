@@ -34,7 +34,8 @@
 # installed host, both of this user's own: a scheduled task that a TIP in a
 # sandbox or an elevated app asks through the event log, and a start at
 # every logon (HKCU Run), after which the host leaves at once unless this
-# user has the input method. debug-remove takes both away.
+# user has the input method. debug-remove takes both away, and puts back
+# the system's Ctrl+Shift where the settings app turned it off.
 #
 # install builds the Release binaries of the host architecture and lays them
 # out in Program Files as the package does: the same registrations, the task
@@ -44,8 +45,9 @@
 # input method to this user's keyboard list, making it the default and
 # restarting File Explorer. With no console to answer on, it does only what
 # -AddKeyboard, -SetDefault and -RestartExplorer say. uninstall takes all of
-# it away, puts back what those options changed and deletes this user's
-# MacishType settings; the files in %LOCALAPPDATA%\MacishType stay.
+# it away, puts back what those options and the settings app changed and
+# deletes this user's MacishType settings; the files in
+# %LOCALAPPDATA%\MacishType stay.
 #
 # The development install, the package and install register the same text
 # service, so only one of them can be in place at a time: debug,
@@ -548,6 +550,9 @@ function Use-NativeMethods {
 public static extern bool InstallLayoutOrTip(string profile, uint flags);
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 public static extern bool MoveFileEx(string existing, string replacement, uint flags);
+[DllImport("user32.dll", SetLastError = true)]
+public static extern bool SystemParametersInfo(uint action, uint param,
+    System.IntPtr value, uint update);
 [DllImport("user32.dll")]
 public static extern System.IntPtr GetShellWindow();
 [DllImport("advapi32.dll")]
@@ -1182,12 +1187,15 @@ function Restart-ShellProcesses([object[]]$holders) {
     }
 }
 
-# Mirrors UserRecord.cpp and KeyboardList.cpp in MacishTypeInstallerActions:
-# what the options changed, recorded where and as the package's removal reads
-# it back.
+# Mirrors Common\InstallerRecord.cpp, Common\ToggleHotkeys.h and
+# KeyboardList.cpp in MacishTypeInstallerActions: what the options and the
+# settings app changed, recorded where and as the package's removal reads it
+# back. Of the shell's keyboard-switching hotkeys, "3" is unassigned.
 $c_RecordKey = "HKCU:\Software\MacishType\Installer"
 $c_DefaultRecord = "inputMethodOverride"
+$c_CtrlShiftRecord = "ctrlShiftHotkeys"
 $c_UserProfileKey = "HKCU:\Control Panel\International\User Profile"
+$c_ToggleKey = "HKCU:\Keyboard Layout\Toggle"
 
 function Read-Record([string]$name) {
     $values = (Get-ItemProperty -LiteralPath $c_RecordKey -Name $name `
@@ -1201,6 +1209,58 @@ function Write-Record([string]$name, [string[]]$values) {
     }
     New-ItemProperty -LiteralPath $c_RecordKey -Name $name -PropertyType MultiString `
         -Value $values -Force | Out-Null
+}
+
+# Puts back the hotkeys the settings app turned off, as RestoreSystemCtrlShift
+# in Common\ToggleHotkeys.cpp does: only where a hotkey is still unassigned,
+# keeping in the record just what could not be written back. Whether it put
+# any back.
+function Restore-CtrlShift {
+    $record = @(Read-Record $c_CtrlShiftRecord)
+    if ($record.Count -eq 0) { return $false }
+    $left = @()
+    $restored = $false
+    if (Test-Path -LiteralPath $c_ToggleKey) {
+        foreach ($entry in $record) {
+            $separator = $entry.IndexOf("=")
+            if ($separator -lt 0) { continue }
+            $name = $entry.Substring(0, $separator)
+            $held = $entry.Substring($separator + 1)
+            $current = (Get-ItemProperty -LiteralPath $c_ToggleKey -Name $name `
+                -ErrorAction SilentlyContinue).$name
+            if ($current -ne "3") {
+                Write-Host "left as the user set it: $name"
+                continue
+            }
+            try {
+                if ($held) {
+                    Set-ItemProperty -LiteralPath $c_ToggleKey -Name $name -Value $held -Type String
+                } else {
+                    Remove-ItemProperty -LiteralPath $c_ToggleKey -Name $name
+                }
+                Write-Host "restored $name"
+                $restored = $true
+            } catch {
+                Write-Host "could not restore ${name}: $_"
+                $left += $entry
+            }
+        }
+    }
+    if ($left.Count -gt 0) {
+        Write-Record $c_CtrlShiftRecord $left
+    } else {
+        Remove-ItemProperty -LiteralPath $c_RecordKey -Name $c_CtrlShiftRecord -ErrorAction SilentlyContinue
+        $key = Get-Item -LiteralPath $c_RecordKey -ErrorAction SilentlyContinue
+        if ($key -and $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) {
+            Remove-Item -LiteralPath $c_RecordKey
+        }
+    }
+    if ($restored) {
+        Use-NativeMethods
+        # SPI_SETLANGTOGGLE has the shell read the hotkeys again.
+        [void][MacishType.Native]::SystemParametersInfo(0x5B, 0, [IntPtr]::Zero, 0)
+    }
+    return $restored
 }
 
 function Get-InputMethodOverride {
@@ -1504,6 +1564,7 @@ function Invoke-Uninstall {
     else { Write-Host "nothing machine-wide to remove" }
     Remove-InstalledKeyboard
     Restore-DefaultInputMethod $override
+    [void](Restore-CtrlShift)
     foreach ($key in @("HKCU:\Software\Microsoft\CTF\TIP\$c_TipClsid", "HKCU:\Software\MacishType")) {
         if (Test-Path -LiteralPath $key) {
             Remove-Item -LiteralPath $key -Recurse -Force
@@ -1675,6 +1736,12 @@ switch ($Target) {
         Unregister-LogonStart
         Uninstall-Tip
         Remove-InstalledKeyboard
+        # With the chord the system's again, the settings app's switch for it
+        # goes off too, as the app itself turns it off then.
+        if (Restore-CtrlShift) {
+            Remove-ItemProperty -LiteralPath "HKCU:\Software\MacishType\TextService" `
+                -Name ctrlShiftCyclesEngines -ErrorAction SilentlyContinue
+        }
         # The built-in engines go first, a link among them by itself: the
         # recursive delete below would follow it in Windows PowerShell. When
         # they cannot all go, bin stays, and says so below.

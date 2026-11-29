@@ -30,12 +30,22 @@ void ToggleSwitch::Draw(Canvas &canvas) {
 }
 
 void ToggleSwitch::Toggle() {
-    _on = !_on;
-    StartAnimation();
-    Invalidate();
+    if (allowChange && !allowChange(!_on)) {
+        return;
+    }
+    SetOn(!_on);
     if (_onChange) {
         _onChange(_on);
     }
+}
+
+void ToggleSwitch::SetOn(bool on) {
+    if (on == _on) {
+        return;
+    }
+    _on = on;
+    StartAnimation();
+    Invalidate();
     RaiseToggleChanged(this);
 }
 

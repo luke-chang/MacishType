@@ -85,6 +85,8 @@
     <ClCompile Include="KeyboardList.cpp" />
     <ClCompile Include="Shell.cpp" />
     <ClCompile Include="UserRecord.cpp" />
+    <ClCompile Include="..\Common\InstallerRecord.cpp" />
+    <ClCompile Include="..\Common\ToggleHotkeys.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ComApartment.h" />

@@ -203,8 +203,9 @@
     <!-- As the user who started the installation: the choices, and the
          enabling value of entries the keyboard list holds already. A removal
          takes the input method off the list and puts back the default
-         input method; a language added with it stays, as when the user
-         takes a keyboard off the list. -->
+         input method and the hotkeys the settings app turned off; a
+         language added with it stays, as when the user takes a keyboard
+         off the list. -->
     <CustomAction Id="ApplyUserChoices" BinaryRef="InstallerActions" DllEntry="ApplyUserChoices"
                   Execute="commit" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
     <SetProperty Id="ApplyUserChoices" Value="[ADDKEYBOARD]|[SETDEFAULTIME]"

@@ -72,6 +72,12 @@ BEGIN
     IDS_MOVE_UP "上移"
     IDS_MOVE_DOWN "下移"
 
+    IDS_CTRL_SHIFT_CYCLES "以 Ctrl + Shift 切換引擎"
+    IDS_CTRL_SHIFT_CYCLES_DESCRIPTION "單獨按一下 Ctrl + Shift，依切換面板的順序換到下一個引擎。開啟這個選項會停用系統以 Ctrl + Shift 切換輸入方式的功能；關閉選項或解除安裝 MacishType 時恢復。"
+    IDS_CTRL_SHIFT_QUESTION "要停用系統的 Ctrl + Shift 嗎？"
+    IDS_CTRL_SHIFT_DETAIL "Windows 目前以 Ctrl + Shift 切換輸入方式。MacishType 要用它切換引擎，得先停用系統的熱鍵；關閉這個選項或解除安裝 MacishType 時會恢復。"
+    IDS_CTRL_SHIFT_TURN_OFF "停用"
+
     IDS_VERSION "版本 %1"
     IDS_BUILD "建置號"
     IDS_AUTHOR "作者"
@@ -139,6 +145,12 @@ BEGIN
     IDS_ENGINE_SETTINGS "Options"
     IDS_MOVE_UP "Move up"
     IDS_MOVE_DOWN "Move down"
+
+    IDS_CTRL_SHIFT_CYCLES "Switch engines with Ctrl + Shift"
+    IDS_CTRL_SHIFT_CYCLES_DESCRIPTION "Press Ctrl + Shift on their own to switch to the next engine in the switcher's order. Turning this on turns off switching input methods with Ctrl + Shift in Windows; turning this off or uninstalling MacishType restores it."
+    IDS_CTRL_SHIFT_QUESTION "Turn off the system's Ctrl + Shift?"
+    IDS_CTRL_SHIFT_DETAIL "Windows uses Ctrl + Shift to switch input methods. MacishType needs it to switch engines, so the system's hotkey is turned off first. Turning this option off or uninstalling MacishType restores it."
+    IDS_CTRL_SHIFT_TURN_OFF "Turn off"
 
     IDS_VERSION "Version %1"
     IDS_BUILD "Build"

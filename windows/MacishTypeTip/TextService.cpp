@@ -1504,7 +1504,7 @@ bool TextService::ChordKeyUp(WPARAM wparam) {
     if (KeyHeld(VK_MENU) || WinHeld()) {
         return false;
     }
-    return !SystemHoldsCtrlShift();
+    return CtrlShiftCyclesEngines();
 }
 
 void TextService::ResetKeyGestures() {
@@ -1965,7 +1965,7 @@ std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
         Flyout::Switcher, "showSwitcher",
         ShowSwitcherRequest(_context, _messageWindow, AlphanumericInEffect(),
                             _keyboardOff, _engineId,
-                            !_keyboardOff && !SystemHoldsCtrlShift(),
+                            !_keyboardOff && CtrlShiftCyclesEngines(),
                             Narrow(c_AlphanumericLabel),
                             Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)),
                             anchor, hud));

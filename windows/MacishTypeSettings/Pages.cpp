@@ -11,10 +11,12 @@
 #include "../Common/ModulePath.h"
 #include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
+#include "../Common/ToggleHotkeys.h"
 #include "../Common/Version.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Controls/Button.h"
 #include "../MacishTypeUI/Controls/ComboBox.h"
+#include "../MacishTypeUI/Controls/ConfirmFlyout.h"
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
 #include "../MacishTypeUI/Controls/Label.h"
 #include "../MacishTypeUI/Controls/Link.h"
@@ -26,6 +28,7 @@
 #include "../MacishTypeUI/Controls/SettingsExpander.h"
 #include "../MacishTypeUI/Controls/StackPanel.h"
 #include "../MacishTypeUI/Controls/ToggleSwitch.h"
+#include "CtrlShiftOption.h"
 #include "EngineOrderRow.h"
 #include "NavHeader.h"
 #include "SettingsWriter.h"
@@ -156,6 +159,32 @@ constexpr std::pair<AlphanumericModeKey, UINT> c_AlphanumericModeKeys[] = {
     {AlphanumericModeKey::RightShift, IDS_KEY_RIGHT_SHIFT},
     {AlphanumericModeKey::CapsLock, IDS_KEY_CAPS_LOCK}};
 
+// Turning the switch on while the shell's hotkeys hold Ctrl+Shift asks
+// first, since it turns them off.
+std::unique_ptr<SettingsCard> CtrlShiftCard(bool on) {
+    auto toggle = std::make_unique<ToggleSwitch>(on, [](bool turnedOn) {
+        SettingsWritten(turnedOn ? TakeOverCtrlShift() : GiveBackCtrlShift());
+    });
+    toggle->allowChange = [widget = toggle.get()](bool turningOn) {
+        if (!turningOn || !SystemHoldsCtrlShift(HKEY_CURRENT_USER)) {
+            return true;
+        }
+        // As a flip does; a failed write brings the switch back off.
+        ConfirmFlyout::Shared().Open(
+            widget, LoadResourceString(IDS_CTRL_SHIFT_QUESTION), {},
+            LoadResourceString(IDS_CTRL_SHIFT_DETAIL),
+            LoadResourceString(IDS_CTRL_SHIFT_TURN_OFF), [widget] {
+                widget->SetOn(true);
+                SettingsWritten(TakeOverCtrlShift());
+            });
+        return false;
+    };
+    return std::make_unique<SettingsCard>(
+        L'\xE8AB', LoadResourceString(IDS_CTRL_SHIFT_CYCLES),
+        LoadResourceString(IDS_CTRL_SHIFT_CYCLES_DESCRIPTION),
+        std::move(toggle));
+}
+
 void GeneralPage(Widget &page) {
     const SettingsSnapshot &settings = Settings();
     const AssociatedSelectionKeys *selectionKeys = std::ranges::find(
@@ -206,12 +235,15 @@ void GeneralPage(Widget &page) {
                 }
                 SettingsWritten(written);
             })));
+    page.Add(CtrlShiftCard(settings.textService.ctrlShiftCyclesEngines));
     page.Add(std::make_unique<SettingsCard>(
         L'\xE8D2', LoadResourceString(IDS_FULLWIDTH_TOGGLE),
         LoadResourceString(IDS_FULLWIDTH_TOGGLE_DESCRIPTION),
         std::make_unique<ToggleSwitch>(
             settings.textService.shiftSpaceTogglesFullwidth, [](bool on) {
-                SettingsWritten(WriteShiftSpaceTogglesFullwidth(on));
+                SettingsWritten(WriteTextServiceBool(
+                    SettingsNames::c_ShiftSpaceTogglesFullwidth, on,
+                    SettingsNames::c_ShiftSpaceTogglesFullwidthDefault));
             })));
     page.Add(std::make_unique<SettingsCard>(
         L'\xE767', LoadResourceString(IDS_ALERT_SOUND),

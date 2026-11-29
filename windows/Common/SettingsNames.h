@@ -95,6 +95,11 @@ inline constexpr wchar_t c_ShiftSpaceTogglesFullwidth[] =
     L"shiftSpaceTogglesFullwidth";
 inline constexpr bool c_ShiftSpaceTogglesFullwidthDefault = true;
 
+// REG_DWORD 0 or 1 under the text service key: whether the user turned on
+// switching to the next engine by pressing Ctrl+Shift on their own.
+inline constexpr wchar_t c_CtrlShiftCyclesEngines[] = L"ctrlShiftCyclesEngines";
+inline constexpr bool c_CtrlShiftCyclesEnginesDefault = false;
+
 // REG_MULTI_SZ under the text service key, written by the host alone: the
 // ids of the engines whose full-width mode is on, shared by every
 // application. It counts only for an engine that declares fullwidthInput,
@@ -121,10 +126,10 @@ inline constexpr wchar_t c_RequestsPath[] = L"Runtime\\Requests";
 // The bound the counters stay below.
 inline constexpr uint64_t c_RequestLimit = uint64_t{1} << 53;
 
-// What the installer changed in the user's own Windows settings, for its
-// removal to put back; make.ps1's install and uninstall keep theirs here
-// too. Nothing else reads it; writing it wakes the settings watches, which
-// find no setting changed.
+// What the installer or the settings app changed in the user's own Windows
+// settings, for a removal to put back (InstallerRecord.h); make.ps1's
+// install and uninstall keep theirs here too. Writing it wakes the settings
+// watches, which find no setting changed.
 inline constexpr wchar_t c_InstallerPath[] = L"Installer";
 
 } // namespace MacishType::Windows::SettingsNames

@@ -75,4 +75,9 @@ struct LessIgnoringCase {
     }
 };
 
+// A Win32 error code as the logs show it.
+inline std::wstring ErrorText(DWORD error) {
+    return L"error " + std::to_wstring(error);
+}
+
 } // namespace MacishType::Windows

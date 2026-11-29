@@ -1,7 +1,6 @@
 #include "SettingsMonitor.h"
 
 #include "../Common/Log.h"
-#include "../Common/SettingsWatch.h"
 
 namespace MacishType::Windows {
 
@@ -18,15 +17,18 @@ SettingsMonitor::~SettingsMonitor() {
     }
 }
 
-bool SettingsMonitor::Start(HWND window, UINT message) {
+bool SettingsMonitor::Start(HWND window, UINT message, RegistryWatch watch,
+                            const char *name) {
     _window = window;
     _message = message;
+    _watch = watch;
+    _name = name;
     _event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     _wait = _event != nullptr ? CreateThreadpoolWait(OnSignaled, this, nullptr)
                               : nullptr;
     if (_wait == nullptr) {
-        MACISHTYPE_ERROR() << "settings: cannot wait for changes, error "
-                           << GetLastError();
+        MACISHTYPE_ERROR() << "settings: cannot wait for changes to the "
+                           << _name << ", error " << GetLastError();
         return false;
     }
     return Watch();
@@ -39,10 +41,10 @@ void SettingsMonitor::Rearm() {
 }
 
 bool SettingsMonitor::Watch() {
-    LSTATUS status = WatchSettings(_key, _event);
+    LSTATUS status = _watch(_key, _event);
     if (status != ERROR_SUCCESS) {
-        MACISHTYPE_ERROR() << "settings: cannot watch for changes, error "
-                           << status;
+        MACISHTYPE_ERROR() << "settings: cannot watch for changes to the "
+                           << _name << ", error " << status;
         return false;
     }
     SetThreadpoolWait(_wait, _event, nullptr);

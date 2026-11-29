@@ -22,7 +22,9 @@ namespace MacishType::Windows {
 bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue);
 bool WriteSelectionKeys(AssociatedSelectionKeys keys);
 bool WriteAlphanumericModeKey(AlphanumericModeKey key);
-bool WriteShiftSpaceTogglesFullwidth(bool on);
+// A REG_DWORD 0 or 1 under the text service key, such as
+// shiftSpaceTogglesFullwidth.
+bool WriteTextServiceBool(const wchar_t *name, bool value, bool defaultValue);
 // `shown` is every engine listed, in the order the user gave them.
 bool WriteEngineOrder(const std::vector<std::wstring> &shown);
 bool WriteEngineEnabled(const std::wstring &id, bool enabled);

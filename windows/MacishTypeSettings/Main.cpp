@@ -10,6 +10,7 @@
 #include "../Common/EtwLogSink.h"
 #include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/SettingsWatch.h"
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Controls/FluentWindow.h"
@@ -19,6 +20,7 @@
 #include "../MacishTypeUI/Controls/TextBox.h"
 #include "../MacishTypeUI/Core/Application.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
+#include "CtrlShiftOption.h"
 #include "HostConnection.h"
 #include "SettingsMonitor.h"
 #include "Resource.h"
@@ -38,6 +40,7 @@ constexpr UINT c_Refresh = WM_APP + 0x11;
 // The host answered, or no host did; and the host that answered exited.
 constexpr UINT c_HostAnswered = WM_APP + 0x12;
 constexpr UINT c_HostGone = WM_APP + 0x13;
+constexpr UINT c_HotkeysChanged = WM_APP + 0x14;
 // While no host answers, how often to look for one.
 constexpr UINT_PTR c_HostRetryTimer = 3;
 constexpr UINT c_HostRetryMs = 2000;
@@ -155,6 +158,9 @@ ShownChange ApplyHostReply(const std::optional<std::string> &reply) {
 class SettingsWindow : public FluentWindow {
 public:
     SettingsMonitor monitor;
+    // The shell's keyboard-switching hotkeys, which the Ctrl+Shift switch
+    // gives way to.
+    SettingsMonitor hotkeys;
     HostConnection host;
 
 protected:
@@ -165,6 +171,13 @@ protected:
             if (ReloadSettings()) {
                 Rebuild();
             }
+            result = 0;
+            return true;
+        }
+        // A change it makes to the switch comes back as c_SettingsChanged.
+        if (message == c_HotkeysChanged) {
+            hotkeys.Rearm();
+            SettleCtrlShiftSwitch();
             result = 0;
             return true;
         }
@@ -394,10 +407,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     }
     window.SetSize(c_WindowSize);
     // Watched before the first read, so a change in between still counts.
-    if (!window.monitor.Start(window.Hwnd(), c_SettingsChanged)) {
+    if (!window.monitor.Start(window.Hwnd(), c_SettingsChanged, WatchSettings,
+                              "settings")) {
         MACISHTYPE_NOTICE() << "settings changes made elsewhere show after a "
                                "restart";
     }
+    if (!window.hotkeys.Start(window.Hwnd(), c_HotkeysChanged,
+                              WatchToggleHotkeys, "keyboard hotkeys")) {
+        MACISHTYPE_NOTICE() << "the system's Ctrl+Shift turned back on shows "
+                               "after a restart";
+    }
+    SettleCtrlShiftSwitch();
     LoadEngines();
     if (!app.options.hostStates.empty()) {
         ApplyHostReply(MacishType::readFileBytes(app.options.hostStates));

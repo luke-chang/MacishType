@@ -41,6 +41,9 @@ TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
     settings.shiftSpaceTogglesFullwidth =
         ReadBool(key, Names::c_ShiftSpaceTogglesFullwidth, ignored)
             .value_or(settings.shiftSpaceTogglesFullwidth);
+    settings.ctrlShiftCyclesEngines =
+        ReadBool(key, Names::c_CtrlShiftCyclesEngines, ignored)
+            .value_or(settings.ctrlShiftCyclesEngines);
     return settings;
 }
 

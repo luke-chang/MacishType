@@ -80,6 +80,8 @@ struct TextServiceSettings {
         SettingsNames::c_AlphanumericModeKeyHoldLimitDefault;
     bool shiftSpaceTogglesFullwidth =
         SettingsNames::c_ShiftSpaceTogglesFullwidthDefault;
+    bool ctrlShiftCyclesEngines =
+        SettingsNames::c_CtrlShiftCyclesEnginesDefault;
 
     bool operator==(const TextServiceSettings &) const = default;
 };
@@ -114,9 +116,10 @@ struct FullwidthState {
 // cannot be.
 FullwidthState ReadFullwidthState();
 
-// Broadcast once the settings app writes the alphanumeric mode key, which
-// the TIPs' tooltips name and the taskbar keeps its copy of until told, and
-// once the host writes a full-width mode, which the TIPs' badges show.
+// Broadcast once the settings app writes the alphanumeric mode key or the
+// Ctrl+Shift switch, which the TIPs' tooltips name and the taskbar keeps its
+// copy of until told, and once the host writes a full-width mode, which the
+// TIPs' badges show.
 unsigned int TextServiceSettingsChangedMessage();
 
 // Makes the text service key if it is missing, and has it grant sandboxed

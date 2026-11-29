@@ -7,8 +7,11 @@
 #include <msi.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "../Common/SettingsNames.h"
+#include "../Common/ToggleHotkeys.h"
 #include "ComApartment.h"
 #include "Holders.h"
 #include "HostTask.h"
@@ -24,6 +27,20 @@ using namespace MacishType::Windows;
 
 // Read back by the package as [MacishTypeTransaction].
 constexpr wchar_t c_TransactionProperty[] = L"MacishTypeTransaction";
+
+// The settings app's switch for changing engines with Ctrl+Shift, in the
+// text service key of the user whose hive `user` is.
+void TurnOffCtrlShiftSwitch(const InstallSession &session, HKEY user) {
+    const std::wstring path = std::wstring(SettingsNames::c_RootPath) + L"\\" +
+                              SettingsNames::c_TextServicePath;
+    const RegistryKey service =
+        RegistryKey::Open(user, path.c_str(), KEY_SET_VALUE);
+    if (service &&
+        service.DeleteValue(SettingsNames::c_CtrlShiftCyclesEngines) ==
+            ERROR_SUCCESS) {
+        session.Log(L"turned off changing engines with Ctrl+Shift");
+    }
+}
 
 // The entries a removal took off the keyboard list, for its rollback.
 constexpr wchar_t c_RemovedRecord[] = L"removedFromKeyboardList";
@@ -309,12 +326,26 @@ extern "C" UINT __stdcall RestoreKeyboardList(MSIHANDLE install) {
     });
 }
 
-// As the user who started a removal that went through.
+// As the user who started a removal that went through: the default input
+// method, and the hotkeys the settings app turned off to let Ctrl+Shift
+// switch engines. With the chord the system's again, the settings app's
+// switch for it goes off too, as the app itself turns it off then.
 extern "C" UINT __stdcall RevertUserChoices(MSIHANDLE install) {
     return Run(install, [](const InstallSession &session) {
         const KeyboardListApartment apartment(session);
         DeleteRecord(c_RemovedRecord);
         RestoreDefault(session);
+        if (const RegistryKey user = CurrentUserHive(KEY_READ | KEY_WRITE)) {
+            bool restored = RestoreSystemCtrlShift(
+                user.Get(), [&session](bool, std::wstring_view line) {
+                    session.Log(line);
+                });
+            if (restored) {
+                TurnOffCtrlShiftSwitch(session, user.Get());
+            }
+        } else {
+            session.Log(L"could not open the user's registry");
+        }
         return true;
     });
 }

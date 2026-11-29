@@ -55,6 +55,8 @@ void TestTextServiceSettings(Checks &checks) {
                   "Shift is the default");
     checks.Expect(TextServiceSettings().shiftSpaceTogglesFullwidth,
                   "Shift + Space toggles full-width by default");
+    checks.Expect(!TextServiceSettings().ctrlShiftCyclesEngines,
+                  "Ctrl+Shift switches engines only once turned on");
 }
 
 } // namespace MacishType::Windows

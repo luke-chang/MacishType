@@ -90,11 +90,9 @@ bool WriteAlphanumericModeKey(AlphanumericModeKey key) {
                        key == c_AlphanumericModeKeyDefault);
 }
 
-bool WriteShiftSpaceTogglesFullwidth(bool on) {
+bool WriteTextServiceBool(const wchar_t *name, bool value, bool defaultValue) {
     EnsureTextServiceKey();
-    return WriteDword(TextServiceKeyPath(),
-                      Names::c_ShiftSpaceTogglesFullwidth, on,
-                      Names::c_ShiftSpaceTogglesFullwidthDefault);
+    return WriteDword(TextServiceKeyPath(), name, value, defaultValue);
 }
 
 bool WriteEngineOrder(const std::vector<std::wstring> &shown) {

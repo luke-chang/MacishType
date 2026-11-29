@@ -159,6 +159,7 @@
     <Manifest Include="App.manifest" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="CtrlShiftOption.cpp" />
     <ClCompile Include="EngineModel.cpp" />
     <ClCompile Include="EngineOrderRow.cpp" />
     <ClCompile Include="EnginePage.cpp" />
@@ -170,9 +171,12 @@
     <ClCompile Include="SettingsEdits.cpp" />
     <ClCompile Include="SettingsMonitor.cpp" />
     <ClCompile Include="SettingsWriter.cpp" />
+    <ClCompile Include="..\Common\InstallerRecord.cpp" />
+    <ClCompile Include="..\Common\ToggleHotkeys.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App.h" />
+    <ClInclude Include="CtrlShiftOption.h" />
     <ClInclude Include="EngineModel.h" />
     <ClInclude Include="EngineOrderRow.h" />
     <ClInclude Include="HostConnection.h" />

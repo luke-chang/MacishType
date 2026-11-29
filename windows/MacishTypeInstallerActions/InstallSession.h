@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../Common/StringConvert.h"
+
 namespace MacishType::Windows {
 
 // What a custom action is handed. An action that runs from the installation
@@ -35,10 +37,6 @@ public:
 private:
     MSIHANDLE _install;
 };
-
-inline std::wstring ErrorText(DWORD error) {
-    return L"error " + std::to_wstring(error);
-}
 
 inline std::wstring HresultText(HRESULT result) {
     wchar_t text[16] = L"";
