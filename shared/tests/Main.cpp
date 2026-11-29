@@ -16,6 +16,7 @@ int main() {
     testIndexLabels(checks);
     testKeyEvents(checks);
     testLanguageTags(checks);
+    testTraditionalToSimplified(checks);
     testUtf8Validation(checks);
 
     if (checks.failures != 0) {

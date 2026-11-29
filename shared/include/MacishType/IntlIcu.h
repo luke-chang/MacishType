@@ -1,8 +1,8 @@
 #pragma once
 
 // Single include/link isolation point for ICU. The ICU C API
-// (ubrk_/udat_/ucal_/udatpg_/unumf_/ucol_/uplrules_/uloc_/ures_) is identical
-// across platforms — only this header differs, so every call site in intl.cpp
+// (ubrk_/udat_/ucal_/udatpg_/unumf_/ucol_/uplrules_/uloc_/ures_/utrans_) is
+// identical across platforms — only this header differs, so every call site
 // stays byte-for-byte portable. The Windows system icu.dll exports unversioned
 // symbols, so U_DISABLE_RENAMING must precede the combined <icu.h> (the
 // formatter APIs used here need Windows 10 1903+, ICU 64); elsewhere —
@@ -29,4 +29,5 @@
 #include <unicode/ucol.h>
 #include <unicode/upluralrules.h>
 #include <unicode/ufieldpositer.h>
+#include <unicode/utrans.h>
 #endif

@@ -5,7 +5,8 @@ cmake_minimum_required(VERSION 3.25)
 # grapheme/Intl handle cache, the cluster index behind contract character
 # indices, UTF-8 validation, the associated-phrase dictionary, the script rule
 # behind navigator.languages, the contract's key event vocabulary, the
-# index-label keystroke rule, and the full-width form of a typed key.
+# index-label keystroke rule, the full-width form of a typed key, and the
+# Traditional→Simplified output conversion.
 # Deliberately free of any JS runtime dependency so a native host can link it
 # without pulling in QuickJS.
 project(macishtype-shared LANGUAGES CXX)
@@ -22,6 +23,7 @@ add_library(macishtype-shared STATIC
     src/Log.cpp
     src/RefCountedDictionary.cpp
     src/TableFile.cpp
+    src/TraditionalToSimplified.cpp
     src/Utf8.cpp
 )
 target_include_directories(macishtype-shared PUBLIC include)
@@ -30,10 +32,11 @@ set_target_properties(macishtype-shared PROPERTIES CXX_EXTENSIONS OFF)
 # Folded into the fcitx5 addon .so, so everything under it needs PIC.
 set_target_properties(macishtype-shared PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-# System ICU backs grapheme segmentation and the Intl handle cache; we link
-# the system library rather than bundling CLDR data. PUBLIC because
-# IntlIcu.h is a public header — linking this target is what makes it the
-# single ICU include/link isolation point it claims to be.
+# System ICU backs grapheme segmentation, the Intl handle cache, and the
+# Traditional→Simplified conversion; we link the system library rather than
+# bundling CLDR data. PUBLIC because IntlIcu.h is a public header — linking
+# this target is what makes it the single ICU include/link isolation point it
+# claims to be.
 find_package(ICU REQUIRED COMPONENTS i18n uc)
 target_link_libraries(macishtype-shared PUBLIC ICU::i18n ICU::uc)
 
@@ -50,6 +53,7 @@ if(PROJECT_IS_TOP_LEVEL)
         tests/KeyEventTests.cpp
         tests/LanguageTagTests.cpp
         tests/Main.cpp
+        tests/TraditionalToSimplifiedTests.cpp
         tests/Utf8Tests.cpp
     )
     # WHOLE_ARCHIVE is what makes this equivalent to the manual "link
