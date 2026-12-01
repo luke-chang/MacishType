@@ -249,7 +249,8 @@ Host notes for this platform:
   so `togglechange` never fires.
 - With `fullwidthInput` declared, Shift+Space and the menu's **Use
   Full-Width Characters** toggle full-width mode for the engine, kept
-  across apps; a dot on the badge shows it is on.
+  across apps; a dot on the badge shows it is on. Shift+Space pressed while
+  Shift is still held from typing other keys is an ordinary key.
 - The candidate window follows the built-in IME's: candidates run in a
   column, so `layoutDirection` `"horizontal"` draws vertically, and the
   expanded multi-column view is always available. `fontSize` defaults to

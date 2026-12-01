@@ -1223,7 +1223,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
         MacishType::WebKeyEvent event = ParseWebKeyEvent(*eventValue);
         EngineSession::KeyReply reply = client->session->HandleKey(
             event, {.on = state.fullwidth.On(engine),
-                    .toggle = TogglesFullwidth(event)});
+                    .toggle = TogglesFullwidth(
+                        event, parsed.BoolField("shiftUsed"))});
         if (reply.toggleFullwidth && !state.fullwidth.Toggle(engine)) {
             // The mode stays as it was, so the press types the space it would
             // have, as in alphanumeric mode; the composition has ended

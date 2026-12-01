@@ -100,7 +100,9 @@ TextServiceSettings ReadTextServiceSettings();
 
 // Whether `event` turns full-width characters over: Shift + Space, with the
 // user's switch on, which is read for that key alone and fresh each time.
-bool TogglesFullwidth(const WebKeyEvent &event);
+// `shiftUsed`: the Shift held already went with another key (capitals typed
+// with Shift held), which makes the press an ordinary key.
+bool TogglesFullwidth(const WebKeyEvent &event, bool shiftUsed);
 
 // Which full-width modes the user turned on, as the host stored them.
 struct FullwidthState {

@@ -401,11 +401,12 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
   shortcuts. The full-width character follows whatever the declined key
   flushes (see `handleKey` under [Lifecycle](#lifecycle)). The mode's toggle
   key (Shift+Space by default, user-configurable) is the host's and never
-  reaches the engine. Pressed while composing, or with a candidate window or
-  message showing, it first ends them as a focus loss does (the staged
-  prefix commits, the rest is dropped, `compositionEnded()` fires), then
-  toggles. Wherever this document says a focus change ends something, this
-  key ends it too.
+  reaches the engine, except Shift+Space pressed while Shift is still held
+  from typing other keys, which is an ordinary key. Pressed while composing,
+  or with a candidate window or message showing, it first ends them as a
+  focus loss does (the staged prefix commits, the rest is dropped,
+  `compositionEnded()` fires), then toggles. Wherever this document says a
+  focus change ends something, this key ends it too.
 
 #### `outputToSimplified`
 

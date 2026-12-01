@@ -304,7 +304,7 @@ private:
     void GestureKeyDown(WPARAM wparam, LPARAM lparam);
     // The alphanumeric mode key: Shift or Caps Lock tapped on its own
     // switches modes the way Ctrl+Space does. Fed from the same sinks as
-    // the chord.
+    // the chord. The same presses and releases keep _shiftUsed.
     void TapKeyDown(WPARAM wparam, LPARAM lparam);
     // `test`: the test sink's phase of the release.
     void TapKeyUp(WPARAM wparam, LPARAM lparam, bool test);
@@ -561,6 +561,10 @@ private:
     BYTE _shiftTapKeyState[256] = {};
     KeyTap _capsTap;
     BYTE _capsTapKeyState[256] = {};
+    // The Shift held now has gone with a key other than Space, a modifier or
+    // a lock key, so Shift + Space is an ordinary key rather than the
+    // full-width toggle.
+    bool _shiftUsed = false;
     // A release-only tap's test phase switched modes, which its real phase
     // must not do again.
     bool _capsReleaseOnlyTaken = false;

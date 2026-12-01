@@ -74,8 +74,8 @@ TextServiceSettings ReadTextServiceSettings() {
     return key ? ReadTextServiceSettings(key) : TextServiceSettings();
 }
 
-bool TogglesFullwidth(const WebKeyEvent &event) {
-    return IsFullwidthToggle(event) &&
+bool TogglesFullwidth(const WebKeyEvent &event, bool shiftUsed) {
+    return !shiftUsed && IsFullwidthToggle(event) &&
            ReadTextServiceSettings().shiftSpaceTogglesFullwidth;
 }
 

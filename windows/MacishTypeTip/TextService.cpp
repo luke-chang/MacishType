@@ -226,11 +226,15 @@ std::string ActivateRequest(uint32_t context, HWND callback,
     return json;
 }
 
-std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context) {
+std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context,
+                            bool shiftUsed) {
     std::string json;
     json.reserve(256);
     json += R"({"method":"keyEvent","context":)";
     json += std::to_string(context);
+    if (shiftUsed) {
+        json += R"(,"shiftUsed":true)";
+    }
     json += R"(,"event":)";
     AppendWebKeyEventJson(json, event);
     json += '}';
@@ -1214,7 +1218,7 @@ TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
         return std::nullopt;
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
-    auto reply = CallBackend(KeyEventRequest(event, _context));
+    auto reply = CallBackend(KeyEventRequest(event, _context, _shiftUsed));
     KeyVerdict verdict;
     verdict.wparam = wparam;
     verdict.identity = KeyIdentity(lparam);
@@ -1229,9 +1233,9 @@ TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
                            << ProcessTag();
         _sessionActive = false;
         EnsureSessionActive();
-        reply = _sessionActive
-                    ? CallBackend(KeyEventRequest(event, _context))
-                    : std::nullopt;
+        reply = _sessionActive ? CallBackend(KeyEventRequest(event, _context,
+                                                             _shiftUsed))
+                               : std::nullopt;
         verdict.reply = {};
         parsed = reply && ParseJson(*reply, &verdict.reply);
     }
@@ -1511,6 +1515,7 @@ void TextService::ResetKeyGestures() {
     _chordArmed = false;
     uint64_t now = GetTickCount64();
     _shiftTap.Reset(AsyncKeyHeld(VK_SHIFT), now);
+    _shiftUsed = false;
     _capsTap.Reset(AsyncKeyHeld(VK_CAPITAL), now);
     _capsReleaseOnlyTaken = false;
     UpdateClickWatch();
@@ -1557,6 +1562,10 @@ void TextService::TapKeyDown(WPARAM wparam, LPARAM lparam) {
         ShiftTapPress(lparam);
     } else {
         InterruptTaps("a key");
+        if (wparam != VK_SPACE && !IsStateOnlyKey(wparam) &&
+            KeyHeld(VK_SHIFT)) {
+            _shiftUsed = true;
+        }
     }
     UpdateClickWatch();
 }
@@ -1575,6 +1584,9 @@ void TextService::TapKeyUp(WPARAM wparam, LPARAM lparam, bool test) {
     } else if (IsShift(wparam)) {
         InterruptTaps("shift", &_shiftTap);
         ShiftTapRelease();
+        if (!KeyHeld(VK_SHIFT)) {
+            _shiftUsed = false;
+        }
     } else {
         InterruptTaps("a key");
     }
@@ -1589,6 +1601,12 @@ void TextService::ShiftTapPress(LPARAM lparam) {
     if (KeyHeld(VK_LSHIFT) && KeyHeld(VK_RSHIFT)) {
         InterruptTaps("the other shift");
         return;
+    }
+    // Any unflagged press starts a new hold, even one the tap takes for a
+    // repeat: the last hold's release may have gone unheard, as the system's
+    // layout hotkey lets only one of a chord's key-ups through.
+    if (!IsRepeat(lparam)) {
+        _shiftUsed = false;
     }
     if (!fresh) {
         return;
@@ -1853,7 +1871,7 @@ TextService::AlphanumericVerdict(ITfContext *context, WPARAM wparam,
         return verdict;
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
-    if (TogglesFullwidth(event)) {
+    if (TogglesFullwidth(event, _shiftUsed)) {
         // A held toggle repeats; only the press itself turns it over.
         verdict.handled = true;
         verdict.alphanumericToggle = !event.repeat;
