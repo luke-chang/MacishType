@@ -599,6 +599,7 @@ void applyPromptPreedit(fcitx::InputContext *inputContext,
 
 void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
                                  fcitx::KeyEvent &keyEvent) {
+    trackShiftUse(keyEvent);
     auto *engine = engineForEntry(entry);
     auto found = sessions_.find(keyEvent.inputContext());
     if (found == sessions_.end()) {
@@ -610,10 +611,30 @@ void InputMethodEngine::keyEvent(const fcitx::InputMethodEntry &entry,
     dispatchToSession(engine, *found->second, keyEvent);
 }
 
+void InputMethodEngine::trackShiftUse(const fcitx::KeyEvent &keyEvent) {
+    // The raw key: normalizing drops Shift from Shift+letter and
+    // Shift+symbol. A Shift press cannot start a hold here, as fcitx
+    // withholds a Shift_L press bound to AltTriggerKeys (the default) from
+    // input methods.
+    const fcitx::Key &rawKey = keyEvent.rawKey();
+    const bool shiftKey = rawKey.sym() == FcitxKey_Shift_L ||
+                          rawKey.sym() == FcitxKey_Shift_R;
+    if (!rawKey.states().test(fcitx::KeyState::Shift) ||
+        (shiftKey && keyEvent.isRelease())) {
+        shiftUsed_ = false;
+    } else if (!keyEvent.isRelease() && rawKey.sym() != FcitxKey_space &&
+               !isStateOnlyKey(rawKey)) {
+        shiftUsed_ = true;
+    }
+}
+
 void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
                                           EngineSession &session,
                                           fcitx::KeyEvent &keyEvent) {
-    if (engine != nullptr && !keyEvent.isRelease()) {
+    const bool typedShiftSpace =
+        shiftUsed_ &&
+        keyEvent.key().check(FcitxKey_space, fcitx::KeyState::Shift);
+    if (engine != nullptr && !keyEvent.isRelease() && !typedShiftSpace) {
         // A held key repeats; only the press itself toggles.
         const bool repeat =
             keyEvent.rawKey().states().test(fcitx::KeyState::Repeat);
@@ -748,6 +769,9 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
                                  fcitx::InputContextEvent &event) {
     auto *inputContext = event.inputContext();
     failedConstructions_.erase(inputContext);
+    // Shift may have been released and pressed again while the keys went
+    // elsewhere.
+    shiftUsed_ = false;
     auto *engine = engineForEntry(entry);
     if (engine == nullptr) {
         return;

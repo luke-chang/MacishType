@@ -154,12 +154,27 @@ check "the rebound key flips it" "$logtext" \
     'togglefx togglechange key=outputToSimplified value=false'
 check "and the commit after it stays as written" "$out" "$(commit '國語')"
 
-# A key bound to two hotkey options is logged, from a save and from the
-# config read at startup: only the first one checked sees it.
+# Bound to Shift+Space, the key follows the full-width toggle key's rule:
+# typed with Shift held through other keys (Shift+A 65:38:1), it is an
+# ordinary key; once the hold ends (Shift_R 65506:62:1 released), it flips
+# the toggle again.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" togglefixture \
+    setaddonconfig:macishtype:SimplifiedToggleKey=Shift+space \
+    65:38:1 32:65:1 65506:62:1 32:65:1)"
+logtext="$(cat "$log")"
+
+check "a Shift+Space typed after Shift+A goes to the client" \
+    "$(key_result "$out" 2)" '"keyval": 32, "handled": false'
+check "a Shift+Space after the hold ends is the toggle key again" \
+    "$(key_result "$out" 4)" '"keyval": 32, "handled": true'
+check_count "so only that one flips it" "$logtext" \
+    'togglefx togglechange key=outputToSimplified' 1
+
+# A key bound to two hotkey options is logged, from a save (the run above,
+# as Shift+space is also FullwidthToggleKey's default) and from the config
+# read at startup: only the first one checked sees it.
 conflict='Shift+space is bound to both FullwidthToggleKey and SimplifiedToggleKey'
-ISOLATED_LOG="$log" "$root/test/Isolated.sh" togglefixture \
-    setaddonconfig:macishtype:SimplifiedToggleKey=Shift+space > /dev/null
-check "a key bound to two hotkey options is logged on save" "$(cat "$log")" \
+check "a key bound to two hotkey options is logged on save" "$logtext" \
     "$conflict"
 mkdir -p "$conflicthome/fcitx5/conf"
 printf '[FullwidthToggleKey]\n0=Shift+space\n\n[SimplifiedToggleKey]\n0=Shift+space\n' \

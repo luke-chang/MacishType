@@ -10,9 +10,10 @@ set -e
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$MACISHTYPE_TEST_INSTALLED" ] || make -s -C "$root" dev-install > /dev/null
 
-# Labels resolve against the daemon's locale; pin it so assertions hold
-# everywhere.
-export LANGUAGE="zh_TW:en"
+# Labels resolve against the daemon's locale; pin it so assertions hold.
+# LC_ALL as well: gettext ignores LANGUAGE under the C locale, which is what
+# a container or ssh session without LANG gets.
+export LANGUAGE="zh_TW:en" LC_ALL=zh_TW.UTF-8
 
 config_home="$(mktemp -d)"
 log1=/tmp/fcitx5-macishtype-settings1.log

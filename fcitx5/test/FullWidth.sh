@@ -4,6 +4,7 @@
 # Shift+Space), which never reaches the engine, or from the status-area
 # action. While it is on, a key the engine declines while idle commits its
 # full-width form; text the engine commits itself is never converted.
+# Shift+Space typed with Shift held through other keys is an ordinary key.
 # jshost/tests/RunContractTests.py does NOT parse this file (its checks need
 # key presses and fcitx5's own key handling).
 set -e
@@ -80,12 +81,13 @@ commit() {
     printf '"event": "commit", "text": "%s"' "$1"
 }
 
-# The first n compositionEnded and full-width toggle lines, in log order, as
-# ended/on/off tokens.
-ended_and_toggled() {
+# The first n compositionEnded, Space-reaching-the-engine and full-width
+# toggle lines, in log order, as ended/space/on/off tokens.
+fullwidth_events() {
     printf '%s\n' "$1" |
-        grep -oE 'fullwidthfx compositionEnded|fullwidthfixture: full-width o(n|ff)' |
-        sed -e 's/.*compositionEnded/ended/' -e 's/.*full-width //' |
+        grep -oE 'fullwidthfx compositionEnded|fullwidthfx key=" "|fullwidthfixture: full-width o(n|ff)' |
+        sed -e 's/.*compositionEnded/ended/' -e 's/.*key=.*/space/' \
+            -e 's/.*full-width //' |
         head -"$2" | tr '\n' '|'
 }
 
@@ -146,13 +148,31 @@ check_absent_re "and its composing rest is dropped" "$out" \
     '"event": "commit", "text": "x?y"'
 check "associated mode's held text commits" "$out" "$(commit 'q')"
 check "compositionEnded fires before each toggle" \
-    "$(ended_and_toggled "$logtext" 6)" 'ended|on|ended|off|ended|on|'
+    "$(fullwidth_events "$logtext" 6)" 'ended|on|ended|off|ended|on|'
 check_re "the engine idle again, the notice shows" "$out" "$full_notice"
 check "and the next letter commits full-width" "$out" "$(commit 'ａ')"
 check_re "out of associated mode, the half-width notice shows" "$out" \
     "$half_notice"
 check_re "and under the message, the notice takes its place" \
     "$(last_cand "$out")" "$full_notice"
+
+# Shift+Space typed with Shift held through other keys, as in `HELP ME`, is
+# an ordinary key: full-width, the engine declines it into the ideographic
+# space; half-width, it goes to the client. The hold ends at a Shift release
+# (Shift_R 65506:62:1, whose state keeps Shift so only the release counts;
+# Shift_L would switch input methods through AltTriggerKeys) or at a key
+# without Shift (a 97:38), and Shift+Space toggles again.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" fullwidthfixture \
+    32:65:1 65:38:1 32:65:1 65506:62:1 32:65:1 65:38:1 32:65:1 97:38 \
+    32:65:1)"
+logtext="$(cat "$log")"
+
+check "Shift+Space after Shift+A reaches the engine until the hold ends" \
+    "$(fullwidth_events "$logtext" 5)" 'on|space|off|space|on|'
+check "full-width, it commits the ideographic space" "$out" \
+    "$(commit "$ideographic_space")"
+check "half-width, it goes to the client" \
+    "$(key_result "$out" 7)" '"keyval": 32, "handled": false'
 
 # The notice retires on its own after a second. The activation frame is the
 # first empty aux line; the expiry draws the second.

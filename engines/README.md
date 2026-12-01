@@ -429,9 +429,10 @@ implement.
 
 A host may also give the toggle a key of its own (Control+Shift+F by default
 on fcitx5, user-configurable). While the toggle is available, that key is the
-host's and never reaches the engine. Unlike the full-width toggle key it
-leaves a composition alone: the conversion applies to whatever commits after
-the flip.
+host's and never reaches the engine, with the same Shift+Space exception as
+the [full-width toggle key](#fullwidthinput). Unlike the full-width toggle
+key it leaves a composition alone: the conversion applies to whatever
+commits after the flip.
 
 ### `settings` (optional)
 

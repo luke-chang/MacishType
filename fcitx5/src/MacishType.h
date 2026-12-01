@@ -267,10 +267,12 @@ private:
     // engine), otherwise renders the load-failure prompt, mirroring the
     // macOS host's status prompt semantics.
     void handleSessionlessKey(EngineInfo &engine, fcitx::KeyEvent &keyEvent);
+    void trackShiftUse(const fcitx::KeyEvent &keyEvent);
     // Hands a key to the context's active session, unless it is one of the
     // host's hotkeys (full-width, Simplified output, Find Input Code), which
     // the host takes for itself, checked in the order the settings list
-    // them.
+    // them. Shift+Space typed while shiftUsed_ is set is an ordinary key
+    // whichever hotkey it is bound to.
     void dispatchToSession(const EngineInfo *engine, EngineSession &session,
                            fcitx::KeyEvent &keyEvent);
     void showFailurePrompt(fcitx::InputContext *inputContext);
@@ -537,6 +539,9 @@ private:
     // Contexts currently showing the load-failure prompt, so Escape/
     // Backspace know whether there is anything to clear.
     std::set<fcitx::InputContext *> failurePromptShown_;
+    // The Shift held now has already gone with a key other than Space, a
+    // modifier or a lock key.
+    bool shiftUsed_ = false;
 };
 
 class AddonFactory : public fcitx::AddonFactory {
