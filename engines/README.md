@@ -405,7 +405,10 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
   Pressed while composing, or with a candidate window or message showing, it
   first ends them as a focus loss does (the staged prefix commits, the rest
   is dropped, `compositionEnded()` fires), then toggles. Wherever this
-  document says a focus change ends something, this key ends it too.
+  document says a focus change ends something, this key ends it too. The
+  mode's on/off value is live on
+  [`manifest.toggle.fullwidthInput`](#manifesttoggle), and a change from the
+  host side fires [`togglechange`](#event-togglechange).
 
 #### `outputToSimplified`
 
@@ -1585,9 +1588,16 @@ Live values of the host's capability-backed toggles. Unlike `menu` /
 `toggle` — the key set is derived from the [`capabilities`
 declarations](#capabilities-optional) and the host's availability rules.
 Every key is optional: a declared capability does not by itself
-guarantee the key exists — availability is host-dependent. Currently
-the only key is `outputToSimplified`, present while [its
-capability](#outputtosimplified) resolves to available. Read/write:
+guarantee the key exists — availability is host-dependent. The keys:
+
+- `outputToSimplified` — present while [its
+  capability](#outputtosimplified) resolves to available.
+- `fullwidthInput` — the full-width mode's on/off value, present while the
+  engine declares [`fullwidthInput`](#fullwidthinput) on a host whose
+  full-width trigger is a mode. A write ends nothing the engine has up: the
+  mode applies to the keys declined after it.
+
+Read/write:
 
 ```js
 manifest.toggle.outputToSimplified;         // current value
@@ -1607,7 +1617,8 @@ flipping the IME-menu entry or pressing the host's toggle key. The callback
 receives `{ type: "togglechange", key }` where `key` names the toggle that
 changed; read `manifest.toggle` for the new value. The engine's own
 writes to `manifest.toggle` do not fire it — engines never hear their
-own echo.
+own echo. A toggle key that first ends a composition (the full-width
+one does) fires `compositionEnded()` before `togglechange`.
 
 ```js
 addEventListener('togglechange', (event) => {

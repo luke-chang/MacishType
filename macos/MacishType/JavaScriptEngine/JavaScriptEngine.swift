@@ -171,6 +171,8 @@ class JavaScriptEngine: InputEngine {
             return AssociatedDictionary.isAvailable(for: language)
         case InputEngine.outputToSimplifiedSubKey:
             return supportsSimplifiedConversion
+        case InputEngine.fullwidthInputSubKey:
+            return supportsFullwidthInput
         default:
             return true
         }
@@ -840,8 +842,8 @@ class JavaScriptEngine: InputEngine {
     /// Keys exposed on `manifest.toggle`: the capability-backed toggles
     /// the host can serve for this engine.
     private func listToggleKeys() -> [String] {
-        systemFeatureAvailable(InputEngine.outputToSimplifiedSubKey)
-            ? [InputEngine.outputToSimplifiedSubKey] : []
+        [InputEngine.outputToSimplifiedSubKey, InputEngine.fullwidthInputSubKey]
+            .filter(systemFeatureAvailable)
     }
 
     /// JS write path; never dispatches `togglechange` (no self-echo).

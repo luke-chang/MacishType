@@ -625,7 +625,8 @@ export interface MenuChangeEvent {
  * Fired on `globalThis` when a capability toggle changes from the host
  * side (the user flipping its IME-menu entry or pressing the host's toggle
  * key). Read `manifest.toggle` for the new value. The engine's own writes do
- * NOT fire it — engines never hear their own echo.
+ * NOT fire it — engines never hear their own echo. A toggle key that first
+ * ends a composition fires `compositionEnded()` before it.
  */
 export interface ToggleChangeEvent {
   readonly type: "togglechange";
@@ -660,6 +661,8 @@ export interface Menu {
 export interface Toggle {
   /** Traditional→Simplified commit transform. */
   outputToSimplified?: boolean;
+  /** Full-width mode for keys the engine declines while idle. */
+  fullwidthInput?: boolean;
 }
 
 /**
