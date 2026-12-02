@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <set>
-#include <string_view>
 #include <vector>
 
 #include <fcitx/candidatelist.h>
@@ -10,50 +9,14 @@
 #include <fcitx/text.h>
 
 #include "AlertSound.h"
-#include "I18n.h"
 #include <MacishType/Fullwidth.h>
 #include <MacishType/GraphemeIndex.h>
+#include <MacishType/HostSeams.h>
 #include <MacishType/IndexLabels.h>
 #include "Log.h"
 #include "OneShotTimer.h"
 
 namespace MacishType::Fcitx5 {
-
-namespace {
-
-// Reverse-lookup display caps: distinct query characters (one row each) and
-// codes shown per character before eliding with "…" (both signal truncation
-// rather than silently dropping).
-constexpr size_t kReverseLookupMaxChars = 200;
-constexpr size_t kReverseLookupMaxCodes = 12;
-
-// Joins a character's reverse-lookup codes into one comment string: codes
-// two-space-separated, each optional annotation parenthesized right after its
-// code (the panel drops the dim styling macOS uses over DBus, so parentheses
-// carry the grouping). Capped with "…", or "—" when the character has no codes.
-std::string
-joinReverseCodes(const std::vector<JsEngineHost::ReverseCode> &codes) {
-    if (codes.empty()) {
-        return "\xE2\x80\x94"; // em dash
-    }
-    std::string result;
-    size_t shown = std::min(codes.size(), kReverseLookupMaxCodes);
-    for (size_t i = 0; i < shown; i++) {
-        if (i > 0) {
-            result += "  ";
-        }
-        result += codes[i].code;
-        if (!codes[i].annotation.empty()) {
-            result += " (" + codes[i].annotation + ")";
-        }
-    }
-    if (codes.size() > shown) {
-        result += "  \xE2\x80\xA6"; // …
-    }
-    return result;
-}
-
-} // namespace
 
 EngineSession::EngineSession(JsEngineHost *host,
                              fcitx::InputContext *inputContext,
@@ -65,10 +28,6 @@ EngineSession::EngineSession(JsEngineHost *host,
 }
 
 EngineSession::~EngineSession() {
-    // Invalidate any pending reverse-lookup callback capturing this session
-    // (no-op unless this session owns the current lookup). The input panel's
-    // candidate list is left to the input-context teardown, as elsewhere.
-    host_->cancelReverseLookupWait(reverseLookupToken_);
     // A context destroyed while active goes without its deactivate.
     if (activated_) {
         host_->decrementActive();
@@ -114,32 +73,6 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
         retireMessage();
     }
     WebKeyEvent web = translateKeyEvent(keyEvent.rawKey());
-
-    // Reverse-lookup read-only display owns every key while shown: Escape and
-    // page keys are consumed; anything else dismisses it and falls through so
-    // the keystroke starts composing normally (typing is never blocked).
-    if (reverseLookupVisible_) {
-        if (isEscapeLikeKey(web)) {
-            hideReverseLookup();
-            keyEvent.filterAndAccept();
-            return;
-        }
-        if (auto direction = navigationDirection(web)) {
-            bool forward = *direction == "pageDown" || *direction == "down" ||
-                           *direction == "right";
-            bool backward = *direction == "pageUp" || *direction == "up" ||
-                            *direction == "left";
-            auto *list = panelList();
-            if ((forward || backward) && list != nullptr &&
-                list->totalPages() > 1) {
-                reverseLookupPage(forward);
-                keyEvent.filterAndAccept();
-                return;
-            }
-        }
-        hideReverseLookup();
-        // Not accepted: fall through to the normal pipeline below.
-    }
 
     // Tier 1a: candidate window owns policy-gated keys.
     if (dispatchCandidateWindowKey(web)) {
@@ -240,7 +173,8 @@ void EngineSession::activate(AssociatedSelectionKeys selectionKeys) {
         return;
     }
     activated_ = true;
-    // The host releases its reverse index once no session is active.
+    // The host releases its reverse index once neither a session nor a Find
+    // Input Code lookup holds it.
     host_->incrementActive();
     associatedSelectionKeys_ = selectionKeys;
     host_->invokeHook(instanceId_, "activate", JS_UNDEFINED);
@@ -278,9 +212,6 @@ void EngineSession::yieldToHost() {
 }
 
 void EngineSession::endCompositionAndNotify(const std::string &insertion) {
-    if (reverseLookupVisible_) {
-        hideReverseLookup();
-    }
     endComposition(insertion);
     host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
 }
@@ -494,17 +425,11 @@ void EngineSession::showNotice(std::string text, int durationMilliseconds) {
     if (!engineIdle()) {
         return;
     }
-    dismissHostDisplay();
-    renderAuxOnly(PanelContent::Notice, std::move(text));
-    startMessageCountdown(durationMilliseconds);
-}
-
-void EngineSession::dismissHostDisplay() {
-    if (reverseLookupVisible_) {
-        hideReverseLookup();
-    } else if (panel_ == PanelContent::Notice) {
+    if (panel_ == PanelContent::Notice) {
         retireMessage();
     }
+    renderAuxOnly(PanelContent::Notice, std::move(text));
+    startMessageCountdown(durationMilliseconds);
 }
 
 void EngineSession::startMessageCountdown(int durationMilliseconds) {
@@ -567,17 +492,12 @@ private:
     std::function<void(const std::string &)> onPage_;
 };
 
-fcitx::CommonCandidateList *EngineSession::panelList() const {
-    if (panel_ != PanelContent::Candidates &&
-        panel_ != PanelContent::ReverseLookupList) {
+fcitx::CommonCandidateList *EngineSession::candidateList() const {
+    if (!candidatesVisible()) {
         return nullptr;
     }
     return dynamic_cast<fcitx::CommonCandidateList *>(
         inputContext_->inputPanel().candidateList().get());
-}
-
-fcitx::CommonCandidateList *EngineSession::candidateList() const {
-    return candidatesVisible() ? panelList() : nullptr;
 }
 
 CandidateWindowConfig EngineSession::baselineWindowConfig() const {
@@ -682,125 +602,6 @@ void EngineSession::setPanelContent(PanelContent content) {
     panel_ = content;
     messageTimer_.reset();
     auxText_.clear();
-}
-
-// Reverse lookup (read-only Find Input Code display) --------------------
-
-void EngineSession::showReverseLookup(const std::string &query) {
-    // Only from idle: never disturb an in-progress composition, or whatever
-    // the engine shows (its message included). What the host shows gives
-    // way, an earlier lookup included, so a re-trigger re-queries with the
-    // new selection (index kept host-side, so re-prepare is cheap).
-    if (!engineIdle()) {
-        return;
-    }
-    dismissHostDisplay();
-    reverseLookupVisible_ = true;
-
-    // One entry per grapheme cluster, dropping single-byte (ASCII) ones:
-    // those are typed directly, with no input code to look up.
-    std::vector<std::string> characters;
-    GraphemeIndex index(intl_, query);
-    for (int i = 0; i < index.count(); i++) {
-        std::string_view cluster = index.cluster(i);
-        if (cluster.size() > 1) {
-            characters.emplace_back(cluster);
-        }
-    }
-
-    if (characters.empty()) {
-        // Nothing to look up (no selection, or an all-ASCII one): a hint
-        // teaches the operation.
-        renderAuxOnly(
-            PanelContent::ReverseLookupHint,
-            translated("Select text first, then run Find Input Code"));
-        return;
-    }
-
-    reverseLookupToken_ =
-        host_->prepareReverseLookup([this, characters](bool ready) {
-            if (!ready) {
-                renderAuxOnly(PanelContent::ReverseLookupHint,
-                              translated("Failed to load this input method"));
-                return;
-            }
-            // One row per unique character (capped); its codes are joined
-            // into the comment.
-            std::vector<ActionCandidate> rows;
-            std::set<std::string> seen;
-            for (const auto &ch : characters) {
-                if (!seen.insert(ch).second) {
-                    continue;
-                }
-                if (rows.size() >= kReverseLookupMaxChars) {
-                    MACISHTYPE_NOTICE()
-                        << host_->engineId()
-                        << ": reverse lookup query truncated at "
-                        << kReverseLookupMaxChars << " characters";
-                    break;
-                }
-                ActionCandidate row;
-                row.text = ch;
-                row.annotation = joinReverseCodes(host_->reverseLookup(ch));
-                rows.push_back(std::move(row));
-            }
-            renderReverseLookup(std::move(rows));
-        });
-
-    // Anti-flash: draw the loading line only if prepare has not already
-    // settled synchronously (a fetch-backed prepare settles on a later turn).
-    if (panel_ == PanelContent::None) {
-        renderAuxOnly(PanelContent::ReverseLookupHint,
-                      translated("Loading…"));
-    }
-}
-
-void EngineSession::renderReverseLookup(std::vector<ActionCandidate> rows) {
-    setPanelContent(PanelContent::ReverseLookupList);
-    candidates_ = std::move(rows);
-    // Read-only: paging routes to the read-only pager (keeps suspended), and
-    // clicking a row only dismisses. Fixed vertical, no index labels.
-    auto list = std::make_unique<CandidateList>(
-        [this](const std::string &direction) {
-            reverseLookupPage(direction == "pageForward");
-        });
-    int total = static_cast<int>(candidates_.size());
-    int pageSize = std::max(1, resolvedCandidateWindowConfig(*host_).pageSize);
-    list->setPageSize(pageSize);
-    list->setLayoutHint(fcitx::CandidateLayoutHint::Vertical);
-    list->setLabels(std::vector<std::string>(pageSize, ""));
-    auto onSelect = [this](int) { hideReverseLookup(); };
-    for (int i = 0; i < total; i++) {
-        list->append(
-            std::make_unique<CandidateWord>(i, candidates_[i], onSelect));
-    }
-    list->setGlobalCursorIndex(-1); // suspended: never highlight a code
-    auto &inputPanel = inputContext_->inputPanel();
-    inputPanel.setCandidateList(std::move(list));
-    inputPanel.setAuxUp(fcitx::Text());
-    inputContext_->updateUserInterface(
-        fcitx::UserInterfaceComponent::InputPanel);
-}
-
-void EngineSession::reverseLookupPage(bool forward) {
-    auto *list = panelList();
-    if (list == nullptr) {
-        return;
-    }
-    int pageSize = std::max(1, list->pageSize());
-    int lastPage = (static_cast<int>(candidates_.size()) - 1) / pageSize;
-    int page = list->currentPage() + (forward ? 1 : -1);
-    page = std::max(0, std::min(page, lastPage));
-    list->setPage(page);
-    list->setGlobalCursorIndex(-1); // stay suspended
-    inputContext_->updateUserInterface(
-        fcitx::UserInterfaceComponent::InputPanel);
-}
-
-void EngineSession::hideReverseLookup() {
-    host_->cancelReverseLookupWait(reverseLookupToken_);
-    reverseLookupVisible_ = false;
-    hideCandidates();
 }
 
 void EngineSession::navigate(const std::string &direction, bool wrapping) {

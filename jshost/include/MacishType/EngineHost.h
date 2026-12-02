@@ -119,26 +119,35 @@ public:
         std::string code;
         std::string annotation;
     };
-    // Calls static prepareReverseLookup(); returns a token for this lookup.
-    // onReady(true) fires once when ready (synchronously if prepare is absent
-    // or settles synchronously), onReady(false) on prepare failure. A newer
-    // prepareReverseLookup or a cancelReverseLookupWait(token) invalidates a
-    // still-pending callback (it never fires). Absent static => ready.
+    // Calls static prepareReverseLookup(), unless a call is already in flight,
+    // which this caller then waits on too; returns a token for this caller's
+    // wait. onReady(true) fires once when ready (synchronously if prepare is
+    // absent or settles synchronously, so possibly before this returns),
+    // onReady(false) on prepare failure or when the index is released before
+    // the prepare settles. Absent static => ready.
     uint64_t prepareReverseLookup(std::function<void(bool ready)> onReady);
-    // Display dismissed: invalidate a still-pending prepare callback for
-    // `token` (no-op if it isn't the current one). Does NOT call the static
-    // endReverseLookup or release the engine's reverse index.
+    // The caller stopped waiting: drops `token`'s callback, which then never
+    // fires (no-op once it has). The prepare runs on for any other caller;
+    // with none left it is abandoned, so the next prepareReverseLookup calls
+    // the engine again rather than wait on a prepare that may never settle.
+    // Does NOT call the static endReverseLookup or release the reverse index.
     void cancelReverseLookupWait(uint64_t token);
     // Calls static reverseLookup(character); marshals the returned
     // (string | {code, annotation})[] into ReverseCode. Empty on absence/throw.
     std::vector<ReverseCode> reverseLookup(const std::string &character);
+    // Ends the lookup session: calls the static endReverseLookup if prepare
+    // built the index, answering any caller still waiting as not ready. The
+    // idle release runs it; a platform host runs it itself before destroying
+    // a host whose lookup has just ended.
+    void releaseReverseLookup();
 
     JSContext *context() const { return ctx_; }
     const std::string &engineId() const { return engineId_; }
 
-    // Active-session refcount, driven by the platform host's session
-    // activate and deactivate. Once it drops to zero the reverse index is
-    // released after an idle grace period.
+    // Active refcount, driven by the platform host: its sessions' activate
+    // and deactivate, and whatever else keeps the reverse index in use (a
+    // Find Input Code window showing the engine). Once it drops to zero the
+    // reverse index is released after an idle grace period.
     void incrementActive();
     void decrementActive();
 
@@ -469,13 +478,11 @@ private:
     void drainJobs();
     void reportRejections();
 
-    // Reverse-lookup async plumbing. settleReverseLookup fires the pending
-    // onReady when `token` is still current; releaseReverseLookup calls the
-    // static endReverseLookup on idle. reverseLookupReaction is the JS
-    // resolve/reject reaction (magic encodes ready=1/fail=0; func_data[0] is
-    // the token).
-    void settleReverseLookup(uint64_t token, bool ready);
-    void releaseReverseLookup();
+    // Reverse-lookup async plumbing. settleReverseLookup answers every waiter
+    // when `cycle` is still the prepare in flight. reverseLookupReaction is
+    // the JS resolve/reject reaction (magic encodes ready=1/fail=0;
+    // func_data[0] is the cycle).
+    void settleReverseLookup(uint64_t cycle, bool ready);
     static JSValue reverseLookupReaction(JSContext *ctx, JSValueConst thisVal,
                                          int argc, JSValueConst *argv,
                                          int magic, JSValueConst *funcData);
@@ -754,11 +761,14 @@ private:
     JSValue updateCoverage_ = JS_UNDEFINED;
 
     // Reverse-lookup state (host-scoped; the reverse index lives on the engine
-    // class, shared across sessions). token monotonic; onReady is the pending
-    // callback; prepared tracks whether the static index was built; the timer
-    // debounces the idle release of the index.
+    // class, shared across sessions). Waiters are keyed by their monotonic
+    // tokens and exist exactly while a static prepare is in flight; it serves
+    // all that arrive meanwhile. The cycle tells its reactions apart from
+    // those of an earlier, abandoned one. prepared tracks whether the static
+    // index was built; the timer debounces the idle release of the index.
     uint64_t reverseLookupToken_ = 0;
-    std::function<void(bool)> reverseLookupOnReady_;
+    std::map<uint64_t, std::function<void(bool)>> reverseLookupWaiters_;
+    uint64_t reverseLookupCycle_ = 0;
     bool reverseLookupPrepared_ = false;
     HostEventLoop::Handle reverseLookupReleaseTimer_;
 };

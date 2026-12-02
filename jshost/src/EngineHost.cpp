@@ -46,8 +46,8 @@ constexpr uintmax_t kFetchReadBudget = 64 * 1024 * 1024;
 // Upper bound on codes marshaled from one reverseLookup result. A buggy or
 // malicious engine returning a huge-length array (e.g. `new Array(2**32-1)`)
 // would otherwise spin the marshal loop for billions of iterations on the main
-// loop, past the watchdog's reach (element reads don't poll it). The display
-// truncates far below this, so legitimate results are unaffected.
+// loop, past the watchdog's reach (element reads don't poll it). Legitimate
+// results stay far below this.
 constexpr uint32_t kReverseLookupMaxMarshaledCodes = 4096;
 
 // Hosts that injected the fontCoverage module from an installed provider,
@@ -989,15 +989,21 @@ JSValue JsEngineHost::makeEvent(const EventStaging &staging,
 // Reverse lookup ---------------------------------------------------------
 
 uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
-    uint64_t token = ++reverseLookupToken_;
-    reverseLookupOnReady_ = std::move(onReady);
+    const uint64_t token = ++reverseLookupToken_;
+    // Waiters exist exactly while a prepare is in flight.
+    const bool joining = !reverseLookupWaiters_.empty();
+    reverseLookupWaiters_.emplace(token, std::move(onReady));
     // A fresh lookup cancels any pending idle release of the index.
     reverseLookupReleaseTimer_.reset();
+    if (joining) {
+        return token;
+    }
+    const uint64_t cycle = ++reverseLookupCycle_;
     Entry entry(*this);
     Qjs::Value method =
         Qjs::property(ctx_, engineClass_, "prepareReverseLookup");
     if (!method.isFunction()) {
-        settleReverseLookup(token, true); // absent => ready
+        settleReverseLookup(cycle, true); // absent => ready
         return token;
     }
     reverseLookupPrepared_ = true;
@@ -1006,25 +1012,25 @@ uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
     if (result.isException()) {
         MACISHTYPE_ERROR() << engineId_ << ".prepareReverseLookup threw: "
                            << Qjs::exceptionText(ctx_);
-        settleReverseLookup(token, false);
+        settleReverseLookup(cycle, false);
         return token;
     }
     if (!JS_IsPromise(result.get())) {
-        settleReverseLookup(token, true); // synchronous => ready
+        settleReverseLookup(cycle, true); // synchronous => ready
         return token;
     }
-    // Attach C++ reactions carrying the token (onResolve magic 1, onReject
+    // Attach C++ reactions carrying the cycle (onResolve magic 1, onReject
     // magic 0). A synchronously-settled promise runs them during this Entry's
     // drainJobs (before we return); a pending one settles on a later turn.
-    Qjs::Value tokenValue(ctx_, JS_NewInt64(ctx_, static_cast<int64_t>(token)));
-    JSValueConst data = tokenValue.get();
+    Qjs::Value cycleValue(ctx_, JS_NewInt64(ctx_, static_cast<int64_t>(cycle)));
+    JSValueConst data = cycleValue.get();
     Qjs::Value onResolve(
         ctx_, JS_NewCFunctionData(ctx_, reverseLookupReaction, 1, 1, 1, &data));
     Qjs::Value onReject(
         ctx_, JS_NewCFunctionData(ctx_, reverseLookupReaction, 1, 0, 1, &data));
     Qjs::Value thenFn(ctx_, JS_GetPropertyStr(ctx_, result.get(), "then"));
     if (!thenFn.isFunction()) {
-        settleReverseLookup(token, true);
+        settleReverseLookup(cycle, true);
         return token;
     }
     JSValue args[2] = {onResolve.get(), onReject.get()};
@@ -1034,26 +1040,26 @@ uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
         MACISHTYPE_ERROR() << engineId_
                            << ": prepareReverseLookup .then failed: "
                            << Qjs::exceptionText(ctx_);
-        settleReverseLookup(token, false);
+        settleReverseLookup(cycle, false);
     }
     return token;
 }
 
-void JsEngineHost::settleReverseLookup(uint64_t token, bool ready) {
-    if (token != reverseLookupToken_ || !reverseLookupOnReady_) {
-        return; // superseded / canceled: drop the abandoned query's result
+void JsEngineHost::settleReverseLookup(uint64_t cycle, bool ready) {
+    // Nobody waiting: the prepare was abandoned (its waiters canceled, or the
+    // index released under it), and a later one has its own cycle.
+    if (cycle != reverseLookupCycle_ || reverseLookupWaiters_.empty()) {
+        return;
     }
-    auto callback = std::move(reverseLookupOnReady_);
-    reverseLookupOnReady_ = nullptr;
-    callback(ready);
+    // Taken first: a waiter may prepare again, which waits on a new cycle.
+    auto waiters = std::exchange(reverseLookupWaiters_, {});
+    for (auto &[token, callback] : waiters) {
+        callback(ready);
+    }
 }
 
 void JsEngineHost::cancelReverseLookupWait(uint64_t token) {
-    if (token != reverseLookupToken_) {
-        return;
-    }
-    ++reverseLookupToken_; // invalidate any still-pending reaction
-    reverseLookupOnReady_ = nullptr;
+    reverseLookupWaiters_.erase(token);
 }
 
 std::vector<JsEngineHost::ReverseCode>
@@ -1100,17 +1106,24 @@ void JsEngineHost::releaseReverseLookup() {
         return;
     }
     reverseLookupPrepared_ = false;
-    ++reverseLookupToken_; // invalidate any straggler reaction
-    reverseLookupOnReady_ = nullptr;
-    Entry entry(*this);
-    Qjs::Value method = Qjs::property(ctx_, engineClass_, "endReverseLookup");
-    if (method.isFunction()) {
-        Qjs::Value result(
-            ctx_, JS_Call(ctx_, method.get(), engineClass_, 0, nullptr));
-        if (result.isException()) {
-            MACISHTYPE_ERROR() << engineId_ << ".endReverseLookup threw: "
-                               << Qjs::exceptionText(ctx_);
+    // A prepare still in flight is abandoned, and its waiters hear that the
+    // index is not ready.
+    auto waiters = std::exchange(reverseLookupWaiters_, {});
+    {
+        Entry entry(*this);
+        Qjs::Value method =
+            Qjs::property(ctx_, engineClass_, "endReverseLookup");
+        if (method.isFunction()) {
+            Qjs::Value result(
+                ctx_, JS_Call(ctx_, method.get(), engineClass_, 0, nullptr));
+            if (result.isException()) {
+                MACISHTYPE_ERROR() << engineId_ << ".endReverseLookup threw: "
+                                   << Qjs::exceptionText(ctx_);
+            }
         }
+    }
+    for (auto &[token, callback] : waiters) {
+        callback(false);
     }
 }
 
@@ -1121,9 +1134,9 @@ JSValue JsEngineHost::reverseLookupReaction(JSContext *ctx,
     (void)thisVal;
     (void)argc;
     (void)argv;
-    int64_t token = 0;
-    JS_ToInt64(ctx, &token, funcData[0]);
-    hostOf(ctx)->settleReverseLookup(static_cast<uint64_t>(token), magic != 0);
+    int64_t cycle = 0;
+    JS_ToInt64(ctx, &cycle, funcData[0]);
+    hostOf(ctx)->settleReverseLookup(static_cast<uint64_t>(cycle), magic != 0);
     return JS_UNDEFINED;
 }
 

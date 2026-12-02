@@ -14,7 +14,7 @@ follow one contract and run unmodified on all three platforms.
 
 - [`macos/`](macos/) — the macOS input method: InputMethodKit host, candidate window, Settings UI, and build system
 - [`windows/`](windows/) — the Windows input method: TSF text service, per-user host process with the candidate window and engines, settings app, installer, and build system
-- [`fcitx5/`](fcitx5/) — the Linux input method: fcitx5 addon and build system
+- [`fcitx5/`](fcitx5/) — the Linux input method: fcitx5 addon, Find Input Code window, and build system
 - [`jshost/`](jshost/) — the platform-independent QuickJS engine host that the fcitx5 addon and the Windows host process embed; owns the quickjs-ng submodule, and Windows takes the same release through vcpkg
 - [`shared/`](shared/) — the platform-independent library every host links (log facade, ICU grapheme cache, UTF-8 validation, associated-phrase dictionary) plus [`js/globals.js`](shared/js/globals.js), the contract globals every host evaluates before an engine
 - [`engines/`](engines/) — cross-platform JavaScript engines and the engine contract ([`README.md`](engines/README.md), mirrored in TypeScript by [`utils/MacishType.d.ts`](engines/utils/MacishType.d.ts))

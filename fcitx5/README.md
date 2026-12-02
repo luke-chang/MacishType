@@ -47,7 +47,8 @@ this host and on the macOS and Windows ones ([`macos/`](../macos/),
 ### Development
 
 - A C++20 compiler, CMake ≥ 3.25, Ninja, pkg-config
-- Fcitx5, fontconfig, ICU, and gettext development files
+- Fcitx5, fontconfig, ICU, gettext, and Qt 6 (Widgets, DBus) development
+  files
 - `python3` for the data-table pipeline (`make prepare`)
 - `python3-fonttools` for the icon generator (`scripts/GenerateIcon.py`)
 - Tests additionally need `python3-gi`, `dbus-run-session`, an installed
@@ -60,7 +61,9 @@ On Debian/Ubuntu, everything above is:
 sudo apt install build-essential cmake ninja-build pkgconf git \
     fcitx5 \
     fcitx5-modules-dev libfcitx5core-dev libfontconfig-dev libicu-dev \
-    gettext python3 python3-gi python3-fonttools dbus
+    qt6-base-dev gettext python3 python3-gi python3-fonttools dbus locales
+sudo sed -i 's/^# *zh_TW.UTF-8 UTF-8/zh_TW.UTF-8 UTF-8/' /etc/locale.gen
+sudo locale-gen
 ```
 
 On Fedora:
@@ -68,7 +71,7 @@ On Fedora:
 ```sh
 sudo dnf install gcc-c++ cmake ninja-build pkgconf git gettext \
     fcitx5 fcitx5-devel \
-    fontconfig-devel libicu-devel rpm-build \
+    fontconfig-devel libicu-devel qt6-qtbase-devel rpm-build \
     python3 python3-gobject python3-fonttools dbus-daemon glibc-langpack-zh
 ```
 
@@ -249,6 +252,11 @@ Host notes for this platform:
 - Manifest `settings` render "equivalent or hidden": `toggle`, `textField`,
   integer `number`, and `picker` show in configtool; other field kinds stay
   hidden with their manifest defaults still applied.
+- Find Input Code (`capabilities.reverseLookup`) opens a window of its own,
+  from the input method's status area or the hotkey set in
+  `fcitx5-configtool` (default `Ctrl+Alt+L`), seeded with the selected text
+  when the app reports its selection. The window lists every engine with the
+  capability and looks characters up in the running addon.
 - Custom manifest `menu` toggles appear after the capability entries in the
   input method's status-area menu (macOS puts them before), with checked
   state shown as a checkbox icon pair like fcitx's own toggles. An item

@@ -10,7 +10,7 @@ Type=SharedLibrary
 OnDemand=False
 Configurable=True
 
-# Optional: without it the alert sound cannot follow the desktop's choice,
-# which is a graceful degrade rather than a failure.
+# Optional: without it the alert sound cannot follow the desktop's choice and
+# Find Input Code is not offered, a graceful degrade rather than a failure.
 [Addon/OptionalDependencies]
 0=dbus

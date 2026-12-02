@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Find Input Code
+Icon=net.lukechang.inputmethod.MacishType
+Exec=@FIND_INPUT_CODE_EXEC@
+NoDisplay=true
+Categories=Utility;

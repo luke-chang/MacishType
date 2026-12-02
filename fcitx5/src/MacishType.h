@@ -23,6 +23,7 @@
 #include <fcitx/instance.h>
 
 #include <MacishType/EngineHost.h>
+#include <MacishType/HostSeams.h>
 #include <MacishType/Intl.h>
 #include <MacishType/TraditionalToSimplified.h>
 
@@ -31,8 +32,8 @@
 #include "EngineDiscovery.h"
 #include "EngineSettings.h"
 #include "EngineWatcher.h"
-#include "I18n.h"
 #include "IconLinks.h"
+#include "LookupService.h"
 #include "Session.h"
 #include "SoundTheme.h"
 
@@ -85,7 +86,7 @@ FCITX_CONFIGURATION(
         this, "SimplifiedToggleKey",
         translated("Convert to Simplified Chinese"),
         {fcitx::Key("Control+Shift+F")}, fcitx::KeyListConstrain()};
-    // Hotkey that opens Find Input Code (reverse lookup) for the selected
+    // Hotkey that opens the Find Input Code window, seeded with the selected
     // text. Empty clears it (status-area action still triggers). Default
     // Ctrl+Alt+L (GNOME's screen lock is Super+L, so no conflict there);
     // the modifier spells out as "Control" — fcitx drops the "Ctrl" alias.
@@ -222,6 +223,7 @@ private:
     // read/flip surfaces below.
     friend class MenuItemAction;
     friend class EngineSwitchAction;
+    friend class LookupService;
 
     // The addon-wide associated-mode policy, as sessions consume it.
     AssociatedSelectionKeys associatedSelectionKeys() const;
@@ -310,11 +312,29 @@ private:
     bool fullwidthActive(const EngineInfo &engine) const;
     // The engine the context's current input method serves, if it is ours.
     EngineInfo *engineForContext(fcitx::InputContext *inputContext);
-    // Find Input Code (reverse lookup): trigger reads the client's selection
-    // and hands it to the focused session's read-only display.
-    // False when the context has no active session.
-    bool triggerFindInputCode(fcitx::InputContext *inputContext);
+    // Opens the Find Input Code window on the context's engine, seeded with
+    // the client's selection.
+    void launchFindInputCode(fcitx::InputContext *inputContext);
     std::string resolveLookupQuery(fcitx::InputContext *inputContext);
+    // The window's executable, beside this addon's library; empty when that
+    // is unknown.
+    std::string findInputCodeProgram() const;
+    // Whether the engine offers Find Input Code: it declares the capability,
+    // and there is a DBus surface and a window to serve it. Otherwise the
+    // hotkey is not taken and the status area leaves the action out.
+    bool findInputCodeAvailable(const EngineInfo &engine) const;
+    // LookupService's view of the engines: the ones it serves (declaring the
+    // capability, with a folder on disk), and their hosts.
+    bool servesLookup(const EngineInfo &engine) const;
+    EngineInfo *lookupEngine(const std::string &engineId);
+    std::vector<LookupService::EngineRow> lookupEngineList();
+    JsEngineHost *loadedHost(const std::string &engineId);
+    // Destroys a host loaded only for a lookup, unless a session has started
+    // on it since.
+    void unloadLookupHost(const std::string &engineId);
+    // Every host goes through here, so what holds on to one (the Find Input
+    // Code lookups) lets go first.
+    void destroyHost(const std::string &engineId);
 
     bool outputToSimplifiedAvailable(const EngineInfo &engine) const;
     bool outputToSimplifiedActive(const EngineInfo &engine) const;
@@ -474,6 +494,10 @@ private:
     // and its Activated connection.
     fcitx::SimpleAction findInputCodeAction_;
     fcitx::ScopedConnection findInputCodeConn_;
+    // The window's DBus surface; null when fcitx has no bus to export it on,
+    // which takes Find Input Code off the status area and its hotkey. After
+    // the hosts and sessions, so it goes first.
+    std::unique_ptr<LookupService> lookupService_;
     // The host-owned switches and their status-area actions (attached only
     // where available). The state files sit under macishtype/state/ because
     // macishtype/<name>.conf belongs to an engine named <name>.

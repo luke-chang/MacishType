@@ -7,6 +7,7 @@ add_library(macishtype SHARED
     FontCoverage.cpp
     I18n.cpp
     IconLinks.cpp
+    LookupService.cpp
     WebKeyMap.cpp
     MacishType.cpp
     OptionName.cpp

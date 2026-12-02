@@ -9,11 +9,13 @@
 #include <dlfcn.h>
 #include <filesystem>
 
+#include <dbus_public.h>
 #include <fcitx-config/iniparser.h>
 #include <fcitx-config/rawconfig.h>
 #include <notifications_public.h>
 #include <fcitx-utils/i18n.h>
 #include <fcitx-utils/key.h>
+#include <fcitx-utils/misc.h>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/stringutils.h>
 #include <fcitx-utils/utf8.h>
@@ -287,8 +289,8 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     fcitx::readAsIni(config_, "conf/macishtype.conf");
     noticeHotkeyConflicts(config_);
     alertSound_.setEnabled(*config_.alertSound);
-    // Registered once; attached per input context only for engines that
-    // declare the reverseLookup capability (see composeStatusActions).
+    // Registered once; attached per input context only where
+    // findInputCodeAvailable holds (see composeStatusActions).
     findInputCodeAction_.setShortText(translated("Find Input Code"));
     findInputCodeAction_.setIcon("edit-find");
     findInputCodeAction_.setHotkey(config_.findInputCodeKey.value());
@@ -296,7 +298,19 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
                                         &instance_->userInterfaceManager());
     findInputCodeConn_ =
         findInputCodeAction_.connect<fcitx::SimpleAction::Activated>(
-            [this](fcitx::InputContext *ic) { triggerFindInputCode(ic); });
+            [this](fcitx::InputContext *ic) { launchFindInputCode(ic); });
+    if (auto *dbusAddon = instance_->addonManager().addon("dbus", true)) {
+        auto *bus = dbusAddon->call<fcitx::IDBusModule::bus>();
+        if (bus != nullptr && bus->isOpen()) {
+            lookupService_ = LookupService::create(*this, *bus);
+        }
+    }
+    if (std::error_code errorCode;
+        !std::filesystem::exists(findInputCodeProgram(), errorCode)) {
+        MACISHTYPE_ERROR() << "Find Input Code is not offered, its window is "
+                              "missing: "
+                           << findInputCodeProgram();
+    }
     fullwidthAction_.setHotkey(config_.fullwidthToggleKey.value());
     fullwidthAction_.registerAction("macishtype-fullwidth",
                                     &instance_->userInterfaceManager());
@@ -671,13 +685,12 @@ void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
             }
             return;
         }
-        // Find Input Code shows the lookup for the selection, once per press.
+        // Find Input Code opens its window on the selection, once per press.
         if (keyEvent.key().checkKeyList(config_.findInputCodeKey.value()) &&
-            engine->manifest.reverseLookup) {
+            findInputCodeAvailable(*engine)) {
             keyEvent.filterAndAccept();
             if (!repeat) {
-                session.showReverseLookup(
-                    resolveLookupQuery(keyEvent.inputContext()));
+                launchFindInputCode(keyEvent.inputContext());
             }
             return;
         }
@@ -855,7 +868,7 @@ void InputMethodEngine::composeStatusActions(
                              &simplifiedAction_);
     }
 
-    if (engine.manifest.reverseLookup) {
+    if (findInputCodeAvailable(engine)) {
         statusArea.addAction(fcitx::StatusGroup::InputMethod,
                              &findInputCodeAction_);
     }
@@ -1056,45 +1069,93 @@ InputMethodEngine::engineForContext(fcitx::InputContext *inputContext) {
     return entry != nullptr ? engineForEntry(*entry) : nullptr;
 }
 
-bool InputMethodEngine::triggerFindInputCode(
+void InputMethodEngine::launchFindInputCode(
     fcitx::InputContext *inputContext) {
-    auto found = sessions_.find(inputContext);
-    if (found == sessions_.end()) {
-        return false;
+    const auto *engine = engineForContext(inputContext);
+    if (engine == nullptr || !findInputCodeAvailable(*engine)) {
+        return;
     }
-    found->second->showReverseLookup(resolveLookupQuery(inputContext));
-    return true;
+    lookupService_->setLaunchRequest(engine->id,
+                                     resolveLookupQuery(inputContext));
+    fcitx::startProcess({findInputCodeProgram()});
+}
+
+bool InputMethodEngine::findInputCodeAvailable(const EngineInfo &engine) const {
+    std::error_code errorCode;
+    return engine.manifest.reverseLookup && lookupService_ != nullptr &&
+           std::filesystem::exists(findInputCodeProgram(), errorCode);
 }
 
 std::string
 InputMethodEngine::resolveLookupQuery(fcitx::InputContext *inputContext) {
-    std::string query;
-    // The client's current selection, and only that: reading it does not steal
-    // focus, so no pre-read dance is needed. Deliberately no PRIMARY-selection
-    // fallback — PRIMARY holds whatever was last selected anywhere (which is
-    // also whatever was last copied, since copying requires selecting), so it
-    // would silently look up stale text when nothing is selected here.
-    if (inputContext->capabilityFlags().test(
+    // The client's current selection, read before the window takes focus.
+    if (!inputContext->capabilityFlags().test(
             fcitx::CapabilityFlag::SurroundingText)) {
-        const auto &surrounding = inputContext->surroundingText();
-        if (surrounding.isValid()) {
-            query = surrounding.selectedText();
+        return {};
+    }
+    const auto &surrounding = inputContext->surroundingText();
+    return surrounding.isValid() ? surrounding.selectedText() : std::string();
+}
+
+std::string InputMethodEngine::findInputCodeProgram() const {
+    if (libraryPath_.empty()) {
+        return {};
+    }
+    return (libraryPath_.parent_path() / "libexec" /
+            "macishtype-find-input-code")
+        .string();
+}
+
+bool InputMethodEngine::servesLookup(const EngineInfo &engine) const {
+    auto failure = failedHosts_.find(engine.id);
+    return engine.manifest.reverseLookup &&
+           (failure == failedHosts_.end() ||
+            failure->second != HostFailure::FolderGone);
+}
+
+EngineInfo *InputMethodEngine::lookupEngine(const std::string &engineId) {
+    auto *engine = engineById(engineId);
+    return engine != nullptr && servesLookup(*engine) ? engine : nullptr;
+}
+
+std::vector<LookupService::EngineRow> InputMethodEngine::lookupEngineList() {
+    std::vector<LookupService::EngineRow> rows;
+    for (const auto &engine : engines_) {
+        if (servesLookup(engine)) {
+            rows.emplace_back(engine.id, safeDisplayName(engine),
+                              engine.iconName);
         }
     }
-    // Bound the session's segmentation cost on a pathological selection (it
-    // caps again at 200 unique characters). Trim back to a code point
-    // boundary: a mid-sequence cut would turn a valid selection invalid,
-    // which renders as the select-text hint instead of its rows.
-    constexpr size_t kMaxQueryBytes = 16 * 1024;
-    if (query.size() > kMaxQueryBytes) {
-        size_t end = kMaxQueryBytes;
-        while (end > 0 &&
-               (static_cast<unsigned char>(query[end]) & 0xC0) == 0x80) {
-            end--;
+    return rows;
+}
+
+JsEngineHost *InputMethodEngine::loadedHost(const std::string &engineId) {
+    auto found = hosts_.find(engineId);
+    return found != hosts_.end() ? found->second.get() : nullptr;
+}
+
+void InputMethodEngine::unloadLookupHost(const std::string &engineId) {
+    for (const auto *sessions : {&sessions_, &keptSessions_}) {
+        for (const auto &[inputContext, session] : *sessions) {
+            if (session->engineId() == engineId) {
+                return;
+            }
         }
-        query.resize(end);
     }
-    return query;
+    if (auto *host = loadedHost(engineId)) {
+        host->releaseReverseLookup();
+    }
+    destroyHost(engineId);
+    watcher_->unwatchStorage(engineId);
+    MACISHTYPE_INFO() << "Unloaded the engine Find Input Code loaded: "
+                      << engineId;
+}
+
+void InputMethodEngine::destroyHost(const std::string &engineId) {
+    if (lookupService_) {
+        lookupService_->dropEngine(engineId);
+    }
+    hosts_.erase(engineId);
 }
 
 void InputMethodEngine::deactivate(const fcitx::InputMethodEntry &entry,
@@ -1223,7 +1284,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // then park the engine until the folder returns or fcitx5
         // restarts — its entry cannot leave fcitx's list at runtime.
         endSessionsOf(name);
-        hosts_.erase(name);
+        destroyHost(name);
         // The engine's icon theme entry deliberately stays. The entry cannot
         // leave fcitx's list, so removing the icon would only turn a stale
         // icon into a missing one; and keeping the file name lets a restored
@@ -1561,7 +1622,7 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
     }
 
     auto affected = endSessionsOf(engineId);
-    hosts_.erase(engineId);
+    destroyHost(engineId);
 
     EngineInfo *engine = engineById(engineId);
     if (engine == nullptr) {

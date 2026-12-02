@@ -1,20 +1,10 @@
 // Hosts the reverseLookup capability. The class exposes the three static
-// methods the Find Input Code surface drives: prepareReverseLookup builds an
+// methods the Find Input Code window drives: prepareReverseLookup builds an
 // index from a fetched table (the deferred, non-blocking path), reverseLookup
 // answers one character, and endReverseLookup releases the index. The console
 // markers let the host test assert each call and its ordering; the index is
-// built once, so a re-triggered lookup logs "cached" instead of rebuilding.
+// built once, so a repeated lookup logs "cached" instead of rebuilding.
 export default class {
-  // A normal key composes, proving typing resumes after the read-only reverse
-  // display is dismissed by that same keystroke.
-  handleKey(event) {
-    if (event.key === "a") {
-      event.commit("Z");
-      return true;
-    }
-    return false;
-  }
-
   static async prepareReverseLookup() {
     console.log("revfix prepare:enter");
     if (this.index) {

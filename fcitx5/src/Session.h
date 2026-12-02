@@ -74,10 +74,6 @@ public:
     // fcitx5 has already committed the staged prefix from the client
     // preedit, so we must not commit it again. No-op unless activated.
     void deactivate(bool preeditAlreadyCommitted);
-    // Show a read-only reverse-lookup (Find Input Code) result for `query`
-    // in the candidate window. One-shot; dismissed on the next key. No-op
-    // while composing or while an engine message is up.
-    void showReverseLookup(const std::string &query);
 
 private:
 
@@ -85,11 +81,9 @@ private:
     // is the single source of truth for panel occupancy.
     enum class PanelContent {
         None,
-        Candidates,        // the engine's candidate list
-        ReverseLookupList, // read-only Find Input Code rows
-        ReverseLookupHint, // its loading / failure line
-        Message,           // an engine message
-        Notice,            // a host notice, never seen by the engine
+        Candidates, // the engine's candidate list
+        Message,    // an engine message
+        Notice,     // a host notice, never seen by the engine
     };
 
     // Host→JS invocation with an action queue on the stack; queued actions
@@ -115,9 +109,6 @@ private:
                panel_ != PanelContent::Candidates &&
                panel_ != PanelContent::Message;
     }
-    // Takes down what the host shows itself (the Find Input Code display, a
-    // notice), so the next host display has the panel.
-    void dismissHostDisplay();
     // Takes down the message or notice the panel shows, leaving alone a
     // picker another module drew over it.
     void retireMessage();
@@ -128,9 +119,8 @@ private:
     void fireSelectionChanged();
     void enterAssociatedMode(const std::string &heldChar,
                              std::optional<std::vector<std::string>> candidates);
-    // Ends the composition from outside the engine's calls: takes down the
-    // Find Input Code display, runs endComposition(insertion), and fires the
-    // compositionEnded hook.
+    // Ends the composition from outside the engine's calls: runs
+    // endComposition(insertion) and fires the compositionEnded hook.
     void endCompositionAndNotify(const std::string &insertion);
     // Commits `insertion` when non-empty, clears composition and candidate
     // state either way. The macOS endComposition equivalent.
@@ -138,26 +128,14 @@ private:
 
     void renderCandidates(int initialCursor);
     // One line of text with no candidate list behind it: engine messages,
-    // host notices, the reverse-lookup loading/failure hints, and the empty
-    // teardown state.
+    // host notices, and the empty teardown state.
     void renderAuxOnly(PanelContent content, std::string text);
     void hideCandidates();
     void setPanelContent(PanelContent content);
     void clearCompositionState();
 
-    // Reverse-lookup (read-only) display. renderReverseLookup shows the given
-    // rows suspended/non-selectable; reverseLookupPage flips pages keeping the
-    // suspended cursor; hideReverseLookup tears down and cancels the wait.
-    void renderReverseLookup(std::vector<ActionCandidate> rows);
-    void reverseLookupPage(bool forward);
-    void hideReverseLookup();
-
-    // The list the panel is showing, whoever painted it, else nullptr.
-    // Cursor/page state lives here — it is the source of truth.
-    fcitx::CommonCandidateList *panelList() const;
-    // The engine's candidate window: the panel list, but only while the engine
-    // owns it. Window verbs and the contract's isVisible read this one, so the
-    // read-only reverse-lookup list is not it.
+    // The engine's candidate window while it is up, else nullptr. Cursor/page
+    // state lives here — it is the source of truth.
     fcitx::CommonCandidateList *candidateList() const;
     bool candidatesVisible() const {
         return panel_ == PanelContent::Candidates;
@@ -187,8 +165,8 @@ private:
 
     std::string markedText_;
     std::string stagedText_;
-    // The line an aux-only panel shows (an engine message, a host notice, a
-    // reverse-lookup hint); empty otherwise, as setPanelContent leaves it.
+    // The line an aux-only panel shows (an engine message or a host notice);
+    // empty otherwise, as setPanelContent leaves it.
     // makeEvent hands it to the engine only as its own message.
     std::string auxText_;
     // The message's or notice's duration countdown; only ever alive while
@@ -198,7 +176,7 @@ private:
 
     // Candidate payloads (source for confirm/selection events), indexed
     // absolutely. Cursor/page selection state lives in the CommonCandidateList
-    // (see panelList()), not here.
+    // (see candidateList()), not here.
     std::vector<ActionCandidate> candidates_;
     PanelContent panel_ = PanelContent::None;
     // The configuration of the engine's list on screen, per-update overrides
@@ -206,12 +184,6 @@ private:
     CandidateWindowConfig windowConfig_;
     AssociatedSelectionKeys associatedSelectionKeys_ =
         AssociatedSelectionKeys::FollowEngine;
-
-    // Reverse-lookup mode ownership: its handleKey branch owns keys while the
-    // flag is set, and the token is the host lookup it must cancel. What the
-    // lookup has drawn so far is panel_'s business, not these two.
-    bool reverseLookupVisible_ = false;
-    uint64_t reverseLookupToken_ = 0;
 
     std::vector<std::vector<DecodedAction>> queueStack_;
 };

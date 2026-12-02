@@ -1,8 +1,5 @@
 #pragma once
 
-// translated() lives in the core seams, installed by CoreServices.
-#include <MacishType/HostSeams.h>
-
 namespace MacishType::Fcitx5 {
 
 // gettext domain of this addon; bound by registerTextDomain, consumed by

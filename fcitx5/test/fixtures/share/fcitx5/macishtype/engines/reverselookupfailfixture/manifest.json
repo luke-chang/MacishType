@@ -1,0 +1,5 @@
+{
+  "entry": "index.js",
+  "name": { "en": "ReverseLookup Fail Fixture" },
+  "capabilities": { "reverseLookup": true }
+}

@@ -185,16 +185,30 @@ check "and at startup" "$(cat "$log")" "$conflict"
 
 # The hotkeys are checked in the order the settings list them, so a toggle
 # keeps a key it shares with Find Input Code. menufixture declares both
-# fullwidthInput and reverseLookup; with nothing selected, Find Input Code
-# shows its hint (Control+Alt+L 108:46:12, the default key).
-hint='"auxUp": "(先選取文字再執行尋找輸入碼|Select text first, then run Find Input Code)"'
-out="$("$root/test/Isolated.sh" menufixture 108:46:12)"
-check_re "Find Input Code shows its hint on its own key" "$out" "$hint"
-out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" menufixture \
-    setaddonconfig:macishtype:FindInputCodeKey=Shift+space 32:65:1)"
+# fullwidthInput and reverseLookup; Find Input Code opens its window (a stub
+# here, which leaves a file behind) on Control+Alt+L 108:46:12, the default
+# key. The addon runs from a copy whose window, in libexec/ beside it, is the
+# stub.
+opened="$confhome/find-input-code-opened"
+addon="$confhome/addon"
+mkdir -p "$addon/libexec"
+cp "$HOME/.local/lib/fcitx5/libmacishtype.so" "$addon/"
+printf '#!/bin/sh\ntouch "%s"\n' "$opened" \
+    > "$addon/libexec/macishtype-find-input-code"
+chmod +x "$addon/libexec/macishtype-find-input-code"
+addon_dirs="$addon:$("$root/test/SystemAddonDir.sh")"
+ISOLATED_ADDON_DIRS="$addon_dirs" "$root/test/Isolated.sh" \
+    menufixture 108:46:12 "waitfile:$opened" > /dev/null
+echo "PASS: Find Input Code opens on its own key"
+out="$(ISOLATED_ADDON_DIRS="$addon_dirs" ISOLATED_LOG="$log" \
+    "$root/test/Isolated.sh" menufixture \
+    setaddonconfig:macishtype:FindInputCodeKey=Shift+space 32:65:1 \
+    takelaunch)"
 check "the full-width toggle takes a key it shares with Find Input Code" \
     "$(cat "$log")" 'menufixture: full-width on'
-check_absent_re "and Find Input Code does not open" "$out" "$hint"
+# The request is recorded right before every launch.
+check "and Find Input Code does not open" \
+    "$out" '{"event": "launch-request", "engine": "", "text": ""}'
 
 # The status-area action: its icon pair tracks the state, and a click flips
 # it. kimpanel's TriggerProperty activates on a coarse timer, so the flip is

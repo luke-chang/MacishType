@@ -25,6 +25,8 @@ find_package(Fcitx5Core 5.1.13 REQUIRED)
 find_package(Fontconfig REQUIRED)
 find_package(Fcitx5Module REQUIRED COMPONENTS DBus Notifications)
 find_package(Gettext REQUIRED)
+# The Find Input Code window (findinputcode/).
+find_package(Qt6 REQUIRED COMPONENTS Widgets DBus)
 include("${FCITX_INSTALL_CMAKECONFIG_DIR}/Fcitx5Utils/Fcitx5CompilerSettings.cmake")
 
 # The shared engine host (jshost/ at the repo root, which owns the quickjs-ng
@@ -34,10 +36,11 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../jshost" jshost EXCLUDE_FROM_ALL)
 
 # `make uninstall` removes the fixed paths in the Makefile's SYSTEM_PATHS:
-# an install() destination added here, in po/ or in src/ must be listed
-# there too.
+# an install() destination added here, in po/, src/ or findinputcode/ must
+# be listed there too.
 add_subdirectory(po)
 add_subdirectory(src)
+add_subdirectory(findinputcode)
 
 # Data tables backing the manifest `modules` and the associated-phrase
 # dictionary, plus the corpus licenses that must ship with them — only what
@@ -133,6 +136,10 @@ if(NOT macishtype_icons)
 endif()
 install(FILES ${macishtype_icons}
         DESTINATION "share/icons/hicolor/scalable/status")
+# MacishType's app icon, which the Find Input Code window shows.
+file(GLOB macishtype_app_icons "${CMAKE_CURRENT_SOURCE_DIR}/icons/apps/*.svg")
+install(FILES ${macishtype_app_icons}
+        DESTINATION "share/icons/hicolor/scalable/apps")
 # Toolkits trust a theme's icon-theme.cache while it is newer than the theme
 # directory, which adding a file to a subdirectory does not change, so the
 # icons above stay invisible until the cache is rebuilt. Packages get that
@@ -151,7 +158,7 @@ install(CODE [[
         if(NOT macishtype_cache_result STREQUAL "0")
             message(WARNING "Could not rebuild ${macishtype_theme}/"
                             "icon-theme.cache; GTK panels will not find the "
-                            "toggle icons until it is rebuilt.")
+                            "addon's icons until it is rebuilt.")
         endif()
     endif()
 ]])
@@ -256,7 +263,12 @@ set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
 # would install the package and then fail to load the addon.
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "fcitx5 (>= 5.1.13), fcitx5-modules")
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "libcanberra0")
+# The Find Input Code window takes fcitx5 input in its search field through
+# fcitx5's Qt 6 module, and runs natively on Wayland with Qt's Wayland
+# platform plugin: Debian carries that plugin in through qt6-wayland, while
+# Fedora ships it in qt6-qtbase-gui, which the Qt libraries already require.
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
+    "libcanberra0, qt6-wayland, fcitx5-frontend-qt6")
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_LICENSE "MIT AND Unicode-3.0")
 # CPackRPM reads its own description variable and otherwise falls back to
@@ -264,7 +276,7 @@ set(CPACK_RPM_PACKAGE_LICENSE "MIT AND Unicode-3.0")
 set(CPACK_RPM_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION}")
 # RPM-family distributions ship the capability modules in one package.
 set(CPACK_RPM_PACKAGE_REQUIRES "fcitx5 >= 5.1.13")
-set(CPACK_RPM_PACKAGE_RECOMMENDS "libcanberra")
+set(CPACK_RPM_PACKAGE_RECOMMENDS "libcanberra, fcitx5-qt6")
 # rpmbuild stamps the build machine's hostname into the header, where the
 # source path mapping cannot reach it.
 set(CPACK_RPM_SPEC_MORE_DEFINE "%define _buildhost reproducible")
@@ -272,6 +284,8 @@ set(CPACK_RPM_SPEC_MORE_DEFINE "%define _buildhost reproducible")
 # belong to fcitx5, filesystem and hicolor-icon-theme instead.
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     "${FCITX_INSTALL_LIBDIR}/fcitx5"
+    "${FCITX_INSTALL_LIBDIR}/fcitx5/libexec"
+    "${CMAKE_INSTALL_PREFIX}/share/applications"
     "${FCITX_INSTALL_PKGDATADIR}"
     "${FCITX_INSTALL_PKGDATADIR}/addon"
     "${CMAKE_INSTALL_PREFIX}/share/locale"
@@ -279,7 +293,8 @@ set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     "${CMAKE_INSTALL_PREFIX}/share/icons"
     "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor"
     "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable"
-    "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable/status")
+    "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable/status"
+    "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/scalable/apps")
 # The install rules carry fcitx5-derived absolute paths, which DESTDIR
 # staging cannot turn into a relocatable package. CPack requests one by
 # default; opting out here matches what the package actually is.

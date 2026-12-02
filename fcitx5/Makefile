@@ -21,6 +21,13 @@ USER_SHARE := $(HOME)/.local/share/fcitx5
 # the addon links engine icons there at runtime, and dev-install puts the
 # addon's own icons there.
 USER_HICOLOR := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/icons/hicolor
+USER_APPLICATIONS := $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/applications
+# The Find Input Code window, which the addon runs from libexec/ beside its
+# own library, and the desktop file named after its app id.
+FIND_INPUT_CODE := macishtype-find-input-code
+FIND_INPUT_CODE_DESKTOP := net.lukechang.inputmethod.MacishType.FindInputCode.desktop
+# MacishType's app icon, which the window shows.
+APP_ICONS := $(notdir $(wildcard icons/apps/*.svg))
 SYSTEM_LIB := $(shell test/SystemAddonDir.sh)
 # FCITX_ADDON_DIRS replaces fcitx5's default addon search path, so the
 # system directory must stay listed.
@@ -199,6 +206,12 @@ dev-install:
 	fi
 	@../scripts/ExternalResources.py --check
 	install -D -m 755 $(BUILD_DIR)/src/libmacishtype.so $(USER_LIB)/libmacishtype.so
+	install -D -m 755 $(BUILD_DIR)/findinputcode/$(FIND_INPUT_CODE) \
+	    $(USER_LIB)/libexec/$(FIND_INPUT_CODE)
+	@mkdir -p $(USER_APPLICATIONS)
+	sed 's|^Exec=.*|Exec=$(USER_LIB)/libexec/$(FIND_INPUT_CODE)|' \
+	    $(BUILD_DIR)/findinputcode/$(FIND_INPUT_CODE_DESKTOP) \
+	    > $(USER_APPLICATIONS)/$(FIND_INPUT_CODE_DESKTOP)
 	install -D -m 644 $(BUILD_DIR)/src/macishtype-addon.conf $(USER_SHARE)/addon/macishtype.conf
 	install -D -m 644 ../shared/js/globals.js $(USER_SHARE)/macishtype/globals.js
 	install -D -m 644 ../jshost/js/hostglue.js $(USER_SHARE)/macishtype/hostglue.js
@@ -216,8 +229,11 @@ dev-install:
 	@# A new file in a directory toolkits already scanned goes unseen until
 	@# the theme directory's mtime moves (see IconLinks::refreshNow). Only a
 	@# real change moves it: every move makes the whole desktop rescan.
-	@changed=; for icon in icons/*.svg; do \
-	    dest=$(USER_HICOLOR)/scalable/status/$${icon#icons/}; \
+	@changed=; for icon in icons/*.svg icons/apps/*.svg; do \
+	    case $$icon in \
+	        icons/apps/*) dest=$(USER_HICOLOR)/scalable/apps/$${icon#icons/apps/} ;; \
+	        *) dest=$(USER_HICOLOR)/scalable/status/$${icon#icons/} ;; \
+	    esac; \
 	    cmp -s $$icon $$dest && continue; \
 	    install -D -m 644 $$icon $$dest || exit 1; changed=1; \
 	done; \
@@ -229,6 +245,9 @@ dev-install:
 # entry `make dev-env` writes is not an install artifact and stays.
 dev-uninstall:
 	rm -f $(USER_LIB)/libmacishtype.so
+	rm -f $(USER_LIB)/libexec/$(FIND_INPUT_CODE)
+	@rmdir $(USER_LIB)/libexec 2> /dev/null || true
+	rm -f $(USER_APPLICATIONS)/$(FIND_INPUT_CODE_DESKTOP)
 	rm -f $(USER_SHARE)/addon/macishtype.conf
 	rm -f $(USER_SHARE)/macishtype/globals.js
 	rm -f $(USER_SHARE)/macishtype/hostglue.js
@@ -237,6 +256,7 @@ dev-uninstall:
 	rm -rf $(USER_SHARE)/macishtype/tables
 	rm -f $(HOME)/.local/share/locale/*/LC_MESSAGES/fcitx5-macishtype.mo
 	rm -f $(USER_HICOLOR)/scalable/status/macishtype.*.svg
+	rm -f $(addprefix $(USER_HICOLOR)/scalable/apps/,$(APP_ICONS))
 	@# A user icon-theme.cache (xdg-icon-resource writes one) would keep
 	@# pointing at the removed files until the theme directory moves past it.
 	@touch -c $(USER_HICOLOR) $(dir $(USER_HICOLOR))
@@ -290,13 +310,16 @@ install:
 	$(MAKE) restart
 
 # Every path `make install` writes, all named after this addon. Keep it in
-# step with the install() rules in CMakeLists.txt, src/CMakeLists.txt and
-# po/CMakeLists.txt.
+# step with the install() rules in CMakeLists.txt, src/CMakeLists.txt,
+# findinputcode/CMakeLists.txt and po/CMakeLists.txt.
 SYSTEM_PATHS = $(SYSTEM_LIB)/libmacishtype.so \
+	$(SYSTEM_LIB)/libexec/$(FIND_INPUT_CODE) \
+	/usr/share/applications/$(FIND_INPUT_CODE_DESKTOP) \
 	/usr/share/fcitx5/addon/macishtype.conf \
 	/usr/share/fcitx5/macishtype \
 	/usr/share/locale/*/LC_MESSAGES/fcitx5-macishtype.mo \
 	/usr/share/icons/hicolor/scalable/status/macishtype.*.svg \
+	$(addprefix /usr/share/icons/hicolor/scalable/apps/,$(APP_ICONS)) \
 	/usr/share/doc/fcitx5-macishtype
 
 # Removes a production install and restarts fcitx5 so the removal takes

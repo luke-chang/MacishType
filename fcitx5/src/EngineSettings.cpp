@@ -7,9 +7,9 @@
 
 #include <fcitx-utils/stringutils.h>
 
+#include <MacishType/HostSeams.h>
 #include <MacishType/JsonUtil.h>
 
-#include "I18n.h"
 #include "Log.h"
 #include "OptionName.h"
 

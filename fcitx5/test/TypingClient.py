@@ -28,6 +28,8 @@ BUS_NAME = "org.fcitx.Fcitx5"
 IM_PATH = "/org/freedesktop/portal/inputmethod"
 IM_IFACE = "org.fcitx.Fcitx.InputMethod1"
 IC_IFACE = "org.fcitx.Fcitx.InputContext1"
+LOOKUP_PATH = "/macishtype"
+LOOKUP_IFACE = "net.lukechang.inputmethod.MacishType1"
 
 NOTIFY_NAME = "org.freedesktop.Notifications"
 NOTIFY_PATH = "/org/freedesktop/Notifications"
@@ -69,8 +71,8 @@ NOTIFY_XML = """
 
 CAPABILITY_PREEDIT = 1 << 1
 CAPABILITY_FORMATTED_PREEDIT = 1 << 4
-# Lets the client push a selection via SetSurroundingText, the primary query
-# source for the Find Input Code (reverse lookup) surface.
+# Lets the client push a selection via SetSurroundingText, which seeds the
+# Find Input Code window.
 CAPABILITY_SURROUNDING_TEXT = 1 << 6
 # Routes the input panel over DBus (UpdateClientSideUI) so tests can assert
 # candidate lists and their comments.
@@ -126,6 +128,21 @@ def name_has_owner(bus, name):
         "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", (name,)),
         GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE, 1000, None)
     return reply.unpack()[0]
+
+
+LOOKUP_REPLY = GLib.VariantType("(a(sa(ss)))")
+
+
+def emit_lookup(engine, finish):
+    """Emits a Lookup's rows, or its error, as `finish()` returns them."""
+    try:
+        rows = finish().unpack()[0]
+        emit({"event": "lookup", "engine": engine,
+              "rows": [[character, [list(code) for code in codes]]
+                       for character, codes in rows]})
+    except GLib.Error as error:
+        emit({"event": "lookup-error", "engine": engine,
+              "error": Gio.DBusError.get_remote_error(error)})
 
 
 def main():
@@ -266,6 +283,33 @@ def main():
         # method list (SetCurrentIM silently ignores IMs outside the group).
         if spec.startswith("setgroupims:"):
             keys.append(("setgroupims", spec[len("setgroupims:"):]))
+            continue
+        # "takelaunch" takes the request the Find Input Code window would
+        # open with, as the window does.
+        if spec == "takelaunch":
+            keys.append(("takelaunch",))
+            continue
+        # "listengines" asks the Find Input Code surface for its engines.
+        if spec == "listengines":
+            keys.append(("listengines",))
+            continue
+        # "lookup:ENGINE:TEXT" starts a Find Input Code lookup without
+        # waiting for it, so two can overlap; its rows (or error) arrive as
+        # an event later, for waitevent: to sequence on.
+        if spec.startswith("lookup:"):
+            engine, _, text = spec[len("lookup:"):].partition(":")
+            keys.append(("lookup", engine, text))
+            continue
+        # "lookupaside:ENGINE:TEXT" is "lookup:" from a second connection,
+        # opened on first use and kept: another caller, as a second window
+        # would be. "closeaside" closes that connection, as the window's
+        # process does when it quits.
+        if spec.startswith("lookupaside:"):
+            engine, _, text = spec[len("lookupaside:"):].partition(":")
+            keys.append(("lookupaside", engine, text))
+            continue
+        if spec == "closeaside":
+            keys.append(("closeaside",))
             continue
         # "setconfig:KEY=VALUE" writes one option through DBus SetConfig.
         if spec.startswith("setconfig:"):
@@ -417,6 +461,7 @@ def main():
 
     loop = GLib.MainLoop()
     props_state = {"seq": 0}
+    aside = {"connection": None}
     failure = []
 
     # GLib prints an exception escaping a callback and then swallows it, so an
@@ -489,6 +534,49 @@ def main():
                     GLib.Variant("(s)", (entry[1],)), None,
                     Gio.DBusCallFlags.NONE, 30000, None)
                 emit({"event": "im-switched-away", "to": entry[1]})
+                continue
+            if entry[0] == "takelaunch":
+                reply = bus.call_sync(
+                    BUS_NAME, LOOKUP_PATH, LOOKUP_IFACE, "TakeLaunchRequest",
+                    None, GLib.VariantType("(ss)"),
+                    Gio.DBusCallFlags.NONE, 5000, None)
+                engine, text = reply.unpack()
+                emit({"event": "launch-request", "engine": engine,
+                      "text": text})
+                continue
+            if entry[0] == "listengines":
+                reply = bus.call_sync(
+                    BUS_NAME, LOOKUP_PATH, LOOKUP_IFACE, "ListLookupEngines",
+                    None, GLib.VariantType("(a(sss))"),
+                    Gio.DBusCallFlags.NONE, 5000, None)
+                emit({"event": "lookup-engines",
+                      "engines": [list(row) for row in reply.unpack()[0]]})
+                continue
+            if entry[0] in ("lookup", "lookupaside"):
+                kind, engine, text = entry
+                caller = bus
+                if kind == "lookupaside":
+                    if aside["connection"] is None:
+                        aside["connection"] = (
+                            Gio.DBusConnection.new_for_address_sync(
+                                Gio.dbus_address_get_for_bus_sync(
+                                    Gio.BusType.SESSION, None),
+                                Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                                Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                                None, None))
+                    caller = aside["connection"]
+                caller.call(BUS_NAME, LOOKUP_PATH, LOOKUP_IFACE, "Lookup",
+                         GLib.Variant("(ss)", (engine, text)), LOOKUP_REPLY,
+                         Gio.DBusCallFlags.NONE, 30000, None,
+                         lambda connection, result, *_, engine=engine:
+                         emit_lookup(
+                             engine,
+                             lambda: connection.call_finish(result)))
+                continue
+            if entry[0] == "closeaside":
+                aside["connection"].close_sync(None)
+                aside["connection"] = None
+                emit({"event": "aside-closed"})
                 continue
             if entry[0] == "getconfig":
                 reply = bus.call_sync(

@@ -75,7 +75,8 @@ ShowInputMethodInformation=False
 EOF
 
 # ISOLATED_ADDON_DIRS lets a test load the addon from a scratch copy (the
-# uninstall-cleanup test deletes it mid-run).
+# uninstall-cleanup test deletes it mid-run; the Find Input Code tests put a
+# stub window beside it).
 export FCITX_ADDON_DIRS="${ISOLATED_ADDON_DIRS:-$HOME/.local/lib/fcitx5:$("$script_dir/SystemAddonDir.sh")}"
 # Fixture engines join through the system XDG layer, so tests never write
 # into the user's engine folders. The isolated data home takes the user layer

@@ -128,8 +128,20 @@ msgstr "載入中…"
 msgid "Failed to load this input method"
 msgstr "無法載入此輸入法"
 
-msgid "Select text first, then run Find Input Code"
-msgstr "先選取文字再執行尋找輸入碼"
+msgid "Enter characters to look up"
+msgstr "輸入要查碼的文字"
+
+msgid "Enter text to look up input codes"
+msgstr "輸入文字以查詢拆碼"
+
+msgid "Character"
+msgstr "字"
+
+msgid "%1 Code"
+msgstr "%1碼"
+
+msgid "Cannot connect to MacishType in fcitx5"
+msgstr "無法連線到 fcitx5 裡的 MacishType"
 
 msgid "Use Full-Width Characters"
 msgstr "使用全形英數符號"

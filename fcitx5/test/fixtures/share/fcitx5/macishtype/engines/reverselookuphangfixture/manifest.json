@@ -1,0 +1,5 @@
+{
+  "entry": "index.js",
+  "name": { "en": "ReverseLookup Hang Fixture" },
+  "capabilities": { "reverseLookup": true }
+}
