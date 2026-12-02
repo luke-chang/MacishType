@@ -183,6 +183,9 @@ struct BackendState {
     // was alphanumeric. Empty when no engine is turned on.
     std::string contextMenuEngine;
     bool contextMenuAlphanumeric = false;
+    // Whether the full-width row showed checked: a pick sets an engine's
+    // mode the other way, whatever the engine wrote while the menu was up.
+    bool contextMenuFullwidth = false;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
     // window of the TIP they were raised for: a TIP that lost its flyout to
     // another one still has its closed event to pull, and must not take the
@@ -240,10 +243,12 @@ struct BackendState {
             }
         }};
     JsHostEventLoop jsHostLoop{loop};
+    // Declared before the engines, which read and write it.
+    FullwidthStore fullwidth;
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
     EngineCatalog engines{
-        &jsHostLoop, &intl, [this] { EngineStatesChanged(*this); },
+        &jsHostLoop, &intl, &fullwidth, [this] { EngineStatesChanged(*this); },
         [this](const std::wstring &folder, const std::filesystem::path &root) {
             engineWatcher.WatchBuiltInStorage(folder, root);
         },
@@ -253,7 +258,6 @@ struct BackendState {
     uint32_t renderIdCounter = 0;
     // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
-    FullwidthStore fullwidth;
     EngineReloads reloads{
         loop, &engines, &settings,
         EngineReloads::Hooks{
@@ -879,6 +883,20 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
     }
 }
 
+// The user sets `engine`'s full-width mode from the host side, which the
+// engine hears when that changes it; whether it was stored.
+bool SetFullwidthFromHost(BackendState &state, InputEngine &engine, bool on) {
+    bool changes = state.fullwidth.On(engine) != on;
+    if (!state.fullwidth.Set(engine, on)) {
+        return false;
+    }
+    // Last: the engine's listener may write the mode again.
+    if (changes) {
+        engine.ToggleChanged(InputEngine::c_FullwidthToggleKey);
+    }
+    return true;
+}
+
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id) {
     switch (kind) {
@@ -886,10 +904,11 @@ void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
         if (id == "fullwidthInput") {
             if (state.contextMenuAlphanumeric) {
                 state.fullwidth.ToggleAlphanumeric();
-            } else if (const InputEngine *engine = state.engines.FindInRotation(
+            } else if (InputEngine *engine = state.engines.FindInRotation(
                            state.contextMenuEngine)) {
                 // The engine may have left while the menu was up.
-                state.fullwidth.Toggle(*engine);
+                SetFullwidthFromHost(state, *engine,
+                                     !state.contextMenuFullwidth);
             }
         } else if (id == "settings") {
             OpenSettingsApp(state.contextMenuEngine.empty()
@@ -1009,6 +1028,9 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     bool fullwidthOffered =
         alphanumeric ? !request.BoolField("keyboardOff")
                      : engine != nullptr && engine->FullwidthInput();
+    state.contextMenuFullwidth =
+        fullwidthOffered && (alphanumeric ? state.fullwidth.AlphanumericOn()
+                                          : state.fullwidth.On(*engine));
     using Kind = ContextMenuItemKind;
     std::vector<ContextMenuItem> items = {
         {.kind = Kind::Toggle,
@@ -1019,9 +1041,7 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
                      ReadTextServiceSettings().shiftSpaceTogglesFullwidth
                  ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
                  : std::wstring(),
-         .checked = fullwidthOffered &&
-                    (alphanumeric ? state.fullwidth.AlphanumericOn()
-                                  : state.fullwidth.On(*engine)),
+         .checked = state.contextMenuFullwidth,
          .enabled = fullwidthOffered},
     };
     items.push_back({Kind::Separator});
@@ -1219,13 +1239,15 @@ std::string Dispatch(BackendState &state, const std::string &request,
         if (eventValue == nullptr || !eventValue->IsObject()) {
             return R"({"handled":false,"render":[]})";
         }
-        const InputEngine &engine = *client->session->Engine();
+        InputEngine &engine = *client->session->Engine();
         MacishType::WebKeyEvent event = ParseWebKeyEvent(*eventValue);
         EngineSession::KeyReply reply = client->session->HandleKey(
-            event, {.on = state.fullwidth.On(engine),
+            event, {.on = [&] { return state.fullwidth.On(engine); },
                     .toggle = TogglesFullwidth(
                         event, parsed.BoolField("shiftUsed"))});
-        if (reply.toggleFullwidth && !state.fullwidth.Toggle(engine)) {
+        if (reply.toggleFullwidth &&
+            !SetFullwidthFromHost(state, engine,
+                                  !state.fullwidth.On(engine))) {
             // The mode stays as it was, so the press types the space it would
             // have, as in alphanumeric mode; the composition has ended
             // either way.

@@ -437,7 +437,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
         return reply;
     }
     std::string text;
-    if (fullwidthOffered && fullwidth.on) {
+    if (fullwidthOffered && fullwidth.on()) {
         text = fullwidthTextFor(event).value_or(std::string());
     }
     reply.handled = !text.empty();

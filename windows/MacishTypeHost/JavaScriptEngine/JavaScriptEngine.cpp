@@ -2,6 +2,7 @@
 
 #include <any>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -14,6 +15,7 @@
 #include "../../Common/Log.h"
 #include "../../Common/StringConvert.h"
 #include "../DataTablePath.h"
+#include "../FullwidthStore.h"
 #include "../SettingsStore.h"
 #include "EngineSettingsValues.h"
 #include "JsEngineState.h"
@@ -137,11 +139,12 @@ FromJsConfig(const MacishType::CandidateWindowConfig &resolved) {
 JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    MacishType::HostEventLoop *loop,
                                    MacishType::IntlCache *intl,
+                                   FullwidthStore *fullwidth,
                                    std::vector<std::string> languages,
                                    std::function<void()> statusChanged,
                                    StorageWatchHook watchStorage,
                                    FetchRecoveryHook fetchRecovered)
-    : _id(JsEngineId(info)), _intl(intl),
+    : _id(JsEngineId(info)), _intl(intl), _fullwidth(fullwidth),
       _languages(std::move(languages)), _hostLoop(loop),
       _statusChanged(std::move(statusChanged)),
       _watchStorage(std::move(watchStorage)),
@@ -167,6 +170,12 @@ bool JavaScriptEngine::AssociatedModeEnabled() const {
 
 bool JavaScriptEngine::FullwidthInput() const {
     return _info.manifest.fullwidthInput;
+}
+
+void JavaScriptEngine::ToggleChanged(const std::string &key) {
+    if (_host != nullptr) {
+        _host->dispatchToggleChange(key);
+    }
 }
 
 void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
@@ -242,6 +251,17 @@ bool JavaScriptEngine::EnsureLoaded() {
             WriteManifestMenu(id, values);
         };
     }
+    // The key set is fixed for the load: the entry module may read the
+    // toggles as it evaluates.
+    std::map<std::string, MacishType::JsEngineHost::ToggleDelegate> toggles;
+    if (FullwidthInput()) {
+        toggles.emplace(
+            c_FullwidthToggleKey,
+            MacishType::JsEngineHost::ToggleDelegate{
+                [this] { return _fullwidth->On(*this); },
+                [this](bool on) { _fullwidth->Set(*this, on); },
+            });
+    }
     std::string error;
     _host = MacishType::JsEngineHost::load(
         {
@@ -251,6 +271,7 @@ bool JavaScriptEngine::EnsureLoaded() {
             .settingsValuesJson = _settingsJson,
             .manifest = _info.manifest,
             .languages = _languages,
+            .toggleDelegates = std::move(toggles),
             .menuStore = std::move(menuStore),
             .eventLoop = _hostLoop,
             .intl = *_intl,

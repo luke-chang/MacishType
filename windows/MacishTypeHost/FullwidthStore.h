@@ -17,10 +17,10 @@ public:
     void Reload();
     bool On(const InputEngine &engine) const;
     bool AlphanumericOn() const { return _state.alphanumeric; }
-    // Turns `engine`'s mode over, stores it, and tells the TIPs; whether it
-    // was stored. A write that fails changes nothing.
-    bool Toggle(const InputEngine &engine);
-    // The same for alphanumeric mode.
+    // Stores `on` as `engine`'s mode and tells the TIPs when that changes
+    // it; whether it was stored. A write that fails changes nothing.
+    bool Set(const InputEngine &engine, bool on);
+    // Turns alphanumeric mode's over the same way.
     bool ToggleAlphanumeric();
 
 private:

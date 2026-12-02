@@ -65,7 +65,9 @@ public:
 
     // How a key meets the engine's full-width mode.
     struct Fullwidth {
-        bool on = false;
+        // Whether the mode is on, asked once the engine has declined the
+        // key, so a write the engine made while handling it applies.
+        std::function<bool()> on = [] { return false; };
         // The key turns the mode over (TogglesFullwidth).
         bool toggle = false;
     };

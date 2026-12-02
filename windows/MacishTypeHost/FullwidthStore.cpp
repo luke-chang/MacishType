@@ -20,22 +20,24 @@ bool FullwidthStore::On(const InputEngine &engine) const {
     return engine.FullwidthInput() && _state.EngineOn(engine.Id());
 }
 
-bool FullwidthStore::Toggle(const InputEngine &engine) {
+bool FullwidthStore::Set(const InputEngine &engine, bool on) {
     if (!engine.FullwidthInput()) {
         return false;
     }
+    // The copy lags the key only for engines that are gone, so an engine
+    // that writes what it reads costs nothing.
+    if (_state.EngineOn(engine.Id()) == on) {
+        return true;
+    }
     std::wstring id = Widen(engine.Id());
-    bool on = false;
     std::vector<std::wstring> stored;
     EnsureTextServiceKey();
-    // From the key rather than the copy, which the settings watch may not
-    // have brought up to date yet. A value of another type is replaced:
-    // nothing reads it either.
+    // A value of another type is replaced: nothing reads it either.
     LSTATUS status = EditEngineIdList(
         TextServiceKeyPath(), SettingsNames::c_FullwidthEngines,
         UnreadableList::ReplaceOtherType,
         [&](std::vector<std::wstring> &ids) {
-            on = EraseEngineId(ids, id) == 0;
+            EraseEngineId(ids, id);
             if (on) {
                 ids.push_back(id);
             }
@@ -60,7 +62,6 @@ bool FullwidthStore::ToggleAlphanumeric() {
     RegistryKey key =
         RegistryKey::Open(HKEY_CURRENT_USER, TextServiceKeyPath().c_str(),
                           KEY_QUERY_VALUE | KEY_SET_VALUE, &status);
-    // From the key rather than the copy, as for an engine.
     bool on = false;
     if (key) {
         on = key.ReadDword(c_Name).value_or(0) != 1;

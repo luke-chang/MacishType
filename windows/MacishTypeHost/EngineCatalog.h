@@ -16,6 +16,7 @@
 
 namespace MacishType::Windows {
 
+class FullwidthStore;
 class JavaScriptEngine;
 class JsHostEventLoop;
 struct JsEngineInfo;
@@ -42,7 +43,10 @@ public:
 
     // `statusChanged` hears whenever an engine's LoadStatus may read
     // differently: one loaded or failed, or the engines were rediscovered.
+    // `fullwidth` holds the JS engines' full-width modes, which they read
+    // and write, and must outlive the catalog.
     EngineCatalog(JsHostEventLoop *jsHostLoop, MacishType::IntlCache *intl,
+                  FullwidthStore *fullwidth,
                   std::function<void()> statusChanged,
                   StorageWatchHook watchStorage,
                   FetchRecoveryHook fetchRecovered);
@@ -124,6 +128,7 @@ private:
 
     JsHostEventLoop *_jsHostLoop;
     MacishType::IntlCache *_intl;
+    FullwidthStore *_fullwidth;
     std::function<void()> _statusChanged;
     StorageWatchHook _watchStorage;
     FetchRecoveryHook _fetchRecovered;

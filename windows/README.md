@@ -245,8 +245,7 @@ Host notes for this platform:
 - Custom manifest `menu` items, `outputToSimplified` and `reverseLookup`
   are not supported yet and will come later. Until then, custom items do
   not show in the badge's menu, though their values persist and
-  `manifest.menu` reads and writes them, and `manifest.toggle` has no keys,
-  so `togglechange` never fires.
+  `manifest.menu` reads and writes them.
 - With `fullwidthInput` declared, Shift+Space and the menu's **Use
   Full-Width Characters** toggle full-width mode for the engine, kept
   across apps; a dot on the badge shows it is on. Shift+Space pressed while
