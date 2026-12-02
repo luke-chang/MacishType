@@ -130,11 +130,6 @@ final class CINExternalEngine: CINEngine {
         displayName = newTable.flatMap { $0.cname ?? $0.ename }
     }
 
-    /// No Traditional→Simplified menu item until a table is actually loaded.
-    override var supportsSimplifiedConversion: Bool {
-        table != nil && super.supportsSimplifiedConversion
-    }
-
     /// Watched file changed: defer the reload to the next `activate()` (keeps
     /// the running table until the user is between compositions). Edge-triggered
     /// — republishing on every save would churn the Settings view.

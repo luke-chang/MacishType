@@ -1065,7 +1065,8 @@ class InputEngine: ObservableObject {
                 title: String(localized: "Use Full-Width Characters"),
                 isOn: fullwidthInput)))
         }
-        if supportsSimplifiedConversion {
+        // Like the full-width entry, this one waits for the engine to load.
+        if isLoaded, supportsSimplifiedConversion {
             items.append(.toggle(MenuToggleDescriptor(
                 kind: .capability,
                 key: Self.outputToSimplifiedSubKey,
