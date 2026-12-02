@@ -5,6 +5,8 @@
 # action. While it is on, a key the engine declines while idle commits its
 # full-width form; text the engine commits itself is never converted.
 # Shift+Space typed with Shift held through other keys is an ordinary key.
+# The engine reads and writes the mode as manifest.toggle.fullwidthInput, and
+# a flip from the host side reaches it as togglechange.
 # jshost/tests/RunContractTests.py does NOT parse this file (its checks need
 # key presses and fcitx5's own key handling).
 set -e
@@ -91,6 +93,16 @@ fullwidth_events() {
         head -"$2" | tr '\n' '|'
 }
 
+# The first n manifest.toggle writes, compositionEnded and togglechange
+# lines, in log order, as write:VALUE/ended/change:VALUE tokens.
+toggle_events() {
+    printf '%s\n' "$1" |
+        grep -oE 'fullwidthfx (write|togglechange key=fullwidthInput) value=(true|false)|fullwidthfx compositionEnded' |
+        sed -e 's/.*compositionEnded/ended/' -e 's/.*write value=/write:/' \
+            -e 's/.*togglechange key=fullwidthInput value=/change:/' |
+        head -"$2" | tr '\n' '|'
+}
+
 ideographic_space="$(printf '\343\200\200')"
 full_notice='"auxUp": "(全形英數符號|Full-width characters)"'
 half_notice='"auxUp": "(半形英數符號|Half-width characters)"'
@@ -149,12 +161,40 @@ check_absent_re "and its composing rest is dropped" "$out" \
 check "associated mode's held text commits" "$out" "$(commit 'q')"
 check "compositionEnded fires before each toggle" \
     "$(fullwidth_events "$logtext" 6)" 'ended|on|ended|off|ended|on|'
+check "and before each togglechange, which reads the new value" \
+    "$(toggle_events "$logtext" 6)" \
+    'ended|change:true|ended|change:false|ended|change:true|'
 check_re "the engine idle again, the notice shows" "$out" "$full_notice"
 check "and the next letter commits full-width" "$out" "$(commit 'ａ')"
 check_re "out of associated mode, the half-width notice shows" "$out" \
     "$half_notice"
 check_re "and under the message, the notice takes its place" \
     "$(last_cand "$out")" "$full_notice"
+
+# The engine flips the mode through manifest.toggle (w 119:25): idle, the
+# write applies to the key it then declines; composing (z 122:52), it ends
+# nothing, so the next key (a 97:38) still composes and the toggle key still
+# finds the composition to end. Once l 108:46 has the listener write every
+# flip back, the toggle key's notice shows the value the listener left.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" fullwidthfixture \
+    119:25 122:52 119:25 97:38 32:65:1 97:38 108:46 32:65:1 97:38)"
+logtext="$(cat "$log")"
+
+check "the key exists from the first evaluated statement" "$logtext" \
+    'fullwidthfx eval value=false keys=["fullwidthInput"]'
+check "an idle write applies to the key the engine then declines" "$out" \
+    "$(commit 'ｗ')"
+check "a write while composing ends nothing" "$logtext" \
+    'fullwidthfx key="a" composing=true'
+check "the toggle key ends the composition before togglechange" \
+    "$(toggle_events "$logtext" 5)" \
+    'write:true|write:false|ended|change:true|change:false|'
+check_count "the engine's own writes never echo" "$logtext" \
+    'fullwidthfx togglechange' 2
+check_re "the second notice shows the value the listener left" \
+    "$(printf '%s\n' "$out" | grep -E '"auxUp": "[^"]' | sed -n 2p)" \
+    "$full_notice"
+check_count "and so does the next letter" "$out" "$(commit 'ａ')" 2
 
 # Shift+Space typed with Shift held through other keys, as in `HELP ME`, is
 # an ordinary key: full-width, the engine declines it into the ideographic
@@ -229,22 +269,30 @@ check "and the letter after it stays half-width" \
     "$(key_result "$out" 4)" '"keyval": 97, "handled": false'
 
 # The status-area action: present for a capable engine, its icon pair tracks
-# the state, and a click flips it. kimpanel's TriggerProperty activates on a
-# coarse timer, so the flip is awaited through its log line.
-out="$("$root/test/Isolated.sh" fullwidthfixture --kimpanel \
-    sleep:300 props \
-    trigger:macishtype-fullwidth 'waitlog:1:fullwidthfixture: full-width on' \
-    sleep:300 props 97:38)"
+# the state, a click flips it, and so does the engine's write (w 119:25).
+# kimpanel's TriggerProperty activates on a coarse timer, so the flip is
+# awaited through the engine's log line.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" fullwidthfixture \
+    --kimpanel sleep:300 props \
+    trigger:macishtype-fullwidth 'waitlog:1:fullwidthfx togglechange' \
+    sleep:300 props 97:38 119:25 sleep:300 props)"
+logtext="$(cat "$log")"
 props1="$(printf '%s\n' "$out" | grep -F '"seq": 1' || true)"
 props2="$(printf '%s\n' "$out" | grep -F '"seq": 2' || true)"
+props3="$(printf '%s\n' "$out" | grep -F '"seq": 3' || true)"
 
 check "the panel impersonation came up" "$out" '"event": "kimpanel", "ready": true'
 check_re "the action is composed, unchecked" "$props1" \
     'macishtype-fullwidth:(使用全形英數符號|Use Full-Width Characters):macishtype\.checkbox-symbolic:'
 check_re "a click checks it" "$props2" \
     'macishtype-fullwidth:[^:"]*:macishtype\.checkbox-checked-symbolic:'
+check "the click reaches the engine as togglechange" "$logtext" \
+    'fullwidthfx togglechange key=fullwidthInput value=true'
 check "and turns full-width on" "$out" "$(commit 'ａ')"
 check_absent_re "a click shows no notice" "$out" "$full_notice"
+check_re "the engine's write unchecks it" "$props3" \
+    'macishtype-fullwidth:[^:"]*:macishtype\.checkbox-symbolic:'
+check_absent_re "and shows no notice either" "$out" "$half_notice"
 
 # An engine without the capability gets no action, and Shift+Space is its own.
 out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" modifierfixture \

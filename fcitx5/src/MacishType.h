@@ -100,11 +100,16 @@ FCITX_CONFIGURATION(EngineSwitchState,
 // A host-owned per-engine switch (full-width, Simplified output), shared by
 // every context and persisted as the ids of the engines it is on for. An
 // engine that loses the capability keeps its entry, so the user's choice
-// survives a manifest edit.
+// survives a manifest edit. Engines see it as the manifest.toggle key
+// `toggleKey`.
 class EngineSwitch {
 public:
-    explicit EngineSwitch(const char *path) : path_(path) {}
+    EngineSwitch(const char *path, const char *toggleKey,
+                 const char *logLabel)
+        : path_(path), toggleKey_(toggleKey), logLabel_(logLabel) {}
 
+    const char *toggleKey() const { return toggleKey_; }
+    const char *logLabel() const { return logLabel_; }
     void load();
     bool any() const { return !state_.engines->empty(); }
     bool on(const std::string &engineId) const;
@@ -114,6 +119,8 @@ public:
 
 private:
     const char *path_;
+    const char *toggleKey_;
+    const char *logLabel_;
     EngineSwitchState state_;
 };
 
@@ -154,13 +161,15 @@ private:
 class EngineSwitchAction final : public fcitx::Action {
 public:
     using Check = bool (InputMethodEngine::*)(const EngineInfo &) const;
-    using Flip = bool (InputMethodEngine::*)(const std::string &);
 
     // `label` is an untranslated msgid.
-    EngineSwitchAction(InputMethodEngine *engine, const char *label,
-                       Check available, Check active, Flip flip)
-        : engine_(engine), label_(label), available_(available),
-          active_(active), flip_(flip) {}
+    EngineSwitchAction(InputMethodEngine *engine, EngineSwitch &engineSwitch,
+                       const char *label, Check available)
+        : engine_(engine), engineSwitch_(engineSwitch), label_(label),
+          available_(available) {}
+
+    EngineSwitch &engineSwitch() const { return engineSwitch_; }
+    bool available(const EngineInfo &engine) const;
 
     std::string shortText(fcitx::InputContext *) const override;
     std::string icon(fcitx::InputContext *inputContext) const override;
@@ -168,10 +177,9 @@ public:
 
 private:
     InputMethodEngine *engine_;
+    EngineSwitch &engineSwitch_;
     const char *label_;
     Check available_;
-    Check active_;
-    Flip flip_;
 };
 
 class InputMethodEngine final : public fcitx::InputMethodEngineV2 {
@@ -300,8 +308,6 @@ private:
         return engine.manifest.fullwidthInput;
     }
     bool fullwidthActive(const EngineInfo &engine) const;
-    // Returns the new state.
-    bool toggleFullwidth(const std::string &engineId);
     // The engine the context's current input method serves, if it is ours.
     EngineInfo *engineForContext(fcitx::InputContext *inputContext);
     // Find Input Code (reverse lookup): trigger reads the client's selection
@@ -312,18 +318,18 @@ private:
 
     bool outputToSimplifiedAvailable(const EngineInfo &engine) const;
     bool outputToSimplifiedActive(const EngineInfo &engine) const;
-    // The engine's own writes; they never come back as togglechange.
-    void setOutputToSimplified(const std::string &engineId, bool enabled);
-    // A user flip (the hotkey or the status-area action): flips the state
-    // and tells the engine through togglechange. Returns the state the
-    // engine's listener left.
-    bool toggleOutputToSimplified(const std::string &engineId);
     // The CommitFilter hook: converts what a context commits while its
     // engine's Simplified output is on. Covers fcitx's own focus-out commit
     // of the staged prefix too; a client that commits on unfocus itself
     // (ClientUnfocusCommit) takes the preedit as shown, out of our reach.
     void convertCommit(fcitx::InputContext *inputContext, std::string &text);
-    void updateSwitchAction(fcitx::Action &action, const std::string &engineId);
+    // Both refresh the action in the engine's contexts. setSwitch tells the
+    // engine nothing, as its own manifest.toggle write needs. flipSwitch is a
+    // user flip (the hotkey or the status-area action): it tells the engine
+    // through togglechange and returns the state the engine's listener left.
+    void setSwitch(EngineSwitchAction &action, const std::string &engineId,
+                   bool enabled);
+    bool flipSwitch(EngineSwitchAction &action, const std::string &engineId);
 
     // Scopes hot reloads to relevant changes, mirroring the macOS host's
     // tracked-file set: while an engine is live, only files it expressed
@@ -471,18 +477,17 @@ private:
     // The host-owned switches and their status-area actions (attached only
     // where available). The state files sit under macishtype/state/ because
     // macishtype/<name>.conf belongs to an engine named <name>.
-    EngineSwitch fullwidthSwitch_{"macishtype/state/fullwidth.conf"};
+    EngineSwitch fullwidthSwitch_{"macishtype/state/fullwidth.conf",
+                                  "fullwidthInput", "full-width"};
     EngineSwitchAction fullwidthAction_{
-        this, "Use Full-Width Characters",
-        &InputMethodEngine::fullwidthAvailable,
-        &InputMethodEngine::fullwidthActive,
-        &InputMethodEngine::toggleFullwidth};
-    EngineSwitch simplifiedSwitch_{"macishtype/state/simplified.conf"};
+        this, fullwidthSwitch_, "Use Full-Width Characters",
+        &InputMethodEngine::fullwidthAvailable};
+    EngineSwitch simplifiedSwitch_{"macishtype/state/simplified.conf",
+                                   "outputToSimplified",
+                                   "Simplified Chinese output"};
     EngineSwitchAction simplifiedAction_{
-        this, "Convert to Simplified Chinese",
-        &InputMethodEngine::outputToSimplifiedAvailable,
-        &InputMethodEngine::outputToSimplifiedActive,
-        &InputMethodEngine::toggleOutputToSimplified};
+        this, simplifiedSwitch_, "Convert to Simplified Chinese",
+        &InputMethodEngine::outputToSimplifiedAvailable};
     TraditionalToSimplified traditionalToSimplified_{intlCache_};
     // Declared after what it reads, so it disconnects first.
     fcitx::ScopedConnection commitFilterConnection_;

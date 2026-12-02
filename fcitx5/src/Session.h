@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -44,10 +45,12 @@ public:
     // Full key pipeline: candidate-window interception, associated-mode
     // tier, then the engine's handleKey. A key the engine declines while
     // idle ends whatever the engine has up (flushing a composition its
-    // actions started, taking down its list or message), and with
-    // `fullwidth` commits its full-width form. Calls filterAndAccept() when
-    // the key is consumed.
-    void handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth);
+    // actions started, taking down its list or message), and while
+    // `fullwidthActive` holds commits its full-width form. It is asked once
+    // the engine has declined, so the engine's own write to the mode
+    // applies to that key. Calls filterAndAccept() when the key is consumed.
+    void handleKey(fcitx::KeyEvent &keyEvent,
+                   const std::function<bool()> &fullwidthActive);
     // Ends whatever the engine has up the way a focus loss does, for a key
     // the host takes for itself, but leaves the session activated. No-op
     // unless engineIdle() is false.

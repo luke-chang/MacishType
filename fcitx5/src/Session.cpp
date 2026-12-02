@@ -99,7 +99,8 @@ bool EngineSession::confirmCandidateOnPage(int pageIndex) {
 
 // Key pipeline ------------------------------------------------------------
 
-void EngineSession::handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth) {
+void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
+                              const std::function<bool()> &fullwidthActive) {
     if (keyEvent.isRelease()) {
         return;
     }
@@ -183,7 +184,7 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent, bool fullwidth) {
     // actions just started is flushed, with the key's full-width form after
     // it in full-width mode, and otherwise its list or message goes.
     std::optional<std::string> fullwidthText;
-    if (fullwidth) {
+    if (fullwidthActive()) {
         fullwidthText = fullwidthTextFor(web);
     }
     if (fullwidthText || !markedText_.empty()) {

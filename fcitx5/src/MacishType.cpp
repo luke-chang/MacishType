@@ -241,21 +241,26 @@ std::string EngineSwitchAction::shortText(fcitx::InputContext *) const {
     return translated(label_);
 }
 
+bool EngineSwitchAction::available(const EngineInfo &engine) const {
+    return (engine_->*available_)(engine);
+}
+
 std::string EngineSwitchAction::icon(fcitx::InputContext *inputContext) const {
     const auto *engine = engine_->engineForContext(inputContext);
-    return checkboxIcon(engine != nullptr && (engine_->*active_)(*engine));
+    return checkboxIcon(engine != nullptr && available(*engine) &&
+                        engineSwitch_.on(engine->id));
 }
 
 void EngineSwitchAction::activate(fcitx::InputContext *inputContext) {
     // A stale panel can still click the action for an engine that has lost
     // the capability; its stored choice stays as the user left it.
     const auto *engine = engine_->engineForContext(inputContext);
-    if (engine == nullptr || !(engine_->*available_)(*engine)) {
+    if (engine == nullptr || !available(*engine)) {
         return;
     }
-    (engine_->*flip_)(engine->id);
-    // A tray-menu click arrives after the session was parked, out of the
-    // contexts the flip refreshes.
+    engine_->flipSwitch(*this, engine->id);
+    // A tray-menu click can come from a context without a session (a reload
+    // drops the parked ones), out of the contexts the flip refreshes.
     update(inputContext);
 }
 
@@ -643,7 +648,7 @@ void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
             keyEvent.filterAndAccept();
             if (!repeat) {
                 session.yieldToHost();
-                const bool enabled = toggleFullwidth(engine->id);
+                const bool enabled = flipSwitch(fullwidthAction_, engine->id);
                 session.showNotice(enabled
                                        ? translated("Full-width characters")
                                        : translated("Half-width characters"),
@@ -657,7 +662,8 @@ void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
             outputToSimplifiedAvailable(*engine)) {
             keyEvent.filterAndAccept();
             if (!repeat) {
-                const bool enabled = toggleOutputToSimplified(engine->id);
+                const bool enabled =
+                    flipSwitch(simplifiedAction_, engine->id);
                 session.showNotice(
                     enabled ? translated("Simplified Chinese conversion on")
                             : translated("Simplified Chinese conversion off"),
@@ -676,8 +682,9 @@ void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
             return;
         }
     }
-    session.handleKey(keyEvent,
-                      engine != nullptr && fullwidthActive(*engine));
+    session.handleKey(keyEvent, [this, engine] {
+        return engine != nullptr && fullwidthActive(*engine);
+    });
 }
 
 void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
@@ -1011,22 +1018,33 @@ bool InputMethodEngine::fullwidthActive(const EngineInfo &engine) const {
     return fullwidthAvailable(engine) && fullwidthSwitch_.on(engine.id);
 }
 
-bool InputMethodEngine::toggleFullwidth(const std::string &engineId) {
-    const bool enabled = !fullwidthSwitch_.on(engineId);
-    fullwidthSwitch_.set(engineId, enabled);
-    MACISHTYPE_INFO() << engineId << ": full-width "
-                      << (enabled ? "on" : "off");
-    updateSwitchAction(fullwidthAction_, engineId);
-    return enabled;
-}
-
-void InputMethodEngine::updateSwitchAction(fcitx::Action &action,
-                                           const std::string &engineId) {
-    for (const auto &[inputContext, session] : sessions_) {
-        if (session->engineId() == engineId) {
-            action.update(inputContext);
+void InputMethodEngine::setSwitch(EngineSwitchAction &action,
+                                  const std::string &engineId, bool enabled) {
+    auto &engineSwitch = action.engineSwitch();
+    if (!engineSwitch.set(engineId, enabled)) {
+        return;
+    }
+    MACISHTYPE_INFO() << engineId << ": " << engineSwitch.logLabel()
+                      << (enabled ? " on" : " off");
+    // Parked contexts too: the tray shows the last focused one, and an
+    // engine can write after focus has left.
+    for (const auto *sessions : {&sessions_, &keptSessions_}) {
+        for (const auto &[inputContext, session] : *sessions) {
+            if (session->engineId() == engineId) {
+                action.update(inputContext);
+            }
         }
     }
+}
+
+bool InputMethodEngine::flipSwitch(EngineSwitchAction &action,
+                                   const std::string &engineId) {
+    auto &engineSwitch = action.engineSwitch();
+    setSwitch(action, engineId, !engineSwitch.on(engineId));
+    if (auto host = hosts_.find(engineId); host != hosts_.end()) {
+        host->second->dispatchToggleChange(engineSwitch.toggleKey());
+    }
+    return engineSwitch.on(engineId);
 }
 
 EngineInfo *
@@ -1275,21 +1293,24 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
         return nullptr;
     }
     auto settings = engineSettings_.find(engine.id);
-    // `manifest.toggle.outputToSimplified` reads and writes the same switch
-    // as the hotkey and the status-area action while the capability resolves
+    // Each `manifest.toggle` key reads and writes the same switch as its
+    // hotkey and status-area action while the capability resolves
     // available. Installed before load because engines may read the toggle
     // while their entry module evaluates. Manifest `menu` keys are a separate
     // namespace and never alias it.
     std::map<std::string, JsEngineHost::ToggleDelegate> toggleDelegates;
-    if (outputToSimplifiedAvailable(engine)) {
+    for (auto *action : {&fullwidthAction_, &simplifiedAction_}) {
+        if (!action->available(engine)) {
+            continue;
+        }
         toggleDelegates.emplace(
-            "outputToSimplified",
+            action->engineSwitch().toggleKey(),
             JsEngineHost::ToggleDelegate{
-                [this, engineId = engine.id]() {
-                    return simplifiedSwitch_.on(engineId);
+                [action, engineId = engine.id]() {
+                    return action->engineSwitch().on(engineId);
                 },
-                [this, engineId = engine.id](bool enabled) {
-                    setOutputToSimplified(engineId, enabled);
+                [this, action, engineId = engine.id](bool enabled) {
+                    setSwitch(*action, engineId, enabled);
                 },
             });
     }
@@ -1368,26 +1389,6 @@ bool InputMethodEngine::outputToSimplifiedActive(
     const EngineInfo &engine) const {
     return outputToSimplifiedAvailable(engine) &&
            simplifiedSwitch_.on(engine.id);
-}
-
-void InputMethodEngine::setOutputToSimplified(const std::string &engineId,
-                                              bool enabled) {
-    if (!simplifiedSwitch_.set(engineId, enabled)) {
-        return;
-    }
-    MACISHTYPE_INFO() << engineId << ": Simplified Chinese output "
-                      << (enabled ? "on" : "off");
-    updateSwitchAction(simplifiedAction_, engineId);
-}
-
-bool InputMethodEngine::toggleOutputToSimplified(const std::string &engineId) {
-    const bool enabled = !simplifiedSwitch_.on(engineId);
-    setOutputToSimplified(engineId, enabled);
-    if (auto host = hosts_.find(engineId); host != hosts_.end()) {
-        host->second->dispatchToggleChange("outputToSimplified");
-    }
-    // The engine's togglechange listener may have written it back.
-    return simplifiedSwitch_.on(engineId);
 }
 
 void InputMethodEngine::convertCommit(fcitx::InputContext *inputContext,
