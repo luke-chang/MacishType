@@ -16,6 +16,10 @@ func flushedText(_ actions: [EngineAction]) -> String? {
     return text
 }
 
+func flushedText(_ action: EngineAction?) -> String? {
+    action.flatMap { flushedText([$0]) }
+}
+
 /// The held text and follow-ups of a lone `.enterAssociatedMode`, else nil.
 func associatedMode(_ actions: [EngineAction]) -> (held: String, candidates: [String])? {
     guard actions.count == 1,

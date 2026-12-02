@@ -5,11 +5,14 @@ import UserNotifications
 
 /// The "General" settings page: the keyboard-layout override (which Roman
 /// layout keystrokes are read as), whether engines may play the alert sound,
-/// the predictive-completions selection-key policy, and how external engines
+/// whether Shift+Space toggles full-width characters, the
+/// predictive-completions selection-key policy, and how external engines
 /// respond to their files changing (automatic reload, notification).
 struct GeneralSettingsView: View {
     @AppStorage(KeyboardLayouts.overrideDefaultsKey) private var layoutID = ""
     @AppStorage(AlertSound.enabledKey) private var engineAlertSounds = AlertSound.defaultEnabled
+    @AppStorage(InputEngine.shiftSpaceTogglesFullwidthKey)
+    private var shiftSpaceTogglesFullwidth = InputEngine.defaultShiftSpaceTogglesFullwidth
     @AppStorage(InputEngine.associatedModeSelectionKeysKey)
     private var associatedSelectionKeys = InputEngine.AssociatedModeSelectionKeys.followEngine
     @AppStorage(InputEngine.autoReloadEnabledKey)
@@ -34,6 +37,13 @@ struct GeneralSettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Toggle("Allow engines to play the alert sound", isOn: $engineAlertSounds)
                     Text("Engines decide when to play it. Whether it is heard depends on Sound settings.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Toggle full-width characters with Shift + Space",
+                           isOn: $shiftSpaceTogglesFullwidth)
+                    Text("Only for engines that support full-width characters. The input menu can switch them too.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }

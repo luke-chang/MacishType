@@ -233,6 +233,7 @@ class InputEngine: ObservableObject {
     nonisolated static let fontSizeSubKey = "candidateWindowFontSize"
     nonisolated static let enableAssociatedModeSubKey = "enableAssociatedMode"
     nonisolated static let outputToSimplifiedSubKey = "outputToSimplified"
+    nonisolated static let fullwidthInputSubKey = "fullwidthInput"
     nonisolated static let manifestSettingsSubKey = "manifestSettings"
     nonisolated static let manifestMenuSubKey = "manifestMenu"
     nonisolated static let characterSetScopeSubKey = "characterSetScope"
@@ -242,12 +243,22 @@ class InputEngine: ObservableObject {
     /// setting instead of keeping a separate copy.
     nonisolated static let resettableBaseSubKeys = [
         directionSubKey, fontSizeSubKey, enableAssociatedModeSubKey, outputToSimplifiedSubKey,
-        characterSetScopeSubKey,
+        fullwidthInputSubKey, characterSetScopeSubKey,
     ]
 
     /// Host-level (cross-engine) UserDefaults key for the associated-mode
     /// selection-key policy — deliberately not a per-engine `composedKey`.
     nonisolated static let associatedModeSelectionKeysKey = "associatedModeSelectionKeys"
+
+    /// Host-level (cross-engine) UserDefaults key: whether Shift+Space turns
+    /// the full-width mode on and off for engines that support it.
+    nonisolated static let shiftSpaceTogglesFullwidthKey = "shiftSpaceTogglesFullwidth"
+    nonisolated static let defaultShiftSpaceTogglesFullwidth = false
+
+    static var shiftSpaceTogglesFullwidth: Bool {
+        UserDefaults.standard.object(forKey: shiftSpaceTogglesFullwidthKey) as? Bool
+            ?? defaultShiftSpaceTogglesFullwidth
+    }
 
     /// Per-instance: same class may have multiple instances with distinct
     /// IDs (e.g. multi-slot subclasses). Subclass override required;
@@ -281,6 +292,7 @@ class InputEngine: ObservableObject {
     class var defaultFontSize: Int { 16 }
     class var defaultEnableAssociatedMode: Bool { false }
     class var defaultOutputToSimplified: Bool { false }
+    class var defaultFullwidthInput: Bool { false }
     class var defaultCharacterSetScope: CharacterSetScope { .displayable }
 
     /// How much of a coverage-filtered table to keep: standard (BMP only),
@@ -403,6 +415,7 @@ class InputEngine: ObservableObject {
     var candidateWindowFontSize: Int = InputEngine.defaultFontSize
     var enableAssociatedMode: Bool = InputEngine.defaultEnableAssociatedMode
     var outputToSimplified: Bool = InputEngine.defaultOutputToSimplified
+    var fullwidthInput: Bool = InputEngine.defaultFullwidthInput
 
     private var associatedDictionaryHandle: AssociatedDictionary.Handle?
 
@@ -417,7 +430,7 @@ class InputEngine: ObservableObject {
             Self.fontSizeSubKey, fallback: Self.defaultFontSize,
             where: CandidateWindowConfiguration.isValidFontSize)
         enableAssociatedMode = defaultsValue(Self.enableAssociatedModeSubKey, fallback: Self.defaultEnableAssociatedMode)
-        outputToSimplified = defaultsValue(Self.outputToSimplifiedSubKey, fallback: Self.defaultOutputToSimplified)
+        reloadCapabilityToggles()
     }
 
     func defaultsValue<T>(_ subKey: String, fallback: T) -> T {
@@ -715,14 +728,32 @@ class InputEngine: ObservableObject {
         return Character(UnicodeScalar(UInt32(ascii) + 0xFEE0)!)
     }
 
-    /// Option+key fullwidth commit kernel. Reads charactersIgnoringModifiers —
-    /// layout-aware and Shift-carrying, so Option+Shift yields fullwidth
-    /// uppercase / symbols. Callers gate on modifiers and composing state.
+    /// Full-width commit kernel of the Option keys and the full-width mode.
+    /// Reads charactersIgnoringModifiers — layout-aware and Shift-carrying,
+    /// so Shift yields full-width uppercase / symbols. Callers gate on
+    /// modifiers and composing state.
     static func fullwidthFlushAction(for keyEvent: KeyEventInput) -> EngineAction? {
         guard let chars = keyEvent.charactersIgnoringModifiers,
               chars.count == 1, let char = chars.first,
               let fullwidth = toFullwidth(char) else { return nil }
         return .flushStaged(String(fullwidth))
+    }
+
+    /// Full-width mode's commit for a key the engine declined while idle:
+    /// unmodified or Shift keys only, so Cmd / Ctrl keys stay shortcuts and
+    /// Option keys keep their one-shot route.
+    static func fullwidthModeAction(for keyEvent: KeyEventInput) -> EngineAction? {
+        guard keyEvent.pureModifiers.isDisjoint(with: [.command, .control, .option]) else {
+            return nil
+        }
+        return fullwidthFlushAction(for: keyEvent)
+    }
+
+    /// Shift+Space, the full-width mode's toggle key. Caps Lock is a lock,
+    /// not a modifier, so it doesn't change the key.
+    static func isFullwidthToggleKey(_ keyEvent: KeyEventInput) -> Bool {
+        keyEvent.keyCode == KeyCode.space
+            && keyEvent.pureModifiers.intersection([.command, .control, .option, .shift]) == .shift
     }
 
     /// Host-level Option+key full-width policy, shared so the wiring lives in
@@ -804,17 +835,55 @@ class InputEngine: ObservableObject {
         return mutable as String
     }
 
-    /// Persists `enabled` and updates the live ivar so changes take effect
-    /// mid-session without waiting for reactivation.
-    func setOutputToSimplified(_ enabled: Bool) {
-        outputToSimplified = enabled
-        UserDefaults.standard.set(
-            enabled,
-            forKey: Self.composedKey(engineID: engineID, subKey: Self.outputToSimplifiedSubKey))
+    // MARK: - Full-Width Mode
+
+    /// Whether the engine takes full-width characters: the one-shot Option
+    /// keys and the full-width mode. Native engines all do.
+    var supportsFullwidthInput: Bool { true }
+
+    /// The mode and its menu entry wait for the engine to load: one whose
+    /// source failed to load takes no full-width characters.
+    var offersFullwidthMode: Bool { isLoaded && supportsFullwidthInput }
+
+    /// Keys the engine declines while idle commit their full-width form.
+    var isFullwidthModeOn: Bool { offersFullwidthMode && fullwidthInput }
+
+    /// False where the engine failed for one session only (a JS constructor
+    /// that threw). The full-width mode and its toggle key then leave that
+    /// session's keys to the client.
+    func isRunning(in context: InputEngineContext) -> Bool { true }
+
+    // MARK: - Capability Toggles
+
+    /// The live value behind each capability toggle. A toggle's key is also
+    /// its UserDefaults sub-key.
+    private func capabilityToggle(_ key: String) -> ReferenceWritableKeyPath<InputEngine, Bool>? {
+        switch key {
+        case Self.outputToSimplifiedSubKey: \.outputToSimplified
+        case Self.fullwidthInputSubKey: \.fullwidthInput
+        default: nil
+        }
     }
 
-    func toggleOutputToSimplified() {
-        setOutputToSimplified(!outputToSimplified)
+    func capabilityToggleValue(_ key: String) -> Bool? {
+        capabilityToggle(key).map { self[keyPath: $0] }
+    }
+
+    /// Takes effect at once in every session of the engine, and persists.
+    func setCapabilityToggle(_ key: String, _ value: Bool) {
+        guard let toggle = capabilityToggle(key) else {
+            Logger.inputEngine.fault("no capability toggle for key '\(key, privacy: .public)'")
+            return
+        }
+        self[keyPath: toggle] = value
+        UserDefaults.standard.set(value, forKey: Self.composedKey(engineID: engineID, subKey: key))
+    }
+
+    /// Toggles act immediately, so a stored value cleared under them has to
+    /// reach the live one at once.
+    func reloadCapabilityToggles() {
+        outputToSimplified = defaultsValue(Self.outputToSimplifiedSubKey, fallback: Self.defaultOutputToSimplified)
+        fullwidthInput = defaultsValue(Self.fullwidthInputSubKey, fallback: Self.defaultFullwidthInput)
     }
 
     // MARK: - External Source
@@ -987,8 +1056,14 @@ class InputEngine: ObservableObject {
     /// every engine type renders them identically.
     func capabilityMenuItems() -> [MenuItemDescriptor] {
         var items: [MenuItemDescriptor] = []
-        if let lookup = reverseLookupMenuItem() {
-            items.append(lookup)
+        // No key equivalent: IMK takes a key matching one before
+        // `handle(_:client:)` sees it, and the toggle key's rules live there.
+        if offersFullwidthMode {
+            items.append(.toggle(MenuToggleDescriptor(
+                kind: .capability,
+                key: Self.fullwidthInputSubKey,
+                title: String(localized: "Use Full-Width Characters"),
+                isOn: fullwidthInput)))
         }
         if supportsSimplifiedConversion {
             items.append(.toggle(MenuToggleDescriptor(
@@ -998,6 +1073,9 @@ class InputEngine: ObservableObject {
                 isOn: outputToSimplified,
                 keyEquivalent: "g",
                 modifiers: [.command, .control])))
+        }
+        if let lookup = reverseLookupMenuItem() {
+            items.append(lookup)
         }
         return items
     }
@@ -1014,20 +1092,19 @@ class InputEngine: ObservableObject {
         return custom + [.divider] + capabilities
     }
 
-    /// Flips the menu entry for `key` (IME-menu click). Base handles the
-    /// capability toggles; subclasses with custom items override the
-    /// `.custom` route.
+    /// Flips the menu entry for `key`: an IME-menu click, or the host's
+    /// toggle key for a capability entry. Base handles the capability
+    /// toggles; subclasses with custom items override the `.custom` route.
     func toggleMenuItem(kind: MenuToggleKind, key: String) {
         switch kind {
         case .capability:
-            switch key {
-            case Self.outputToSimplifiedSubKey:
-                toggleOutputToSimplified()
-            default:
-                Logger.inputEngine.error(
+            guard let value = capabilityToggleValue(key) else {
+                Logger.inputEngine.fault(
                     "no capability toggle for key '\(key, privacy: .public)'"
                 )
+                return
             }
+            setCapabilityToggle(key, !value)
         case .custom:
             Logger.inputEngine.error(
                 "no custom menu entry for key '\(key, privacy: .public)'"

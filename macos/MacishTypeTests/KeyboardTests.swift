@@ -60,3 +60,69 @@ struct KeyboardEventMappingTests {
         }
     }
 }
+
+struct ShiftHoldTests {
+    private let letterA = UInt16(0)
+
+    @Test func typingAnotherKeyMarksTheHold() {
+        var hold = ShiftHold()
+        hold.modifiersChanged(shiftDown: true)
+        #expect(!hold.hasTypedOtherKey)
+        hold.keyDown(keyCode: letterA, shiftDown: true)
+        #expect(hold.hasTypedOtherKey)
+    }
+
+    @Test func spaceAloneDoesNotMarkTheHold() {
+        var hold = ShiftHold()
+        hold.modifiersChanged(shiftDown: true)
+        hold.keyDown(keyCode: KeyCode.space, shiftDown: true)
+        hold.keyDown(keyCode: KeyCode.space, shiftDown: true)
+        #expect(!hold.hasTypedOtherKey)
+    }
+
+    @Test func spaceKeepsAMarkedHold() {
+        var hold = ShiftHold()
+        hold.modifiersChanged(shiftDown: true)
+        hold.keyDown(keyCode: letterA, shiftDown: true)
+        hold.keyDown(keyCode: KeyCode.space, shiftDown: true)
+        #expect(hold.hasTypedOtherKey)
+    }
+
+    @Test func releasingShiftEndsTheHold() {
+        var hold = ShiftHold()
+        hold.modifiersChanged(shiftDown: true)
+        hold.keyDown(keyCode: letterA, shiftDown: true)
+        hold.modifiersChanged(shiftDown: false)
+        #expect(!hold.hasTypedOtherKey)
+    }
+
+    /// The other Shift joining, or another modifier changing, continues it.
+    @Test func modifierChangesWithShiftStillDownKeepTheHold() {
+        var hold = ShiftHold()
+        hold.modifiersChanged(shiftDown: true)
+        hold.keyDown(keyCode: letterA, shiftDown: true)
+        hold.modifiersChanged(shiftDown: true)
+        #expect(hold.hasTypedOtherKey)
+    }
+
+    /// A key typed without Shift means its release went unseen.
+    @Test func keyWithoutShiftEndsTheHold() {
+        var hold = ShiftHold()
+        hold.modifiersChanged(shiftDown: true)
+        hold.keyDown(keyCode: letterA, shiftDown: true)
+        hold.keyDown(keyCode: letterA, shiftDown: false)
+        #expect(!hold.hasTypedOtherKey)
+    }
+
+    /// A hold that began before any modifier change was seen: the next
+    /// change with Shift still down continues it, and the release ends it.
+    @Test func holdSeenFirstThroughAKeyDown() {
+        var hold = ShiftHold()
+        hold.keyDown(keyCode: letterA, shiftDown: true)
+        #expect(hold.hasTypedOtherKey)
+        hold.modifiersChanged(shiftDown: true)
+        #expect(hold.hasTypedOtherKey)
+        hold.modifiersChanged(shiftDown: false)
+        #expect(!hold.hasTypedOtherKey)
+    }
+}

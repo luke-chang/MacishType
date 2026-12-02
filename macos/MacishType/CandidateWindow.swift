@@ -299,9 +299,14 @@ class CandidateWindow {
     /// Text of the message shown in place of candidates.
     private(set) var messageText: String? {
         didSet {
-            if messageText == nil { messageDismissal = nil }
+            if messageText == nil {
+                messageDismissal = nil
+                showsHostNotice = false
+            }
         }
     }
+    /// The message up is the host's own notice, not an engine's.
+    private(set) var showsHostNotice = false
     /// Replacing or clearing it cancels it, which releases it at once: engines
     /// pick the deadline, and it can be days out.
     private var messageDismissal: DispatchSourceTimer? {
@@ -432,12 +437,13 @@ class CandidateWindow {
     /// Shows `text` in place of candidates; empty text dismisses it. A positive
     /// `duration` (milliseconds) dismisses it once it runs out, unless the
     /// message is gone or replaced by then.
-    func updateMessage(_ text: String, duration: Int = 0) {
+    func updateMessage(_ text: String, duration: Int = 0, hostNotice: Bool = false) {
         guard !text.isEmpty else {
             // Nothing to dismiss: leave the candidate window alone.
             if messageText != nil { hide() }
             return
         }
+        showsHostNotice = hostNotice
         messageDismissal = nil
         if duration > 0 {
             // It fires outside any IMK callback, so it stays on the panel,

@@ -12,6 +12,7 @@ class InputController: IMKInputController {
     private var engineContext: InputEngineContext!
     private var appearanceStale = true
     private var noPositionReported = false
+    private var shiftHold = ShiftHold()
 
     // Dispatch routes for the toggle items built by the latest `menu()`,
     // indexed by the item's tag. The tag (a plain Int) survives whatever
@@ -245,6 +246,8 @@ class InputController: IMKInputController {
         super.activateServer(sender)
         appearanceStale = true
         noPositionReported = false
+        // Shift may have come up or gone down elsewhere while away.
+        shiftHold = ShiftHold()
         hideCandidateWindow()
         applyKeyboardLayoutOverride(sender)
     }
@@ -269,6 +272,7 @@ class InputController: IMKInputController {
         Logger.inputController.debug("deactivateServer ctrl=\("\(ObjectIdentifier(self))", privacy: .public) engine=\(self.engine == nil ? "nil" : "set", privacy: .public) client=\(clientID, privacy: .public)")
         #endif
         deactivateEngine()
+        shiftHold = ShiftHold()
         super.deactivateServer(sender)
     }
 
@@ -300,14 +304,21 @@ class InputController: IMKInputController {
         let clientID = (sender as? IMKTextInput)?.bundleIdentifier() ?? "unknown"
         Logger.inputController.debug("commitComposition ctrl=\("\(ObjectIdentifier(self))", privacy: .public) client=\(clientID, privacy: .public)")
         #endif
-        endComposition(client: sender as? IMKTextInput, insert: engineContext?.stagedText)
+        endCompositionFromOutside(client: sender as? IMKTextInput)
+    }
+
+    /// Ends the composition and anything the engine has up from outside the
+    /// engine's calls: the staged prefix commits, the rest is dropped, and
+    /// the engine is told. The session stays activated.
+    private func endCompositionFromOutside(client: IMKTextInput?) {
+        endComposition(client: client, insert: engineContext?.stagedText)
         if let engineContext { engine?.compositionCommitted(context: engineContext) }
     }
 
     // MARK: - Event Handling
 
     /// keyDown plus flagsChanged — the latter only feeds the Shift-gated
-    /// digit labels and is never consumed.
+    /// digit labels and the Shift hold, and is never consumed.
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
     }
@@ -316,11 +327,15 @@ class InputController: IMKInputController {
         // Before anything touches `characters` — NSEvent raises on non-key
         // events.
         if event.type == .flagsChanged {
-            CandidateWindow.shared.shiftHeld = event.modifierFlags.contains(.shift)
+            let shiftDown = event.modifierFlags.contains(.shift)
+            CandidateWindow.shared.shiftHeld = shiftDown
+            shiftHold.modifiersChanged(shiftDown: shiftDown)
             return false
         }
         // The same keys can come as a keyDown; they still stay off the engine.
         if KeyboardEventMapping.isStateOnlyKey(event.keyCode) { return false }
+        let shiftTypedOtherKey = shiftHold.hasTypedOtherKey
+        shiftHold.keyDown(keyCode: event.keyCode, shiftDown: event.modifierFlags.contains(.shift))
         guard let client = sender as? IMKTextInput,
               let engine, let engineContext else { return false }
         var themeStale = false
@@ -361,6 +376,17 @@ class InputController: IMKInputController {
             charactersIgnoringModifiers: charactersIgnoringModifiers,
             modifiers: event.modifierFlags,
             isRepeat: event.isARepeat)
+        if !shiftTypedOtherKey, InputEngine.isFullwidthToggleKey(keyEvent),
+           engine.offersFullwidthMode, engine.isRunning(in: engineContext),
+           InputEngine.shiftSpaceTogglesFullwidth {
+            // A held key repeats; only the press itself toggles.
+            if !keyEvent.isRepeat { toggleFullwidthMode(client: client) }
+            return true
+        }
+        // A host notice is a passing hint: the next key takes it down.
+        if CandidateWindow.shared.showsHostNotice {
+            CandidateWindow.shared.updateMessage("")
+        }
         // Tier 1a: policy-gated candidate-window key handling
         if dispatchCandidateWindowKey(keyEvent) {
             return true
@@ -393,10 +419,17 @@ class InputController: IMKInputController {
         // context), so re-query the window state for handleKey, and read
         // idleness as handleKey sees it.
         let wasIdle = !engineContext.isComposing
-        let result = engine.handleKey(
+        var result = engine.handleKey(
             context: engineContext,
             keyEvent: keyEvent,
             candidateWindow: currentCandidateWindowState())
+        // Full-width mode: a key the engine declines while idle commits its
+        // full-width form, after whatever the engine flushed for it.
+        if !result.isHandled, wasIdle,
+           engine.isFullwidthModeOn, engine.isRunning(in: engineContext),
+           let fullwidth = InputEngine.fullwidthModeAction(for: keyEvent) {
+            result = .handled(result.actions + [fullwidth])
+        }
         if Self.isLateCandidatePlacementEnabled, Self.startsMarkedText(result.actions) {
             placement.compositionWillStart {
                 var caret = NSRect.zero
@@ -411,6 +444,29 @@ class InputController: IMKInputController {
         }
         return result.isHandled
     }
+
+    /// The full-width mode's toggle key. Whatever the engine has up ends
+    /// first, the way an in-app commit ends it, so the key does the same in
+    /// every state; then a notice says which way the mode went.
+    private func toggleFullwidthMode(client: IMKTextInput) {
+        if engineContext.isComposing {
+            endCompositionFromOutside(client: client)
+        } else if CandidateWindow.shared.isVisible, !CandidateWindow.shared.showsHostNotice {
+            // Nothing composing: like a declined idle key, end only what the
+            // engine has up and leave the client alone.
+            hideCandidateWindow()
+            engine.compositionCommitted(context: engineContext)
+        }
+        engine.toggleMenuItem(kind: .capability, key: InputEngine.fullwidthInputSubKey)
+        // Read back: the engine's togglechange listener may have set it again.
+        let notice = engine.fullwidthInput
+            ? String(localized: "Full-width characters")
+            : String(localized: "Half-width characters")
+        updateMessage(notice, anchorAt: 0, duration: Self.toggleNoticeDuration,
+                      hostNotice: true, client: client)
+    }
+
+    private static let toggleNoticeDuration = 1000
 
     /// A key the engine declines with nothing composing ends whatever it has
     /// up, including what its actions for that key raised: a composition they
@@ -672,7 +728,7 @@ class InputController: IMKInputController {
     }
 
     private func updateMessage(_ text: String, anchorAt: Int, duration: Int,
-                               client: IMKTextInput) {
+                               hostNotice: Bool = false, client: IMKTextInput) {
         // Dismissal takes no anchor: measuring one would end in a reposition
         // that orders the just-hidden panel back on screen.
         guard !text.isEmpty else {
@@ -680,7 +736,7 @@ class InputController: IMKInputController {
             return
         }
         anchored(anchorAt: anchorAt, client: client) {
-            CandidateWindow.shared.updateMessage(text, duration: duration)
+            CandidateWindow.shared.updateMessage(text, duration: duration, hostNotice: hostNotice)
         }
     }
 
@@ -938,7 +994,8 @@ private extension InputController {
         return CandidateWindowState(
             isVisible: window.hasCandidates,
             configuration: window.currentConfiguration ?? baselineCandidateWindowConfiguration,
-            message: window.messageText,
+            // The host's notice is not the engine's to see.
+            message: window.showsHostNotice ? nil : window.messageText,
             pageRange: window.pageRange)
     }
 

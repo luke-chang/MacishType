@@ -392,21 +392,20 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
   the engine is idle, so an engine that consumes or ignores Option keys
   during composition keeps doing so. An engine that hand-handles
   `Option`+key itself and returns `true` never reaches the host fallback.
-- On macOS the trigger is the one-shot `Option`+key; the capability is the
-  portable contract, so a host on another platform can supply its own trigger
-  (e.g. a full-width mode) without the engine changing.
+- The one-shot `Option`+key trigger is macOS's, alongside the full-width
+  mode below; a host may offer the mode alone.
 - A host whose trigger is a full-width mode commits the full-width form of
   any printable key the engine declines while idle, unmodified or with Shift
   (`a` → `ａ`, space → U+3000); keys held with Ctrl, Alt, or Meta stay
   shortcuts. The full-width character follows whatever the declined key
   flushes (see `handleKey` under [Lifecycle](#lifecycle)). The mode's toggle
-  key (Shift+Space by default, user-configurable) is the host's and never
-  reaches the engine, except Shift+Space pressed while Shift is still held
-  from typing other keys, which is an ordinary key. Pressed while composing,
-  or with a candidate window or message showing, it first ends them as a
-  focus loss does (the staged prefix commits, the rest is dropped,
-  `compositionEnded()` fires), then toggles. Wherever this document says a
-  focus change ends something, this key ends it too.
+  key (Shift+Space, user-configurable; a host may ship it turned off) is the
+  host's and never reaches the engine, except Shift+Space pressed while
+  Shift is still held from typing other keys, which is an ordinary key.
+  Pressed while composing, or with a candidate window or message showing, it
+  first ends them as a focus loss does (the staged prefix commits, the rest
+  is dropped, `compositionEnded()` fires), then toggles. Wherever this
+  document says a focus change ends something, this key ends it too.
 
 #### `outputToSimplified`
 

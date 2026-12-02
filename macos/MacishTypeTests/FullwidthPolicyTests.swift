@@ -1,16 +1,18 @@
 import AppKit
 import Testing
 
-/// Covers the shared host Option+key full-width policy and its kernel.
+/// Covers the shared host full-width policies (Option+key, the full-width
+/// mode and its toggle key) and their kernel.
 @MainActor
 struct FullwidthPolicyTests {
     private func makeKey(
+        keyCode: UInt16 = 0,
         characters: String? = nil,
         charactersIgnoringModifiers: String? = nil,
         modifiers: NSEvent.ModifierFlags = []
     ) -> KeyEventInput {
         KeyEventInput(
-            keyCode: 0, characters: characters,
+            keyCode: keyCode, characters: characters,
             charactersIgnoringModifiers: charactersIgnoringModifiers,
             modifiers: modifiers, isRepeat: false)
     }
@@ -79,6 +81,54 @@ struct FullwidthPolicyTests {
         #expect(InputEngine.hostOptionFullwidthResult(
             for: makeKey(charactersIgnoringModifiers: "a", modifiers: []),
             context: context) == nil)
+    }
+
+    // MARK: fullwidthModeAction
+
+    @Test func modeConvertsUnmodifiedShiftedAndCapsLockKeys() {
+        #expect(flushedText(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "a"))) == "ａ")
+        #expect(flushedText(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "A", modifiers: [.shift]))) == "Ａ")
+        #expect(flushedText(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "A", modifiers: [.capsLock]))) == "Ａ")
+        #expect(flushedText(InputEngine.fullwidthModeAction(
+            for: makeKey(keyCode: KeyCode.space, charactersIgnoringModifiers: " ",
+                         modifiers: [.shift]))) == "\u{3000}")
+        #expect(flushedText(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "1", modifiers: [.numericPad]))) == "１")
+    }
+
+    @Test func modeLeavesShortcutsOptionAndUnmappableKeys() {
+        #expect(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "a", modifiers: [.command])) == nil)
+        #expect(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "a", modifiers: [.control, .shift])) == nil)
+        // Option keys keep their one-shot route.
+        #expect(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "a", modifiers: [.option])) == nil)
+        #expect(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "\r")) == nil)
+        #expect(InputEngine.fullwidthModeAction(
+            for: makeKey(charactersIgnoringModifiers: "é")) == nil)
+    }
+
+    // MARK: isFullwidthToggleKey
+
+    @Test func toggleKeyIsShiftSpaceAlone() {
+        #expect(InputEngine.isFullwidthToggleKey(
+            makeKey(keyCode: KeyCode.space, modifiers: [.shift])))
+        #expect(InputEngine.isFullwidthToggleKey(
+            makeKey(keyCode: KeyCode.space, modifiers: [.shift, .capsLock])))
+        #expect(!InputEngine.isFullwidthToggleKey(makeKey(keyCode: KeyCode.space)))
+        #expect(!InputEngine.isFullwidthToggleKey(
+            makeKey(keyCode: KeyCode.space, modifiers: [.shift, .control])))
+        #expect(!InputEngine.isFullwidthToggleKey(
+            makeKey(keyCode: KeyCode.space, modifiers: [.shift, .option])))
+        #expect(!InputEngine.isFullwidthToggleKey(
+            makeKey(keyCode: KeyCode.space, modifiers: [.shift, .command])))
+        #expect(!InputEngine.isFullwidthToggleKey(
+            makeKey(keyCode: KeyCode.tab, modifiers: [.shift])))
     }
 
     // MARK: toFullwidth / fullwidthFlushAction kernel

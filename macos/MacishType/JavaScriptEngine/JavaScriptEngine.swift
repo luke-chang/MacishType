@@ -315,10 +315,9 @@ class JavaScriptEngine: InputEngine {
         // Apply defaults before sanitize so the standalone keys are populated
         // for the first read.
         if let m = manifest { applySystemFieldDefaults(m) }
-        // Toggle values act immediately: pick up a key cleared by a folder
-        // swap now, not at next activate.
-        outputToSimplified = defaultsValue(
-            Self.outputToSimplifiedSubKey, fallback: Self.defaultOutputToSimplified)
+        // Pick up toggle keys cleared by a folder swap now, not at next
+        // activate.
+        reloadCapabilityToggles()
         seedMenuToggleCache()
         sanitizeBlobAndRefreshCache()
     }
@@ -774,9 +773,9 @@ class JavaScriptEngine: InputEngine {
         return items
     }
 
-    /// IME-menu click. Only host-originated changes dispatch `menuchange`
-    /// / `togglechange` — JS self-writes don't, so engines never hear
-    /// their own echo.
+    /// IME-menu click, or the host's toggle key. Only host-originated
+    /// changes dispatch `menuchange` / `togglechange` — JS self-writes
+    /// don't, so engines never hear their own echo.
     override func toggleMenuItem(kind: MenuToggleKind, key: String) {
         switch kind {
         case .custom:
@@ -845,25 +844,6 @@ class JavaScriptEngine: InputEngine {
             ? [InputEngine.outputToSimplifiedSubKey] : []
     }
 
-    /// nil only for keys `listToggleKeys` should have filtered.
-    private func readToggleState(_ key: String) -> Bool? {
-        switch key {
-        case InputEngine.outputToSimplifiedSubKey: return outputToSimplified
-        default: return nil
-        }
-    }
-
-    private func writeToggleState(_ key: String, _ value: Bool) {
-        switch key {
-        case InputEngine.outputToSimplifiedSubKey:
-            setOutputToSimplified(value)
-        default:
-            Logger.javaScriptEngine.fault(
-                "capability toggle '\(key, privacy: .public)' has no setter — listToggleKeys allowed a key the host can't write"
-            )
-        }
-    }
-
     /// JS write path; never dispatches `togglechange` (no self-echo).
     private func applyToggleValue(_ key: String, _ jsValue: JSValue) {
         guard listToggleKeys().contains(key) else {
@@ -878,12 +858,12 @@ class JavaScriptEngine: InputEngine {
             )
             return
         }
-        writeToggleState(key, jsValue.toBool())
+        setCapabilityToggle(key, jsValue.toBool())
     }
 
     private func readToggleValue(_ key: String) -> Any? {
         guard listToggleKeys().contains(key) else { return nil }
-        return readToggleState(key)
+        return capabilityToggleValue(key)
     }
 
     private func dispatchToggleChange(key: String) {
@@ -1833,9 +1813,8 @@ class JavaScriptEngine: InputEngine {
 
     // MARK: Event Handling
 
-    /// Declared via `capabilities.fullwidthInput`. Safe to read the parsed
-    /// manifest directly — `handleKey` only runs with a live instance.
-    private var fullwidthInputEnabled: Bool { manifest?.capabilities?.fullwidthInput == true }
+    /// Declared via `capabilities.fullwidthInput`.
+    override var supportsFullwidthInput: Bool { manifest?.capabilities?.fullwidthInput == true }
 
     override func handleKey(
         context: InputEngineContext,
@@ -1863,7 +1842,7 @@ class JavaScriptEngine: InputEngine {
         // Opt-in: when the engine declares `fullwidthInput` and declines an
         // idle key, apply the shared Option+key policy's commit. Gated on
         // `!isComposing` so the engine's composing behavior is untouched.
-        if fullwidthInputEnabled, !context.isComposing,
+        if supportsFullwidthInput, !context.isComposing,
            case .handled(let fullwidthActions)? =
                Self.hostOptionFullwidthResult(for: keyEvent, context: context) {
             return .handled(sink.actions + fullwidthActions)
@@ -2071,6 +2050,10 @@ class JavaScriptEngine: InputEngine {
 
     private func constructionFailed(for context: InputEngineContext) -> Bool {
         constructorTimedOut || failedConstructions.contains(context)
+    }
+
+    override func isRunning(in context: InputEngineContext) -> Bool {
+        !constructionFailed(for: context)
     }
 
     // JSC's @convention(block) bridge stringifies JS undefined to "undefined"

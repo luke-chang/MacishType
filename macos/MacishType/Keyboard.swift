@@ -28,6 +28,28 @@ enum KeyCode {
     static let upArrow = UInt16(kVK_UpArrow)
 }
 
+/// Tracks one hold of Shift: a hold that has typed a key other than Space
+/// makes Shift+Space an ordinary key, so a space typed in all caps doesn't
+/// toggle full-width. The hold lasts until neither Shift is down. Feed it
+/// every key down except modifier and lock keys.
+struct ShiftHold {
+    private(set) var hasTypedOtherKey = false
+
+    mutating func modifiersChanged(shiftDown: Bool) {
+        if !shiftDown { hasTypedOtherKey = false }
+    }
+
+    /// A key down without Shift also ends the hold, should its release have
+    /// gone unseen.
+    mutating func keyDown(keyCode: UInt16, shiftDown: Bool) {
+        if !shiftDown {
+            hasTypedOtherKey = false
+        } else if keyCode != KeyCode.space {
+            hasTypedOtherKey = true
+        }
+    }
+}
+
 // Maps macOS virtual key codes (HIToolbox/Events.h) to W3C UI Events
 // KeyboardEvent `code` / `key` / `location` values. Tables are derived from
 // US QWERTY physical positions, so `code` is layout-independent — pressing

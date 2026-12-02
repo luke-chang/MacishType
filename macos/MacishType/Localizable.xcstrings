@@ -593,6 +593,22 @@
         }
       }
     },
+    "Full-width characters" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full-width characters"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全形英數符號"
+          }
+        }
+      }
+    },
     "General" : {
       "localizations" : {
         "en" : {
@@ -621,6 +637,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "當引擎載入後相關檔案發生變動時，會發出系統通知提醒。未切換使用過的引擎尚未載入故不會被監看。"
+          }
+        }
+      }
+    },
+    "Half-width characters" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Half-width characters"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "半形英數符號"
           }
         }
       }
@@ -845,6 +877,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "數字鍵"
+          }
+        }
+      }
+    },
+    "Only for engines that support full-width characters. The input menu can switch them too." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only for engines that support full-width characters. The input menu can switch them too."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只對支援全形的引擎有效，也可以從輸入法選單切換。"
           }
         }
       }
@@ -1137,6 +1185,22 @@
         }
       }
     },
+    "Toggle full-width characters with Shift + Space" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toggle full-width characters with Shift + Space"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 Shift + 空白鍵切換全形英數符號"
+          }
+        }
+      }
+    },
     "Typing" : {
       "localizations" : {
         "en" : {
@@ -1149,6 +1213,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入行為"
+          }
+        }
+      }
+    },
+    "Use Full-Width Characters" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Full-Width Characters"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用全形英數符號"
           }
         }
       }
