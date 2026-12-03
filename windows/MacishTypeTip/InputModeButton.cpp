@@ -372,8 +372,9 @@ STDMETHODIMP InputModeButton::GetIcon(HICON *icon) {
         return E_INVALIDARG;
     }
     if (_label.empty()) {
-        // Chinese mode ahead of any backend contact in this process; the
-        // first activate reply names the badge.
+        // An engine with nothing to badge yet: no lastUsedEngineState to
+        // read (none stored, or the key closed to this process) and no
+        // activate reply so far.
         return E_FAIL;
     }
     // A fresh handle every call: the caller frees it, per the GetIcon

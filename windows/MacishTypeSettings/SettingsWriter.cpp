@@ -102,6 +102,13 @@ bool WriteTextServiceBool(const wchar_t *name, bool value, bool defaultValue) {
     return WriteDword(TextServiceKeyPath(), name, value, defaultValue);
 }
 
+bool BroadcastIfWritten(bool written) {
+    if (written) {
+        BroadcastTextServiceSettingsChanged();
+    }
+    return written;
+}
+
 bool WriteEngineOrder(const std::vector<std::wstring> &shown) {
     const wchar_t *name = Names::c_EngineOrder;
     return Update(Names::c_RootPath, name, true, [&](const RegistryKey &key) {

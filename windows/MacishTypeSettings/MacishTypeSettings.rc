@@ -79,8 +79,10 @@ BEGIN
     IDS_CTRL_SHIFT_DETAIL "Windows 目前以 Ctrl + Shift 切換輸入方式。MacishType 要用它切換引擎，得先停用系統的熱鍵；關閉這個選項或解除安裝 MacishType 時會恢復。"
     IDS_CTRL_SHIFT_TURN_OFF "停用"
 
+    IDS_SHARE_INPUT_MODE "在所有程式間共用輸入模式"
+    IDS_SHARE_INPUT_MODE_DESCRIPTION "切換程式時，英數模式與目前的引擎都會延續。"
     IDS_DEFAULT_INPUT_MODE "預設輸入模式"
-    IDS_DEFAULT_INPUT_MODE_DESCRIPTION "新開啟的程式從這個模式開始。"
+    IDS_DEFAULT_INPUT_MODE_DESCRIPTION "新開啟的程式從這個模式開始；共用輸入模式時，只在登入後套用一次。"
     IDS_ALPHANUMERIC_MODE "英數模式"
     IDS_LAST_USED_ENGINE "上次使用的引擎"
 
@@ -159,8 +161,10 @@ BEGIN
     IDS_CTRL_SHIFT_DETAIL "Windows uses Ctrl + Shift to switch input methods. MacishType needs it to switch engines, so the system's hotkey is turned off first. Turning this option off or uninstalling MacishType restores it."
     IDS_CTRL_SHIFT_TURN_OFF "Turn off"
 
+    IDS_SHARE_INPUT_MODE "Share the input mode across apps"
+    IDS_SHARE_INPUT_MODE_DESCRIPTION "Switching apps keeps alphanumeric mode and the current engine."
     IDS_DEFAULT_INPUT_MODE "Default input mode"
-    IDS_DEFAULT_INPUT_MODE_DESCRIPTION "Newly opened apps start in this mode."
+    IDS_DEFAULT_INPUT_MODE_DESCRIPTION "Newly opened apps start in this mode; with the input mode shared, it applies once after you sign in."
     IDS_ALPHANUMERIC_MODE "Alphanumeric mode"
     IDS_LAST_USED_ENGINE "Last used engine"
 

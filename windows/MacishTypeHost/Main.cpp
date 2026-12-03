@@ -445,15 +445,20 @@ void TerminateIfActive(BackendState &state, Client &client) {
     }
 }
 
+// Ends the client's session; the ops that finalize the composition (a
+// commit of the staged prefix, or an end) are queued for its TIP. Only the
+// active client composes; another client's composition is long gone.
+void EndSession(BackendState &state, Client &client) {
+    TerminateIfActive(state, client);
+    client.session->Deactivate();
+}
+
 // Ends the client's session, if it has one, and hands back every op its TIP
-// still has to apply: whatever was queued for it, then the ops that
-// finalize the composition (a commit of the staged prefix, or an end). They
-// ride the reply, so they land before the TIP lets go of the context. Only
-// the active client composes; another client's composition is long gone.
+// still has to apply: whatever was queued for it, then the closing ones.
+// They ride the reply, so they land before the TIP lets go of the context.
 std::vector<RenderOp> EndClientSession(BackendState &state, Client &client) {
     if (client.session) {
-        TerminateIfActive(state, client);
-        client.session->Deactivate();
+        EndSession(state, client);
     }
     return std::exchange(client.pendingRender, {});
 }
@@ -567,22 +572,17 @@ void Touch(Client &client, uint64_t connection) {
     client.lastUsed = GetTickCount64();
 }
 
-void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
-    json += R"("engine":")";
-    AppendJsonEscaped(json, engine->Id());
-    json += R"(","label":")";
-    AppendJsonEscaped(json, engine->Label());
-    json += R"(","name":")";
-    AppendJsonEscaped(json, engine->Name());
-    json += R"(","fullwidthInput":)";
-    json += engine->FullwidthInput() ? "true" : "false";
-}
-
 // The engine a request names, else the one the client was on, else where a
 // context the host has not seen starts; null when no engine is turned on.
+// A TIP sharing its input mode across applications (shared) runs the engine
+// last used whatever it names.
 InputEngine *EngineFor(const BackendState &state, const Client *client,
-                       const std::string &requested) {
-    if (InputEngine *engine = state.engines.FindInRotation(requested)) {
+                       const JsonValue &request) {
+    if (request.BoolField("shared")) {
+        return state.engines.LastUsed();
+    }
+    if (InputEngine *engine =
+            state.engines.FindInRotation(request.StringField("engine"))) {
         return engine;
     }
     if (client != nullptr) {
@@ -975,10 +975,9 @@ std::string ShowSwitcherReply(BackendState &state, Client *client,
                        LocaleDisplayName(L"en-US"),
                        Widen(request.StringField("alphanumericText"))});
     std::wstring language = LocaleDisplayName(c_HostLocale);
-    const InputEngine *current =
-        request.BoolField("active")
-            ? nullptr
-            : EngineFor(state, client, request.StringField("engine"));
+    const InputEngine *current = request.BoolField("active")
+                                     ? nullptr
+                                     : EngineFor(state, client, request);
     bool keyboardOff = request.BoolField("keyboardOff");
     int selected = 0;
     for (const InputEngine *engine : state.engines.Rotation()) {
@@ -1021,8 +1020,7 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     bool alphanumeric = request.BoolField("alphanumeric");
     state.contextMenuAlphanumeric = alphanumeric;
     const InputEngine *engine =
-        alphanumeric ? nullptr
-                     : EngineFor(state, client, request.StringField("engine"));
+        alphanumeric ? nullptr : EngineFor(state, client, request);
     state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
     bool fullwidthOffered =
         alphanumeric ? !request.BoolField("keyboardOff")
@@ -1128,8 +1126,7 @@ std::string Dispatch(BackendState &state, const std::string &request,
         state.reloads.ReloadPending();
         // The TIP carries its thread's engine choice as it does the mode;
         // the client's id is the resolved mirror.
-        InputEngine *engine =
-            EngineFor(state, client, parsed.StringField("engine"));
+        InputEngine *engine = EngineFor(state, client, parsed);
         if (engine == nullptr) {
             // No engine is turned on: the thread types alphanumeric.
             std::string json = R"({"ok":false,"error":"no-engine","render":)";
@@ -1233,8 +1230,21 @@ std::string Dispatch(BackendState &state, const std::string &request,
         return RenderReplyJson(render);
     }
     if (method == "keyEvent") {
+        constexpr char c_Inactive[] =
+            R"({"handled":false,"inactive":true,"render":[]})";
         if (client == nullptr || client != state.active || !client->session) {
-            return R"({"handled":false,"inactive":true,"render":[]})";
+            return c_Inactive;
+        }
+        // Another application switched the shared engine while this session
+        // ran (a pick made without activating, as from the taskbar). The
+        // activate the TIP answers with moves it over before the key counts:
+        // typed here, it would make the old engine the last used again. The
+        // session ends first, as a switch ends it; that activate carries its
+        // closing ops.
+        if (parsed.BoolField("shared") &&
+            client->session->Engine() != state.engines.LastUsed()) {
+            EndSession(state, *client);
+            return c_Inactive;
         }
         const JsonValue *eventValue = parsed.Field("event");
         if (eventValue == nullptr || !eventValue->IsObject()) {
@@ -1367,9 +1377,9 @@ int wmain(int argc, wchar_t **argv) {
                                "request or a restart";
     }
     state.reloads.Start();
-    if (std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot()) {
-        ApplySettings(state, std::move(*settings));
-    }
+    // Settings that cannot be read leave the defaults in effect, applied as
+    // such.
+    ApplySettings(state, ReadSettingsSnapshot().value_or(SettingsSnapshot()));
     state.fullwidth.Reload();
     PipeServer server(
         &loop,

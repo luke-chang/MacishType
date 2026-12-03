@@ -56,6 +56,8 @@ void TestTextServiceSettings(Checks &checks) {
     checks.Expect(TextServiceSettings().defaultInputMode ==
                       DefaultInputMode::Alphanumeric,
                   "new applications start in alphanumeric mode by default");
+    checks.Expect(!TextServiceSettings().shareInputMode,
+                  "each application keeps its own input mode by default");
     checks.Expect(TextServiceSettings().alphanumericModeKey ==
                       AlphanumericModeKey::Shift,
                   "Shift is the default");

@@ -26,13 +26,9 @@ void LogHotkeys(bool failed, std::wstring_view line) {
 // The TIPs' tooltips name the chord, and the taskbar keeps its copy of a
 // tooltip until told.
 bool WriteSwitch(bool on) {
-    bool written =
+    return BroadcastIfWritten(
         WriteTextServiceBool(SettingsNames::c_CtrlShiftCyclesEngines, on,
-                             SettingsNames::c_CtrlShiftCyclesEnginesDefault);
-    if (written) {
-        PostMessageW(HWND_BROADCAST, TextServiceSettingsChangedMessage(), 0, 0);
-    }
-    return written;
+                             SettingsNames::c_CtrlShiftCyclesEnginesDefault));
 }
 
 } // namespace

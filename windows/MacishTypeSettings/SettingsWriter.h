@@ -26,6 +26,9 @@ bool WriteAlphanumericModeKey(AlphanumericModeKey key);
 // A REG_DWORD 0 or 1 under the text service key, such as
 // shiftSpaceTogglesFullwidth.
 bool WriteTextServiceBool(const wchar_t *name, bool value, bool defaultValue);
+// For a text service setting that running TIPs act on as it changes: tells
+// them when `written`, which it passes on.
+bool BroadcastIfWritten(bool written);
 // `shown` is every engine listed, in the order the user gave them.
 bool WriteEngineOrder(const std::vector<std::wstring> &shown);
 bool WriteEngineEnabled(const std::wstring &id, bool enabled);

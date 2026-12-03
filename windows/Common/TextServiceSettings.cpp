@@ -28,6 +28,9 @@ TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
         ReadChoice(key, Names::c_DefaultInputMode, c_DefaultInputModeNames,
                    ignored)
             .value_or(settings.defaultInputMode);
+    settings.shareInputMode =
+        ReadBool(key, Names::c_ShareInputMode, ignored)
+            .value_or(settings.shareInputMode);
     settings.alphanumericModeKey =
         ReadChoice(key, Names::c_AlphanumericModeKey,
                    c_AlphanumericModeKeyNames, ignored)
@@ -95,10 +98,23 @@ FullwidthState ReadFullwidthState() {
     return state;
 }
 
+std::string ReadLastUsedEngineState() {
+    RegistryKey key = OpenTextServiceKey();
+    if (!key) {
+        return {};
+    }
+    return Narrow(key.ReadString(Names::c_LastUsedEngineState)
+                      .value_or(std::wstring()));
+}
+
 unsigned int TextServiceSettingsChangedMessage() {
     constexpr wchar_t c_Name[] = L"MacishTypeTextServiceSettingsChanged";
     static const UINT message = RegisterWindowMessageW(c_Name);
     return message;
+}
+
+void BroadcastTextServiceSettingsChanged() {
+    PostMessageW(HWND_BROADCAST, TextServiceSettingsChangedMessage(), 0, 0);
 }
 
 void EnsureTextServiceKey() {

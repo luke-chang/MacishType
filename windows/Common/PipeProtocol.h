@@ -41,7 +41,10 @@
 //     (keyEvent) or the user picked (menuSelect, the engine the thread is
 //     already on included), kept in the registry across restarts. An
 //     activate itself does not count, as focus comes and goes without
-//     typing. label is the engine's badge text (one CJK
+//     typing. shared:true, sent in place of engine by a TIP whose input
+//     mode every application shares, always gets the engine last used, so
+//     an engine picked in one application is the one the next activates
+//     on. label is the engine's badge text (one CJK
 //     glyph or up to two Latin letters), which the TIP draws as the mode
 //     icon, and name the engine's name in the user's language, which the
 //     TIP spells out on the langbar button and its tooltip. fullwidthInput
@@ -74,9 +77,10 @@
 //     the flyout: the alphanumeric entry first, from the label and text
 //     the TIP owns for its mode, then the engines in rotation order;
 //     active and engine are the caller's position, its mode and its
-//     current engine, which the selection starts on. chord says whether
-//     to show the Ctrl+Shift hint (only where the user turned the chord
-//     on, not while the shell holds it, nor where the keyboard is off).
+//     current engine, which the selection starts on; shared:true stands
+//     for engine as in activate. chord says whether to show the Ctrl+Shift
+//     hint (only where the user turned the chord on, not while the shell
+//     holds it, nor where the keyboard is off).
 //     keyboardOff:true says the caller's keyboard is turned off (a
 //     password field, no text focus), which holds it at alphanumeric: the
 //     engine rows show disabled and cannot be picked.
@@ -102,9 +106,10 @@
 //     button's rectangle when OnClick reports one: its origin in pixels
 //     but its size in DIPs, so the host scales the size by the monitor's
 //     DPI and centers the menu on the result, or on the click when the
-//     result misses it. engine is the thread's choice, as for activate:
-//     the menu's settings row opens that engine's page in the settings
-//     app, and its full-width row turns that engine's mode over.
+//     result misses it. engine is the thread's choice, as for activate
+//     (shared:true included): the menu's settings row opens that engine's
+//     page in the settings app, and its full-width row turns that engine's
+//     mode over.
 //     alphanumeric is the mode in effect, the keyboard being off included:
 //     the rows that act on an engine go, the settings row opens the
 //     general page, and the full-width row turns alphanumeric mode's over
@@ -160,7 +165,8 @@
 //     key goes on; it starts with whatever was queued for pullRender.
 //     shiftUsed, sent only when true: the Shift held now has already gone
 //     with a key other than Space, a modifier or a lock key. Only the TIP
-//     can tell, as Shift itself never reaches the host.
+//     can tell, as Shift itself never reaches the host. shared:true, sent
+//     only when so, as for activate: the TIP shares its input mode.
 //     For an engine that declares fullwidthInput, unless
 //     shiftSpaceTogglesFullwidth in the text service key is off or the key
 //     comes with shiftUsed, Shift + Space never reaches the engine: the
@@ -171,8 +177,9 @@
 //     the full-width conversion included.
 //     When the mode cannot be stored, the press types the space it would
 //     have instead (U+3000 with the mode on), as in alphanumeric mode.
-//     A key from a context other than the active one, or one whose session
-//     the host ended, answers
+//     A key from a context other than the active one, one whose session
+//     the host ended, or one with shared whose session is no longer on the
+//     engine last used (which ends its composition first), answers
 //     {"handled":false,"inactive":true}: the TIP re-activates and sends
 //     the key again, so it neither reaches another context's session nor
 //     falls through to the application.

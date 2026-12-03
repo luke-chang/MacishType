@@ -241,6 +241,17 @@ void GeneralPage(Widget &page) {
     }
     page.Add(std::move(list));
     page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));
+    // Running text services open or let go of the shared mode on the
+    // broadcast.
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE8EE', LoadResourceString(IDS_SHARE_INPUT_MODE),
+        LoadResourceString(IDS_SHARE_INPUT_MODE_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(
+            settings.textService.shareInputMode, [](bool on) {
+                SettingsWritten(BroadcastIfWritten(WriteTextServiceBool(
+                    SettingsNames::c_ShareInputMode, on,
+                    SettingsNames::c_ShareInputModeDefault)));
+            })));
     // New threads read it as they start; nothing running needs telling.
     page.Add(std::make_unique<SettingsCard>(
         L'\xE92E', LoadResourceString(IDS_DEFAULT_INPUT_MODE),
@@ -253,12 +264,7 @@ void GeneralPage(Widget &page) {
         ChoiceMenu(
             c_AlphanumericModeKeys, settings.textService.alphanumericModeKey,
             [](AlphanumericModeKey key) {
-                bool written = WriteAlphanumericModeKey(key);
-                if (written) {
-                    PostMessageW(HWND_BROADCAST,
-                                 TextServiceSettingsChangedMessage(), 0, 0);
-                }
-                return written;
+                return BroadcastIfWritten(WriteAlphanumericModeKey(key));
             })));
     page.Add(CtrlShiftCard(settings.textService.ctrlShiftCyclesEngines));
     page.Add(std::make_unique<SettingsCard>(

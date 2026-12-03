@@ -51,7 +51,7 @@ bool FullwidthStore::Set(const InputEngine &engine, bool on) {
     }
     _state.engines = std::move(stored);
     MACISHTYPE_INFO() << engine.Id() << ": full-width " << (on ? "on" : "off");
-    PostMessageW(HWND_BROADCAST, TextServiceSettingsChangedMessage(), 0, 0);
+    BroadcastTextServiceSettingsChanged();
     return true;
 }
 
@@ -74,7 +74,7 @@ bool FullwidthStore::ToggleAlphanumeric() {
     }
     _state.alphanumeric = on;
     MACISHTYPE_INFO() << "alphanumeric: full-width " << (on ? "on" : "off");
-    PostMessageW(HWND_BROADCAST, TextServiceSettingsChangedMessage(), 0, 0);
+    BroadcastTextServiceSettingsChanged();
     return true;
 }
 

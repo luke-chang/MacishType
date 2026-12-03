@@ -80,6 +80,10 @@ std::string ReadLastUsedEngine();
 // Stores `id` as lastUsedEngine; false when that failed, which is logged.
 bool WriteLastUsedEngine(std::string_view id);
 
+// Stores `state` (UTF-8 JSON) as lastUsedEngineState; false when that
+// failed, which is logged.
+bool WriteLastUsedEngineState(std::string_view state);
+
 // What EditEngineIdList does with a list it cannot read.
 enum class UnreadableList {
     // Leaves it as it is and answers ERROR_INVALID_DATA.

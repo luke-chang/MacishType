@@ -107,7 +107,9 @@ public:
                                          ITfDisplayAttributeInfo **info) override;
 
     // ITfCompartmentEventSink (the thread's keyboard open/close
-    // compartment: the per-thread input mode of record)
+    // compartment: the per-thread input mode of record; and while the user
+    // has every application share the mode, the global compartment it is
+    // shared through)
     STDMETHODIMP OnChange(REFGUID rguid) override;
 
     // The backend rang the doorbell (TSF thread): pull the queued ops
@@ -292,7 +294,37 @@ private:
     void WriteOpenCloseValue(long value);
     // Writes the compartment to match the mode; returns what it held.
     long AlignOpenCloseValue();
-    void SeedMode();
+    void SeedMode(const TextServiceSettings &settings);
+    // The user's input reaches this thread: it has the document focus, or
+    // the thread focus (which trails the document focus by ~100 ms either
+    // way), and the keyboard focus has not gone to another thread.
+    bool UserIsHere() const;
+    bool ThreadFocused() const;
+    // A document with the keyboard off (a password field) has the focus,
+    // which holds the mode; no document at all does not count.
+    bool FocusedDocumentKeyboardOff() const;
+    bool Sharing() const { return _sharedCompartment != nullptr; }
+    // Opens the global compartment the input mode is shared through, or
+    // lets go of it, as `share` says. Only a thread that shares holds it:
+    // each one holding it adds to the cost of every write.
+    void UpdateSharing(bool share);
+    // `clear` empties the shared mode, so sharing turned on again later
+    // starts afresh rather than from where this period left it.
+    void StopSharing(bool clear);
+    // The mode every application shares, true for alphanumeric; nullopt
+    // when this thread does not share or none is set yet.
+    std::optional<bool> SharedMode() const;
+    // Makes this thread's mode the shared one; not where the keyboard is
+    // off, whose held mode speaks for no other application.
+    void PublishMode(const char *source);
+    // Takes the shared mode if one is set and this thread's differs.
+    void FollowSharedMode(const char *source);
+    // As the focus arrives: takes the shared mode if this thread's differs
+    // (it missed a change, or its own application wrote one while the user
+    // was elsewhere), or makes this thread's the shared one if none is set.
+    void ReconcileSharedMode(const char *source);
+    // Takes the shared mode in place of this thread's.
+    void FollowMode(bool alphanumeric, const char *source);
     // Ctrl+Shift engine cycling, where CtrlShiftCyclesEngines says so.
     // Bookkeeping runs in both down handlers, firing in both up handlers —
     // hosts deliver either the test series or the real series, never
@@ -341,12 +373,26 @@ private:
     void SyncModeFromReply(const JsonValue &reply, const char *source);
     // Switches this thread's mode. Alphanumeric has no backend session:
     // entering it ends the session (the reply carries the ops that
-    // finalize the composition), leaving it starts one.
-    void SwitchMode(bool alphanumeric, const char *source);
+    // finalize the composition), leaving it starts one -- unless the
+    // switch is `followed`: a mode this thread did not switch to itself
+    // (the shared one, or its own application's write while the user was
+    // elsewhere), which starts none and sets no shared mode.
+    void SwitchMode(bool alphanumeric, const char *source,
+                    bool followed = false);
     // The tail every mode change shares once the bit is set and the
     // session's fate decided: queued ops land, the compartment and badge
-    // follow, a focused thread gets its session back.
-    void AdoptMode(const char *source);
+    // follow, a focused thread gets its session back, and a shared mode
+    // takes this one. A followed change leaves the ops, the session and
+    // the shared mode alone.
+    void AdoptMode(const char *source, bool followed = false);
+    // While sharing: takes the engine every application shares as the host
+    // last stored it (lastUsedEngineState), so the badge names it even in
+    // a thread the user is away from; the next activate confirms it.
+    void AdoptSharedEngine(const char *source);
+    // The badge needs a label before an activate reply brings the engine's:
+    // a thread that names no engine starts on the one last used, which the
+    // host keeps in lastUsedEngineState.
+    void EnsureEngineLabel();
     // A live composition with nothing queued means the switch reply that
     // should have ended it was lost; finalize locally.
     void BackfillEndOp();
@@ -527,15 +573,22 @@ private:
     // it; a text focus returning rewrites it from this. Survives
     // deactivation, so a window returns to the mode it was left in; a
     // service's first activation starts in the user's default input mode.
+    // While every application shares the mode, the shared one rules: this
+    // follows it, and a switch made here sets it.
     bool _alphanumeric = true;
     bool _activatedBefore = false;
     ITfCompartment *_openCloseCompartment = nullptr;
     DWORD _compartmentSinkCookie = TF_INVALID_COOKIE;
+    // Held only while the user has every application share the mode.
+    ITfCompartment *_sharedCompartment = nullptr;
+    DWORD _sharedSinkCookie = TF_INVALID_COOKIE;
+    // Why the global compartment last failed to open.
+    HRESULT _sharingError = S_OK;
     // The active engine's id as echoed by the backend (wire form); rides
     // cycle requests so both ends step from the same position. Survives
     // deactivation as the mode does, with the three below: the host forgets
     // the context then, and the next activate names the engine the window
-    // was left on.
+    // was left on, unless the mode is shared (the host's last used rules).
     std::string _engineId;
     // The active engine's badge text as echoed by the backend; the mode
     // button draws it live.

@@ -382,9 +382,10 @@ std::string ReadLastUsedEngine() {
 
 namespace {
 
-// Why storing the last used engine last failed, logged once until it
-// changes: a failed write is tried again with every key.
+// Why storing the last used engine, or its state, last failed, logged once
+// until it changes: a failed write is tried again with every key.
 LSTATUS g_lastUsedEngineError = ERROR_SUCCESS;
+LSTATUS g_lastUsedEngineStateError = ERROR_SUCCESS;
 
 } // namespace
 
@@ -399,6 +400,30 @@ bool WriteLastUsedEngine(std::string_view id) {
     if (status != ERROR_SUCCESS && status != before) {
         MACISHTYPE_ERROR() << "cannot store the last used engine, error "
                            << status;
+    }
+    return status == ERROR_SUCCESS;
+}
+
+// Written as engines change while the user types: the key is made, with its
+// grant to sandboxes, only when it is missing.
+bool WriteLastUsedEngineState(std::string_view state) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey key =
+        RegistryKey::Open(HKEY_CURRENT_USER, TextServiceKeyPath().c_str(),
+                          KEY_SET_VALUE, &status);
+    if (!key && status == ERROR_FILE_NOT_FOUND) {
+        EnsureTextServiceKey();
+        key = RegistryKey::Open(HKEY_CURRENT_USER,
+                                TextServiceKeyPath().c_str(), KEY_SET_VALUE,
+                                &status);
+    }
+    if (key) {
+        status = key.WriteString(Names::c_LastUsedEngineState, Widen(state));
+    }
+    LSTATUS before = std::exchange(g_lastUsedEngineStateError, status);
+    if (status != ERROR_SUCCESS && status != before) {
+        MACISHTYPE_ERROR() << "cannot store the last used engine's state, "
+                           << "error " << status;
     }
     return status == ERROR_SUCCESS;
 }

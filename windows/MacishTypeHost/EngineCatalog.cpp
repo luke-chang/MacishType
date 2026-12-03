@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <optional>
 
+#include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
+#include "../Common/TextServiceSettings.h"
 #include "EngineOrder.h"
 #include "JavaScriptEngine/JavaScriptEngine.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
@@ -54,7 +56,8 @@ EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
       _statusChanged(std::move(statusChanged)),
       _watchStorage(std::move(watchStorage)),
       _fetchRecovered(std::move(fetchRecovered)),
-      _languages(PreferredLanguages()), _lastUsedId(ReadLastUsedEngine()) {}
+      _languages(PreferredLanguages()), _lastUsedId(ReadLastUsedEngine()),
+      _publishedLastUsed(ReadLastUsedEngineState()) {}
 
 EngineCatalog::~EngineCatalog() = default;
 
@@ -186,6 +189,7 @@ EngineCatalog::EngineFolders(EngineLayer layer) const {
 }
 
 bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {
+    _settingsApplied = true;
     for (InputEngine *engine : _engines) {
         engine->ApplyUserSettings(settings.Engine(Widen(engine->Id())));
     }
@@ -219,11 +223,41 @@ InputEngine *EngineCatalog::LastUsed() const {
 // Every key an engine takes comes through here, so only a change is
 // written; a failed write is tried again with the next key.
 void EngineCatalog::Use(const InputEngine &engine) {
-    if (_lastUsedStored && engine.Id() == _lastUsedId) {
+    if (_lastUsedStored && _lastUsedPublished && engine.Id() == _lastUsedId) {
         return;
     }
-    _lastUsedId = engine.Id();
-    _lastUsedStored = WriteLastUsedEngine(_lastUsedId);
+    if (!_lastUsedStored || engine.Id() != _lastUsedId) {
+        _lastUsedId = engine.Id();
+        _lastUsedStored = WriteLastUsedEngine(_lastUsedId);
+    }
+    PublishLastUsed();
+}
+
+// Waits for the user's settings: a rotation built before them can name an
+// engine they turn off. With no engine on, it is emptied.
+void EngineCatalog::PublishLastUsed() {
+    if (!_settingsApplied) {
+        return;
+    }
+    std::string state;
+    if (const InputEngine *engine = LastUsed()) {
+        state = "{";
+        AppendEngineStateJson(state, engine);
+        state += '}';
+    }
+    if (state == _publishedLastUsed) {
+        _lastUsedPublished = true;
+        return;
+    }
+    _lastUsedPublished = WriteLastUsedEngineState(state);
+    if (!_lastUsedPublished) {
+        return;
+    }
+    _publishedLastUsed = std::move(state);
+    // A thread that does not share reads it only as it starts on an engine.
+    if (_sharing) {
+        BroadcastTextServiceSettingsChanged();
+    }
 }
 
 std::vector<InputEngine *> EngineCatalog::NativeEngines() {
@@ -318,6 +352,21 @@ void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
         MACISHTYPE_NOTICE() << emptyReason << "; input is alphanumeric only";
     }
     _emptyReason = emptyReason;
+    _sharing = settings.textService.shareInputMode;
+    // The rotation's head stands in for an engine turned off, and a reload
+    // may rename or relabel the engine.
+    PublishLastUsed();
+}
+
+void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
+    json += R"("engine":")";
+    AppendJsonEscaped(json, engine->Id());
+    json += R"(","label":")";
+    AppendJsonEscaped(json, engine->Label());
+    json += R"(","name":")";
+    AppendJsonEscaped(json, engine->Name());
+    json += R"(","fullwidthInput":)";
+    json += engine->FullwidthInput() ? "true" : "false";
 }
 
 } // namespace MacishType::Windows

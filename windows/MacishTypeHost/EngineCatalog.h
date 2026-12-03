@@ -113,6 +113,9 @@ public:
     void Use(const InputEngine &engine);
 
 private:
+    // Stores LastUsed() as lastUsedEngineState when it differs from what was
+    // stored, broadcast while the input mode is shared.
+    void PublishLastUsed();
     // The engines built into the host, which every listing starts with.
     std::vector<InputEngine *> NativeEngines();
     JavaScriptEngine *JsEngine(const InputEngine &engine) const;
@@ -123,7 +126,7 @@ private:
     // rotation from them, after any change to which engines there are.
     void Relist(const SettingsSnapshot &settings);
     // Logs when the rotation turns empty, or stays empty for another
-    // reason.
+    // reason, and publishes the engine last used, which may have changed.
     void RebuildRotation(const SettingsSnapshot &settings);
     // By id, which outlasts the pointer of an engine replaced in place.
     std::vector<std::string> RotationIds() const;
@@ -151,6 +154,17 @@ private:
     // Whether the registry holds _lastUsedId: false from a failed write
     // until one succeeds.
     bool _lastUsedStored = true;
+    // What lastUsedEngineState holds, and whether it holds LastUsed(): false
+    // from a failed write until one succeeds.
+    std::string _publishedLastUsed;
+    bool _lastUsedPublished = true;
+    // The settings' shareInputMode, as last applied.
+    bool _sharing = false;
+    bool _settingsApplied = false;
 };
+
+// The fields an activate reply and lastUsedEngineState name `engine` with,
+// without the braces.
+void AppendEngineStateJson(std::string &json, const InputEngine *engine);
 
 } // namespace MacishType::Windows

@@ -100,6 +100,18 @@ std::optional<long> CompartmentValue(ITfCompartment *compartment) {
     return result;
 }
 
+HRESULT SetCompartmentValue(ITfCompartment *compartment, TfClientId clientId,
+                            long value) {
+    VARIANT variant;
+    VariantInit(&variant);
+    variant.vt = VT_I4;
+    variant.lVal = value;
+    return compartment->SetValue(clientId, &variant);
+}
+
+// How the open/close compartment, and the shared mode alike, hold a mode.
+long ModeValue(bool alphanumeric) { return alphanumeric ? 0 : 1; }
+
 // The application turned the keyboard off here: a password field, or a
 // context it keeps only to hold the focus.
 bool KeyboardOff(ITfContext *context) {
@@ -214,26 +226,45 @@ void UnadviseSinkOn(IUnknown *owner, DWORD *cookie) {
     *cookie = TF_INVALID_COOKIE;
 }
 
+// The engine a request asks for: the thread's own, or, while every
+// application shares the input mode, the one the host last used.
+struct EngineChoice {
+    const std::string &id;
+    bool shared;
+};
+
+void AppendEngineChoice(std::string &json, const EngineChoice &engine) {
+    if (engine.shared) {
+        json += R"(,"shared":true)";
+        return;
+    }
+    json += R"(,"engine":")";
+    AppendJsonEscaped(json, engine.id);
+    json += '"';
+}
+
 std::string ActivateRequest(uint32_t context, HWND callback,
-                            const std::string &engineId) {
+                            const EngineChoice &engine) {
     std::string json = R"({"method":"activate","context":)";
     json += std::to_string(context);
     json += R"(,"callback":)";
     json += std::to_string(HwndToWire(callback));
-    json += R"(,"engine":")";
-    AppendJsonEscaped(json, engineId);
-    json += R"("})";
+    AppendEngineChoice(json, engine);
+    json += '}';
     return json;
 }
 
 std::string KeyEventRequest(const WebKeyEvent &event, uint32_t context,
-                            bool shiftUsed) {
+                            bool shiftUsed, bool shared) {
     std::string json;
     json.reserve(256);
     json += R"({"method":"keyEvent","context":)";
     json += std::to_string(context);
     if (shiftUsed) {
         json += R"(,"shiftUsed":true)";
+    }
+    if (shared) {
+        json += R"(,"shared":true)";
     }
     json += R"(,"event":)";
     AppendWebKeyEventJson(json, event);
@@ -274,7 +305,7 @@ std::string MenuSelectRequest(const std::string &engineId,
 // `hud` asks for the chord's version of the flyout; `point` is then the
 // foreground window's center rather than a click.
 std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
-                                bool keyboardOff, const std::string &engineId,
+                                bool keyboardOff, const EngineChoice &engine,
                                 bool chord,
                                 const std::string &alphanumericLabel,
                                 const std::string &alphanumericText,
@@ -288,9 +319,8 @@ std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
     if (keyboardOff) {
         json += R"(,"keyboardOff":true)";
     }
-    json += R"(,"engine":")";
-    AppendJsonEscaped(json, engineId);
-    json += R"(","chord":)";
+    AppendEngineChoice(json, engine);
+    json += R"(,"chord":)";
     json += chord ? "true" : "false";
     if (hud) {
         json += R"(,"hud":true)";
@@ -309,7 +339,7 @@ std::string ShowSwitcherRequest(uint32_t context, HWND callback, bool active,
 
 std::string ContextMenuRequest(uint32_t context, HWND callback,
                                bool alphanumeric, bool keyboardOff,
-                               const std::string &engineId, POINT point,
+                               const EngineChoice &engine, POINT point,
                                const RECT *area) {
     std::string json = R"({"method":"showContextMenu","context":)";
     json += std::to_string(context);
@@ -319,9 +349,8 @@ std::string ContextMenuRequest(uint32_t context, HWND callback,
     json += alphanumeric ? "true" : "false";
     json += R"(,"keyboardOff":)";
     json += keyboardOff ? "true" : "false";
-    json += R"(,"engine":")";
-    AppendJsonEscaped(json, engineId);
-    json += R"(","x":)";
+    AppendEngineChoice(json, engine);
+    json += R"(,"x":)";
     json += std::to_string(point.x);
     json += R"(,"y":)";
     json += std::to_string(point.y);
@@ -356,36 +385,6 @@ std::string DescribeButton(const RECT *area) {
     return "button " + std::to_string(area->left) + ',' +
            std::to_string(area->top) + '-' + std::to_string(area->right) +
            ',' + std::to_string(area->bottom);
-}
-
-// How the last chinese engine this process saw named itself: a per-thread
-// activation that starts on an engine needs a badge and a name before its
-// first backend contact. A process the backend has not answered yet has
-// none, and its badge stays empty until the first reply.
-struct EngineEcho {
-    std::wstring label;
-    std::wstring name;
-};
-
-SRWLOCK g_chineseEchoLock = SRWLOCK_INIT;
-EngineEcho g_chineseEcho;
-
-// Written as a pair, because that is how a reply names an engine: half of
-// one engine beside half of another would name neither.
-void StoreChineseEcho(const EngineEcho &echo) {
-    if (echo.label.empty() || echo.name.empty()) {
-        return;
-    }
-    AcquireSRWLockExclusive(&g_chineseEchoLock);
-    g_chineseEcho = echo;
-    ReleaseSRWLockExclusive(&g_chineseEchoLock);
-}
-
-EngineEcho LoadChineseEcho() {
-    AcquireSRWLockShared(&g_chineseEchoLock);
-    EngineEcho echo = g_chineseEcho;
-    ReleaseSRWLockShared(&g_chineseEchoLock);
-    return echo;
 }
 
 bool IsShift(WPARAM wparam) {
@@ -520,6 +519,18 @@ thread_local TextService *t_clickWatcher = nullptr;
 bool KeyHeld(int key) { return (GetKeyState(key) & 0x8000) != 0; }
 
 bool WinHeld() { return KeyHeld(VK_LWIN) || KeyHeld(VK_RWIN); }
+
+// Whether the keyboard focus, or the foreground window while none has it,
+// belongs to another thread. The focus counts first: another thread may
+// own an application's top-level window (a UWP app's frame).
+bool FocusElsewhere() {
+    GUITHREADINFO info = {sizeof(info)};
+    HWND window = GetGUIThreadInfo(0, &info) && info.hwndFocus != nullptr
+                      ? info.hwndFocus
+                      : GetForegroundWindow();
+    return window == nullptr ||
+           GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId();
+}
 
 // Held with another key, these make it a shortcut.
 bool ShortcutModifierHeld() {
@@ -784,11 +795,12 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
             AdviseSinkOn(_openCloseCompartment, IID_ITfCompartmentEventSink,
                          static_cast<ITfCompartmentEventSink *>(this));
     }
-    SeedMode();
-    if (!_alphanumeric && _engineLabel.empty()) {
-        EngineEcho echo = LoadChineseEcho();
-        _engineLabel = echo.label;
-        _engineName = echo.name;
+    TextServiceSettings settings = ReadTextServiceSettings();
+    UpdateSharing(settings.shareInputMode);
+    SeedMode(settings);
+    AdoptSharedEngine("activate");
+    if (!_alphanumeric) {
+        EnsureEngineLabel();
     }
     ResetKeyGestures();
     _lightTheme = TaskbarUsesLightTheme();
@@ -837,13 +849,15 @@ STDMETHODIMP TextService::Deactivate() {
     }
     TrackContext(nullptr);
     ResetKeyGestures();
-    // The compartment sink goes first so teardown cannot re-enter a
-    // half-dismantled service.
+    // The compartment sinks go first so teardown cannot re-enter a
+    // half-dismantled service. The shared mode stays as it is: other
+    // applications go on sharing it.
     if (_openCloseCompartment != nullptr) {
         UnadviseSinkOn(_openCloseCompartment, &_compartmentSinkCookie);
         _openCloseCompartment->Release();
         _openCloseCompartment = nullptr;
     }
+    StopSharing(false);
     // The button goes before the thread manager teardown: RemoveItem needs
     // a live ITfLangBarItemMgr, and a detached button answers the tray's
     // late queries from its own state copy. The member drops first so a
@@ -935,6 +949,7 @@ void TextService::FocusGained(ITfDocumentMgr *document) {
     // session; one the thread already runs stays, as Edge passes its focus
     // back and forth between such a document and its text field.
     TrackContext(nullptr);
+    ReconcileSharedMode("focus");
     EnsureSessionActive();
     _pulledRender.clear();
 }
@@ -1037,6 +1052,9 @@ STDMETHODIMP TextService::OnSetThreadFocus() {
     // Alphanumeric typing reads the full-width modes on every key, and no
     // reply refreshes them there: a broadcast that went missing heals here.
     RefreshFullwidth();
+    // For a host that comes back without a document focus event, as the
+    // keyboard state above.
+    ReconcileSharedMode("thread focus");
     // Trails the document focus by ~100 ms: a focused thread whose
     // activate did not land (the backend was mid-restart) gets a second
     // chance before the first key.
@@ -1090,9 +1108,10 @@ void TextService::EnsureSessionActive() {
         return;
     }
     // The thread's engine choice rides along: the host mirrors it per
-    // context, so a host restart does not reset it.
-    auto reply =
-        CallBackend(ActivateRequest(_context, _messageWindow, _engineId));
+    // context, so a host restart does not reset it. A shared mode takes
+    // the engine the host last used instead.
+    auto reply = CallBackend(
+        ActivateRequest(_context, _messageWindow, {_engineId, Sharing()}));
     JsonValue parsed;
     bool parsedReply = reply && ParseJson(*reply, &parsed);
     _sessionActive = parsedReply && parsed.BoolField("ok");
@@ -1151,7 +1170,6 @@ void TextService::SyncModeFromReply(const JsonValue &reply,
     if (!name.empty()) {
         _engineName = Widen(name);
     }
-    StoreChineseEcho({_engineLabel, _engineName});
 }
 
 TextService::KeyVerdict *TextService::FindVerdict(WPARAM wparam,
@@ -1216,23 +1234,25 @@ TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
         return std::nullopt;
     }
     WebKeyEvent event = TranslateKeyEvent(wparam, lparam);
-    auto reply = CallBackend(KeyEventRequest(event, _context, _shiftUsed));
+    auto reply =
+        CallBackend(KeyEventRequest(event, _context, _shiftUsed, Sharing()));
     KeyVerdict verdict;
     verdict.wparam = wparam;
     verdict.identity = KeyIdentity(lparam);
     bool parsed = reply && ParseJson(*reply, &verdict.reply);
     if (parsed && verdict.reply.BoolField("inactive")) {
         // The host runs no session for this context: another one is
-        // active (a focus change this thread never saw), or the host ended
-        // it when its engine went away. Re-activate and send the same key
-        // once more, so it neither reaches another session nor falls
-        // through.
+        // active (a focus change this thread never saw), the host ended it
+        // when its engine went away, or the shared engine moved on.
+        // Re-activate and send the same key once more, so it neither
+        // reaches another session nor falls through. The activate may
+        // issue a new context (a new host).
         MACISHTYPE_DEBUG() << "key answered inactive, re-activating "
                            << ProcessTag();
         _sessionActive = false;
         EnsureSessionActive();
-        reply = _sessionActive ? CallBackend(KeyEventRequest(event, _context,
-                                                             _shiftUsed))
+        reply = _sessionActive ? CallBackend(KeyEventRequest(
+                                     event, _context, _shiftUsed, Sharing()))
                                : std::nullopt;
         verdict.reply = {};
         parsed = reply && ParseJson(*reply, &verdict.reply);
@@ -1896,7 +1916,8 @@ bool TextService::ToggleAlphanumericFullwidth() {
     return true;
 }
 
-void TextService::SwitchMode(bool alphanumeric, const char *source) {
+void TextService::SwitchMode(bool alphanumeric, const char *source,
+                             bool followed) {
     _alphanumeric = alphanumeric;
     if (alphanumeric && _sessionActive) {
         // An unreachable host leaves the composition to BackfillEndOp on
@@ -1908,15 +1929,18 @@ void TextService::SwitchMode(bool alphanumeric, const char *source) {
             QueueRenderOps(parsed);
         }
     }
-    AdoptMode(source);
+    AdoptMode(source, followed);
 }
 
-void TextService::AdoptMode(const char *source) {
+void TextService::AdoptMode(const char *source, bool followed) {
     // The previous mode's per-press caches must not answer for the new
     // one, and the window visibility flag is stale (the host hides the
     // window when the session ends, with no renderId handshake).
     DiscardPressCaches();
-    if (!_pulledRender.empty()) {
+    // Following can happen as a focus arrives, where ops for the focus
+    // left must not land in the new one: they go with the focus change, or
+    // land with the next key.
+    if (!followed && !_pulledRender.empty()) {
         ApplyPulledToBestContext();
     }
     if (_alphanumeric) {
@@ -1925,21 +1949,50 @@ void TextService::AdoptMode(const char *source) {
         // context they apply to.
         TrackContext(nullptr);
     } else {
-        // The badge needs a label before the first backend contact; a
-        // thread without a focused document does not activate here.
-        if (_engineLabel.empty()) {
-            EngineEcho echo = LoadChineseEcho();
-            _engineLabel = echo.label;
-            _engineName = echo.name;
-        }
-        if (_focusedDocument != nullptr) {
+        // A thread without a focused document does not activate here, nor
+        // does one following another application: its focus or next key
+        // does.
+        EnsureEngineLabel();
+        if (!followed && _focusedDocument != nullptr) {
             EnsureSessionActive();
         }
     }
-    AlignOpenCloseValue();
+    if (FocusedDocumentKeyboardOff()) {
+        // The mode is the one a text focus returns to; that focus realigns
+        // the compartment (SetKeyboardOff).
+        SetKeyboardOff(true, source);
+    } else {
+        AlignOpenCloseValue();
+    }
     UpdateModeButton();
     MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
-                       << " (source=" << source << ")";
+                       << " (source=" << source
+                       << (followed ? ", followed)" : ")");
+    if (!followed) {
+        PublishMode(source);
+    }
+}
+
+void TextService::AdoptSharedEngine(const char *source) {
+    if (!Sharing()) {
+        return;
+    }
+    JsonValue state;
+    if (ParseJson(ReadLastUsedEngineState(), &state)) {
+        SyncModeFromReply(state, source);
+    }
+}
+
+void TextService::EnsureEngineLabel() {
+    if (!_engineLabel.empty()) {
+        return;
+    }
+    // The engine is the host's to pick: only the badge and name are taken.
+    JsonValue state;
+    if (ParseJson(ReadLastUsedEngineState(), &state)) {
+        _engineLabel = Widen(state.StringField("label"));
+        _engineName = Widen(state.StringField("name"));
+    }
 }
 
 std::optional<JsonValue> TextService::RequestFlyout(Flyout flyout,
@@ -1980,7 +2033,7 @@ std::optional<JsonValue> TextService::OpenSwitcher(POINT anchor, bool hud) {
     return RequestFlyout(
         Flyout::Switcher, "showSwitcher",
         ShowSwitcherRequest(_context, _messageWindow, AlphanumericInEffect(),
-                            _keyboardOff, _engineId,
+                            _keyboardOff, {_engineId, Sharing()},
                             !_keyboardOff && CtrlShiftCyclesEngines(),
                             Narrow(c_AlphanumericLabel),
                             Narrow(LoadModeString(IDS_MODE_ALPHANUMERIC)),
@@ -2022,7 +2075,8 @@ void TextService::ShowContextMenu(POINT point, const RECT *area) {
     std::optional<JsonValue> reply = RequestFlyout(
         Flyout::ContextMenu, "showContextMenu",
         ContextMenuRequest(_context, _messageWindow, AlphanumericInEffect(),
-                           _keyboardOff, _engineId, point, area));
+                           _keyboardOff, {_engineId, Sharing()}, point,
+                           area));
     if (!reply) {
         return;
     }
@@ -2226,9 +2280,17 @@ void TextService::OnDisplayChanged() {
 }
 
 void TextService::OnTextServiceSettingsChanged() {
+    bool wasSharing = Sharing();
+    UpdateSharing(ReadTextServiceSettings().shareInputMode);
+    AdoptSharedEngine("broadcast");
     RefreshFullwidth();
     if (_button != nullptr) {
         _button->Refresh(TF_LBI_TOOLTIP);
+    }
+    if (!wasSharing && Sharing()) {
+        // Sharing just turned on: a shared mode still set is taken; with
+        // none, the next application to gain the focus sets it.
+        FollowSharedMode("sharing");
     }
 }
 
@@ -2257,7 +2319,7 @@ long TextService::ReadOpenCloseValue() {
 
 long TextService::AlignOpenCloseValue() {
     long observed = ReadOpenCloseValue();
-    long desired = _alphanumeric ? 0 : 1;
+    long desired = ModeValue(_alphanumeric);
     if (observed != desired) {
         WriteOpenCloseValue(desired);
     }
@@ -2268,35 +2330,165 @@ void TextService::WriteOpenCloseValue(long value) {
     if (_openCloseCompartment == nullptr) {
         return;
     }
-    VARIANT variant;
-    VariantInit(&variant);
-    variant.vt = VT_I4;
-    variant.lVal = value;
-    _openCloseCompartment->SetValue(_clientId, &variant);
+    SetCompartmentValue(_openCloseCompartment, _clientId, value);
 }
 
 // The open/close compartment is shared with every other text service on
 // the thread, so whatever it holds on activation is their state, not this
 // one's -- an IME that was active in between leaves it open. The mode this
 // service was left in is the authority, or on its first activation the
-// user's default input mode; the compartment is brought in line with it,
-// which is also what keeps the system's Ctrl+Space toggling away from the
-// state on display (it treats an empty compartment as open).
-void TextService::SeedMode() {
-    if (!_activatedBefore) {
-        _activatedBefore = true;
-        _alphanumeric = ReadTextServiceSettings().defaultInputMode ==
-                        DefaultInputMode::Alphanumeric;
+// user's default input mode, or the shared mode where every application
+// shares one; the compartment is brought in line with it, which is also
+// what keeps the system's Ctrl+Space toggling away from the state on
+// display (it treats an empty compartment as open).
+void TextService::SeedMode(const TextServiceSettings &settings) {
+    std::optional<bool> shared = SharedMode();
+    if (shared) {
+        _alphanumeric = *shared;
+    } else if (!_activatedBefore) {
+        _alphanumeric =
+            settings.defaultInputMode == DefaultInputMode::Alphanumeric;
     }
+    _activatedBefore = true;
     long observed = AlignOpenCloseValue();
     MACISHTYPE_INFO() << "mode seed " << ModeName(_alphanumeric)
-                      << " (compartment was " << observed << ")";
+                      << (shared ? " (shared" : " (own") << ", compartment was "
+                      << observed << ")";
+}
+
+bool TextService::ThreadFocused() const {
+    BOOL threadFocus = FALSE;
+    if (_threadMgr != nullptr) {
+        _threadMgr->IsThreadFocus(&threadFocus);
+    }
+    return threadFocus != FALSE;
+}
+
+bool TextService::UserIsHere() const {
+    return (_focusedDocument != nullptr || ThreadFocused()) &&
+           !FocusElsewhere();
+}
+
+bool TextService::FocusedDocumentKeyboardOff() const {
+    bool noDocument = false;
+    return FocusKeyboardOff(nullptr, &noDocument) && !noDocument;
+}
+
+void TextService::UpdateSharing(bool share) {
+    if (share == Sharing() || _threadMgr == nullptr) {
+        return;
+    }
+    if (!share) {
+        StopSharing(true);
+        return;
+    }
+    ITfCompartmentMgr *globals = nullptr;
+    HRESULT hr = _threadMgr->GetGlobalCompartment(&globals);
+    if (SUCCEEDED(hr)) {
+        hr = globals->GetCompartment(c_SharedInputModeCompartment,
+                                     &_sharedCompartment);
+        globals->Release();
+    }
+    if (FAILED(hr) || _sharedCompartment == nullptr) {
+        // Tried again on every broadcast; logged once per error.
+        HRESULT error = FAILED(hr) ? hr : E_POINTER;
+        if (std::exchange(_sharingError, error) != error) {
+            MACISHTYPE_ERROR() << "cannot open the shared input mode, hr="
+                               << LogHex(error);
+        }
+        _sharedCompartment = nullptr;
+        return;
+    }
+    _sharingError = S_OK;
+    // Before any read of the value, so no change slips in between.
+    _sharedSinkCookie =
+        AdviseSinkOn(_sharedCompartment, IID_ITfCompartmentEventSink,
+                     static_cast<ITfCompartmentEventSink *>(this));
+    MACISHTYPE_DEBUG() << "sharing the input mode " << ProcessTag();
+}
+
+void TextService::StopSharing(bool clear) {
+    if (!Sharing()) {
+        return;
+    }
+    UnadviseSinkOn(_sharedCompartment, &_sharedSinkCookie);
+    // Every sharing thread hears the setting go off; the first one clears
+    // the value, which the others then find gone. ClearCompartment leaves a
+    // global compartment as it was.
+    if (clear && CompartmentValue(_sharedCompartment)) {
+        VARIANT empty;
+        VariantInit(&empty);
+        HRESULT hr = _sharedCompartment->SetValue(_clientId, &empty);
+        if (hr != S_OK) {
+            MACISHTYPE_ERROR() << "shared input mode not cleared, hr="
+                               << LogHex(hr);
+        }
+    }
+    _sharedCompartment->Release();
+    _sharedCompartment = nullptr;
+    MACISHTYPE_DEBUG() << "not sharing the input mode " << ProcessTag();
+}
+
+std::optional<bool> TextService::SharedMode() const {
+    std::optional<long> value =
+        Sharing() ? CompartmentValue(_sharedCompartment) : std::nullopt;
+    return value ? std::optional<bool>(*value == 0) : std::nullopt;
+}
+
+void TextService::PublishMode(const char *source) {
+    // The keyboard is judged now: a switch posted to this thread (no
+    // engine) can land after the focus moved to a password field. A value
+    // the shared mode already holds would notify only this thread.
+    if (!Sharing() || FocusedDocumentKeyboardOff() ||
+        SharedMode() == _alphanumeric) {
+        return;
+    }
+    // S_FALSE too is a refusal, for a type the compartment does not take.
+    HRESULT hr = SetCompartmentValue(_sharedCompartment, _clientId,
+                                     ModeValue(_alphanumeric));
+    if (hr != S_OK) {
+        MACISHTYPE_ERROR() << "shared input mode not stored, hr="
+                           << LogHex(hr);
+        return;
+    }
+    MACISHTYPE_DEBUG() << "shared mode <- " << ModeName(_alphanumeric)
+                       << " (source=" << source << ")";
+}
+
+void TextService::FollowSharedMode(const char *source) {
+    // This thread's own write comes back here inside SetValue, equal.
+    std::optional<bool> shared = SharedMode();
+    if (shared && *shared != _alphanumeric) {
+        FollowMode(*shared, source);
+    }
+}
+
+void TextService::ReconcileSharedMode(const char *source) {
+    std::optional<bool> shared = SharedMode();
+    if (!shared) {
+        // The first application of the session to gain the focus, or the
+        // first since sharing turned on, sets the shared mode (none is set
+        // either while this thread does not share).
+        PublishMode(source);
+    } else if (*shared != _alphanumeric) {
+        FollowMode(*shared, source);
+    }
+}
+
+void TextService::FollowMode(bool alphanumeric, const char *source) {
+    // The flyout showed a mode that is no longer this thread's.
+    DismissMenu(source);
+    SwitchMode(alphanumeric, source, true);
 }
 
 // The system's Ctrl+Space handler never reaches the key sink: it toggles
 // the thread's open/close compartment instead, and this sink is where the
 // press actually arrives.
 STDMETHODIMP TextService::OnChange(REFGUID rguid) {
+    if (IsEqualGUID(rguid, c_SharedInputModeCompartment)) {
+        FollowSharedMode("shared");
+        return S_OK;
+    }
     if (!IsEqualGUID(rguid, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) {
         return S_OK;
     }
@@ -2309,12 +2501,9 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
         // The echo of our own write, or a same-value rewrite.
         return S_OK;
     }
-    BOOL threadFocus = FALSE;
-    if (_threadMgr != nullptr) {
-        _threadMgr->IsThreadFocus(&threadFocus);
-    }
-    MACISHTYPE_DEBUG() << "openclose value=" << value << " threadFocus="
-                       << (threadFocus != FALSE ? 1 : 0);
+    bool here = UserIsHere();
+    MACISHTYPE_DEBUG() << "openclose value=" << value
+                       << " here=" << (here ? 1 : 0);
     // An external value change is the earliest sign the system hotkey
     // just consumed a key mid-chord.
     ResetKeyGestures();
@@ -2335,24 +2524,13 @@ STDMETHODIMP TextService::OnChange(REFGUID rguid) {
         SetKeyboardOff(true, "compartment");
         return S_OK;
     }
-    // The flyout showed a mode that is no longer this thread's.
+    // The flyout showed a mode that is no longer this thread's. Where the
+    // user is, a shared mode takes the switch, the application's own write
+    // included; elsewhere the write is the application's alone: this thread
+    // follows it, the shared mode does not, and the next focus gain brings
+    // back the shared one.
     DismissMenu("compartment");
-    if (threadFocus) {
-        SwitchMode(alphanumeric, "compartment");
-    } else {
-        // A background thread has no session to end or start (losing
-        // focus ended it); it only keeps its own state current, and the
-        // next focus gain acts on it. The previous mode's per-press caches
-        // must not answer for this one.
-        DiscardPressCaches();
-        _alphanumeric = alphanumeric;
-        if (alphanumeric) {
-            TrackContext(nullptr);
-        }
-        MACISHTYPE_DEBUG() << "mode -> " << ModeName(_alphanumeric)
-                           << " (source=compartment, background)";
-        UpdateModeButton();
-    }
+    SwitchMode(alphanumeric, "compartment", !here);
     // After the switch, so a realignment finds nothing to write.
     SetKeyboardOff(keyboardOff, "compartment");
     return S_OK;
@@ -2378,8 +2556,10 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
     if (parsed.BoolField("kept") && !_alphanumeric && _sessionActive) {
         // The running session already had the engine picked and goes on
         // as it was, its composition and candidates included; the echo
-        // may still have news for the badge.
+        // may still have news for the badge. The pick still sets a shared
+        // mode none has set yet.
         UpdateModeButton();
+        PublishMode(source);
         return;
     }
     // A switch always lands on an engine.
@@ -2695,11 +2875,7 @@ void TextService::OnRenderPending() {
         // behind must not take the session from it, and activates when it
         // comes back.
         _sessionActive = false;
-        BOOL threadFocus = FALSE;
-        if (_threadMgr != nullptr) {
-            _threadMgr->IsThreadFocus(&threadFocus);
-        }
-        if (threadFocus && _focusedDocument != nullptr) {
+        if (ThreadFocused() && _focusedDocument != nullptr) {
             EnsureSessionActive();
         }
     }

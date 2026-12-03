@@ -13,3 +13,12 @@ inline constexpr GUID c_DisplayAttributeGuid = {
 inline constexpr GUID c_EmphasisAttributeGuid = {
     0x22dab546, 0x17b6, 0x4696,
     {0xa1, 0x12, 0xae, 0x71, 0x19, 0xc1, 0x34, 0xc3}};
+
+// {38b85188-e0fc-48e1-8772-750bf113ea1a} — the global compartment every
+// thread shares its input mode through while the user has them share it:
+// one value for the whole sign-in session, heard in every process,
+// sandboxed and elevated ones included. A global compartment holds
+// integers only.
+inline constexpr GUID c_SharedInputModeCompartment = {
+    0x38b85188, 0xe0fc, 0x48e1,
+    {0x87, 0x72, 0x75, 0x0b, 0xf1, 0x13, 0xea, 0x1a}};

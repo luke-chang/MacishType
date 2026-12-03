@@ -61,6 +61,7 @@ inline constexpr bool ShiftTapSwitches(AlphanumericModeKey setting,
 
 struct TextServiceSettings {
     DefaultInputMode defaultInputMode = c_DefaultInputModeDefault;
+    bool shareInputMode = SettingsNames::c_ShareInputModeDefault;
     AlphanumericModeKey alphanumericModeKey = c_AlphanumericModeKeyDefault;
     // 0 means no limit.
     uint32_t holdLimitMilliseconds =
@@ -105,11 +106,19 @@ struct FullwidthState {
 // cannot be.
 FullwidthState ReadFullwidthState();
 
+// lastUsedEngineState as the host stored it (UTF-8 JSON), opened the way
+// ReadTextServiceSettings() opens the key; empty when there is none.
+std::string ReadLastUsedEngineState();
+
 // Broadcast once the settings app writes the alphanumeric mode key or the
 // Ctrl+Shift switch, which the TIPs' tooltips name and the taskbar keeps its
-// copy of until told, and once the host writes a full-width mode, which the
-// TIPs' badges show.
+// copy of until told; once it writes shareInputMode, on which running TIPs
+// start or stop sharing the mode; once the host writes a full-width mode,
+// which the TIPs' badges show; and, while the input mode is shared, once it
+// writes lastUsedEngineState.
 unsigned int TextServiceSettingsChangedMessage();
+// Posts it to every top-level window.
+void BroadcastTextServiceSettingsChanged();
 
 // Makes the text service key if it is missing, and has it grant sandboxed
 // processes read access: AppContainers and restricted tokens, as the pipe

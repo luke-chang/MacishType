@@ -85,6 +85,14 @@ inline constexpr wchar_t c_TextServicePath[] = L"TextService";
 // engine last typed in or picked (lastUsedEngine above).
 inline constexpr wchar_t c_DefaultInputMode[] = L"defaultInputMode";
 
+// REG_DWORD 0 or 1 under the text service key: whether every application
+// shares one input mode, so switching between alphanumeric and the engine,
+// or to another engine, carries over to the others. Off, each thread keeps
+// its own. With it on, defaultInputMode counts only until the first
+// application of the sign-in session sets the shared mode.
+inline constexpr wchar_t c_ShareInputMode[] = L"shareInputMode";
+inline constexpr bool c_ShareInputModeDefault = false;
+
 // REG_SZ under the text service key: the key that, pressed and released on
 // its own, switches between the engine and alphanumeric mode. shift (either
 // Shift key, the default), leftShift, rightShift, capsLock, or none.
@@ -123,6 +131,16 @@ inline constexpr wchar_t c_FullwidthEngines[] = L"fullwidthEngines";
 // alphanumeric mode types full-width characters, in every application;
 // absent otherwise.
 inline constexpr wchar_t c_AlphanumericFullwidth[] = L"alphanumericFullwidth";
+
+// REG_SZ under the text service key, written by the host alone: the engine
+// a context the host has not seen starts on (lastUsedEngine, else the
+// rotation's head when that one is turned off), as a JSON object of the
+// fields an activate reply names it with (engine, label, name,
+// fullwidthInput). The TIPs badge it ahead of an activate reply: a thread
+// starting on an engine, and every thread sharing the input mode as it
+// changes, which the host broadcasts. Under this key rather than the root
+// because sandboxes can read only this one.
+inline constexpr wchar_t c_LastUsedEngineState[] = L"lastUsedEngineState";
 
 // Volatile, so it is gone at logoff rather than kept on disk. The settings
 // app creates it with REG_OPTION_VOLATILE under the root key, opened or
