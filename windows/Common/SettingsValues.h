@@ -2,11 +2,15 @@
 
 #include <windows.h>
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "RegistryKey.h"
+#include "StringConvert.h"
 
 // The checks a stored setting goes through, whoever reads it: a value that
 // is there but unusable reads as absent, and the reader may hear why.
@@ -52,6 +56,50 @@ ReadStringValue(const RegistryKey &key, const wchar_t *name,
         ignored(name, ", not a REG_SZ");
     }
     return value;
+}
+
+// A choice of a setting stored as a REG_SZ, and how the registry spells it.
+template <typename Choice>
+using NamedChoice = std::pair<Choice, std::wstring_view>;
+
+template <typename Choice, size_t Count>
+constexpr std::wstring_view
+ChoiceName(const NamedChoice<Choice> (&names)[Count], Choice choice) {
+    for (const auto &[candidate, name] : names) {
+        if (candidate == choice) {
+            return name;
+        }
+    }
+    return {};
+}
+
+// nullopt for a spelling that names no choice; names match exactly.
+template <typename Choice, size_t Count>
+constexpr std::optional<Choice>
+ParseChoice(const NamedChoice<Choice> (&names)[Count],
+            std::wstring_view stored) {
+    for (const auto &[choice, name] : names) {
+        if (stored == name) {
+            return choice;
+        }
+    }
+    return std::nullopt;
+}
+
+// A REG_SZ spelling one of `names`; nullopt for anything else.
+template <typename Choice, size_t Count>
+std::optional<Choice> ReadChoice(const RegistryKey &key, const wchar_t *name,
+                                 const NamedChoice<Choice> (&names)[Count],
+                                 const IgnoredSetting &ignored) {
+    std::optional<std::wstring> stored = ReadStringValue(key, name, ignored);
+    if (!stored) {
+        return std::nullopt;
+    }
+    std::optional<Choice> choice = ParseChoice(names, *stored);
+    if (!choice && ignored) {
+        ignored(name, " = " + Narrow(*stored));
+    }
+    return choice;
 }
 
 } // namespace MacishType::Windows

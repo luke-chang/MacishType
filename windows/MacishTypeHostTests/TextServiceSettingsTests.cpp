@@ -4,27 +4,26 @@
 namespace MacishType::Windows {
 
 void TestTextServiceSettings(Checks &checks) {
-    checks.Expect(ParseAlphanumericModeKey(L"none") ==
-                      AlphanumericModeKey::None,
+    auto parseKey = [](std::wstring_view stored) {
+        return ParseChoice(c_AlphanumericModeKeyNames, stored);
+    };
+    checks.Expect(parseKey(L"none") == AlphanumericModeKey::None,
                   "none turns the key off");
-    checks.Expect(ParseAlphanumericModeKey(L"shift") ==
-                      AlphanumericModeKey::Shift,
+    checks.Expect(parseKey(L"shift") == AlphanumericModeKey::Shift,
                   "shift picks Shift");
-    checks.Expect(ParseAlphanumericModeKey(L"leftShift") ==
-                          AlphanumericModeKey::LeftShift &&
-                      ParseAlphanumericModeKey(L"rightShift") ==
+    checks.Expect(parseKey(L"leftShift") == AlphanumericModeKey::LeftShift &&
+                      parseKey(L"rightShift") ==
                           AlphanumericModeKey::RightShift,
                   "leftShift and rightShift pick one side");
-    checks.Expect(ParseAlphanumericModeKey(L"capsLock") ==
-                      AlphanumericModeKey::CapsLock,
+    checks.Expect(parseKey(L"capsLock") == AlphanumericModeKey::CapsLock,
                   "capsLock picks Caps Lock");
     for (AlphanumericModeKey choice :
          {AlphanumericModeKey::None, AlphanumericModeKey::Shift,
           AlphanumericModeKey::LeftShift, AlphanumericModeKey::RightShift,
           AlphanumericModeKey::CapsLock}) {
-        checks.Expect(ParseAlphanumericModeKey(AlphanumericModeKeyName(
-                          choice)) == choice,
-                      "every choice is written as a name that reads back");
+        checks.Expect(
+            parseKey(ChoiceName(c_AlphanumericModeKeyNames, choice)) == choice,
+            "every choice is written as a name that reads back");
     }
 
     using Key = AlphanumericModeKey;
@@ -46,10 +45,17 @@ void TestTextServiceSettings(Checks &checks) {
     checks.Expect(!ShiftTapSwitches(Key::CapsLock, ShiftSide::Left) &&
                       !ShiftTapSwitches(Key::CapsLock, ShiftSide::Unknown),
                   "capsLock takes no Shift key");
-    checks.Expect(!ParseAlphanumericModeKey(L"Shift") &&
-                      !ParseAlphanumericModeKey(L"capslock") &&
-                      !ParseAlphanumericModeKey(L""),
+    checks.Expect(!parseKey(L"Shift") && !parseKey(L"capslock") &&
+                      !parseKey(L""),
                   "other spellings name no choice");
+    checks.Expect(ParseChoice(c_DefaultInputModeNames, L"alphanumeric") ==
+                          DefaultInputMode::Alphanumeric &&
+                      ParseChoice(c_DefaultInputModeNames, L"lastUsedEngine") ==
+                          DefaultInputMode::LastUsedEngine,
+                  "the default input modes go by their registry names");
+    checks.Expect(TextServiceSettings().defaultInputMode ==
+                      DefaultInputMode::Alphanumeric,
+                  "new applications start in alphanumeric mode by default");
     checks.Expect(TextServiceSettings().alphanumericModeKey ==
                       AlphanumericModeKey::Shift,
                   "Shift is the default");

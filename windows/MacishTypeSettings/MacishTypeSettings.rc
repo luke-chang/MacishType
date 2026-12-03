@@ -79,6 +79,11 @@ BEGIN
     IDS_CTRL_SHIFT_DETAIL "Windows 目前以 Ctrl + Shift 切換輸入方式。MacishType 要用它切換引擎，得先停用系統的熱鍵；關閉這個選項或解除安裝 MacishType 時會恢復。"
     IDS_CTRL_SHIFT_TURN_OFF "停用"
 
+    IDS_DEFAULT_INPUT_MODE "預設輸入模式"
+    IDS_DEFAULT_INPUT_MODE_DESCRIPTION "新開啟的程式從這個模式開始。"
+    IDS_ALPHANUMERIC_MODE "英數模式"
+    IDS_LAST_USED_ENGINE "上次使用的引擎"
+
     IDS_VERSION "版本 %1"
     IDS_BUILD "建置號"
     IDS_AUTHOR "作者"
@@ -153,6 +158,11 @@ BEGIN
     IDS_CTRL_SHIFT_QUESTION "Turn off the system's Ctrl + Shift?"
     IDS_CTRL_SHIFT_DETAIL "Windows uses Ctrl + Shift to switch input methods. MacishType needs it to switch engines, so the system's hotkey is turned off first. Turning this option off or uninstalling MacishType restores it."
     IDS_CTRL_SHIFT_TURN_OFF "Turn off"
+
+    IDS_DEFAULT_INPUT_MODE "Default input mode"
+    IDS_DEFAULT_INPUT_MODE_DESCRIPTION "Newly opened apps start in this mode."
+    IDS_ALPHANUMERIC_MODE "Alphanumeric mode"
+    IDS_LAST_USED_ENGINE "Last used engine"
 
     IDS_VERSION "Version %1"
     IDS_BUILD "Build"

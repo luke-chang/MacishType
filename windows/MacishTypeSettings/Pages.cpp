@@ -148,18 +148,42 @@ std::unique_ptr<Widget> BuildPane() {
 
 namespace {
 
-// In the order the selection keys menu lists them.
-constexpr AssociatedSelectionKeys c_SelectionKeys[] = {
-    AssociatedSelectionKeys::FollowEngine, AssociatedSelectionKeys::Numbers,
-    AssociatedSelectionKeys::ShiftNumbers};
+// Each menu's choices with their labels, in the menu's order.
+constexpr std::pair<AssociatedSelectionKeys, UINT> c_SelectionKeys[] = {
+    {AssociatedSelectionKeys::FollowEngine, IDS_FOLLOW_ENGINE},
+    {AssociatedSelectionKeys::Numbers, IDS_NUMBER_KEYS},
+    {AssociatedSelectionKeys::ShiftNumbers, IDS_SHIFT_NUMBER_KEYS}};
 
-// The alphanumeric mode key menu, in its order.
+constexpr std::pair<DefaultInputMode, UINT> c_DefaultInputModes[] = {
+    {DefaultInputMode::Alphanumeric, IDS_ALPHANUMERIC_MODE},
+    {DefaultInputMode::LastUsedEngine, IDS_LAST_USED_ENGINE}};
+
 constexpr std::pair<AlphanumericModeKey, UINT> c_AlphanumericModeKeys[] = {
     {AlphanumericModeKey::None, IDS_KEY_NONE},
     {AlphanumericModeKey::Shift, IDS_KEY_SHIFT},
     {AlphanumericModeKey::LeftShift, IDS_KEY_LEFT_SHIFT},
     {AlphanumericModeKey::RightShift, IDS_KEY_RIGHT_SHIFT},
     {AlphanumericModeKey::CapsLock, IDS_KEY_CAPS_LOCK}};
+
+// A menu of `choices`, in their order, on `current`; `write` stores the
+// choice picked and returns whether it could.
+template <typename Choice, size_t Count, typename Write>
+std::unique_ptr<ComboBox>
+ChoiceMenu(const std::pair<Choice, UINT> (&choices)[Count], Choice current,
+           Write write) {
+    std::vector<std::wstring> labels;
+    int index = 0;
+    for (const auto &[choice, label] : choices) {
+        if (choice == current) {
+            index = static_cast<int>(labels.size());
+        }
+        labels.push_back(LoadResourceString(label));
+    }
+    return std::make_unique<ComboBox>(
+        std::move(labels), index, [&choices, write](int picked) {
+            SettingsWritten(write(choices[picked].first));
+        });
+}
 
 // Turning the switch on while the shell's hotkeys hold Ctrl+Shift asks
 // first, since it turns them off.
@@ -189,16 +213,6 @@ std::unique_ptr<SettingsCard> CtrlShiftCard(bool on) {
 
 void GeneralPage(Widget &page) {
     const SettingsSnapshot &settings = Settings();
-    const AssociatedSelectionKeys *selectionKeys = std::ranges::find(
-        c_SelectionKeys, settings.associatedModeSelectionKeys);
-    std::vector<std::wstring> modeKeyLabels;
-    int modeKey = 0;
-    for (const auto &[choice, label] : c_AlphanumericModeKeys) {
-        if (choice == settings.textService.alphanumericModeKey) {
-            modeKey = static_cast<int>(modeKeyLabels.size());
-        }
-        modeKeyLabels.push_back(LoadResourceString(label));
-    }
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
     auto open = std::make_unique<Button>(
@@ -227,18 +241,24 @@ void GeneralPage(Widget &page) {
     }
     page.Add(std::move(list));
     page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));
+    // New threads read it as they start; nothing running needs telling.
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xE92E', LoadResourceString(IDS_DEFAULT_INPUT_MODE),
+        LoadResourceString(IDS_DEFAULT_INPUT_MODE_DESCRIPTION),
+        ChoiceMenu(c_DefaultInputModes, settings.textService.defaultInputMode,
+                   WriteDefaultInputMode)));
     page.Add(std::make_unique<SettingsCard>(
         L'\xE8C1', LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY),
         LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY_DESCRIPTION),
-        std::make_unique<ComboBox>(
-            std::move(modeKeyLabels), modeKey, [](int index) {
-                bool written = WriteAlphanumericModeKey(
-                    c_AlphanumericModeKeys[index].first);
+        ChoiceMenu(
+            c_AlphanumericModeKeys, settings.textService.alphanumericModeKey,
+            [](AlphanumericModeKey key) {
+                bool written = WriteAlphanumericModeKey(key);
                 if (written) {
                     PostMessageW(HWND_BROADCAST,
                                  TextServiceSettingsChangedMessage(), 0, 0);
                 }
-                SettingsWritten(written);
+                return written;
             })));
     page.Add(CtrlShiftCard(settings.textService.ctrlShiftCyclesEngines));
     page.Add(std::make_unique<SettingsCard>(
@@ -262,15 +282,8 @@ void GeneralPage(Widget &page) {
     page.Add(std::make_unique<SettingsCard>(
         L'\xE9A4', LoadResourceString(IDS_SELECTION_KEYS),
         LoadResourceString(IDS_SELECTION_KEYS_DESCRIPTION),
-        std::make_unique<ComboBox>(
-            std::vector<std::wstring>{
-                LoadResourceString(IDS_FOLLOW_ENGINE),
-                LoadResourceString(IDS_NUMBER_KEYS),
-                LoadResourceString(IDS_SHIFT_NUMBER_KEYS)},
-            static_cast<int>(selectionKeys - std::begin(c_SelectionKeys)),
-            [](int index) {
-                SettingsWritten(WriteSelectionKeys(c_SelectionKeys[index]));
-            })));
+        ChoiceMenu(c_SelectionKeys, settings.associatedModeSelectionKeys,
+                   WriteSelectionKeys)));
     page.Add(std::make_unique<SectionHeader>(
         LoadResourceString(IDS_EXTERNAL_ENGINES)));
     page.Add(std::make_unique<SettingsCard>(

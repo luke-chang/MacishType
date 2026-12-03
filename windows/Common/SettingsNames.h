@@ -79,6 +79,12 @@ inline constexpr wchar_t c_ManifestMenu[] = L"manifestMenu";
 // EnsureTextServiceKey makes it so. The TIP reads them on every use.
 inline constexpr wchar_t c_TextServicePath[] = L"TextService";
 
+// REG_SZ under the text service key: the mode a thread starts in when the
+// text service first activates on it, which is what a newly opened
+// application gets. alphanumeric (the default), or lastUsedEngine: the
+// engine last typed in or picked (lastUsedEngine above).
+inline constexpr wchar_t c_DefaultInputMode[] = L"defaultInputMode";
+
 // REG_SZ under the text service key: the key that, pressed and released on
 // its own, switches between the engine and alphanumeric mode. shift (either
 // Shift key, the default), leftShift, rightShift, capsLock, or none.

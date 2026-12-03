@@ -1,10 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "SettingsNames.h"
@@ -15,14 +13,24 @@
 
 namespace MacishType::Windows {
 
+// LastUsedEngine starts on the engine last typed in or picked.
+enum class DefaultInputMode { Alphanumeric, LastUsedEngine };
+
+inline constexpr DefaultInputMode c_DefaultInputModeDefault =
+    DefaultInputMode::Alphanumeric;
+
+inline constexpr NamedChoice<DefaultInputMode> c_DefaultInputModeNames[] = {
+    {DefaultInputMode::Alphanumeric, L"alphanumeric"},
+    {DefaultInputMode::LastUsedEngine, L"lastUsedEngine"},
+};
+
 // Shift is either Shift key.
 enum class AlphanumericModeKey { None, Shift, LeftShift, RightShift, CapsLock };
 
 inline constexpr AlphanumericModeKey c_AlphanumericModeKeyDefault =
     AlphanumericModeKey::Shift;
 
-// How the registry spells each choice.
-inline constexpr std::pair<AlphanumericModeKey, std::wstring_view>
+inline constexpr NamedChoice<AlphanumericModeKey>
     c_AlphanumericModeKeyNames[] = {
         {AlphanumericModeKey::None, L"none"},
         {AlphanumericModeKey::Shift, L"shift"},
@@ -30,28 +38,6 @@ inline constexpr std::pair<AlphanumericModeKey, std::wstring_view>
         {AlphanumericModeKey::RightShift, L"rightShift"},
         {AlphanumericModeKey::CapsLock, L"capsLock"},
 };
-
-inline constexpr std::wstring_view
-AlphanumericModeKeyName(AlphanumericModeKey key) {
-    for (const auto &[choice, name] : c_AlphanumericModeKeyNames) {
-        if (choice == key) {
-            return name;
-        }
-    }
-    return {};
-}
-
-// nullopt for a spelling that names no choice; names match exactly, as the
-// other stored choices do.
-inline constexpr std::optional<AlphanumericModeKey>
-ParseAlphanumericModeKey(std::wstring_view stored) {
-    for (const auto &[choice, name] : c_AlphanumericModeKeyNames) {
-        if (stored == name) {
-            return choice;
-        }
-    }
-    return std::nullopt;
-}
 
 enum class ShiftSide { Unknown, Left, Right };
 
@@ -74,6 +60,7 @@ inline constexpr bool ShiftTapSwitches(AlphanumericModeKey setting,
 }
 
 struct TextServiceSettings {
+    DefaultInputMode defaultInputMode = c_DefaultInputModeDefault;
     AlphanumericModeKey alphanumericModeKey = c_AlphanumericModeKeyDefault;
     // 0 means no limit.
     uint32_t holdLimitMilliseconds =

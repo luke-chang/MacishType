@@ -526,8 +526,9 @@ private:
     // state. While the keyboard is off the compartment may disagree with
     // it; a text focus returning rewrites it from this. Survives
     // deactivation, so a window returns to the mode it was left in; a
-    // service that never ran starts alphanumeric.
+    // service's first activation starts in the user's default input mode.
     bool _alphanumeric = true;
+    bool _activatedBefore = false;
     ITfCompartment *_openCloseCompartment = nullptr;
     DWORD _compartmentSinkCookie = TF_INVALID_COOKIE;
     // The active engine's id as echoed by the backend (wire form); rides

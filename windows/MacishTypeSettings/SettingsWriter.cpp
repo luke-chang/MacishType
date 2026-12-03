@@ -80,14 +80,21 @@ bool WriteSelectionKeys(AssociatedSelectionKeys keys) {
                        keys == AssociatedSelectionKeys::FollowEngine);
 }
 
-// The text service key's values: sandboxed TIPs read them as soon as they
-// hear of a change or on their next key, so the key's grant to them comes
-// first.
+// The text service key's values: sandboxed TIPs read them too, so the
+// key's grant to them comes first.
+bool WriteDefaultInputMode(DefaultInputMode mode) {
+    EnsureTextServiceKey();
+    return WriteString(TextServiceKeyPath(), Names::c_DefaultInputMode,
+                       std::wstring(ChoiceName(c_DefaultInputModeNames, mode)),
+                       mode == c_DefaultInputModeDefault);
+}
+
 bool WriteAlphanumericModeKey(AlphanumericModeKey key) {
     EnsureTextServiceKey();
-    return WriteString(TextServiceKeyPath(), Names::c_AlphanumericModeKey,
-                       std::wstring(AlphanumericModeKeyName(key)),
-                       key == c_AlphanumericModeKeyDefault);
+    return WriteString(
+        TextServiceKeyPath(), Names::c_AlphanumericModeKey,
+        std::wstring(ChoiceName(c_AlphanumericModeKeyNames, key)),
+        key == c_AlphanumericModeKeyDefault);
 }
 
 bool WriteTextServiceBool(const wchar_t *name, bool value, bool defaultValue) {

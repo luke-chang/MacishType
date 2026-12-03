@@ -21,6 +21,7 @@ namespace MacishType::Windows {
 // A root REG_DWORD 0 or 1, such as engineAlertSounds.
 bool WriteRootBool(const wchar_t *name, bool value, bool defaultValue);
 bool WriteSelectionKeys(AssociatedSelectionKeys keys);
+bool WriteDefaultInputMode(DefaultInputMode mode);
 bool WriteAlphanumericModeKey(AlphanumericModeKey key);
 // A REG_DWORD 0 or 1 under the text service key, such as
 // shiftSpaceTogglesFullwidth.

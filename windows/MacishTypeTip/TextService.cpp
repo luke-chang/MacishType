@@ -358,9 +358,10 @@ std::string DescribeButton(const RECT *area) {
            ',' + std::to_string(area->bottom);
 }
 
-// How the last chinese engine this process saw named itself: a fresh
-// per-thread activation that inherits an open compartment needs a badge
-// and a name before its first backend contact.
+// How the last chinese engine this process saw named itself: a per-thread
+// activation that starts on an engine needs a badge and a name before its
+// first backend contact. A process the backend has not answered yet has
+// none, and its badge stays empty until the first reply.
 struct EngineEcho {
     std::wstring label;
     std::wstring name;
@@ -2277,10 +2278,16 @@ void TextService::WriteOpenCloseValue(long value) {
 // The open/close compartment is shared with every other text service on
 // the thread, so whatever it holds on activation is their state, not this
 // one's -- an IME that was active in between leaves it open. The mode this
-// service was left in is the authority; the compartment is brought in line
-// with it, which is also what keeps the system's Ctrl+Space toggling away
-// from the state on display (it treats an empty compartment as open).
+// service was left in is the authority, or on its first activation the
+// user's default input mode; the compartment is brought in line with it,
+// which is also what keeps the system's Ctrl+Space toggling away from the
+// state on display (it treats an empty compartment as open).
 void TextService::SeedMode() {
+    if (!_activatedBefore) {
+        _activatedBefore = true;
+        _alphanumeric = ReadTextServiceSettings().defaultInputMode ==
+                        DefaultInputMode::Alphanumeric;
+    }
     long observed = AlignOpenCloseValue();
     MACISHTYPE_INFO() << "mode seed " << ModeName(_alphanumeric)
                       << " (compartment was " << observed << ")";

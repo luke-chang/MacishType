@@ -24,16 +24,14 @@ const std::wstring &TextServiceKeyPath() {
 TextServiceSettings ReadTextServiceSettings(const RegistryKey &key,
                                             const IgnoredSetting &ignored) {
     TextServiceSettings settings;
-    const wchar_t *name = Names::c_AlphanumericModeKey;
-    if (std::optional<std::wstring> stored =
-            ReadStringValue(key, name, ignored)) {
-        if (std::optional<AlphanumericModeKey> choice =
-                ParseAlphanumericModeKey(*stored)) {
-            settings.alphanumericModeKey = *choice;
-        } else if (ignored) {
-            ignored(name, " = " + Narrow(*stored));
-        }
-    }
+    settings.defaultInputMode =
+        ReadChoice(key, Names::c_DefaultInputMode, c_DefaultInputModeNames,
+                   ignored)
+            .value_or(settings.defaultInputMode);
+    settings.alphanumericModeKey =
+        ReadChoice(key, Names::c_AlphanumericModeKey,
+                   c_AlphanumericModeKeyNames, ignored)
+            .value_or(settings.alphanumericModeKey);
     settings.holdLimitMilliseconds =
         ReadDwordInRange(key, Names::c_AlphanumericModeKeyHoldLimit, 0,
                          Names::c_AlphanumericModeKeyHoldLimitMax, ignored)
