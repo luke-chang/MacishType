@@ -1177,7 +1177,7 @@ table.hosts { min-width: 760px; }
             <a class="btn btn-primary" data-os="win" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>到 Releases 下載 <small>.msi</small></a>
             <a class="btn btn-primary" data-os="linux" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>到 Releases 下載 <small>.deb／.rpm</small></a>
           </div>
-          <div class="callout" role="note"><b>alpha 測試版。</b>這是開發中的版本。macOS 安裝檔還沒經過 Apple 簽章與公證，Windows 安裝檔沒有程式碼簽章，Linux 套件也不在任何發行版的套件庫裡。第一次打開時系統會警告，Releases 頁面有每個平台允許安裝的步驟。</div>
+          <div class="callout" role="note"><b>alpha 測試版。</b>這是開發中的版本。macOS 安裝檔還沒經過 Apple 簽章與公證，Windows 安裝檔沒有程式碼簽章，Linux 套件也不在任何發行版的套件庫裡。第一次打開時系統會警告，Windows 開著「智慧型應用程式控制」時更會直接封鎖；Releases 頁面有每個平台允許安裝的步驟。</div>
         </div>
 
         <div>
@@ -1196,6 +1196,7 @@ table.hosts { min-width: 760px; }
             <p class="dl-file">MacishType-*.with-engines.msi</p>
             <p class="req">Windows 11，x64 與 Arm64 共用同一個安裝檔</p>
             <ol class="steps">
+              <li><div><p>「智慧型應用程式控制」設為「開啟」時，安裝會被直接封鎖：先到「Windows 安全性 → 應用程式與瀏覽器控制」把它關掉，細節見 Releases 頁面。</p></div></li>
               <li><div><p>執行 msi；「選項」頁可以把 MacishType 加入鍵盤清單、設為預設輸入法。</p></div></li>
               <li><div><p>按 <kbd>Win</kbd>＋<kbd>空白鍵</kbd> 選擇 MacishType。</p></div></li>
               <li><div><p>設定 app 在開始功能表的「MacishType 設定」。</p></div></li>
