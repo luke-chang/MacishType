@@ -182,7 +182,7 @@ std::unique_ptr<SettingsCard> CtrlShiftCard(bool on) {
         return false;
     };
     return std::make_unique<SettingsCard>(
-        L'\xE8AB', LoadResourceString(IDS_CTRL_SHIFT_CYCLES),
+        L'\xE8CB', LoadResourceString(IDS_CTRL_SHIFT_CYCLES),
         LoadResourceString(IDS_CTRL_SHIFT_CYCLES_DESCRIPTION),
         std::move(toggle));
 }
@@ -206,7 +206,7 @@ void GeneralPage(Widget &page) {
     // A settings card keeps its button this wide at least.
     open->minWidth = 120;
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE8CB', LoadResourceString(IDS_ENGINES),
+        L'\xE774', LoadResourceString(IDS_ENGINES),
         LoadResourceString(IDS_ENGINES_DESCRIPTION), std::move(open)));
     auto list = std::make_unique<ReorderList>();
     list->name = LoadResourceString(IDS_ENGINE_ORDER);
@@ -228,7 +228,7 @@ void GeneralPage(Widget &page) {
     page.Add(std::move(list));
     page.Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT)));
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE92E', LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY),
+        L'\xE8C1', LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY),
         LoadResourceString(IDS_ALPHANUMERIC_MODE_KEY_DESCRIPTION),
         std::make_unique<ComboBox>(
             std::move(modeKeyLabels), modeKey, [](int index) {
@@ -260,7 +260,7 @@ void GeneralPage(Widget &page) {
     page.Add(std::make_unique<SectionHeader>(
         LoadResourceString(IDS_PREDICTIVE_COMPLETIONS)));
     page.Add(std::make_unique<SettingsCard>(
-        L'\xE765', LoadResourceString(IDS_SELECTION_KEYS),
+        L'\xE9A4', LoadResourceString(IDS_SELECTION_KEYS),
         LoadResourceString(IDS_SELECTION_KEYS_DESCRIPTION),
         std::make_unique<ComboBox>(
             std::vector<std::wstring>{
