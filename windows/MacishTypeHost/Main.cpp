@@ -179,8 +179,8 @@ struct BackendState {
     };
     std::optional<MenuOwner> menuOwner;
     // The engine the open context menu acts on: its settings row opens the
-    // engine's page, its full-width row the engine's mode unless the caller
-    // was alphanumeric. Empty when no engine is turned on.
+    // engine's page, its full-width row the engine's mode. Empty when the
+    // caller was alphanumeric or no engine is turned on.
     std::string contextMenuEngine;
     bool contextMenuAlphanumeric = false;
     // Whether the full-width row showed checked: a pick sets an engine's
@@ -1013,16 +1013,17 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     if (client != nullptr) {
         render = EndClientSession(state, *client);
     }
-    // Settings opens on the caller's engine, as an activate would pick it,
-    // and on the general page when no engine is turned on.
-    const InputEngine *engine =
-        EngineFor(state, client, request.StringField("engine"));
-    state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
     // Alphanumeric, the caller's keyboard being off included, types on no
     // engine: full-width is alphanumeric's own, shown disabled where the
-    // keyboard is off.
+    // keyboard is off, and settings opens on the general page, as it does
+    // when no engine is turned on. Otherwise both act on the caller's
+    // engine, as an activate would pick it.
     bool alphanumeric = request.BoolField("alphanumeric");
     state.contextMenuAlphanumeric = alphanumeric;
+    const InputEngine *engine =
+        alphanumeric ? nullptr
+                     : EngineFor(state, client, request.StringField("engine"));
+    state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
     bool fullwidthOffered =
         alphanumeric ? !request.BoolField("keyboardOff")
                      : engine != nullptr && engine->FullwidthInput();

@@ -106,9 +106,10 @@
 //     the menu's settings row opens that engine's page in the settings
 //     app, and its full-width row turns that engine's mode over.
 //     alphanumeric is the mode in effect, the keyboard being off included:
-//     the rows that act on an engine go, and the full-width row turns
-//     alphanumeric mode's over instead (alphanumericFullwidth), disabled
-//     where keyboardOff says the keyboard is off.
+//     the rows that act on an engine go, the settings row opens the
+//     general page, and the full-width row turns alphanumeric mode's over
+//     instead (alphanumericFullwidth), disabled where keyboardOff says the
+//     keyboard is off.
 //     Opening ends the session and takes the flyout over the way
 //     showSwitcher does.
 //   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}
