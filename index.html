@@ -1211,6 +1211,9 @@ table.hosts { min-width: 760px; }
               <li><div><p>安裝套件：</p>
 <pre>sudo apt install ./fcitx5-macishtype_*.deb
 sudo dnf install ./fcitx5-macishtype-*.rpm</pre></div></li>
+              <li><div><p>Ubuntu 26.04 的 Wayland 工作階段登入時不會自動啟動 fcitx5，執行一次下面的指令再重新登入：</p>
+<pre>mkdir -p ~/.config/autostart
+cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart</pre></div></li>
               <li><div><p>開啟 <code>fcitx5-configtool</code>，按「更新」後加入要用的引擎。</p></div></li>
               <li><div><p>GNOME 請另外安裝 Input Method Panel 擴充套件。</p></div></li>
             </ol>
