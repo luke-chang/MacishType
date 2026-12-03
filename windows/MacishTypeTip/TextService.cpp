@@ -513,6 +513,12 @@ constexpr UINT c_MenuClickMessage = WM_APP + 3;
 // notification, where a write to the compartment does not stick.
 constexpr UINT c_NoEngineMessage = WM_APP + 4;
 
+// Ends the badge's hold on the mode (TextService::FocusLost) where the
+// thread focus stays: leaving for another application, it follows the
+// document focus away ~100 ms later.
+constexpr UINT_PTR c_BadgeHoldTimer = 0xC1;
+constexpr UINT c_BadgeHoldMs = 500;
+
 // The service whose mouse hook the thread runs (UpdateClickWatch).
 thread_local TextService *t_clickWatcher = nullptr;
 
@@ -647,7 +653,11 @@ LRESULT CALLBACK CallbackWindowProc(HWND window, UINT message, WPARAM wparam,
             return 0;
         }
         if (message == WM_TIMER) {
-            service->OnAnchorRetryTimer(wparam);
+            if (wparam == c_BadgeHoldTimer) {
+                service->ReleaseBadgeHold();
+            } else {
+                service->OnAnchorRetryTimer(wparam);
+            }
             return 0;
         }
     }
@@ -811,7 +821,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
             IID_ITfLangBarItemMgr,
             reinterpret_cast<void **>(&langBarMgr)))) {
         _button = new (std::nothrow) InputModeButton(
-            this, AlphanumericInEffect(), _keyboardOff, _lightTheme,
+            this, BadgeAlphanumeric(), BadgeKeyboardOff(), _lightTheme,
             FullwidthShown(), DisplayedLabel(), _engineName);
         if (_button != nullptr) {
             HRESULT hr = langBarMgr->AddItem(_button);
@@ -849,6 +859,7 @@ STDMETHODIMP TextService::Deactivate() {
     }
     TrackContext(nullptr);
     ResetKeyGestures();
+    _badgeHoldsMode = false;
     // The compartment sinks go first so teardown cannot re-enter a
     // half-dismantled service. The shared mode stays as it is: other
     // applications go on sharing it.
@@ -943,6 +954,8 @@ void TextService::FocusGained(ITfDocumentMgr *document) {
         return;
     }
     SetKeyboardOff(DocumentKeyboardOff(document), "focus");
+    // Back in a document with the keyboard off too (a password field).
+    ReleaseBadgeHold();
     // The stale context must not receive mode ops, and ops for the old
     // focus must not land in the new one: those pulled before, and those
     // the activate hands over. A document with the keyboard off starts no
@@ -972,7 +985,30 @@ void TextService::FocusLost() {
         }
     }
     _sessionActive = false;
+    // Leaving for another application, the badge keeps the mode it showed
+    // rather than the keyboard off: the tray goes on showing this thread's
+    // button until the thread focus follows, and when the thread comes back
+    // it shows the last icon the thread drew before the new one.
+    if (!_keyboardOff && FocusElsewhere() && _messageWindow != nullptr) {
+        MACISHTYPE_DEBUG() << "badge holds the mode " << ProcessTag();
+        _badgeHoldsMode = true;
+        // Once the thread focus has gone too, the hold lasts until it
+        // comes back.
+        if (ThreadFocused()) {
+            SetTimer(_messageWindow, c_BadgeHoldTimer, c_BadgeHoldMs,
+                     nullptr);
+        }
+    }
     SetKeyboardOff(true, "focus lost");
+}
+
+void TextService::ReleaseBadgeHold() {
+    if (!_badgeHoldsMode) {
+        return;
+    }
+    _badgeHoldsMode = false;
+    KillTimer(_messageWindow, c_BadgeHoldTimer);
+    UpdateModeButton();
 }
 
 void TextService::ReleaseContext() {
@@ -1020,6 +1056,7 @@ void TextService::SetKeyboardOff(bool off, const char *source) {
         // flipped the compartment while the mode was held (OnChange); the
         // mode it held is the one of record.
         AlignOpenCloseValue();
+        ReleaseBadgeHold();
     }
     UpdateModeButton();
 }
@@ -1049,6 +1086,8 @@ STDMETHODIMP TextService::OnSetThreadFocus() {
     // menu's search only reports the leaving), so the keyboard state is
     // judged again from the focus.
     SettleKeyboardOff("thread focus");
+    // Back with the keyboard still off: the badge shows it now.
+    ReleaseBadgeHold();
     // Alphanumeric typing reads the full-width modes on every key, and no
     // reply refreshes them there: a broadcast that went missing heals here.
     RefreshFullwidth();
@@ -1069,6 +1108,10 @@ STDMETHODIMP TextService::OnKillThreadFocus() {
     MACISHTYPE_DEBUG() << "OnKillThreadFocus visible="
                        << (_candidatesVisible ? 1 : 0) << ' ' << ProcessTag();
     AbandonCandidates("focus");
+    // The hold now lasts until the thread comes back.
+    if (_badgeHoldsMode) {
+        KillTimer(_messageWindow, c_BadgeHoldTimer);
+    }
     return S_OK;
 }
 
@@ -1868,7 +1911,7 @@ void TextService::UpdateModeButton() {
     if (_button == nullptr) {
         return;
     }
-    _button->UpdateState(AlphanumericInEffect(), _keyboardOff, _lightTheme,
+    _button->UpdateState(BadgeAlphanumeric(), BadgeKeyboardOff(), _lightTheme,
                          FullwidthShown(), DisplayedLabel(), _engineName);
 }
 

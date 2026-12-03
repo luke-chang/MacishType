@@ -150,6 +150,8 @@ public:
 
     void OnAnchorRetryTimer(UINT_PTR id);
 
+    void ReleaseBadgeHold();
+
     // Sends the hide an abandoned session posted for itself, off the
     // callback that abandoned it.
     void OnHideForward(uint32_t renderId);
@@ -409,10 +411,16 @@ private:
     void UpdateModeButton();
     // Reads the full-width modes again and shows the result.
     void RefreshFullwidth();
+    // The keyboard state and the mode the badge shows: those in effect,
+    // unless the badge holds the mode (_badgeHoldsMode).
+    bool BadgeKeyboardOff() const { return _keyboardOff && !_badgeHoldsMode; }
+    bool BadgeAlphanumeric() const {
+        return _alphanumeric || BadgeKeyboardOff();
+    }
     // Whether the badge marks full-width characters as on: where the keyboard
     // is off nothing types them.
     bool FullwidthShown() const {
-        if (_keyboardOff) {
+        if (BadgeKeyboardOff()) {
             return false;
         }
         return _alphanumeric ? _fullwidthState.alphanumeric
@@ -435,8 +443,8 @@ private:
     }
     // The letter is TIP-owned, so this renders with no backend at all.
     std::wstring DisplayedLabel() const {
-        return AlphanumericInEffect() ? std::wstring(c_AlphanumericLabel)
-                                      : _engineLabel;
+        return BadgeAlphanumeric() ? std::wstring(c_AlphanumericLabel)
+                                   : _engineLabel;
     }
     // Whether the keyboard is off where the focus is, no focused document
     // counting as off (`noDocument` tells which). `leaving` is a context
@@ -564,6 +572,11 @@ private:
     // focus returns, and _alphanumeric holds the mode to return to. Keys
     // are judged by the context each one arrives in.
     bool _keyboardOff = false;
+    // The focus left for another application with the keyboard on: the
+    // badge goes on showing the mode rather than the keyboard off
+    // (FocusLost). Ends when the keyboard or the thread focus comes back,
+    // or on a timer where the thread focus never left.
+    bool _badgeHoldsMode = false;
     std::vector<KeyVerdict> _pendingVerdicts;
     std::vector<RenderOp> _pulledRender;
 
