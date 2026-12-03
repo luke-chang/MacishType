@@ -54,7 +54,7 @@ EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
       _statusChanged(std::move(statusChanged)),
       _watchStorage(std::move(watchStorage)),
       _fetchRecovered(std::move(fetchRecovered)),
-      _languages(PreferredLanguages()) {}
+      _languages(PreferredLanguages()), _lastUsedId(ReadLastUsedEngine()) {}
 
 EngineCatalog::~EngineCatalog() = default;
 
@@ -208,11 +208,22 @@ bool EngineCatalog::InRotation(const InputEngine *engine) const {
            _rotation.end();
 }
 
+// Matched exactly: RebuildRotation spells the id the way its engine does.
 InputEngine *EngineCatalog::LastUsed() const {
     if (InputEngine *engine = FindInRotation(_lastUsedId)) {
         return engine;
     }
     return _rotation.empty() ? nullptr : _rotation.front();
+}
+
+// Every key an engine takes comes through here, so only a change is
+// written; a failed write is tried again with the next key.
+void EngineCatalog::Use(const InputEngine &engine) {
+    if (_lastUsedStored && engine.Id() == _lastUsedId) {
+        return;
+    }
+    _lastUsedId = engine.Id();
+    _lastUsedStored = WriteLastUsedEngine(_lastUsedId);
 }
 
 std::vector<InputEngine *> EngineCatalog::NativeEngines() {
@@ -288,6 +299,16 @@ void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
                          [](const InputEngine *engine) {
                              return Widen(engine->Id());
                          });
+    // The id read back from the registry names its engine as the registry
+    // keys ids name do, whatever the case; spelled the engine's way, it
+    // matches exactly from here on.
+    std::wstring lastUsed = Widen(_lastUsedId);
+    for (const InputEngine *engine : _rotation) {
+        if (SameIgnoringCase(Widen(engine->Id()), lastUsed)) {
+            _lastUsedId = engine->Id();
+            break;
+        }
+    }
     std::string_view emptyReason;
     if (_rotation.empty()) {
         emptyReason =

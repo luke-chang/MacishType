@@ -73,6 +73,13 @@ ReadManifestMenu(std::wstring_view engineId);
 void WriteManifestMenu(std::wstring_view engineId,
                        const std::vector<std::pair<std::string, bool>> &values);
 
+// The engine id stored as lastUsedEngine; empty when there is none or it
+// cannot be read.
+std::string ReadLastUsedEngine();
+
+// Stores `id` as lastUsedEngine; false when that failed, which is logged.
+bool WriteLastUsedEngine(std::string_view id);
+
 // What EditEngineIdList does with a list it cannot read.
 enum class UnreadableList {
     // Leaves it as it is and answers ERROR_INVALID_DATA.

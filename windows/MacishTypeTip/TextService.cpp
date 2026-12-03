@@ -784,7 +784,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr *threadMgr,
                          static_cast<ITfCompartmentEventSink *>(this));
     }
     SeedMode();
-    if (!_alphanumeric) {
+    if (!_alphanumeric && _engineLabel.empty()) {
         EngineEcho echo = LoadChineseEcho();
         _engineLabel = echo.label;
         _engineName = echo.name;
@@ -885,13 +885,10 @@ STDMETHODIMP TextService::Deactivate() {
         _composition = nullptr;
     }
     // The same instance can be activated again: nothing from this
-    // activation may leak into the next one.
+    // activation may leak into the next one but the mode and the engine the
+    // window returns to, which the badge goes on showing.
     DiscardPressCaches();
     _pulledRender.clear();
-    _engineId.clear();
-    _engineLabel.clear();
-    _engineName.clear();
-    _engineFullwidthInput = false;
     _fullwidthState = {};
     _clientId = TF_CLIENTID_NULL;
     return S_OK;
@@ -2146,8 +2143,9 @@ void TextService::OnMenuEvent() {
         if (_openFlyout != Flyout::Switcher || _keyboardOff) {
             continue;
         }
-        // Picking what this thread is already on would have the host tear
-        // the session down and build it again for nothing.
+        // Alphanumeric is this thread's own. An engine pick always goes to
+        // the host, which knows the engine the session runs: one picked
+        // again stays as it was, and still counts as the one last used.
         if (event.BoolField("alphanumeric")) {
             if (!_alphanumeric) {
                 SwitchMode(true, "menu");
@@ -2155,7 +2153,7 @@ void TextService::OnMenuEvent() {
             continue;
         }
         const std::string &engine = event.StringField("engine");
-        if (engine.empty() || (!_alphanumeric && engine == _engineId)) {
+        if (engine.empty()) {
             continue;
         }
         ApplyModeReply(CallBackend(MenuSelectRequest(engine, _context)),
@@ -2370,6 +2368,13 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
         return;
     }
     SyncModeFromReply(parsed, source);
+    if (parsed.BoolField("kept") && !_alphanumeric && _sessionActive) {
+        // The running session already had the engine picked and goes on
+        // as it was, its composition and candidates included; the echo
+        // may still have news for the badge.
+        UpdateModeButton();
+        return;
+    }
     // A switch always lands on an engine.
     _alphanumeric = false;
     if (!parsed.BoolField("rebuilt")) {

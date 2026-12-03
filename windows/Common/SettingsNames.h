@@ -33,6 +33,12 @@ inline constexpr wchar_t c_AssociatedModeSelectionKeys[] =
 // folder has surely gone; one it cannot read keeps its place.
 inline constexpr wchar_t c_EngineOrder[] = L"engineOrder";
 
+// REG_SZ, written by the host alone: the id of the engine last typed in or
+// picked, kept so a context the host has not seen starts there across a
+// restart. Matched as engineOrder matches; an id naming no engine in the
+// rotation counts for nothing.
+inline constexpr wchar_t c_LastUsedEngine[] = L"lastUsedEngine";
+
 // One subkey per engine, named by the engine's full id, so an id may not
 // outrun a key name. The host deletes the subkey of an engine whose folder
 // has surely gone.

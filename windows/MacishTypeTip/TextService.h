@@ -331,7 +331,8 @@ private:
                BOOL *eaten);
     void FireChord(const char *phase);
     // Settles a switch reply: adopt the echoed state, drop the previous
-    // engine's per-press caches, queue the finalizing ops.
+    // engine's per-press caches, queue the finalizing ops; a kept session
+    // only has its badge refreshed.
     void ApplyModeReply(std::optional<std::string> reply,
                         const char *source);
     // The lightweight half shared with activate replies (key-path
@@ -530,7 +531,10 @@ private:
     ITfCompartment *_openCloseCompartment = nullptr;
     DWORD _compartmentSinkCookie = TF_INVALID_COOKIE;
     // The active engine's id as echoed by the backend (wire form); rides
-    // cycle requests so both ends step from the same position.
+    // cycle requests so both ends step from the same position. Survives
+    // deactivation as the mode does, with the three below: the host forgets
+    // the context then, and the next activate names the engine the window
+    // was left on.
     std::string _engineId;
     // The active engine's badge text as echoed by the backend; the mode
     // button draws it live.

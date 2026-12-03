@@ -105,10 +105,12 @@ public:
     InputEngine *FindInRotation(const std::string &id) const;
     bool InRotation(const InputEngine *engine) const;
 
-    // The engine last typed in, else the rotation's head: where a context
-    // the host has not seen starts. Null when the rotation is empty.
+    // The engine last typed in or picked, else the rotation's head: where a
+    // context the host has not seen starts. Null when the rotation is
+    // empty. Kept in the registry, so it outlasts a restart.
     InputEngine *LastUsed() const;
-    void Use(const InputEngine &engine) { _lastUsedId = engine.Id(); }
+    // For every key a session takes and every engine the user picks.
+    void Use(const InputEngine &engine);
 
 private:
     // The engines built into the host, which every listing starts with.
@@ -146,6 +148,9 @@ private:
     std::string_view _emptyReason;
     // An id, because a reload rebuilds the lists.
     std::string _lastUsedId;
+    // Whether the registry holds _lastUsedId: false from a failed write
+    // until one succeeds.
+    bool _lastUsedStored = true;
 };
 
 } // namespace MacishType::Windows

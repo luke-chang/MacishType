@@ -374,6 +374,35 @@ void WriteManifestMenu(
     }
 }
 
+std::string ReadLastUsedEngine() {
+    RegistryKey root =
+        RegistryKey::Open(HKEY_CURRENT_USER, Names::c_RootPath, KEY_READ);
+    return root ? ReadString(root, Names::c_LastUsedEngine, {}) : std::string();
+}
+
+namespace {
+
+// Why storing the last used engine last failed, logged once until it
+// changes: a failed write is tried again with every key.
+LSTATUS g_lastUsedEngineError = ERROR_SUCCESS;
+
+} // namespace
+
+bool WriteLastUsedEngine(std::string_view id) {
+    LSTATUS status = ERROR_SUCCESS;
+    RegistryKey root = RegistryKey::Create(
+        HKEY_CURRENT_USER, Names::c_RootPath, KEY_SET_VALUE, &status);
+    if (root) {
+        status = root.WriteString(Names::c_LastUsedEngine, Widen(id));
+    }
+    LSTATUS before = std::exchange(g_lastUsedEngineError, status);
+    if (status != ERROR_SUCCESS && status != before) {
+        MACISHTYPE_ERROR() << "cannot store the last used engine, error "
+                           << status;
+    }
+    return status == ERROR_SUCCESS;
+}
+
 void ForgetEngineSettings(std::wstring_view id) {
     std::wstring name(id);
     bool deleted = DeleteEngineKey(name);

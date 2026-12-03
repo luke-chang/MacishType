@@ -37,8 +37,11 @@
 //     active one, deactivating whichever context was active before.
 //     engine names the thread's chinese engine (the host mirrors it per
 //     context, so it survives a host restart); a thread that names none
-//     is given the engine last used, so a window opened now starts where
-//     the last one left off. label is the engine's badge text (one CJK
+//     is given the engine last used: the last one an engine took a key in
+//     (keyEvent) or the user picked (menuSelect, the engine the thread is
+//     already on included), kept in the registry across restarts. An
+//     activate itself does not count, as focus comes and goes without
+//     typing. label is the engine's badge text (one CJK
 //     glyph or up to two Latin letters), which the TIP draws as the mode
 //     icon, and name the engine's name in the user's language, which the
 //     TIP spells out on the langbar button and its tooltip. fullwidthInput
@@ -144,7 +147,11 @@
 //     and render finalizes the previous session's composition.
 //     rebuilt=false means the host has no session for the context (it does
 //     not know it, or ended its session): the caller re-activates instead
-//     of trusting the echo.
+//     of trusting the echo. kept:true, sent only when so, means the
+//     context's session already ran the engine named and was left as it
+//     was: a running one keeps its composition (a chord stepped back to
+//     where it started), one a flyout ended stays ended. The pick still
+//     makes the engine the one last used.
 //   {"method":"keyEvent","context":7,"shiftUsed":true,
 //    "event":{...web KeyboardEvent fields...}}
 //     -> {"handled":true,"render":[...]}

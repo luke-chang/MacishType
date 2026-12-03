@@ -594,26 +594,24 @@ InputEngine *EngineFor(const BackendState &state, const Client *client,
     return state.engines.LastUsed();
 }
 
-// Puts the client, if there is one, on `engine`, which new contexts then
-// start on too.
-void UseEngine(BackendState &state, Client *client, const InputEngine &engine) {
-    if (client != nullptr) {
-        client->engineId = engine.Id();
-    }
-    state.engines.Use(engine);
-}
-
-// Moves the client onto `engine` and echoes the result. rebuilt says
-// whether the host had a session for the context and rebuilt it; render
-// finalizes the previous session's composition.
+// Moves the client onto `engine`, which the user picked, so new contexts
+// start on it too, and echoes the result. rebuilt says whether the host had
+// a session for the context and has it on the engine now; kept, that the
+// session ran the engine already and stays as it was, its composition
+// included. render finalizes the previous session's composition.
 std::string SwitchReply(BackendState &state, Client *client,
                         InputEngine *engine) {
     std::vector<RenderOp> render;
     bool rebuilt = client != nullptr && client->session != nullptr;
-    UseEngine(state, client, *engine);
+    bool kept = client != nullptr && SessionReady(*client, *engine);
+    state.engines.Use(*engine);
     std::string json = R"({"ok":true,"rebuilt":)";
     json += rebuilt ? "true" : "false";
-    if (client != nullptr) {
+    if (kept) {
+        json += R"(,"kept":true)";
+    }
+    if (client != nullptr && !kept) {
+        client->engineId = engine->Id();
         bool wasActive = state.active == client;
         render = EndClientSession(state, *client);
         if (rebuilt) {
@@ -1159,7 +1157,9 @@ std::string Dispatch(BackendState &state, const std::string &request,
         // Queued for the previous session; what this one renders on its way
         // in follows through the doorbell.
         std::vector<RenderOp> queued = TakePendingRender(client);
-        UseEngine(state, client, *engine);
+        // Not yet the last used engine: focus comes and goes without the
+        // user typing (a window looked at, the Start menu's search).
+        client->engineId = engine->Id();
         // A session whose instance failed to construct tries again.
         if (!SessionReady(*client, *engine)) {
             BuildSession(state, *client, engine);
@@ -1241,10 +1241,18 @@ std::string Dispatch(BackendState &state, const std::string &request,
         }
         InputEngine &engine = *client->session->Engine();
         MacishType::WebKeyEvent event = ParseWebKeyEvent(*eventValue);
+        bool togglesFullwidth =
+            TogglesFullwidth(event, parsed.BoolField("shiftUsed"));
         EngineSession::KeyReply reply = client->session->HandleKey(
             event, {.on = [&] { return state.fullwidth.On(engine); },
-                    .toggle = TogglesFullwidth(
-                        event, parsed.BoolField("shiftUsed"))});
+                    .toggle = togglesFullwidth});
+        // Typing in the engine makes it the last used one; a shortcut, an
+        // arrow or the full-width key (its repeats included) pressed in a
+        // window merely looked at does not. The key is the full-width key
+        // only for an engine with the mode; another engine types it.
+        if (reply.handled && !(togglesFullwidth && engine.FullwidthInput())) {
+            state.engines.Use(engine);
+        }
         if (reply.toggleFullwidth &&
             !SetFullwidthFromHost(state, engine,
                                   !state.fullwidth.On(engine))) {
