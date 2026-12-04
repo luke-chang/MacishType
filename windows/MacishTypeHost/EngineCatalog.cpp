@@ -242,7 +242,7 @@ void EngineCatalog::PublishLastUsed() {
     std::string state;
     if (const InputEngine *engine = LastUsed()) {
         state = "{";
-        AppendEngineStateJson(state, engine);
+        AppendEngineStateJson(state, engine, engine->FullwidthAvailable());
         state += '}';
     }
     if (state == _publishedLastUsed) {
@@ -294,9 +294,15 @@ EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
             _fetchRecovered(folder, path);
         };
     }
+    // The published state says whether the engine's full-width mode works,
+    // which loading or failing turns over.
+    auto statusChanged = [this] {
+        PublishLastUsed();
+        _statusChanged();
+    };
     auto engine = std::make_unique<JavaScriptEngine>(
         std::move(info), _jsHostLoop, _intl, _fullwidth, _languages,
-        _statusChanged, std::move(watch), std::move(recovered));
+        std::move(statusChanged), std::move(watch), std::move(recovered));
     engine->ApplyUserSettings(settings.Engine(Widen(engine->Id())));
     return engine;
 }
@@ -358,7 +364,8 @@ void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
     PublishLastUsed();
 }
 
-void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
+void AppendEngineStateJson(std::string &json, const InputEngine *engine,
+                           bool fullwidthInput) {
     json += R"("engine":")";
     AppendJsonEscaped(json, engine->Id());
     json += R"(","label":")";
@@ -366,7 +373,7 @@ void AppendEngineStateJson(std::string &json, const InputEngine *engine) {
     json += R"(","name":")";
     AppendJsonEscaped(json, engine->Name());
     json += R"(","fullwidthInput":)";
-    json += engine->FullwidthInput() ? "true" : "false";
+    json += fullwidthInput ? "true" : "false";
 }
 
 } // namespace MacishType::Windows

@@ -164,7 +164,9 @@ private:
 };
 
 // The fields an activate reply and lastUsedEngineState name `engine` with,
-// without the braces.
-void AppendEngineStateJson(std::string &json, const InputEngine *engine);
+// without the braces; `fullwidthInput` says whether its full-width mode
+// works for whoever the fields go to.
+void AppendEngineStateJson(std::string &json, const InputEngine *engine,
+                           bool fullwidthInput);
 
 } // namespace MacishType::Windows

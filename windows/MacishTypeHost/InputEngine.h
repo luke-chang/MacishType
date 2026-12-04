@@ -189,7 +189,8 @@ public:
 
 // Whether an engine can type, for the status the settings app shows. It
 // follows the latest instance construction, so decisions read whether the
-// module loaded and whether a session holds an instance instead.
+// module loaded and whether a session holds an instance instead; only a
+// guess at a session not yet built goes by it.
 struct EngineLoadStatus {
     enum class State {
         NotTried,
@@ -362,6 +363,13 @@ public:
     // Whether the engine offers the host's full-width mode (the contract's
     // fullwidthInput capability). Read on every key.
     virtual bool FullwidthInput() const { return false; }
+    // Whether that mode would work in a session built now, going by the
+    // latest load or instance attempt: a session without an instance lets
+    // every key through as typed.
+    bool FullwidthAvailable() const {
+        return FullwidthInput() &&
+               LoadStatus().state != EngineLoadStatus::State::Failed;
+    }
 
     // The user turned the toggle `key` over from the host side (the
     // contract's togglechange); the engine's own writes never come here.

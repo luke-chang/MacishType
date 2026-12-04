@@ -136,10 +136,11 @@ inline constexpr wchar_t c_AlphanumericFullwidth[] = L"alphanumericFullwidth";
 // a context the host has not seen starts on (lastUsedEngine, else the
 // rotation's head when that one is turned off), as a JSON object of the
 // fields an activate reply names it with (engine, label, name,
-// fullwidthInput). The TIPs badge it ahead of an activate reply: a thread
-// starting on an engine, and every thread sharing the input mode as it
-// changes, which the host broadcasts. Under this key rather than the root
-// because sandboxes can read only this one.
+// fullwidthInput, here from the engine's last load or instance attempt,
+// republished as that changes). The TIPs badge it ahead of an activate
+// reply: a thread starting on an engine, and every thread sharing the input
+// mode as it changes, which the host broadcasts. Under this key rather than
+// the root because sandboxes can read only this one.
 inline constexpr wchar_t c_LastUsedEngineState[] = L"lastUsedEngineState";
 
 // Volatile, so it is gone at logoff rather than kept on disk. The settings

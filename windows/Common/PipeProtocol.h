@@ -48,18 +48,20 @@
 //     glyph or up to two Latin letters), which the TIP draws as the mode
 //     icon, and name the engine's name in the user's language, which the
 //     TIP spells out on the langbar button and its tooltip. fullwidthInput
-//     says whether the engine declares the capability; whether its
-//     full-width mode is on the TIP reads from the text service key
-//     (fullwidthEngines), which the host writes as the user turns a mode
-//     over, broadcasting TextServiceSettingsChangedMessage(). callback is
-//     the TIP's doorbell hwnd as uint32 (window handles are 32-bit
-//     significant). render hands over what was still queued for the
-//     context, such as the closing ops of a session the host ended; the
-//     TIP applies it before anything the new session renders, except on a
-//     focus change, where it belongs to the document focus left and the
-//     TIP drops it. With no engine turned on the reply is
-//     {"ok":false,"error":"no-engine","render":[...]} and no context is
-//     issued: the TIP switches the thread to alphanumeric.
+//     says whether the engine's full-width mode works for the context: the
+//     engine declares the capability, and the context's session on it has
+//     an instance (without such a session, the engine's last load or
+//     instance attempt did not fail); whether the mode is on the TIP reads
+//     from the text service key (fullwidthEngines), which the host writes
+//     as the user turns a mode over, broadcasting
+//     TextServiceSettingsChangedMessage(). callback is the TIP's doorbell
+//     hwnd as uint32 (window handles are 32-bit significant). render hands
+//     over what was still queued for the context, such as the closing ops
+//     of a session the host ended; the TIP applies it before anything the
+//     new session renders, except on a focus change, where it belongs to
+//     the document focus left and the TIP drops it. With no engine turned
+//     on the reply is {"ok":false,"error":"no-engine","render":[...]} and no
+//     context is issued: the TIP switches the thread to alphanumeric.
 //   {"method":"deactivate","context":7,"release":true}
 //     -> {"ok":true,"render":[...]}
 //     Ends the context's session: focus left, the thread switched to
@@ -108,13 +110,14 @@
 //     DPI and centers the menu on the result, or on the click when the
 //     result misses it. engine is the thread's choice, as for activate
 //     (shared:true included): the menu's settings row opens that engine's
-//     page in the settings app, and its full-width row turns that engine's
-//     mode over.
+//     page in the settings app, and its full-width row, there only where
+//     that engine's mode works for the caller (as fullwidthInput in
+//     activate), turns the mode over.
 //     alphanumeric is the mode in effect, the keyboard being off included:
 //     the rows that act on an engine go, the settings row opens the
-//     general page, and the full-width row turns alphanumeric mode's over
-//     instead (alphanumericFullwidth), disabled where keyboardOff says the
-//     keyboard is off.
+//     general page, and the full-width row, there whatever the engine
+//     declares, turns alphanumeric mode's over instead (alphanumericFullwidth),
+//     disabled where keyboardOff says the keyboard is off.
 //     Opening ends the session and takes the flyout over the way
 //     showSwitcher does.
 //   {"method":"menuKey","callback":123456,"key":"down"}  -> {"ok":true}

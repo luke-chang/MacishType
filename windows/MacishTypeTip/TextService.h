@@ -609,8 +609,12 @@ private:
     // The same engine's spelled-out name, which the button's text surface
     // and its tooltip carry.
     std::wstring _engineName;
-    // Whether the same engine declares fullwidthInput.
+    // Whether the same engine's full-width mode works here, as the last
+    // reply's fullwidthInput said, or lastUsedEngineState's while sharing.
     bool _engineFullwidthInput = false;
+    // Whether that came from a reply for a session the host may still hold,
+    // which a shared state naming the same engine does not override.
+    bool _engineFullwidthFromReply = false;
     // The full-width modes as last read from the text service key: on
     // activation, on every activate or switch reply, whenever the host
     // broadcasts a change, and after this thread turned alphanumeric's over.

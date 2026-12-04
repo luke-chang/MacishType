@@ -1017,6 +1017,7 @@ void TextService::ReleaseContext() {
     }
     _context = 0;
     _sessionActive = false;
+    _engineFullwidthFromReply = false;
 }
 
 bool TextService::FocusKeyboardOff(ITfContext *leaving,
@@ -1138,6 +1139,7 @@ TextService::CallBackend(const std::string &request, bool handForeground) {
         _hostInstance = instance;
         _context = 0;
         _sessionActive = false;
+        _engineFullwidthFromReply = false;
         // Nor is a flyout the previous host had up still ours to answer.
         MenuClosed();
     }
@@ -1201,6 +1203,7 @@ void TextService::SyncModeFromReply(const JsonValue &reply,
                                << source << ")";
         }
         _engineFullwidthInput = reply.BoolField("fullwidthInput");
+        _engineFullwidthFromReply = true;
     }
     // Read again in case a broadcast went missing; the callers update the
     // badge.
@@ -2021,8 +2024,19 @@ void TextService::AdoptSharedEngine(const char *source) {
         return;
     }
     JsonValue state;
-    if (ParseJson(ReadLastUsedEngineState(), &state)) {
-        SyncModeFromReply(state, source);
+    if (!ParseJson(ReadLastUsedEngineState(), &state)) {
+        return;
+    }
+    // There fullwidthInput is the engine's guess; a thread whose session on
+    // the engine answered keeps that answer.
+    bool keep = _engineFullwidthFromReply &&
+                state.StringField("engine") == _engineId;
+    bool fullwidthInput = _engineFullwidthInput;
+    SyncModeFromReply(state, source);
+    if (keep) {
+        _engineFullwidthInput = fullwidthInput;
+    } else {
+        _engineFullwidthFromReply = false;
     }
 }
 
@@ -2613,6 +2627,7 @@ void TextService::ApplyModeReply(std::optional<std::string> reply,
         // the session when its engine went away. The echo is fine, the
         // session is not: the next activate starts one.
         _sessionActive = false;
+        _engineFullwidthFromReply = false;
         MACISHTYPE_DEBUG() << "mode reply without rebuild (source="
                            << source << ")";
     }
@@ -2912,7 +2927,11 @@ void TextService::OnRenderPending() {
         return;
     }
     QueueRenderOps(parsed);
-    if (parsed.BoolField("sessionEnded") && _sessionActive) {
+    bool sessionEnded = parsed.BoolField("sessionEnded");
+    if (sessionEnded) {
+        _engineFullwidthFromReply = false;
+    }
+    if (sessionEnded && _sessionActive) {
         // The host ended the session when its engine went away. The thread
         // in front activates again now, to show the engine it lands on; one
         // behind must not take the session from it, and activates when it

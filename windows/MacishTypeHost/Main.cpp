@@ -410,6 +410,15 @@ bool SessionReady(const Client &client, const InputEngine &engine) {
            client.session->HasInstance();
 }
 
+// Whether `engine`'s full-width mode works for `client`: a session of its own
+// on the engine that holds an instance keeps it; any other is built anew,
+// which the engine's latest load or instance attempt predicts.
+bool FullwidthAvailableFor(const Client *client, const InputEngine &engine) {
+    return client != nullptr && SessionReady(*client, engine)
+               ? engine.FullwidthInput()
+               : engine.FullwidthAvailable();
+}
+
 // Ends the active client's session; no client is active after.
 void DeactivateActive(BackendState &state) {
     if (state.active == nullptr) {
@@ -622,7 +631,7 @@ std::string SwitchReply(BackendState &state, Client *client,
         }
     }
     json += ',';
-    AppendEngineStateJson(json, engine);
+    AppendEngineStateJson(json, engine, FullwidthAvailableFor(client, *engine));
     json += R"(,"render":)";
     AppendRenderOpsJson(json, render);
     json += "}";
@@ -1016,32 +1025,36 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     // engine: full-width is alphanumeric's own, shown disabled where the
     // keyboard is off, and settings opens on the general page, as it does
     // when no engine is turned on. Otherwise both act on the caller's
-    // engine, as an activate would pick it.
+    // engine, as an activate would pick it, the full-width row only where
+    // that engine's mode works.
     bool alphanumeric = request.BoolField("alphanumeric");
     state.contextMenuAlphanumeric = alphanumeric;
     const InputEngine *engine =
         alphanumeric ? nullptr : EngineFor(state, client, request);
     state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
-    bool fullwidthOffered =
-        alphanumeric ? !request.BoolField("keyboardOff")
-                     : engine != nullptr && engine->FullwidthInput();
+    bool fullwidthRow =
+        alphanumeric ||
+        (engine != nullptr && FullwidthAvailableFor(client, *engine));
+    bool fullwidthEnabled = fullwidthRow && !request.BoolField("keyboardOff");
     state.contextMenuFullwidth =
-        fullwidthOffered && (alphanumeric ? state.fullwidth.AlphanumericOn()
+        fullwidthEnabled && (alphanumeric ? state.fullwidth.AlphanumericOn()
                                           : state.fullwidth.On(*engine));
     using Kind = ContextMenuItemKind;
-    std::vector<ContextMenuItem> items = {
-        {.kind = Kind::Toggle,
-         .id = "fullwidthInput",
-         .label = LoadResourceString(IDS_MENU_FULLWIDTH),
-         .accelerator =
-             fullwidthOffered &&
-                     ReadTextServiceSettings().shiftSpaceTogglesFullwidth
-                 ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
-                 : std::wstring(),
-         .checked = state.contextMenuFullwidth,
-         .enabled = fullwidthOffered},
-    };
-    items.push_back({Kind::Separator});
+    std::vector<ContextMenuItem> items;
+    if (fullwidthRow) {
+        items.push_back(
+            {.kind = Kind::Toggle,
+             .id = "fullwidthInput",
+             .label = LoadResourceString(IDS_MENU_FULLWIDTH),
+             .accelerator =
+                 fullwidthEnabled &&
+                         ReadTextServiceSettings().shiftSpaceTogglesFullwidth
+                     ? LoadResourceString(IDS_MENU_FULLWIDTH_KEY)
+                     : std::wstring(),
+             .checked = state.contextMenuFullwidth,
+             .enabled = fullwidthEnabled});
+        items.push_back({Kind::Separator});
+    }
     items.push_back(
         {Kind::Action, "settings", LoadResourceString(IDS_MENU_SETTINGS)});
     items.push_back({Kind::Action, "about", LoadResourceString(IDS_MENU_ABOUT)});
@@ -1165,7 +1178,8 @@ std::string Dispatch(BackendState &state, const std::string &request,
         ActivateClient(state, *client);
         std::string json = R"({"ok":true,"context":)" +
                            std::to_string(client->context) + ',';
-        AppendEngineStateJson(json, engine);
+        AppendEngineStateJson(json, engine,
+                              FullwidthAvailableFor(client, *engine));
         json += R"(,"render":)";
         AppendRenderOpsJson(json, queued);
         json += "}";
