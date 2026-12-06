@@ -18,6 +18,7 @@
 namespace MacishType::Windows {
 
 class AlertSound;
+class SimplifiedOutput;
 
 // One focused text field's engine session: owns the marked-text staging,
 // gates the candidate window's policy keys, forwards the rest to the
@@ -33,8 +34,8 @@ public:
 
     EngineSession(InputEngine *engine, CandidateWindow *window,
                   EventLoop *loop, MacishType::IntlCache *intl,
-                  AlertSound *alertSound, RenderSink sink,
-                  RenderIdSource nextRenderId);
+                  AlertSound *alertSound, SimplifiedOutput *simplified,
+                  RenderSink sink, RenderIdSource nextRenderId);
     ~EngineSession() override;
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
@@ -168,6 +169,7 @@ private:
         AssociatedSelectionKeys::FollowEngine;
     int _userFontSize = CandidateWindowConfiguration{}.fontSize;
     AlertSound *_alertSound;
+    SimplifiedOutput *_simplified;
     RenderSink _sink;
     RenderIdSource _nextRenderId;
     std::unique_ptr<EngineState> _state;

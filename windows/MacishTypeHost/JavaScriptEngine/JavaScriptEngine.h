@@ -19,6 +19,7 @@
 namespace MacishType::Windows {
 
 class FullwidthStore;
+class SimplifiedOutput;
 class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
@@ -31,7 +32,8 @@ class JsEngineState;
 // now: the first of their paths, each the canonical engine folder joined
 // with the relative path the fetch asked for. It may destroy the engine.
 // `fullwidth` backs manifest.toggle.fullwidthInput for an engine that
-// declares fullwidthInput, and must outlive the engine.
+// declares fullwidthInput, and `simplified` manifest.toggle.outputToSimplified
+// for an engine it offers the conversion to; both must outlive the engine.
 class JavaScriptEngine : public InputEngine {
 public:
     using StorageWatchHook =
@@ -40,6 +42,7 @@ public:
 
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
                      MacishType::IntlCache *intl, FullwidthStore *fullwidth,
+                     SimplifiedOutput *simplified,
                      std::vector<std::string> languages,
                      std::function<void()> statusChanged,
                      StorageWatchHook watchStorage,
@@ -89,6 +92,7 @@ public:
     std::string IntendedLanguage() const override;
     bool AssociatedModeEnabled() const override;
     bool FullwidthInput() const override;
+    std::optional<bool> OutputToSimplifiedDeclared() const override;
     void ToggleChanged(const std::string &key) override;
     void ApplyUserSettings(const EngineUserSettings &settings) override;
     CandidateWindowConfiguration WindowConfiguration() const override;
@@ -147,6 +151,7 @@ private:
     std::string _id;
     MacishType::IntlCache *_intl;
     FullwidthStore *_fullwidth;
+    SimplifiedOutput *_simplified;
     std::vector<std::string> _languages;
     MacishType::HostEventLoop *_hostLoop;
     bool _associatedAvailable = false;

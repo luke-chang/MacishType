@@ -73,6 +73,10 @@ inline constexpr wchar_t c_ManifestSettings[] = L"manifestSettings";
 // set, defaults included.
 inline constexpr wchar_t c_ManifestMenu[] = L"manifestMenu";
 
+// REG_DWORD 1 under an engine's key, written by the host while the user has
+// the engine's Simplified Chinese output on; absent while it is off.
+inline constexpr wchar_t c_OutputToSimplified[] = L"outputToSimplified";
+
 // The text service's own settings. The TIP runs inside sandboxed
 // (AppContainer) processes, which the root key grants nothing, so they live
 // in a key of their own that also grants those processes read access;

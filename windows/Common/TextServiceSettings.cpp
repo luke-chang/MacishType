@@ -80,9 +80,13 @@ bool TogglesFullwidth(const WebKeyEvent &event, bool shiftUsed) {
            ReadTextServiceSettings().shiftSpaceTogglesFullwidth;
 }
 
-bool FullwidthState::EngineOn(std::string_view id) const {
+bool ContainsEngineId(const std::vector<std::wstring> &ids,
+                      std::string_view id) {
+    if (ids.empty()) {
+        return false;
+    }
     std::wstring name = Widen(id);
-    return std::ranges::any_of(engines, [&name](const std::wstring &entry) {
+    return std::ranges::any_of(ids, [&name](const std::wstring &entry) {
         return SameIgnoringCase(entry, name);
     });
 }

@@ -242,10 +242,15 @@ Host notes for this platform:
 - `name` is the engine's row in the switcher and its line in the badge's
   tooltip; `label` is the taskbar badge (one CJK glyph or two Latin
   letters). Windows has no place for `icon`.
-- Custom manifest `menu` items, `outputToSimplified` and `reverseLookup`
-  are not supported yet and will come later. Until then, custom items do
-  not show in the badge's menu, though their values persist and
-  `manifest.menu` reads and writes them.
+- Custom manifest `menu` items and `reverseLookup` are not supported yet
+  and will come later. Until then, custom items do not show in the badge's
+  menu, though their values persist and `manifest.menu` reads and writes
+  them.
+- With `outputToSimplified` available, the menu's **Convert to Simplified
+  Chinese** turns the conversion on for the engine, kept across apps. Only
+  what the engine commits converts; the composition and the candidate list
+  stay as the engine wrote them. The conversion is the system ICU's
+  `Hant-Hans`, so its output follows the ICU version Windows ships.
 - With `fullwidthInput` declared, Shift+Space and the menu's **Use
   Full-Width Characters** toggle full-width mode for the engine, kept
   across apps; a dot on the badge shows it is on. Shift+Space pressed while

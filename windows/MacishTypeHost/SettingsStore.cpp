@@ -117,21 +117,22 @@ std::vector<std::wstring> ReadEngineOrder(const RegistryKey &root) {
     return ids.value_or(std::vector<std::wstring>());
 }
 
-// nullopt when a key that exists cannot be read: that says nothing about
-// the engines' settings, and taking it as none would turn every engine back
-// on.
-std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
-ReadEngineSettings(const RegistryKey &root) {
-    std::vector<std::pair<std::wstring, EngineUserSettings>> engines;
+// Hands `visit` every engine key, by name; false when a key that exists
+// cannot be read, which says nothing about the values in it. No engines key
+// visits nothing.
+bool ForEachEngineKey(
+    const std::function<void(const std::wstring &id, const RegistryKey &key)>
+        &visit) {
     LSTATUS status = ERROR_SUCCESS;
     RegistryKey enginesKey = RegistryKey::Open(
-        root.Get(), Names::c_EnginesPath, KEY_READ, &status);
+        HKEY_CURRENT_USER, FullPath(Names::c_EnginesPath).c_str(), KEY_READ,
+        &status);
     if (!enginesKey) {
         if (status == ERROR_FILE_NOT_FOUND) {
-            return engines;
+            return true;
         }
         MACISHTYPE_ERROR() << "cannot read the engines key, error " << status;
-        return std::nullopt;
+        return false;
     }
     for (const std::wstring &id : enginesKey.SubkeyNames()) {
         RegistryKey engine = RegistryKey::Open(enginesKey.Get(), id.c_str(),
@@ -143,8 +144,21 @@ ReadEngineSettings(const RegistryKey &root) {
             }
             MACISHTYPE_ERROR() << "cannot read engine key " << Narrow(id)
                                << ", error " << status;
-            return std::nullopt;
+            return false;
         }
+        visit(id, engine);
+    }
+    return true;
+}
+
+// nullopt when a key that exists cannot be read: that says nothing about
+// the engines' settings, and taking it as none would turn every engine back
+// on.
+std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
+ReadEngineSettings() {
+    std::vector<std::pair<std::wstring, EngineUserSettings>> engines;
+    bool read = ForEachEngineKey([&engines](const std::wstring &id,
+                                            const RegistryKey &engine) {
         IgnoredSetting report = Reporter(EngineKeyPath(id));
         EngineUserSettings settings;
         settings.enabled = ReadBool(engine, Names::c_Enabled, report)
@@ -159,6 +173,9 @@ ReadEngineSettings(const RegistryKey &root) {
         if (settings != EngineUserSettings()) {
             engines.emplace_back(id, std::move(settings));
         }
+    });
+    if (!read) {
+        return std::nullopt;
     }
     return engines;
 }
@@ -189,7 +206,7 @@ std::optional<SettingsSnapshot> ReadSnapshot() {
     settings.engineOrder = ReadEngineOrder(root);
     settings.textService = ReadTextService(root);
     std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
-        engines = ReadEngineSettings(root);
+        engines = ReadEngineSettings();
     if (!engines) {
         return std::nullopt;
     }
@@ -372,6 +389,50 @@ void WriteManifestMenu(
         MACISHTYPE_ERROR() << "cannot store the menu values of "
                            << Narrow(engineId) << ", error " << status;
     }
+}
+
+std::optional<std::vector<std::wstring>> ReadSimplifiedOutputEngines() {
+    std::vector<std::wstring> ids;
+    // Only the host writes it: a damaged value reads as off, unreported, as
+    // fullwidthEngines does.
+    bool read = ForEachEngineKey(
+        [&ids](const std::wstring &id, const RegistryKey &engine) {
+            if (ReadBool(engine, Names::c_OutputToSimplified, {})
+                    .value_or(false)) {
+                ids.push_back(id);
+            }
+        });
+    if (!read) {
+        return std::nullopt;
+    }
+    return ids;
+}
+
+bool WriteSimplifiedOutput(std::wstring_view id, bool on) {
+    std::wstring path = EngineKeyFullPath(id);
+    LSTATUS status = ERROR_SUCCESS;
+    if (on) {
+        RegistryKey key = RegistryKey::Create(HKEY_CURRENT_USER, path.c_str(),
+                                              KEY_SET_VALUE, &status);
+        if (key) {
+            status = key.WriteDword(Names::c_OutputToSimplified, 1);
+        }
+    } else {
+        // Off is the absent value: no key is made just to hold nothing.
+        RegistryKey key = RegistryKey::Open(HKEY_CURRENT_USER, path.c_str(),
+                                            KEY_SET_VALUE, &status);
+        if (key) {
+            status = key.DeleteValue(Names::c_OutputToSimplified);
+        } else if (status == ERROR_FILE_NOT_FOUND) {
+            status = ERROR_SUCCESS;
+        }
+    }
+    if (status != ERROR_SUCCESS) {
+        MACISHTYPE_ERROR() << "cannot store the Simplified Chinese output of "
+                           << Narrow(id) << ", error " << status;
+        return false;
+    }
+    return true;
 }
 
 std::string ReadLastUsedEngine() {

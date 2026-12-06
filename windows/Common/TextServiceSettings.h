@@ -92,14 +92,20 @@ TextServiceSettings ReadTextServiceSettings();
 // with Shift held), which makes the press an ordinary key.
 bool TogglesFullwidth(const WebKeyEvent &event, bool shiftUsed);
 
+// Whether `ids`, engine ids as the registry holds them, names engine `id`
+// (UTF-8, as the host names engines), matched as engineOrder matches them.
+bool ContainsEngineId(const std::vector<std::wstring> &ids,
+                      std::string_view id);
+
 // Which full-width modes the user turned on, as the host stored them.
 struct FullwidthState {
     std::vector<std::wstring> engines;
     bool alphanumeric = false;
 
-    // Whether engine `id`'s (UTF-8, as the host names engines) is on, ids
-    // matched as engineOrder matches them.
-    bool EngineOn(std::string_view id) const;
+    // Whether engine `id`'s (UTF-8, as the host names engines) is on.
+    bool EngineOn(std::string_view id) const {
+        return ContainsEngineId(engines, id);
+    }
 };
 
 // Opened the way ReadTextServiceSettings() opens the key: all off when it

@@ -363,19 +363,29 @@ public:
     // Whether the engine offers the host's full-width mode (the contract's
     // fullwidthInput capability). Read on every key.
     virtual bool FullwidthInput() const { return false; }
-    // Whether that mode would work in a session built now, going by the
-    // latest load or instance attempt: a session without an instance lets
-    // every key through as typed.
-    bool FullwidthAvailable() const {
-        return FullwidthInput() &&
-               LoadStatus().state != EngineLoadStatus::State::Failed;
+    // Whether a session built now would type, going by the latest load or
+    // instance attempt: a session without an instance lets every key through
+    // as typed, so the modes the engine offers do not work there either.
+    bool WouldType() const {
+        return LoadStatus().state != EngineLoadStatus::State::Failed;
+    }
+    // Whether the full-width mode would work in a session built now.
+    bool FullwidthAvailable() const { return FullwidthInput() && WouldType(); }
+
+    // The engine's outputToSimplified capability as declared; nullopt
+    // leaves the language gate to decide.
+    virtual std::optional<bool> OutputToSimplifiedDeclared() const {
+        return std::nullopt;
     }
 
     // The user turned the toggle `key` over from the host side (the
     // contract's togglechange); the engine's own writes never come here.
     virtual void ToggleChanged(const std::string &key) { (void)key; }
-    // The key of the full-width mode (the contract's manifest.toggle).
+    // The keys of the full-width mode and of Simplified Chinese output (the
+    // contract's manifest.toggle).
     static constexpr char c_FullwidthToggleKey[] = "fullwidthInput";
+    static constexpr char c_OutputToSimplifiedToggleKey[] =
+        "outputToSimplified";
 
     // The user's settings for this engine, given whenever they change.
     // They reach a session as it activates, never one already running.

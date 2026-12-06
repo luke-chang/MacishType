@@ -49,11 +49,12 @@ FoldersOf(const std::vector<std::unique_ptr<JavaScriptEngine>> &engines,
 EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
                              MacishType::IntlCache *intl,
                              FullwidthStore *fullwidth,
+                             SimplifiedOutput *simplified,
                              std::function<void()> statusChanged,
                              StorageWatchHook watchStorage,
                              FetchRecoveryHook fetchRecovered)
     : _jsHostLoop(jsHostLoop), _intl(intl), _fullwidth(fullwidth),
-      _statusChanged(std::move(statusChanged)),
+      _simplified(simplified), _statusChanged(std::move(statusChanged)),
       _watchStorage(std::move(watchStorage)),
       _fetchRecovered(std::move(fetchRecovered)),
       _languages(PreferredLanguages()), _lastUsedId(ReadLastUsedEngine()),
@@ -301,8 +302,9 @@ EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
         _statusChanged();
     };
     auto engine = std::make_unique<JavaScriptEngine>(
-        std::move(info), _jsHostLoop, _intl, _fullwidth, _languages,
-        std::move(statusChanged), std::move(watch), std::move(recovered));
+        std::move(info), _jsHostLoop, _intl, _fullwidth, _simplified,
+        _languages, std::move(statusChanged), std::move(watch),
+        std::move(recovered));
     engine->ApplyUserSettings(settings.Engine(Widen(engine->Id())));
     return engine;
 }

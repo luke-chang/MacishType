@@ -48,6 +48,7 @@
 #include "SettingsApp.h"
 #include "SettingsStore.h"
 #include "SettingsWatcher.h"
+#include "SimplifiedOutput.h"
 #include "StartupGate.h"
 #include "UIThread.h"
 
@@ -179,13 +180,16 @@ struct BackendState {
     };
     std::optional<MenuOwner> menuOwner;
     // The engine the open context menu acts on: its settings row opens the
-    // engine's page, its full-width row the engine's mode. Empty when the
-    // caller was alphanumeric or no engine is turned on.
+    // engine's page, its full-width and Simplified output rows turn the
+    // engine's choices over. Empty when the caller was alphanumeric or no
+    // engine is turned on.
     std::string contextMenuEngine;
     bool contextMenuAlphanumeric = false;
-    // Whether the full-width row showed checked: a pick sets an engine's
-    // mode the other way, whatever the engine wrote while the menu was up.
+    // Whether the full-width and Simplified output rows showed checked: a
+    // pick sets the engine's choice the other way, whatever the engine wrote
+    // while the menu was up.
     bool contextMenuFullwidth = false;
+    bool contextMenuSimplified = false;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
     // window of the TIP they were raised for: a TIP that lost its flyout to
     // another one still has its closed event to pull, and must not take the
@@ -243,12 +247,14 @@ struct BackendState {
             }
         }};
     JsHostEventLoop jsHostLoop{loop};
-    // Declared before the engines, which read and write it.
+    // Declared before the engines, which read and write them.
     FullwidthStore fullwidth;
+    SimplifiedOutput simplified{intl};
     // Declared after the ICU cache and the dictionaries the hosts point at,
     // so they are destroyed first.
     EngineCatalog engines{
-        &jsHostLoop, &intl, &fullwidth, [this] { EngineStatesChanged(*this); },
+        &jsHostLoop, &intl, &fullwidth, &simplified,
+        [this] { EngineStatesChanged(*this); },
         [this](const std::wstring &folder, const std::filesystem::path &root) {
             engineWatcher.WatchBuiltInStorage(folder, root);
         },
@@ -397,6 +403,7 @@ std::vector<RenderOp> TakePendingRender(Client *client) {
 void BuildSession(BackendState &state, Client &client, InputEngine *engine) {
     client.session = std::make_unique<EngineSession>(
         engine, &state.window, state.loop, &state.intl, &state.alertSound,
+        &state.simplified,
         [&state, &client](std::vector<RenderOp> ops) {
             QueueRender(state, client, std::move(ops));
         },
@@ -410,13 +417,16 @@ bool SessionReady(const Client &client, const InputEngine &engine) {
            client.session->HasInstance();
 }
 
-// Whether `engine`'s full-width mode works for `client`: a session of its own
-// on the engine that holds an instance keeps it; any other is built anew,
-// which the engine's latest load or instance attempt predicts.
+// Whether `engine` types for `client`, and so whether the modes it offers
+// work: a session of its own on the engine that holds an instance does; any
+// other is built anew (InputEngine::WouldType).
+bool EngineWorksFor(const Client *client, const InputEngine &engine) {
+    return (client != nullptr && SessionReady(*client, engine)) ||
+           engine.WouldType();
+}
+
 bool FullwidthAvailableFor(const Client *client, const InputEngine &engine) {
-    return client != nullptr && SessionReady(*client, engine)
-               ? engine.FullwidthInput()
-               : engine.FullwidthAvailable();
+    return engine.FullwidthInput() && EngineWorksFor(client, engine);
 }
 
 // Ends the active client's session; no client is active after.
@@ -726,6 +736,11 @@ bool InUse(const BackendState &state, const InputEngine &engine) {
 void RefreshSettings(BackendState &state) {
     state.fullwidth.Reload();
     std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
+    // It walks the same engine keys: when the snapshot cannot read them, it
+    // could not either, and would only log the same errors again.
+    if (settings) {
+        state.simplified.Reload();
+    }
     if (settings && *settings != state.settings) {
         MACISHTYPE_INFO() << "settings changed";
         ApplySettings(state, std::move(*settings));
@@ -890,16 +905,19 @@ void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index) {
     }
 }
 
-// The user sets `engine`'s full-width mode from the host side, which the
-// engine hears when that changes it; whether it was stored.
-bool SetFullwidthFromHost(BackendState &state, InputEngine &engine, bool on) {
-    bool changes = state.fullwidth.On(engine) != on;
-    if (!state.fullwidth.Set(engine, on)) {
+// The user sets the `engine` toggle that `store` holds, its manifest.toggle
+// `key`, from the host side; the engine hears when that changes it. Whether
+// it was stored.
+template <typename Store>
+bool SetToggleFromHost(Store &store, InputEngine &engine, const char *key,
+                       bool on) {
+    bool changes = store.On(engine) != on;
+    if (!store.Set(engine, on)) {
         return false;
     }
-    // Last: the engine's listener may write the mode again.
+    // Last: the engine's listener may write the toggle again.
     if (changes) {
-        engine.ToggleChanged(InputEngine::c_FullwidthToggleKey);
+        engine.ToggleChanged(key);
     }
     return true;
 }
@@ -908,14 +926,22 @@ void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id) {
     switch (kind) {
     case ContextMenuEvent::Picked:
-        if (id == "fullwidthInput") {
+        if (id == InputEngine::c_FullwidthToggleKey) {
             if (state.contextMenuAlphanumeric) {
                 state.fullwidth.ToggleAlphanumeric();
             } else if (InputEngine *engine = state.engines.FindInRotation(
                            state.contextMenuEngine)) {
                 // The engine may have left while the menu was up.
-                SetFullwidthFromHost(state, *engine,
-                                     !state.contextMenuFullwidth);
+                SetToggleFromHost(state.fullwidth, *engine,
+                                  InputEngine::c_FullwidthToggleKey,
+                                  !state.contextMenuFullwidth);
+            }
+        } else if (id == InputEngine::c_OutputToSimplifiedToggleKey) {
+            if (InputEngine *engine =
+                    state.engines.FindInRotation(state.contextMenuEngine)) {
+                SetToggleFromHost(state.simplified, *engine,
+                                  InputEngine::c_OutputToSimplifiedToggleKey,
+                                  !state.contextMenuSimplified);
             }
         } else if (id == "settings") {
             OpenSettingsApp(state.contextMenuEngine.empty()
@@ -1025,8 +1051,8 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     // engine: full-width is alphanumeric's own, shown disabled where the
     // keyboard is off, and settings opens on the general page, as it does
     // when no engine is turned on. Otherwise both act on the caller's
-    // engine, as an activate would pick it, the full-width row only where
-    // that engine's mode works.
+    // engine, as an activate would pick it, the full-width and Simplified
+    // output rows only where that engine's mode works.
     bool alphanumeric = request.BoolField("alphanumeric");
     state.contextMenuAlphanumeric = alphanumeric;
     const InputEngine *engine =
@@ -1039,12 +1065,17 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     state.contextMenuFullwidth =
         fullwidthEnabled && (alphanumeric ? state.fullwidth.AlphanumericOn()
                                           : state.fullwidth.On(*engine));
+    bool simplifiedRow = engine != nullptr &&
+                         state.simplified.Offered(*engine) &&
+                         EngineWorksFor(client, *engine);
+    state.contextMenuSimplified =
+        simplifiedRow && state.simplified.On(*engine);
     using Kind = ContextMenuItemKind;
     std::vector<ContextMenuItem> items;
     if (fullwidthRow) {
         items.push_back(
             {.kind = Kind::Toggle,
-             .id = "fullwidthInput",
+             .id = InputEngine::c_FullwidthToggleKey,
              .label = LoadResourceString(IDS_MENU_FULLWIDTH),
              .accelerator =
                  fullwidthEnabled &&
@@ -1053,6 +1084,15 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
                      : std::wstring(),
              .checked = state.contextMenuFullwidth,
              .enabled = fullwidthEnabled});
+    }
+    if (simplifiedRow) {
+        items.push_back({.kind = Kind::Toggle,
+                         .id = InputEngine::c_OutputToSimplifiedToggleKey,
+                         .label = LoadResourceString(IDS_MENU_SIMPLIFIED),
+                         .checked = state.contextMenuSimplified});
+    }
+    // The capability rows, when there are any, stand apart from the host's.
+    if (!items.empty()) {
         items.push_back({Kind::Separator});
     }
     items.push_back(
@@ -1279,8 +1319,9 @@ std::string Dispatch(BackendState &state, const std::string &request,
             state.engines.Use(engine);
         }
         if (reply.toggleFullwidth &&
-            !SetFullwidthFromHost(state, engine,
-                                  !state.fullwidth.On(engine))) {
+            !SetToggleFromHost(state.fullwidth, engine,
+                               InputEngine::c_FullwidthToggleKey,
+                               !state.fullwidth.On(engine))) {
             // The mode stays as it was, so the press types the space it would
             // have, as in alphanumeric mode; the composition has ended
             // either way.
@@ -1395,6 +1436,7 @@ int wmain(int argc, wchar_t **argv) {
     // such.
     ApplySettings(state, ReadSettingsSnapshot().value_or(SettingsSnapshot()));
     state.fullwidth.Reload();
+    state.simplified.Reload();
     PipeServer server(
         &loop,
         [&](const std::string &request, uint64_t connection, DWORD clientPid,

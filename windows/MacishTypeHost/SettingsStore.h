@@ -73,6 +73,15 @@ ReadManifestMenu(std::wstring_view engineId);
 void WriteManifestMenu(std::wstring_view engineId,
                        const std::vector<std::pair<std::string, bool>> &values);
 
+// The ids of the engines whose Simplified Chinese output the host stored as
+// on (outputToSimplified), as their keys are named; nullopt when a settings
+// key that exists cannot be read, which says nothing about the values in it.
+std::optional<std::vector<std::wstring>> ReadSimplifiedOutputEngines();
+
+// Stores engine `id`'s Simplified Chinese output; false when that failed,
+// which is logged.
+bool WriteSimplifiedOutput(std::wstring_view id, bool on);
+
 // The engine id stored as lastUsedEngine; empty when there is none or it
 // cannot be read.
 std::string ReadLastUsedEngine();

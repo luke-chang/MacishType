@@ -11,6 +11,7 @@
 #include "../Common/Log.h"
 #include "../Common/StringConvert.h"
 #include "AlertSound.h"
+#include "SimplifiedOutput.h"
 
 namespace MacishType::Windows {
 
@@ -20,10 +21,11 @@ constexpr int c_MaxApplyDepth = 8;
 
 EngineSession::EngineSession(InputEngine *engine, CandidateWindow *window,
                              EventLoop *loop, MacishType::IntlCache *intl,
-                             AlertSound *alertSound, RenderSink sink,
+                             AlertSound *alertSound,
+                             SimplifiedOutput *simplified, RenderSink sink,
                              RenderIdSource nextRenderId)
     : _engine(engine), _window(window), _loop(loop), _intl(intl),
-      _alertSound(alertSound), _sink(std::move(sink)),
+      _alertSound(alertSound), _simplified(simplified), _sink(std::move(sink)),
       _nextRenderId(std::move(nextRenderId)), _state(engine->CreateState()) {}
 
 EngineContext EngineSession::MakeContext() const {
@@ -276,7 +278,8 @@ void EngineSession::EndComposition(std::string insertion) {
         _ops->push_back(RenderOp{RenderOp::Kind::End});
     } else {
         RenderOp op{RenderOp::Kind::Commit};
-        op.text = std::move(insertion);
+        // In one piece, so a phrase converts as a phrase.
+        op.text = _simplified->Convert(*_engine, std::move(insertion));
         _ops->push_back(std::move(op));
     }
     ClearCompositionState();
@@ -498,7 +501,8 @@ void EngineSession::CandidateSelectionChanged(const Candidate &candidate,
 std::string EngineSession::FocusOut() {
     // The staged prefix survives the termination (the TIP rewrites the
     // composition to it); the composing rest drops.
-    std::string staged = std::move(_stagedText);
+    std::string staged =
+        _simplified->Convert(*_engine, std::move(_stagedText));
     ClearCompositionState();
     if (_window->Delegate() == this) {
         _window->Hide();
