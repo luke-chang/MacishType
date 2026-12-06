@@ -16,13 +16,17 @@ set -e
 header="${DERIVED_FILE_DIR}/BuildInfo.h"
 mkdir -p "${DERIVED_FILE_DIR}"
 
-git_hash=$(git -C "${PROJECT_DIR}" describe --always --dirty 2>/dev/null || echo unknown)
-
-# A dirty tree keeps the same commit and build date across a day of rebuilds, so
-# append the local build time to tell one such build from the next.
-case "${git_hash}" in
-    *-dirty) git_hash="${git_hash}.$(date +%H%M)" ;;
-esac
+# Same form as the fcitx5 and Windows stamps: a 7-digit hash, plus `.dirty.<HHMM>`
+# for uncommitted changes. A dirty tree keeps the same commit and build date
+# across a day of rebuilds, so the local build time tells one such build from
+# the next.
+if git_hash=$(git -C "${PROJECT_DIR}" rev-parse --short=7 HEAD 2>/dev/null); then
+    if ! git -C "${PROJECT_DIR}" diff --quiet HEAD 2>/dev/null; then
+        git_hash="${git_hash}.dirty.$(date +%H%M)"
+    fi
+else
+    git_hash=unknown
+fi
 
 # Bare token (no quotes): the preprocessor substitutes it verbatim into the plist
 # string value, e.g. <string>GIT_COMMIT_HASH</string> -> <string>abc123</string>.
