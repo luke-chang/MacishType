@@ -67,6 +67,10 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
         self.style = style
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         self.level = .floating
+        // Shows over other apps while the user types. As a hideable window,
+        // ordering it front would unhide the whole app and bring back the
+        // windows the user hid.
+        self.canHide = false
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = true

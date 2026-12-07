@@ -94,36 +94,81 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Shown in the menu bar while a Dock window is open. Key equivalents
+    /// (Cmd+V and friends) dispatch through it in every mode, so without the
+    /// Edit menu text fields in our windows can't cut/copy/paste.
     private func setupMainMenu() {
         let mainMenu = NSMenu()
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit MacishType", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: String(localized: "Hide MacishType"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: String(localized: "Hide Others"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+            .keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: String(localized: "Show All"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: String(localized: "Quit MacishType"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
-        let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let fileMenuItem = NSMenuItem()
-        fileMenuItem.submenu = fileMenu
-        mainMenu.addItem(fileMenuItem)
-
-        // Key equivalents (Cmd+V and friends) dispatch through the main menu
-        // even though an LSUIElement app never shows a menu bar — without an
-        // Edit menu, text fields in our windows can't cut/copy/paste.
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        let editMenu = NSMenu(title: String(localized: "Edit"))
+        editMenu.addItem(withTitle: String(localized: "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: String(localized: "Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let editMenuItem = NSMenuItem()
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
+        let windowMenu = NSMenu(title: String(localized: "Window"))
+        windowMenu.addItem(withTitle: String(localized: "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let closeAllItem = windowMenu.addItem(withTitle: String(localized: "Close All"), action: #selector(closeAllWindows(_:)), keyEquivalent: "w")
+        closeAllItem.keyEquivalentModifierMask = [.command, .option]
+        closeAllItem.isAlternate = true
+        let windowMenuItem = NSMenuItem()
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
         NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func closeAllWindows(_ sender: Any?) {
+        WindowManager.shared.closeAll()
+    }
+
+    /// Quit (Cmd+Q, the Dock's Quit, any other quit request) closes our windows
+    /// instead: this process is the input method, and quitting it drops its
+    /// state and makes the next keystroke anywhere wait for a cold start. Only
+    /// the end of the session quits: logout, restart and shutdown send their
+    /// quit event with a reason attribute (a logout's is `rlgo`).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let reason = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
+        if reason != nil {
+            return .terminateNow
+        }
+        WindowManager.shared.closeAll()
+        return .terminateCancel
+    }
+
+    /// A click on the icon kept in the Dock, with none of our windows open,
+    /// opens Settings. Other launch requests (a login item, `open`) also
+    /// arrive as a reopen, so only the Dock's counts.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        let senderID = Self.senderBundleIdentifier(NSAppleEventManager.shared().currentAppleEvent)
+        Logger.app.info("Reopen requested by \(senderID ?? "unknown", privacy: .public)")
+        if senderID == "com.apple.dock", !WindowManager.shared.hasOpenWindows {
+            WindowManager.shared.openSettings()
+        }
+        return true
+    }
+
+    private static func senderBundleIdentifier(_ event: NSAppleEventDescriptor?) -> String? {
+        guard let pid = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        else { return nil }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
     }
 }
