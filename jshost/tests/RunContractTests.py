@@ -283,6 +283,19 @@ def create_zero_file(path, length):
             raise ctypes.WinError(ctypes.get_last_error())
 
 
+def remove_tree(path):
+    """shutil.rmtree, waiting out a virus scanner that holds a file just
+    written for a moment on Windows."""
+    for attempt in range(20):
+        try:
+            shutil.rmtree(path)
+            return
+        except OSError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
 class Failures:
     def __init__(self):
         self.count = 0
@@ -540,6 +553,40 @@ def main():
         failures.check("StorageWrite",
                        "the blocked rename falls back to writing in place",
                        in_place_log in out, context)
+
+    # The storage folder inside an engine folder: a write makes it again when
+    # only it was deleted, but not once the engine folder itself is gone.
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = Path(scratch) / "fixture"
+        shutil.copytree(FIXTURE_ENGINES / "fixture", engine,
+                        ignore=shutil.ignore_patterns("_storage"))
+        storage = engine / "_storage"
+        session = CliSession(cli, engine)
+        try:
+            session.send({"do": "hook", "name": "activate"})
+            first_write = (storage / "localStorage_own").is_file()
+            if storage.exists():
+                remove_tree(storage)
+            session.send({"do": "hook", "name": "activate"})
+            storage_back = (storage / "localStorage_own").is_file()
+            remove_tree(engine)
+            session.send({"do": "hook", "name": "activate"})
+            engine_back = engine.exists()
+            log_text = session.close()
+        finally:
+            session.abandon()
+    failures.check("StorageFolder", "the first write makes the storage folder",
+                   first_write, log_text)
+    failures.check("StorageFolder",
+                   "a write after the storage folder was deleted makes it "
+                   "again",
+                   storage_back, log_text)
+    failures.check("StorageFolder",
+                   "a write after the engine folder was deleted does not "
+                   "bring it back",
+                   not engine_back, log_text)
+    failures.check("StorageFolder", "the dropped write is logged",
+                   "the engine folder is gone" in log_text, log_text)
 
     # The load failure's reason reaches the caller, not only the log.
     events = cli_events(cli, "throwfixture", allow_failure=True)

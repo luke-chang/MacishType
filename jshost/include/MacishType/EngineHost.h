@@ -670,6 +670,8 @@ private:
     std::filesystem::path engineRoot_;
     std::filesystem::path canonicalRoot_;
     std::filesystem::path storageRoot_;
+    // Derived as the engine folder's _storage rather than given by the host.
+    bool storageInEngineFolder_ = false;
     // Last values pushed as manifest.settings (the updateSettings dedup
     // gate).
     std::string settingsValuesJson_;
@@ -682,6 +684,7 @@ private:
     std::map<std::string, StorageFileState> recentSelfWrites_;
     std::optional<std::chrono::steady_clock::time_point> storageSweptAt_;
     bool storageWroteInPlace_ = false;
+    bool storageDropLogged_ = false;
     bool storageListening_ = false;
     std::function<void(bool)> storageListeningObserver_;
     // Reference to the process-wide dictionary, held while associated mode is

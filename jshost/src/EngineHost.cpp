@@ -435,6 +435,7 @@ bool JsEngineHost::initialize() {
     loadedFilePaths_.insert((canonicalRoot_ / "manifest.json").string());
     if (storageRoot_.empty()) {
         storageRoot_ = canonicalRoot_ / "_storage";
+        storageInEngineFolder_ = true;
     }
 
     runtime_ = JS_NewRuntime();
@@ -2387,7 +2388,27 @@ JSValue JsEngineHost::nativeStorageSetItem(JSContext *ctx,
         return JS_UNDEFINED;
     }
     std::error_code errorCode;
-    std::filesystem::create_directories(path->parent_path(), errorCode);
+    if (host->storageInEngineFolder_) {
+        // The storage folder alone: a write must not bring back an engine
+        // folder that was removed.
+        std::filesystem::create_directory(host->storageRoot_, errorCode);
+        // Windows reports a folder pending deletion as access denied.
+        std::error_code statusError;
+        if (errorCode &&
+            !std::filesystem::is_directory(host->canonicalRoot_, statusError)) {
+            if (!host->storageDropLogged_) {
+                host->storageDropLogged_ = true;
+                MACISHTYPE_INFO() << "localStorage: dropped a write to "
+                                  << *path << ", the engine folder is gone";
+            } else {
+                MACISHTYPE_DEBUG() << "localStorage: dropped a write to "
+                                   << *path << ", the engine folder is gone";
+            }
+            return JS_UNDEFINED;
+        }
+    } else {
+        std::filesystem::create_directories(host->storageRoot_, errorCode);
+    }
     // Again once the temp files a sweep found too young have had time to age.
     auto now = std::chrono::steady_clock::now();
     if (!host->storageSweptAt_ ||
