@@ -827,14 +827,6 @@ function Install-UserEngine($engine, [string]$form, [bool]$ask) {
             }
         }
         if ($existing) { Rename-Item -LiteralPath $enginePath -NewName $aside }
-        # Between the renames the engine, still loaded, can make its folder
-        # again: jshost creates the storage directory it writes into. What
-        # it wrote then is kept aside, and the swap goes on.
-        if (Get-Item -LiteralPath $enginePath -Force -ErrorAction SilentlyContinue) {
-            $written = Get-HiddenEngineName $engine.Id "written"
-            Rename-Item -LiteralPath $enginePath -NewName $written
-            Write-Host "  what the engine stored during the swap is kept aside: $(Join-Path $userEnginesDir $written)"
-        }
         Rename-Item -LiteralPath $staging -NewName $engine.Id
         $placed = $true
     } finally {
