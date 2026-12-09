@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -462,6 +463,83 @@ def main():
     failures.check("FetchBody",
                    "the failed read unlocks the body for a retry",
                    "fetchbody deleted text=back" in log_text, log_text)
+
+    # A storage write goes through a temp file renamed over the key file, and
+    # an engine's first write removes the temp files an interrupted write left
+    # behind. The pattern is the name storageTempName() in
+    # jshost/src/EngineHost.cpp makes. fixture's activate hook writes
+    # own=self.
+    temp_name = re.compile(r"^\.localStorage\.[0-9a-f]{16}\.tmp$")
+    in_place_log = "localStorage: wrote "
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = Path(scratch) / "fixture"
+        shutil.copytree(FIXTURE_ENGINES / "fixture", engine,
+                        ignore=shutil.ignore_patterns("_storage"))
+        storage = engine / "_storage"
+        storage.mkdir()
+        key_file = storage / "localStorage_own"
+        key_file.write_bytes(b"an older, longer value")
+        old_file_id = key_file.stat().st_ino
+        stale = storage / ".localStorage.0123456789abcdef.tmp"
+        stale.write_bytes(b"interrupted")
+        hour_ago = time.time() - 3600
+        os.utime(stale, (hour_ago, hour_ago))
+        recent = storage / ".localStorage.fedcba9876543210.tmp"
+        recent.write_bytes(b"in flight")
+        out = run_verbs(cli, engine, ['{"do":"hook","name":"activate"}',
+                                      '{"do":"quit"}'])
+        value = key_file.read_bytes()
+        new_file_id = key_file.stat().st_ino
+        temps = {path.name for path in storage.iterdir()
+                 if temp_name.match(path.name)}
+    context = f"value={value!r} temps={sorted(temps)}\n{out}"
+    failures.check("StorageWrite", "a write replaces the old value whole",
+                   value == b"self", context)
+    # On Windows a virus scanner still holding a file can send the write in
+    # place by design, which keeps the key file's id.
+    failures.check("StorageWrite",
+                   "the write puts a new file in place rather than rewriting "
+                   "the key file",
+                   new_file_id != old_file_id or
+                   (os.name == "nt" and in_place_log in out), context)
+    failures.check("StorageWrite", "the write leaves no temp file of its own",
+                   not temps - {stale.name, recent.name}, context)
+    failures.check("StorageWrite",
+                   "the first write removes a temp file an interrupted write "
+                   "left",
+                   stale.name not in temps, context)
+    failures.check("StorageWrite",
+                   "a recent temp file, maybe another process's write in "
+                   "flight, stays",
+                   recent.name in temps, context)
+
+    # A reader holds the key file open, so on Windows the rename is refused
+    # and the value has to land in place instead.
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = Path(scratch) / "fixture"
+        shutil.copytree(FIXTURE_ENGINES / "fixture", engine,
+                        ignore=shutil.ignore_patterns("_storage"))
+        storage = engine / "_storage"
+        storage.mkdir()
+        key_file = storage / "localStorage_own"
+        key_file.write_bytes(b"an older, longer value")
+        with open(key_file, "rb"):
+            out = run_verbs(cli, engine, ['{"do":"hook","name":"activate"}',
+                                          '{"do":"quit"}'])
+        value = key_file.read_bytes()
+        temps = {path.name for path in storage.iterdir()
+                 if temp_name.match(path.name)}
+    context = f"value={value!r} temps={sorted(temps)}\n{out}"
+    failures.check("StorageWrite",
+                   "a write lands while a reader holds the key file open",
+                   value == b"self", context)
+    failures.check("StorageWrite",
+                   "a write that a reader blocks leaves no temp file",
+                   not temps, context)
+    if os.name == "nt":
+        failures.check("StorageWrite",
+                       "the blocked rename falls back to writing in place",
+                       in_place_log in out, context)
 
     # The load failure's reason reaches the caller, not only the log.
     events = cli_events(cli, "throwfixture", allow_failure=True)

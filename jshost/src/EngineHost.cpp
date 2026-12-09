@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstring>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -197,6 +198,104 @@ std::optional<std::string> decodeStorageKey(const std::string &filename) {
         i += 2;
     }
     return key;
+}
+
+// A write goes to a temp file renamed over the key file, so a host that stops
+// mid-write leaves the old value whole. The leading dot keeps the temp name
+// clear of the localStorage_ prefix: keys(), clear() and storage events skip
+// it here and on macOS.
+constexpr std::string_view kStorageTempPrefix = ".localStorage.";
+constexpr std::string_view kStorageTempSuffix = ".tmp";
+constexpr size_t kStorageTempIdDigits = 16;
+// Younger temp files may be another process's write still in flight.
+constexpr auto kStorageTempMaxAge = std::chrono::minutes(10);
+// Windows refuses the rename while another process has the key file open at
+// all, or holds the temp file without delete sharing, as a virus scanner does
+// for a moment after close(). The wait blocks the key path, so it stays short.
+constexpr int kStorageRenameRetries = 2;
+constexpr auto kStorageRenameRetryDelay = std::chrono::milliseconds(10);
+
+std::string storageTempName() {
+    static constexpr char hexDigits[] = "0123456789abcdef";
+    // libstdc++'s random_device throws when the system offers no entropy
+    // source, and no exception may cross into QuickJS; the clock alone still
+    // keeps processes apart.
+    thread_local std::mt19937_64 generator = [] {
+        uint32_t entropy = 0;
+        try {
+            entropy = std::random_device()();
+        } catch (const std::exception &) {
+        }
+        auto ticks = static_cast<uint64_t>(
+            std::chrono::steady_clock::now().time_since_epoch().count());
+        std::seed_seq seeds{entropy, static_cast<uint32_t>(ticks),
+                            static_cast<uint32_t>(ticks >> 32)};
+        return std::mt19937_64(seeds);
+    }();
+    uint64_t id = generator();
+    std::string name(kStorageTempPrefix);
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        name.push_back(hexDigits[(id >> shift) & 0xf]);
+    }
+    name += kStorageTempSuffix;
+    return name;
+}
+
+// Reads the native form: path::string() throws on Windows for a name the
+// code page cannot hold.
+bool isStorageTempName(const std::filesystem::path &filename) {
+    const auto &native = filename.native();
+    if (native.size() != kStorageTempPrefix.size() + kStorageTempIdDigits +
+                             kStorageTempSuffix.size()) {
+        return false;
+    }
+    std::string name;
+    for (auto unit : native) {
+        if (static_cast<uint32_t>(unit) > 0x7f) {
+            return false;
+        }
+        name.push_back(static_cast<char>(unit));
+    }
+    std::string_view view(name);
+    if (!view.starts_with(kStorageTempPrefix) ||
+        !view.ends_with(kStorageTempSuffix)) {
+        return false;
+    }
+    auto id = view.substr(kStorageTempPrefix.size(), kStorageTempIdDigits);
+    return std::all_of(id.begin(), id.end(), [](char digit) {
+        return (digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f');
+    });
+}
+
+bool writeWholeFile(const std::filesystem::path &path,
+                    const std::string &value) {
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    stream << value;
+    // A full disk may only surface when close() flushes.
+    stream.close();
+    return !stream.fail();
+}
+
+void removeStaleStorageTemps(const std::filesystem::path &root) {
+    auto now = std::filesystem::file_time_type::clock::now();
+    std::error_code errorCode;
+    std::filesystem::directory_iterator file(root, errorCode);
+    for (; !errorCode && file != std::filesystem::directory_iterator();
+         file.increment(errorCode)) {
+        if (!isStorageTempName(file->path().filename())) {
+            continue;
+        }
+        std::error_code fileError;
+        auto modified = std::filesystem::last_write_time(file->path(), fileError);
+        if (fileError || now - modified < kStorageTempMaxAge) {
+            continue;
+        }
+        if (std::filesystem::remove(file->path(), fileError)) {
+            MACISHTYPE_INFO() << "localStorage: removed an interrupted write's "
+                                 "temp file "
+                              << file->path();
+        }
+    }
 }
 
 // Textual normalization of "/"-separated segments; rejects escapes above
@@ -2289,11 +2388,56 @@ JSValue JsEngineHost::nativeStorageSetItem(JSContext *ctx,
     }
     std::error_code errorCode;
     std::filesystem::create_directories(path->parent_path(), errorCode);
-    {
-        std::ofstream stream(*path, std::ios::binary | std::ios::trunc);
-        if (!stream || !(stream << value)) {
-            MACISHTYPE_ERROR() << "localStorage: cannot write " << *path;
-        }
+    // Again once the temp files a sweep found too young have had time to age.
+    auto now = std::chrono::steady_clock::now();
+    if (!host->storageSweptAt_ ||
+        now - *host->storageSweptAt_ >= kStorageTempMaxAge) {
+        host->storageSweptAt_ = now;
+        removeStaleStorageTemps(path->parent_path());
+    }
+    auto tempPath = path->parent_path() / storageTempName();
+    if (!writeWholeFile(tempPath, value)) {
+        // The key file must stay untouched: the cause may be a full disk.
+        MACISHTYPE_ERROR() << "localStorage: cannot write " << *path
+                           << " (its temp file failed)";
+        std::filesystem::remove(tempPath, errorCode);
+        return JS_UNDEFINED;
+    }
+    std::filesystem::rename(tempPath, *path, errorCode);
+    for (int retry = 0; errorCode == std::errc::permission_denied &&
+                        retry < kStorageRenameRetries;
+         retry++) {
+        std::this_thread::sleep_for(kStorageRenameRetryDelay);
+        std::filesystem::rename(tempPath, *path, errorCode);
+    }
+    if (!errorCode) {
+        host->recordSelfWrite(*path);
+        return JS_UNDEFINED;
+    }
+    // A rename still refused after the retries, or a file system without
+    // rename-over, sends the value in place, without atomicity. Writing in
+    // place truncates the old value first, so the disk must have room for the
+    // new one; a temp file still held (left to a later sweep) may keep its
+    // space.
+    std::string reason = errorCode.message();
+    std::filesystem::remove(tempPath, errorCode);
+    auto space = std::filesystem::space(path->parent_path(), errorCode);
+    if (!errorCode && space.available < value.size()) {
+        MACISHTYPE_ERROR() << "localStorage: cannot write " << *path << " ("
+                           << reason
+                           << "; too little disk space to write in place)";
+        return JS_UNDEFINED;
+    }
+    if (!writeWholeFile(*path, value)) {
+        MACISHTYPE_ERROR() << "localStorage: cannot write " << *path
+                           << " in place (" << reason << ")";
+    } else if (!host->storageWroteInPlace_) {
+        host->storageWroteInPlace_ = true;
+        MACISHTYPE_INFO() << "localStorage: wrote " << *path << " in place ("
+                          << reason << ")";
+    } else {
+        MACISHTYPE_DEBUG() << "localStorage: wrote " << *path << " in place ("
+                           << reason << ")";
     }
     host->recordSelfWrite(*path);
     return JS_UNDEFINED;

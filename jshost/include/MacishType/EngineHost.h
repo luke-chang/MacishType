@@ -680,6 +680,8 @@ private:
     std::shared_ptr<FetchInterest> fetchInterest_ =
         std::make_shared<FetchInterest>();
     std::map<std::string, StorageFileState> recentSelfWrites_;
+    std::optional<std::chrono::steady_clock::time_point> storageSweptAt_;
+    bool storageWroteInPlace_ = false;
     bool storageListening_ = false;
     std::function<void(bool)> storageListeningObserver_;
     // Reference to the process-wide dictionary, held while associated mode is
