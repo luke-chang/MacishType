@@ -92,8 +92,6 @@ void EngineWatcher::watchStorage(const std::string &engineId,
     if (inotifyFd_ < 0) {
         return;
     }
-    std::error_code errorCode;
-    std::filesystem::create_directories(directory, errorCode);
     // A storage root can move across layers at runtime (folder recovery
     // may resolve a different layer); drop any previous watch first so a
     // stale one does not keep feeding events from the old directory.

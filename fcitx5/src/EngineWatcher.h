@@ -42,8 +42,8 @@ public:
     void watchEnginesRoot(const std::filesystem::path &directory);
 
     // Storage watches are armed on demand (the engine has `storage`
-    // listeners) and flat — key files only, no subdirectories. Creates
-    // the directory when missing, since inotify needs it to exist.
+    // listeners) and flat — key files only, no subdirectories. The
+    // directory must exist (JsEngineHost::ensureStorageRoot).
     void watchStorage(const std::string &engineId,
                       const std::filesystem::path &directory);
     void unwatchStorage(const std::string &engineId);

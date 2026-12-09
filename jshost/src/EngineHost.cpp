@@ -2006,6 +2006,19 @@ JsEngineHost::storagePathForKey(const std::string &key) const {
     return storageRoot_ / (kStorageFilenamePrefix + encodeStorageKey(key));
 }
 
+bool JsEngineHost::ensureStorageRoot() {
+    std::error_code errorCode;
+    if (!storageInEngineFolder_) {
+        std::filesystem::create_directories(storageRoot_, errorCode);
+        return true;
+    }
+    std::filesystem::create_directory(storageRoot_, errorCode);
+    // Windows reports a folder pending deletion as access denied.
+    std::error_code statusError;
+    return !errorCode ||
+           std::filesystem::is_directory(canonicalRoot_, statusError);
+}
+
 bool JsEngineHost::storageRootUsable() const {
     std::error_code errorCode;
     if (std::filesystem::is_symlink(storageRoot_, errorCode)) {
@@ -2387,27 +2400,16 @@ JSValue JsEngineHost::nativeStorageSetItem(JSContext *ctx,
     if (!path) {
         return JS_UNDEFINED;
     }
-    std::error_code errorCode;
-    if (host->storageInEngineFolder_) {
-        // The storage folder alone: a write must not bring back an engine
-        // folder that was removed.
-        std::filesystem::create_directory(host->storageRoot_, errorCode);
-        // Windows reports a folder pending deletion as access denied.
-        std::error_code statusError;
-        if (errorCode &&
-            !std::filesystem::is_directory(host->canonicalRoot_, statusError)) {
-            if (!host->storageDropLogged_) {
-                host->storageDropLogged_ = true;
-                MACISHTYPE_INFO() << "localStorage: dropped a write to "
-                                  << *path << ", the engine folder is gone";
-            } else {
-                MACISHTYPE_DEBUG() << "localStorage: dropped a write to "
-                                   << *path << ", the engine folder is gone";
-            }
-            return JS_UNDEFINED;
+    if (!host->ensureStorageRoot()) {
+        if (!host->storageDropLogged_) {
+            host->storageDropLogged_ = true;
+            MACISHTYPE_INFO() << "localStorage: dropped a write to " << *path
+                              << ", the engine folder is gone";
+        } else {
+            MACISHTYPE_DEBUG() << "localStorage: dropped a write to " << *path
+                               << ", the engine folder is gone";
         }
-    } else {
-        std::filesystem::create_directories(host->storageRoot_, errorCode);
+        return JS_UNDEFINED;
     }
     // Again once the temp files a sweep found too young have had time to age.
     auto now = std::chrono::steady_clock::now();
@@ -2417,6 +2419,7 @@ JSValue JsEngineHost::nativeStorageSetItem(JSContext *ctx,
         removeStaleStorageTemps(path->parent_path());
     }
     auto tempPath = path->parent_path() / storageTempName();
+    std::error_code errorCode;
     if (!writeWholeFile(tempPath, value)) {
         // The key file must stay untouched: the cause may be a full disk.
         MACISHTYPE_ERROR() << "localStorage: cannot write " << *path

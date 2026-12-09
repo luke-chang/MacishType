@@ -174,6 +174,11 @@ public:
     // key), as LoadParams::storageRoot resolved it.
     const std::filesystem::path &storageRoot() const { return storageRoot_; }
 
+    // Creates storageRoot() when missing. A root inside the engine folder is
+    // made alone, so it never brings back an engine folder that was removed;
+    // false means that folder is gone.
+    bool ensureStorageRoot();
+
     // Storage watcher lifecycle: the runtime reports whether any `storage`
     // listeners exist, and the observer arms or disarms the watch. Set
     // after load; replays the current state immediately, because engines

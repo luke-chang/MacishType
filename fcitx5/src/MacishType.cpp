@@ -1414,11 +1414,14 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
     // observer replays the state accumulated while the entry module
     // evaluated.
     loadedHost->setStorageListeningObserver(
-        [this, engineId = engine.id,
-         storageRoot = loadedHost->storageRoot()](bool active) {
-            if (active) {
-                watcher_->watchStorage(engineId, storageRoot);
+        [this, engineId = engine.id, loadedHost](bool active) {
+            if (!active) {
+                watcher_->unwatchStorage(engineId);
+            } else if (loadedHost->ensureStorageRoot()) {
+                watcher_->watchStorage(engineId, loadedHost->storageRoot());
             } else {
+                MACISHTYPE_INFO() << "Not watching the storage of " << engineId
+                                  << ", the engine folder is gone";
                 watcher_->unwatchStorage(engineId);
             }
         });
