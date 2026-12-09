@@ -44,11 +44,14 @@ class JavaScriptEngine: InputEngine {
             .appendingPathComponent(engineID)
     }
 
+    /// `storageURL` is a folder directly inside the engine folder.
+    var storageInEngineFolder: Bool { false }
+
     /// Computed per call so folder swap (JSExternal) picks up the new
     /// location immediately.
     private var storage: JavaScriptStorage? {
         guard let url = storageURL else { return nil }
-        return JavaScriptStorage(rootURL: url)
+        return JavaScriptStorage(rootURL: url, isInEngineFolder: storageInEngineFolder)
     }
 
     /// Author-facing reason from the static manifest/entry checks, written
@@ -888,6 +891,20 @@ class JavaScriptEngine: InputEngine {
         )
     }
 
+    private var storageDropLogged = false
+
+    private func logDroppedStorageWrite(_ key: String) {
+        let message = "localStorage: dropped a write to '\(key)', the engine folder is gone"
+        if !storageDropLogged {
+            storageDropLogged = true
+            Logger.javaScriptEngine.info("\(message, privacy: .public)")
+        } else {
+            #if DEBUG
+            Logger.javaScriptEngine.debug("\(message, privacy: .public)")
+            #endif
+        }
+    }
+
     // MARK: Storage event pipeline
 
     /// `newValue` is NOT read here — JS reads it lazily only if a
@@ -1386,8 +1403,13 @@ class JavaScriptEngine: InputEngine {
                 return
             }
             do {
-                if let url = try storage.setItem(key, value) {
+                switch try storage.setItem(key, value) {
+                case .written(let url):
                     self.recordSelfWrite(url)
+                case .engineFolderGone:
+                    self.logDroppedStorageWrite(key)
+                case .failed:
+                    break
                 }
             } catch {
                 Self.throwJSError(error.localizedDescription)
@@ -1758,6 +1780,7 @@ class JavaScriptEngine: InputEngine {
         Self.unsubscribeFromLanguageChanges(self)
         Self.unsubscribeFromCoverageChanges(self)
         recentSelfWrites.removeAll()
+        storageDropLogged = false
         jsContext = nil
         virtualMachine = nil
         engineClass = nil

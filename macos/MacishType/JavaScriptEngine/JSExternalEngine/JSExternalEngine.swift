@@ -37,6 +37,8 @@ class JSExternalEngine: JavaScriptEngine {
         return folder.appendingPathComponent("_storage")
     }
 
+    override var storageInEngineFolder: Bool { true }
+
     override var hasExternalStorageWatcher: Bool { true }
 
     /// Canonical path of storageURL + trailing slash, cached so each

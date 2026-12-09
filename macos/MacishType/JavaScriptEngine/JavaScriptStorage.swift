@@ -27,6 +27,19 @@ enum JavaScriptStorageError: LocalizedError {
 /// logged and swallowed (reads return nil, mutations drop).
 struct JavaScriptStorage {
     let rootURL: URL
+    /// `rootURL` sits directly inside the engine folder. A write then
+    /// creates it alone, so it never brings back a removed engine folder.
+    var isInEngineFolder = false
+
+    enum SetItemResult: Equatable {
+        case written(URL)
+        /// Already logged.
+        case failed
+        /// Not logged here: an engine whose folder was deleted keeps
+        /// running and may write on every key, so the caller limits how
+        /// often it logs.
+        case engineFolderGone
+    }
 
     /// APFS filename limit is 255 UTF-8 bytes; 200 leaves room for
     /// the prefix and any future suffix.
@@ -83,11 +96,9 @@ struct JavaScriptStorage {
         }
     }
 
-    /// Returns the written URL on success, nil if the disk wasn't
-    /// actually touched (mkdir or write failed and got logged).
-    /// Callers track self-writes via the returned URL.
+    /// Callers track self-writes via the URL of `.written`.
     @discardableResult
-    func setItem(_ key: String, _ value: String) throws -> URL? {
+    func setItem(_ key: String, _ value: String) throws -> SetItemResult {
         let url = try fileURL(for: key)
         let byteCount = value.utf8.count
         if byteCount > Self.maxValueByteCount {
@@ -95,23 +106,29 @@ struct JavaScriptStorage {
                 byteCount: byteCount, limit: Self.maxValueByteCount)
         }
         // Lazy mkdir so read-only sessions don't materialize the dir.
-        do {
-            try FileManager.default.createDirectory(
-                at: rootURL, withIntermediateDirectories: true)
-        } catch {
-            Logger.javaScriptEngine.error(
-                "storage mkdir failed at \(self.rootURL.path, privacy: .public): \(String(describing: error), privacy: .public)"
-            )
-            return nil
+        if !FileManager.default.fileExists(atPath: rootURL.path) {
+            do {
+                try FileManager.default.createDirectory(
+                    at: rootURL, withIntermediateDirectories: !isInEngineFolder)
+            } catch CocoaError.fileWriteFileExists {
+                // Appeared since the check.
+            } catch CocoaError.fileNoSuchFile where isInEngineFolder {
+                return .engineFolderGone
+            } catch {
+                Logger.javaScriptEngine.error(
+                    "storage mkdir failed at \(self.rootURL.path, privacy: .public): \(String(describing: error), privacy: .public)"
+                )
+                return .failed
+            }
         }
         do {
             try Data(value.utf8).write(to: url, options: .atomic)
-            return url
+            return .written(url)
         } catch {
             Logger.javaScriptEngine.error(
                 "storage write failed for '\(key, privacy: .public)': \(String(describing: error), privacy: .public)"
             )
-            return nil
+            return .failed
         }
     }
 

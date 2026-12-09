@@ -2,9 +2,13 @@ import Foundation
 import Testing
 
 struct JavaScriptStorageTests {
-    private func makeStorage() -> (storage: JavaScriptStorage, root: URL) {
-        let root = FileManager.default.temporaryDirectory
+    private func makeRoot() -> URL {
+        FileManager.default.temporaryDirectory
             .appendingPathComponent("storage-test-\(UUID().uuidString)")
+    }
+
+    private func makeStorage() -> (storage: JavaScriptStorage, root: URL) {
+        let root = makeRoot()
         return (JavaScriptStorage(rootURL: root), root)
     }
 
@@ -38,7 +42,10 @@ struct JavaScriptStorageTests {
     @Test func setThenGetRoundTripsValues() throws {
         let (storage, root) = makeStorage()
         defer { try? FileManager.default.removeItem(at: root) }
-        let url = try #require(try storage.setItem("鍵 A/B", "值\n二行"))
+        guard case .written(let url) = try storage.setItem("鍵 A/B", "值\n二行") else {
+            Issue.record("expected the write to land")
+            return
+        }
         #expect(url.lastPathComponent.hasPrefix(JavaScriptStorage.filenamePrefix))
         #expect(FileManager.default.fileExists(atPath: url.path))
         #expect(try storage.getItem("鍵 A/B") == "值\n二行")
@@ -83,6 +90,40 @@ struct JavaScriptStorageTests {
         let (storage, _) = makeStorage()
         #expect(storage.keys().isEmpty)
         #expect(storage.clear().isEmpty)
+    }
+
+    // MARK: Root creation
+
+    @Test func hostNamedRootIsMadeWithItsParents() throws {
+        let base = makeRoot()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let storage = JavaScriptStorage(
+            rootURL: base.appendingPathComponent("support/engine"))
+        try storage.setItem("k", "v")
+        #expect(try storage.getItem("k") == "v")
+    }
+
+    @Test func rootInEngineFolderIsMadeAloneAndReused() throws {
+        let engineFolder = makeRoot()
+        defer { try? FileManager.default.removeItem(at: engineFolder) }
+        try FileManager.default.createDirectory(
+            at: engineFolder, withIntermediateDirectories: false)
+        let storage = JavaScriptStorage(
+            rootURL: engineFolder.appendingPathComponent("_storage"),
+            isInEngineFolder: true)
+        try storage.setItem("a", "1")
+        try storage.setItem("b", "2")
+        #expect(storage.keys() == ["a", "b"])
+    }
+
+    @Test func writeDoesNotBringBackARemovedEngineFolder() throws {
+        let engineFolder = makeRoot()
+        defer { try? FileManager.default.removeItem(at: engineFolder) }
+        let storage = JavaScriptStorage(
+            rootURL: engineFolder.appendingPathComponent("_storage"),
+            isInEngineFolder: true)
+        #expect(try storage.setItem("k", "v") == .engineFolderGone)
+        #expect(!FileManager.default.fileExists(atPath: engineFolder.path))
     }
 
     // MARK: Limits
