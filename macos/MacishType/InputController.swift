@@ -21,6 +21,9 @@ class InputController: IMKInputController {
     // table instead.
     private var menuToggles: [(kind: InputEngine.MenuToggleKind, key: String)] = []
 
+    // Key equivalents of the latest `menu()`'s items.
+    private var menuKeyEquivalents: [(key: String, modifiers: NSEvent.ModifierFlags)] = []
+
     // Built fresh each call so per-engine items and their checkmark state
     // reflect the active engine. The engine owns the section's arrangement
     // (via menuItems()); this method only renders descriptors and pins the
@@ -78,6 +81,9 @@ class InputController: IMKInputController {
         aboutItem.target = self
         menu.addItem(aboutItem)
 
+        menuKeyEquivalents = menu.items
+            .filter { $0.isEnabled && !$0.keyEquivalent.isEmpty }
+            .map { ($0.keyEquivalent, $0.keyEquivalentModifierMask) }
         return menu
     }
 
@@ -98,7 +104,33 @@ class InputController: IMKInputController {
         guard let item = Self.commandMenuItem(from: sender),
               menuToggles.indices.contains(item.tag) else { return }
         let toggle = menuToggles[item.tag]
+        // Before the engine's togglechange listeners run, which can outlast
+        // the modifiers being held.
+        let fromKey = Self.isKeyEquivalentPress(item)
         engine?.toggleMenuItem(kind: toggle.kind, key: toggle.key)
+        if fromKey, toggle.kind == .capability {
+            menuKeyToggled(key: toggle.key)
+        }
+    }
+
+    /// Whether the item's action came from its key: IMK sends a click and
+    /// the key the same way, but only the key has the item's modifiers held.
+    private static func isKeyEquivalentPress(_ item: NSMenuItem) -> Bool {
+        !item.keyEquivalent.isEmpty && !item.keyEquivalentModifierMask.isEmpty
+            && NSEvent.modifierFlags.isSuperset(of: item.keyEquivalentModifierMask)
+    }
+
+    /// A capability toggle flipped by its menu key. Unlike the full-width
+    /// key, it leaves a composition or a list alone (Simplified output
+    /// applies when that commits), so its notice shows only with nothing up.
+    private func menuKeyToggled(key: String) {
+        guard let engineContext, let client = client(),
+              !engineContext.isComposing else { return }
+        // Claimed first, as `handle` does, so a concealed panel another
+        // client left is dropped rather than counted as up.
+        claimCandidateWindow(client: client)
+        guard !CandidateWindow.shared.showsEngineContent else { return }
+        showToggleNotice(key: key, client: client)
     }
 
     /// IMKit dispatches menu-item actions with the command infoDictionary as
@@ -338,29 +370,11 @@ class InputController: IMKInputController {
         shiftHold.keyDown(keyCode: event.keyCode, shiftDown: event.modifierFlags.contains(.shift))
         guard let client = sender as? IMKTextInput,
               let engine, let engineContext else { return false }
-        var themeStale = false
-        if CandidateWindow.shared.candidateDelegate !== self {
-            CandidateWindow.shared.dropConcealedShow()
-            CandidateWindow.shared.candidateDelegate = self
-            CandidateWindow.shared.bundleIdentifier = Self.resolvedBundleIdentifier(sender)
-            CandidateWindow.shared.clientWindowLevel = client.windowLevel()
-            themeStale = true
-        }
-        // Queried once per activation cycle (flag set in activateServer).
-        // Separate from the delegate check above because the same controller
-        // can be reused across activations within the same app, where the
-        // delegate hasn't changed but the client's appearance may have.
-        if appearanceStale {
-            appearanceStale = false
-            let appearance = Self.clientAppearance(from: sender)
-            if CandidateWindow.shared.clientAppearance !== appearance {
-                CandidateWindow.shared.clientAppearance = appearance
-                themeStale = true
-            }
-        }
-        if themeStale {
-            CandidateWindow.shared.syncTheme()
-        }
+        // A menu key is the host's while its item is offered: IMK runs the
+        // item's action for the press, and the repeats reach neither the
+        // engine nor the client either.
+        if isMenuKeyRepeat(event) { return true }
+        claimCandidateWindow(client: client)
         let candidateWindowState = currentCandidateWindowState()
         // charactersIgnoringModifiers is unreliable in IMK: strips Shift along
         // with Option and resolves dead keys to combining marks (Option+E → "´"
@@ -451,22 +465,74 @@ class InputController: IMKInputController {
     private func toggleFullwidthMode(client: IMKTextInput) {
         if engineContext.isComposing {
             endCompositionFromOutside(client: client)
-        } else if CandidateWindow.shared.isVisible, !CandidateWindow.shared.showsHostNotice {
+        } else if CandidateWindow.shared.showsEngineContent {
             // Nothing composing: like a declined idle key, end only what the
             // engine has up and leave the client alone.
             hideCandidateWindow()
             engine.compositionCommitted(context: engineContext)
         }
         engine.toggleMenuItem(kind: .capability, key: InputEngine.fullwidthInputSubKey)
-        // Read back: the engine's togglechange listener may have set it again.
-        let notice = engine.fullwidthInput
-            ? String(localized: "Full-width characters")
-            : String(localized: "Half-width characters")
-        updateMessage(notice, anchorAt: 0, duration: Self.toggleNoticeDuration,
-                      hostNotice: true, client: client)
+        showToggleNotice(key: InputEngine.fullwidthInputSubKey, client: client)
     }
 
-    private static let toggleNoticeDuration = 1000
+    /// A second's notice of the state a capability toggle's key left, read
+    /// back since the engine's togglechange listener may have set it again.
+    private func showToggleNotice(key: String, client: IMKTextInput) {
+        guard let engine else { return }
+        let notice: String? = switch key {
+        case InputEngine.fullwidthInputSubKey:
+            engine.fullwidthInput
+                ? String(localized: "Full-width characters")
+                : String(localized: "Half-width characters")
+        case InputEngine.outputToSimplifiedSubKey:
+            engine.outputToSimplified
+                ? String(localized: "Simplified Chinese conversion on")
+                : String(localized: "Simplified Chinese conversion off")
+        default:
+            nil
+        }
+        guard let notice else { return }
+        updateMessage(notice, anchorAt: 0, duration: 1000, hostNotice: true, client: client)
+    }
+
+    private func isMenuKeyRepeat(_ event: NSEvent) -> Bool {
+        guard event.isARepeat else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard menuKeyEquivalents.contains(where: { $0.modifiers == modifiers }) else { return false }
+        // With Command applied: some layouts (Dvorak - QWERTY ⌘) move their
+        // keys under it, and key equivalents follow that layer.
+        let key = event.characters(byApplyingModifiers: modifiers.intersection(.command))
+        return menuKeyEquivalents.contains { $0.modifiers == modifiers && $0.key == key }
+    }
+
+    /// Points the shared candidate window at this client. Only from what the
+    /// client's own keys run: `activateServer` also comes from short-lived
+    /// system services, which would take the window over.
+    private func claimCandidateWindow(client: IMKTextInput) {
+        var themeStale = false
+        if CandidateWindow.shared.candidateDelegate !== self {
+            CandidateWindow.shared.dropConcealedShow()
+            CandidateWindow.shared.candidateDelegate = self
+            CandidateWindow.shared.bundleIdentifier = Self.resolvedBundleIdentifier(client)
+            CandidateWindow.shared.clientWindowLevel = client.windowLevel()
+            themeStale = true
+        }
+        // Queried once per activation cycle (flag set in activateServer).
+        // Separate from the delegate check above because the same controller
+        // can be reused across activations within the same app, where the
+        // delegate hasn't changed but the client's appearance may have.
+        if appearanceStale {
+            appearanceStale = false
+            let appearance = Self.clientAppearance(from: client)
+            if CandidateWindow.shared.clientAppearance !== appearance {
+                CandidateWindow.shared.clientAppearance = appearance
+                themeStale = true
+            }
+        }
+        if themeStale {
+            CandidateWindow.shared.syncTheme()
+        }
+    }
 
     /// A key the engine declines with nothing composing ends whatever it has
     /// up, including what its actions for that key raised: a composition they

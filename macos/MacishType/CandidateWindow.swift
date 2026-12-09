@@ -381,6 +381,9 @@ class CandidateWindow {
     /// The panel is on screen, whatever it is showing, concealed or not.
     var isVisible: Bool { activeImpl.isVisible }
 
+    /// The panel is up with the engine's list or message, not a host notice.
+    var showsEngineContent: Bool { isVisible && !showsHostNotice }
+
     /// A candidate window the engine can act on. A message rides the same
     /// panel but is not one. A list being applied counts already: its first
     /// selection is announced before the panel shows.

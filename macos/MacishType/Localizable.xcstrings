@@ -1345,6 +1345,38 @@
         }
       }
     },
+    "Simplified Chinese conversion off" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simplified Chinese conversion off"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停用簡體中文轉換"
+          }
+        }
+      }
+    },
+    "Simplified Chinese conversion on" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simplified Chinese conversion on"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟用簡體中文轉換"
+          }
+        }
+      }
+    },
     "Standard" : {
       "localizations" : {
         "en" : {
