@@ -302,8 +302,15 @@ class JSExternalEngine: JavaScriptEngine {
     }
 
     /// `_storage/` paths route to the storage-event pipeline; other
-    /// import-graph hits trigger reload via markStale.
+    /// import-graph hits, or the folder itself disappearing, trigger
+    /// reload via markStale.
     private func handleFSEvents(paths: [String]) {
+        // Deleting or moving away the folder reports the folder alone, with
+        // nothing for the files inside it.
+        if let folder = engineFolderURL, !FileManager.default.fileExists(atPath: folder.path) {
+            markStale(reason: "engine folder gone: \(folder.path)")
+            return
+        }
         let storagePrefix = storagePathPrefix()
         // FSEvents reports a tracked file under its canonical name, so other
         // names skip the canonicalPath syscalls.

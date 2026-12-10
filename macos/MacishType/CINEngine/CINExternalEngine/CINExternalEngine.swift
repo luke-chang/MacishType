@@ -130,13 +130,14 @@ final class CINExternalEngine: CINEngine {
         displayName = newTable.flatMap { $0.cname ?? $0.ename }
     }
 
-    /// Watched file changed: defer the reload to the next `activate()` (keeps
-    /// the running table until the user is between compositions). Edge-triggered
-    /// — republishing on every save would churn the Settings view.
-    private func markStale() {
+    /// Watched file changed or its folder is gone: defer the reload to the next
+    /// `activate()` (keeps the running table until the user is between
+    /// compositions). Edge-triggered — republishing on every save would churn
+    /// the Settings view.
+    private func markStale(reason: String) {
         guard isLoaded, !isStale else { return }
         isStale = true
-        Logger.inputEngine.info("CINExternal table marked stale (file changed)")
+        Logger.inputEngine.info("CINExternal table marked stale (\(reason, privacy: .public))")
     }
 
     // MARK: - Key handling (status prompt when no table)
@@ -192,6 +193,13 @@ final class CINExternalEngine: CINEngine {
 
     private func handleFSEvents(paths: [String]) {
         guard let target = watchedCanonicalPath else { return }
+        // Deleting or moving away the watched folder reports the folder alone,
+        // with nothing for the table inside it.
+        let directory = (target as NSString).deletingLastPathComponent
+        if !FileManager.default.fileExists(atPath: directory) {
+            markStale(reason: "table folder gone: \(directory)")
+            return
+        }
         // The watched directory may be as busy as ~/Downloads; changes to the
         // target are reported under its own name.
         let targetName = (target as NSString).lastPathComponent
@@ -200,7 +208,7 @@ final class CINExternalEngine: CINEngine {
             // Notify on every change, independent of the stale guard, so
             // repeated edits while a reload is pending still surface.
             notifyExternalModified(changedFile: path)
-            markStale()
+            markStale(reason: "file changed")
             break
         }
     }
