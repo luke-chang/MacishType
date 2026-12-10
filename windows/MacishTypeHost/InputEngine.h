@@ -328,20 +328,17 @@ public:
                                          const CandidateWindowState &window) = 0;
 
     // Called in associated mode for keys the candidate window did not
-    // handle. Handled stops the key; NotHandled makes the session flush
-    // the held text and reprocess the key via HandleKey. The base body is
-    // the contract's host default for engines that do not override.
+    // handle. Handled stops the key. On NotHandled the session flushes the
+    // held text after the returned actions; an Escape-like key stops there,
+    // and any other key goes on to HandleKey.
     virtual EngineHandleResult
     HandleAssociatedKey(const EngineContext &context, EngineState &state,
                         const WebKeyEvent &event,
                         const CandidateWindowState &window) {
         (void)context;
         (void)state;
+        (void)event;
         (void)window;
-        if (isEscapeLikeKey(event)) {
-            return EngineHandleResult::Handled(
-                {EngineAction::FlushStaged()});
-        }
         return EngineHandleResult::NotHandled();
     }
 

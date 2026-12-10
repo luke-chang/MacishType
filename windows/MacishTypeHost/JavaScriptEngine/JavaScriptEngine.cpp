@@ -477,10 +477,8 @@ EngineHandleResult JavaScriptEngine::HandleAssociatedKey(
     const EngineContext &context, EngineState &state,
     const WebKeyEvent &event, const CandidateWindowState &window) {
     JsEngineState *instance = Instance(state);
-    if (instance == nullptr ||
-        !_host->instanceHasHook(instance->InstanceId(),
-                                "handleAssociatedKey")) {
-        return InputEngine::HandleAssociatedKey(context, state, event, window);
+    if (instance == nullptr) {
+        return EngineHandleResult::NotHandled();
     }
     return InvokeHook("handleAssociatedKey", *instance,
                       MakeEvent(context, &event, nullptr, -1, window));

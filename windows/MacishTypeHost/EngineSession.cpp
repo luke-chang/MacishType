@@ -425,6 +425,10 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
             return reply;
         }
         ApplyActions({EngineAction::FlushStaged()});
+        if (isEscapeLikeKey(event)) {
+            reply.handled = true;
+            return reply;
+        }
     }
 
     EngineContext context = MakeContext();
