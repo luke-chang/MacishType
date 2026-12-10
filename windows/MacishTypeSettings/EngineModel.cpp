@@ -81,7 +81,7 @@ ValuesByKey(const std::string &valuesJson) {
 // Gives `engine` what the settings hold for it.
 void ApplySettings(Engine &engine) {
     const EngineUserSettings &stored = g_settings.Engine(engine.id);
-    engine.enabled = stored.enabled;
+    engine.enabled = g_settings.EngineEnabled(engine.id);
     engine.fontSize = stored.candidateWindowFontSize;
     if (engine.native) {
         engine.associatedMode =

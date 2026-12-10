@@ -18,7 +18,10 @@ namespace MacishType::Windows {
 
 // The values under one engine's key.
 struct EngineUserSettings {
-    bool enabled = SettingsNames::c_EnabledDefault;
+    // nullopt leaves EngineEnabledByDefault; read it through
+    // SettingsSnapshot::EngineEnabled, as a test of the optional asks only
+    // whether a value is stored.
+    std::optional<bool> enabled;
     // nullopt leaves the engine's own default.
     std::optional<bool> enableAssociatedMode;
     int candidateWindowFontSize =
@@ -50,6 +53,7 @@ struct SettingsSnapshot {
     // The settings for engine `id`, its key matched the way the registry
     // matches names; the defaults when it has none.
     const EngineUserSettings &Engine(std::wstring_view id) const;
+    bool EngineEnabled(std::wstring_view id) const;
 
     bool operator==(const SettingsSnapshot &) const = default;
 };

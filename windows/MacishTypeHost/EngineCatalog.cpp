@@ -333,7 +333,7 @@ void EngineCatalog::Relist(const SettingsSnapshot &settings) {
 void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
     _rotation.clear();
     for (InputEngine *engine : _engines) {
-        if (settings.Engine(Widen(engine->Id())).enabled) {
+        if (settings.EngineEnabled(Widen(engine->Id()))) {
             _rotation.push_back(engine);
         }
     }

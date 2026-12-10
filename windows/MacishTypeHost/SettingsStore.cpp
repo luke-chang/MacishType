@@ -8,6 +8,7 @@
 #include "../Common/Log.h"
 #include "../Common/RegistryKey.h"
 #include "../Common/StringConvert.h"
+#include "JavaScriptEngine/EngineId.h"
 
 namespace MacishType::Windows {
 
@@ -152,8 +153,8 @@ bool ForEachEngineKey(
 }
 
 // nullopt when a key that exists cannot be read: that says nothing about
-// the engines' settings, and taking it as none would turn every engine back
-// on.
+// the engines' settings, and taking it as none would put every engine back
+// to its default.
 std::optional<std::vector<std::pair<std::wstring, EngineUserSettings>>>
 ReadEngineSettings() {
     std::vector<std::pair<std::wstring, EngineUserSettings>> engines;
@@ -161,8 +162,7 @@ ReadEngineSettings() {
                                             const RegistryKey &engine) {
         IgnoredSetting report = Reporter(EngineKeyPath(id));
         EngineUserSettings settings;
-        settings.enabled = ReadBool(engine, Names::c_Enabled, report)
-                               .value_or(Names::c_EnabledDefault);
+        settings.enabled = ReadBool(engine, Names::c_Enabled, report);
         settings.enableAssociatedMode =
             ReadBool(engine, Names::c_EnableAssociatedMode, report);
         settings.candidateWindowFontSize = ReadFontSize(engine, report);
@@ -303,6 +303,10 @@ SettingsSnapshot::Engine(std::wstring_view id) const {
         }
     }
     return c_Defaults;
+}
+
+bool SettingsSnapshot::EngineEnabled(std::wstring_view id) const {
+    return Engine(id).enabled.value_or(EngineEnabledByDefault(id));
 }
 
 std::wstring EngineKeyFullPath(std::wstring_view id) {

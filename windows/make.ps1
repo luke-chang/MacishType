@@ -891,6 +891,7 @@ function Invoke-InstallEngines {
         $form = if ($Junction) { "junction" } else { "copy" }
     }
     $failed = @()
+    $off = @()
     foreach ($engine in $selected) {
         Write-Host ""
         Write-Host "$($engine.Id):"
@@ -899,10 +900,18 @@ function Invoke-InstallEngines {
         }
         try {
             Install-UserEngine $engine $form $ask
+            # The host takes a user engine as off unless enabled is 1.
+            $enabled = (Get-ItemProperty -LiteralPath "HKCU:\Software\MacishType\Engines\js:$($engine.Id)" `
+                -Name enabled -ErrorAction SilentlyContinue).enabled
+            if (-not ($enabled -is [int] -and $enabled -eq 1)) { $off += $engine.Id }
         } catch {
             Write-Host "  $($_.Exception.Message)"
             $failed += $engine.Id
         }
+    }
+    if ($off.Count -gt 0) {
+        Write-Host ""
+        Write-Host "Off until turned on in the settings app: $($off -join ', ')"
     }
     if ($failed.Count -gt 0) { throw "not installed: $($failed -join ', ')" }
 }

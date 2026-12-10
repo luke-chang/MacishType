@@ -105,6 +105,17 @@ inline std::optional<JsEngineRef> ParseJsEngineId(std::wstring_view id) {
     return JsEngineRef{layer, folder};
 }
 
+// Whether engine `id` is on while its settings say nothing. An engine from
+// the user's engine directory, in any format, starts off, so one that turns
+// up there is not switched to until the user turns it on; the native
+// engines, whose ids have no format prefix, and the built-in ones start on.
+inline bool EngineEnabledByDefault(std::wstring_view id) {
+    size_t prefixEnd = id.find(L':');
+    return prefixEnd == std::wstring_view::npos ||
+           SplitEngineLayer(id.substr(prefixEnd + 1)).first ==
+               EngineLayer::BuiltIn;
+}
+
 // The order discovery lists JS engines in, after the native engine and
 // before engineOrder rearranges them: the built-in ones first, then by
 // folder name, bytewise. Ids do not sort this way: a user folder's can fall

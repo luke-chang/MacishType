@@ -44,9 +44,9 @@ inline constexpr wchar_t c_LastUsedEngine[] = L"lastUsedEngine";
 // has surely gone.
 inline constexpr wchar_t c_EnginesPath[] = L"Engines";
 
-// REG_DWORD 0 or 1 under an engine's key.
+// REG_DWORD 0 or 1 under an engine's key. Absent means on for the native and
+// built-in engines and off for the user's own (EngineEnabledByDefault).
 inline constexpr wchar_t c_Enabled[] = L"enabled";
-inline constexpr bool c_EnabledDefault = true;
 
 // REG_DWORD 0 or 1 under an engine's key. Absent means the engine's own
 // default: the manifest's enableAssociatedMode system field, or on for the

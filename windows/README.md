@@ -75,7 +75,9 @@ it lists them all.
      `setup.py`, run it in the source folder first (`python setup.py`) — it
      puts the generated data tables in place.
    - The host picks the folder up within a moment; nothing needs
-     restarting.
+     restarting. A new engine starts turned off, so that nothing that puts
+     a folder there gets switched to unasked: turn it on with **Enable this
+     input method** on its page in the settings app.
 4. Pick MacishType with Win+Space. If it is not listed, add it in Windows:
    **Settings → Time & language → Language & region**, then **…** next to
    Chinese (Traditional, Taiwan) → **Language options** → **Add a
@@ -153,6 +155,9 @@ with a junction, and edits reach the host as you save. For the engines in
 ```powershell
 New-Item -ItemType Junction -Path "$env:LOCALAPPDATA\MacishType\engines\myengine" -Target C:\path\to\myengine
 ```
+
+Like any engine new to the engines folder, it starts turned off; turn it
+on in the settings app.
 
 ### Iteration loop
 
