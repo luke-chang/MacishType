@@ -5,8 +5,9 @@ cmake_minimum_required(VERSION 3.25)
 # grapheme/Intl handle cache, the cluster index behind contract character
 # indices, UTF-8 validation, the associated-phrase dictionary, the script rule
 # behind navigator.languages, the contract's key event vocabulary, the
-# index-label keystroke rule, the full-width form of a typed key, and the
-# Traditional→Simplified output conversion.
+# index-label keystroke rule, the candidate window configuration, the
+# full-width form of a typed key, and the Traditional→Simplified output
+# conversion.
 # Deliberately free of any JS runtime dependency so a native host can link it
 # without pulling in QuickJS.
 project(macishtype-shared LANGUAGES CXX)

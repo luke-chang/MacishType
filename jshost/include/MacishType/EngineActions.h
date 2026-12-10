@@ -38,17 +38,6 @@ struct UpdateMarkedTextAction {
     std::optional<std::pair<int, int>> emphasis;
 };
 
-// The per-publish candidate window options that passed validation; an
-// absent field keeps the session's base configuration.
-struct CandidateWindowOverrides {
-    std::optional<int> pageSize;
-    std::optional<std::string> indexLabels;
-    std::optional<bool> vertical;
-    std::optional<bool> handleNavigationKeys;
-    std::optional<bool> handleIndexLabelKeys;
-    std::optional<bool> indexLabelDigitsRequireShift;
-};
-
 // Empty items hide the window. initialHighlight and anchorAt carry the
 // contract defaults when the engine gave none; a negative initialHighlight
 // opens with no selection.
@@ -109,9 +98,5 @@ std::optional<DecodedAction> decodeAction(JSContext *ctx,
                                           std::string_view engineId,
                                           std::string_view name, int argc,
                                           JSValueConst *argv);
-
-// Lays a publish's overrides over a resolved window configuration.
-void applyCandidateWindowOverrides(CandidateWindowConfig &config,
-                                   const CandidateWindowOverrides &overrides);
 
 } // namespace MacishType

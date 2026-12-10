@@ -18,22 +18,18 @@
 
 namespace MacishType::Fcitx5 {
 
-EngineSession::EngineSession(JsEngineHost *host,
+EngineSession::EngineSession(InputEngine *engine,
                              fcitx::InputContext *inputContext,
                              IntlCache &intl, AlertSound &alertSound,
                              fcitx::EventLoop &eventLoop)
-    : host_(host), inputContext_(inputContext), intl_(intl),
-      alertSound_(alertSound), eventLoop_(eventLoop) {
-    instanceId_ = host_->createInstance();
-}
+    : engine_(engine), inputContext_(inputContext), intl_(intl),
+      alertSound_(alertSound), eventLoop_(eventLoop),
+      state_(engine->createState()) {}
 
 EngineSession::~EngineSession() {
     // A context destroyed while active goes without its deactivate.
     if (activated_) {
-        host_->decrementActive();
-    }
-    if (instanceId_ != 0) {
-        host_->destroyInstance(instanceId_);
+        engine_->decrementActive();
     }
 }
 
@@ -84,29 +80,29 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
     // dismisses associated mode (committing the held char) and falls
     // through to handleKey on the reset context.
     if (associating_) {
-        if (host_->instanceHasHook(instanceId_, "handleAssociatedKey")) {
-            auto handled = invokeEngineMethod("handleAssociatedKey",
-                                              makeEvent(&web, nullptr, -1));
-            if (handled.value_or(false)) {
+        if (auto result = engine_->handleAssociatedKey(
+                makeContext(), *state_, web, keyEvent.rawKey(),
+                makeWindowState())) {
+            if (applyResult(std::move(*result))) {
                 keyEvent.filterAndAccept();
                 return;
             }
-            applyAction(FlushStagedAction{});
+            applyAction(EngineAction::flushStaged());
         } else if (isEscapeLikeKey(web)) {
-            applyAction(FlushStagedAction{});
+            applyAction(EngineAction::flushStaged());
             keyEvent.filterAndAccept();
             return;
         } else {
-            applyAction(FlushStagedAction{});
+            applyAction(EngineAction::flushStaged());
         }
     }
 
     // Idle as handleKey sees it, after any associated-mode flush and before
-    // the engine's queued actions apply.
+    // the engine's actions apply.
     const bool idle = markedText_.empty();
-    auto handled =
-        invokeEngineMethod("handleKey", makeEvent(&web, nullptr, -1));
-    if (handled.value_or(false)) {
+    if (applyResult(engine_->handleKey(makeContext(), *state_, web,
+                                       keyEvent.rawKey(),
+                                       makeWindowState()))) {
         keyEvent.filterAndAccept();
         return;
     }
@@ -121,7 +117,8 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
         fullwidthText = fullwidthTextFor(web);
     }
     if (fullwidthText || !markedText_.empty()) {
-        applyAction(FlushStagedAction{fullwidthText.value_or(std::string())});
+        applyAction(
+            EngineAction::flushStaged(fullwidthText.value_or(std::string())));
     } else if (candidatesVisible()) {
         hideCandidates();
     } else if (panel_ == PanelContent::Message) {
@@ -158,7 +155,7 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
             if (associating_ && selectedIndex() < 0) {
                 return false;
             }
-            applyAction(CommitSelectedAction{});
+            applyAction(EngineAction::commitSelectedCandidate());
             return true;
         }
     }
@@ -167,17 +164,16 @@ bool EngineSession::dispatchCandidateWindowKey(const WebKeyEvent &web) {
 
 // Session lifecycle ---------------------------------------------------------
 
-// Lifecycle hooks receive no event, so they run without an action queue.
 void EngineSession::activate(AssociatedSelectionKeys selectionKeys) {
     if (activated_) {
         return;
     }
     activated_ = true;
-    // The host releases its reverse index once neither a session nor a Find
-    // Input Code lookup holds it.
-    host_->incrementActive();
+    // The engine releases its reverse index once neither a session nor a
+    // Find Input Code lookup holds it.
+    engine_->incrementActive();
     associatedSelectionKeys_ = selectionKeys;
-    host_->invokeHook(instanceId_, "activate", JS_UNDEFINED);
+    engine_->activate(*state_);
 }
 
 void EngineSession::resetFromClient() {
@@ -201,8 +197,8 @@ void EngineSession::deactivate(bool preeditAlreadyCommitted) {
     // auto-commit, so we commit the staged prefix ourselves.
     endCompositionAndNotify(preeditAlreadyCommitted ? std::string()
                                                     : stagedText_);
-    host_->invokeHook(instanceId_, "deactivate", JS_UNDEFINED);
-    host_->decrementActive();
+    engine_->deactivate(*state_);
+    engine_->decrementActive();
 }
 
 void EngineSession::yieldToHost() {
@@ -213,92 +209,70 @@ void EngineSession::yieldToHost() {
 
 void EngineSession::endCompositionAndNotify(const std::string &insertion) {
     endComposition(insertion);
-    host_->invokeHook(instanceId_, "compositionEnded", JS_UNDEFINED);
-}
-
-// Invocation plumbing -------------------------------------------------------
-
-std::optional<bool> EngineSession::invokeEngineMethod(const char *method,
-                                                      JSValue eventObject) {
-    queueStack_.emplace_back();
-    std::optional<bool> result;
-    {
-        JsEngineHost::ScopedActionHandler handler(
-            *host_, [this](const std::string &name, int argc,
-                           JSValueConst *argv) {
-                queueAction(name, argc, argv);
-            });
-        result = host_->invokeHook(instanceId_, method, eventObject);
-    }
-    auto actions = std::move(queueStack_.back());
-    queueStack_.pop_back();
-    for (auto &action : actions) {
-        applyAction(std::move(action));
-    }
-    return result;
-}
-
-void EngineSession::queueAction(const std::string &name, int argc,
-                                JSValueConst *argv) {
-    if (queueStack_.empty()) {
-        return;
-    }
-    if (auto action = decodeAction(host_->context(), host_->engineId(), name,
-                                   argc, argv)) {
-        queueStack_.back().push_back(std::move(*action));
-    }
+    engine_->compositionEnded(*state_);
 }
 
 // Action executor -----------------------------------------------------------
 
-void EngineSession::applyAction(DecodedAction action) {
-    std::visit(
-        [this](auto &&value) {
-            using T = std::decay_t<decltype(value)>;
-            if constexpr (std::is_same_v<T, UpdateMarkedTextAction>) {
-                applyUpdateMarkedText(std::move(value));
-            } else if constexpr (std::is_same_v<T,
-                                                UpdateCandidatesAction>) {
-                applyUpdateCandidates(std::move(value));
-            } else if constexpr (std::is_same_v<T, UpdateMessageAction>) {
-                applyUpdateMessage(std::move(value));
-            } else if constexpr (std::is_same_v<T, CommitAction>) {
-                confirmCandidate(value.candidate, -1);
-            } else if constexpr (std::is_same_v<T,
-                                                CommitSelectedAction>) {
-                // Window verbs are no-ops without a visible window; with
-                // one, a suspended highlight reports an empty commit so
-                // the engine decides — the host never picks a candidate.
-                auto *list = candidateList();
-                if (list && !candidates_.empty()) {
-                    int cursor = list->globalCursorIndex();
-                    if (cursor < 0) {
-                        confirmCandidate(ActionCandidate{}, -1);
-                    } else {
-                        confirmCandidateAt(static_cast<size_t>(cursor));
-                    }
-                }
-            } else if constexpr (std::is_same_v<T, CommitAtIndexAction>) {
-                confirmCandidateOnPage(value.index);
-            } else if constexpr (std::is_same_v<T, NavigateAction>) {
-                navigate(value.direction, value.wrapping);
-            } else if constexpr (std::is_same_v<T, ResetAction>) {
-                endComposition("");
-            } else if constexpr (std::is_same_v<T, FlushStagedAction>) {
-                endComposition(stagedText_ + value.append);
-            } else if constexpr (std::is_same_v<T,
-                                                EnterAssociatedAction>) {
-                enterAssociatedMode(value.heldText,
-                                    std::move(value.candidates));
-            } else if constexpr (std::is_same_v<T, BeepAction>) {
-                MACISHTYPE_DEBUG() << host_->engineId() << ": beep";
-                alertSound_.play();
-            }
-        },
-        std::move(action));
+bool EngineSession::applyResult(EngineHandleResult result) {
+    for (auto &action : result.actions) {
+        applyAction(std::move(action));
+    }
+    return result.isHandled;
 }
 
-void EngineSession::applyUpdateMarkedText(UpdateMarkedTextAction action) {
+void EngineSession::applyAction(EngineAction action) {
+    switch (action.kind) {
+    case EngineAction::Kind::UpdateMarkedText:
+        applyUpdateMarkedText(std::move(action));
+        break;
+    case EngineAction::Kind::UpdateCandidates:
+        applyUpdateCandidates(std::move(action));
+        break;
+    case EngineAction::Kind::UpdateMessage:
+        applyUpdateMessage(std::move(action));
+        break;
+    case EngineAction::Kind::Commit:
+        confirmCandidate(action.candidate, -1);
+        break;
+    case EngineAction::Kind::CommitSelectedCandidate: {
+        // Window verbs are no-ops without a visible window; with one, a
+        // suspended highlight reports an empty commit so the engine
+        // decides — the host never picks a candidate.
+        auto *list = candidateList();
+        if (list && !candidates_.empty()) {
+            int cursor = list->globalCursorIndex();
+            if (cursor < 0) {
+                confirmCandidate(Candidate{}, -1);
+            } else {
+                confirmCandidateAt(static_cast<size_t>(cursor));
+            }
+        }
+        break;
+    }
+    case EngineAction::Kind::CommitCandidateAtIndex:
+        confirmCandidateOnPage(action.index);
+        break;
+    case EngineAction::Kind::NavigateCandidates:
+        navigate(action.direction, action.wrapping);
+        break;
+    case EngineAction::Kind::ResetContext:
+        endComposition("");
+        break;
+    case EngineAction::Kind::FlushStaged:
+        endComposition(stagedText_ + action.text);
+        break;
+    case EngineAction::Kind::EnterAssociatedMode:
+        enterAssociatedMode(action.text, std::move(action.followups));
+        break;
+    case EngineAction::Kind::Beep:
+        MACISHTYPE_DEBUG() << engine_->id() << ": beep";
+        alertSound_.play();
+        break;
+    }
+}
+
+void EngineSession::applyUpdateMarkedText(EngineAction action) {
     markedText_ = std::move(action.text);
     if (!action.staged && !action.cursor && !action.emphasis) {
         // Plain typing asks for no boundary inside the string, so every
@@ -385,8 +359,8 @@ void EngineSession::publishPreedit(const fcitx::Text &preedit) {
     }
 }
 
-void EngineSession::applyUpdateCandidates(UpdateCandidatesAction action) {
-    candidates_ = std::move(action.items);
+void EngineSession::applyUpdateCandidates(EngineAction action) {
+    candidates_ = std::move(action.candidates);
 
     if (candidates_.empty()) {
         hideCandidates();
@@ -394,7 +368,7 @@ void EngineSession::applyUpdateCandidates(UpdateCandidatesAction action) {
     }
 
     windowConfig_ = baselineWindowConfig();
-    applyCandidateWindowOverrides(windowConfig_, action.window);
+    applyCandidateWindowOverrides(windowConfig_, action.options);
 
     int total = static_cast<int>(candidates_.size());
     int initialHighlight = action.initialHighlight;
@@ -409,7 +383,7 @@ void EngineSession::applyUpdateCandidates(UpdateCandidatesAction action) {
     }
 }
 
-void EngineSession::applyUpdateMessage(UpdateMessageAction action) {
+void EngineSession::applyUpdateMessage(EngineAction action) {
     if (action.text.empty()) {
         // Retiring a message that is not up must leave candidates alone.
         if (panel_ == PanelContent::Message) {
@@ -456,7 +430,7 @@ void EngineSession::retireMessage() {
 // commits by absolute index.
 class CandidateWord : public fcitx::CandidateWord {
 public:
-    CandidateWord(int index, const ActionCandidate &candidate,
+    CandidateWord(int index, const Candidate &candidate,
                   std::function<void(int)> onSelect)
         : fcitx::CandidateWord(fcitx::Text(candidate.text)), index_(index),
           onSelect_(std::move(onSelect)) {
@@ -501,13 +475,13 @@ fcitx::CommonCandidateList *EngineSession::candidateList() const {
 }
 
 CandidateWindowConfig EngineSession::baselineWindowConfig() const {
-    CandidateWindowConfig config = resolvedCandidateWindowConfig(*host_);
+    CandidateWindowConfig config = engine_->windowConfiguration();
     if (!associating_) {
         return config;
     }
     return withAssociatedSelectionKeys(std::move(config),
                                        associatedSelectionKeys_,
-                                       declaredAssociatedIndexLabels(*host_));
+                                       engine_->associatedModeIndexLabels());
 }
 
 int EngineSession::selectedIndex() const {
@@ -697,7 +671,7 @@ void EngineSession::navigate(const std::string &direction, bool wrapping) {
                      ? total - 1
                      : std::min(pageStart + pageSize, total) - 1;
     } else {
-        MACISHTYPE_NOTICE() << host_->engineId()
+        MACISHTYPE_NOTICE() << engine_->id()
                             << ": unknown navigation direction: " << direction;
         return;
     }
@@ -722,14 +696,14 @@ void EngineSession::confirmCandidateAt(size_t absoluteIndex) {
                      static_cast<int>(absoluteIndex));
 }
 
-void EngineSession::confirmCandidate(const ActionCandidate &candidate,
+void EngineSession::confirmCandidate(const Candidate &candidate,
                                      int absoluteIndex) {
-    // The hook may replace the list `candidate` lives in: the event is
-    // built before it runs, and the fallback needs only the text.
+    // The engine's actions may replace the list `candidate` lives in: they
+    // apply once its call returns, and the fallback needs only the text.
     std::string text = candidate.text;
-    auto handled = invokeEngineMethod(
-        "candidateConfirmed", makeEvent(nullptr, &candidate, absoluteIndex));
-    if (handled.value_or(false)) {
+    if (applyResult(engine_->candidateConfirmed(makeContext(), *state_,
+                                                candidate, absoluteIndex,
+                                                makeWindowState()))) {
         return;
     }
     // Host fallback: commit the staged prefix plus this candidate. A
@@ -749,10 +723,10 @@ void EngineSession::fireSelectionChanged() {
     if (index < 0 || static_cast<size_t>(index) >= candidates_.size()) {
         return;
     }
-    // The event is built before the hook runs, so the list may change under
-    // it freely.
-    invokeEngineMethod("candidateSelectionChanged",
-                       makeEvent(nullptr, &candidates_[index], index));
+    // The actions apply once the engine's call returns, so they may change
+    // the list freely.
+    applyResult(engine_->candidateSelectionChanged(
+        makeContext(), *state_, candidates_[index], index, makeWindowState()));
 }
 
 void EngineSession::enterAssociatedMode(
@@ -762,15 +736,15 @@ void EngineSession::enterAssociatedMode(
     // the host dictionary only when the setting is on (contract semantics).
     std::vector<std::string> resolved =
         candidates ? std::move(*candidates)
-        : host_->associatedModeEnabled()
-            ? host_->associatedFollowups(heldChar)
+        : engine_->associatedModeEnabled()
+            ? engine_->associatedFollowups(heldChar)
             : std::vector<std::string>{};
     // The held text is what keeps the composition, and with it the keyboard,
     // under the follow-ups; with none there is no mode to enter.
     if (heldChar.empty()) {
         if (!resolved.empty()) {
             MACISHTYPE_NOTICE()
-                << host_->engineId()
+                << engine_->id()
                 << ": enterAssociatedMode with an empty held text: "
                 << resolved.size() << " follow-ups dropped, composition ended";
         }
@@ -784,27 +758,22 @@ void EngineSession::enterAssociatedMode(
     clearCompositionState();
     associating_ = true;
 
-    UpdateMarkedTextAction marked;
-    marked.text = heldChar;
-    marked.staged = -1;
-    applyUpdateMarkedText(std::move(marked));
+    applyUpdateMarkedText(
+        EngineAction::updateMarkedText(heldChar, std::nullopt, -1));
 
-    UpdateCandidatesAction update;
+    std::vector<Candidate> followups;
     for (auto &text : resolved) {
-        ActionCandidate candidate;
-        candidate.text = std::move(text);
-        update.items.push_back(std::move(candidate));
+        followups.push_back(Candidate{std::move(text), {}, {}});
     }
-    update.initialHighlight = -1;
-    applyUpdateCandidates(std::move(update));
+    applyUpdateCandidates(
+        EngineAction::updateCandidates(std::move(followups), -1));
 }
 
 void EngineSession::endComposition(const std::string &insertion) {
     if (!insertion.empty()) {
         inputContext_->commitString(insertion);
     }
-    UpdateMarkedTextAction clearMarked;
-    applyUpdateMarkedText(clearMarked);
+    applyUpdateMarkedText(EngineAction::updateMarkedText({}));
     hideCandidates();
     clearCompositionState();
 }
@@ -813,22 +782,26 @@ void EngineSession::clearCompositionState() {
     markedText_.clear();
     stagedText_.clear();
     associating_ = false;
+    state_->reset();
 }
 
-// Event objects -----------------------------------------------------------
+// Engine call snapshots -----------------------------------------------------
 
-JSValue EngineSession::makeEvent(const WebKeyEvent *web,
-                                 const ActionCandidate *candidate,
-                                 int absoluteIndex) {
-    // Only the engine's own message is event.message, never a host notice.
+EngineContext EngineSession::makeContext() const {
+    // Only the engine's own message is its message, never a host notice.
     static const std::string noMessage;
-    EventStaging staging{markedText_, stagedText_,
+    return EngineContext{markedText_,
+                         stagedText_,
                          panel_ == PanelContent::Message ? auxText_ : noMessage,
-                         associating_, candidatesVisible(),
-                         currentPageRange()};
-    return host_->makeEvent(
-        staging, web, candidate, absoluteIndex,
-        candidatesVisible() ? windowConfig_ : baselineWindowConfig());
+                         associating_,
+                         *inputContext_};
+}
+
+CandidateWindowState EngineSession::makeWindowState() const {
+    return CandidateWindowState{
+        candidatesVisible(),
+        candidatesVisible() ? windowConfig_ : baselineWindowConfig(),
+        currentPageRange()};
 }
 
 } // namespace MacishType::Fcitx5

@@ -33,6 +33,7 @@
 #include "EngineSettings.h"
 #include "EngineWatcher.h"
 #include "IconLinks.h"
+#include "InputEngine.h"
 #include "LookupService.h"
 #include "Session.h"
 #include "SoundTheme.h"
@@ -126,6 +127,7 @@ private:
 };
 
 class InputMethodEngine;
+class JavaScriptEngine;
 
 // One manifest-declared menu toggle as a status-area action. State travels
 // as a checkbox icon pair rather than a checkable action: the icon is the
@@ -134,7 +136,7 @@ class InputMethodEngine;
 //
 // A parked engine's action can stay attached and clickable until the next
 // activate, so reads go through the addon each time, never a cached
-// JsEngineHost pointer.
+// engine pointer.
 class MenuItemAction final : public fcitx::Action {
 public:
     MenuItemAction(InputMethodEngine *engine, std::string engineId,
@@ -229,28 +231,33 @@ private:
     AssociatedSelectionKeys associatedSelectionKeys() const;
     EngineInfo *engineForEntry(const fcitx::InputMethodEntry &entry);
     EngineInfo *engineById(const std::string &engineId);
-    // Lazily loads the JS host for an engine; a load failure is remembered
-    // so a broken engine does not re-load on every focus change.
-    JsEngineHost *hostForEngine(EngineInfo &engine);
-    // Loads the host of an engine that has none, re-reading its manifest
-    // first: the module is read from disk now, so the manifest is too. A
-    // loaded host keeps the manifest its module was loaded with.
-    JsEngineHost *buildHost(EngineInfo &engine);
+    // Lazily loads an engine; a load failure is remembered so a broken
+    // engine does not re-load on every focus change.
+    InputEngine *engineFor(EngineInfo &engine);
+    // Loads an engine that is not loaded, re-reading its manifest first: the
+    // module is read from disk now, so the manifest is too. A loaded engine
+    // keeps the manifest it was loaded with.
+    InputEngine *loadEngine(EngineInfo &engine);
+    // The JS module of `engine` with the addon wired in (toggles, menu
+    // store, storage and fetch-recovery observers); null when it fails.
+    std::unique_ptr<JavaScriptEngine>
+    loadJavaScriptEngine(const EngineInfo &engine);
     // Re-reads the engine's manifest and applies it, except the fields fcitx
     // froze at registration (see EntryFields). Applying what is on disk
     // answers an edit left for the Update button and clears a recorded load
     // failure; false when the manifest no longer parses, which fails the
     // engine's load.
     bool applyManifestFromDisk(EngineInfo &engine);
-    // Null when the instance cannot be constructed (the constructor threw, or
-    // the host stopped running it after a watchdog kill), which is recorded
-    // so the context's keys show the failure prompt instead of trying again.
+    // Null when the engine cannot set up a session (a JS constructor threw,
+    // or the host stopped running it after a watchdog kill), which is
+    // recorded so the context's keys show the failure prompt instead of
+    // trying again.
     std::unique_ptr<EngineSession>
-    createSession(JsEngineHost *host, fcitx::InputContext *inputContext);
-    // Pushes the engine's settings to the host, then resumes the context's
-    // kept session or constructs one, activates it and attaches its status
-    // actions. Null when the constructor failed.
-    EngineSession *startSession(const EngineInfo &engine, JsEngineHost *host,
+    createSession(InputEngine *loaded, fcitx::InputContext *inputContext);
+    // Gives the engine its settings, then resumes the context's kept session
+    // or constructs one, activates it and attaches its status actions. Null
+    // when the constructor failed.
+    EngineSession *startSession(const EngineInfo &engine, InputEngine *loaded,
                                 fcitx::InputContext *inputContext);
     // Ends every session on the engine. Active ones are deactivated,
     // committing their staged prefix (no focus-out has auto-committed
@@ -272,7 +279,7 @@ private:
                                const std::string &changedFile =
                                    "manifest.json");
     // keyEvent path for a context without an active session: rebuilds one
-    // lazily when the host is healthy and the context's constructor has not
+    // lazily when the engine loads and the context's constructor has not
     // failed (the only recovery path for a context that stayed on a restored
     // engine), otherwise renders the load-failure prompt, mirroring the
     // macOS host's status prompt semantics.
@@ -324,17 +331,19 @@ private:
     // hotkey is not taken and the status area leaves the action out.
     bool findInputCodeAvailable(const EngineInfo &engine) const;
     // LookupService's view of the engines: the ones it serves (declaring the
-    // capability, with a folder on disk), and their hosts.
+    // capability, with a folder on disk), and the loaded ones.
     bool servesLookup(const EngineInfo &engine) const;
     EngineInfo *lookupEngine(const std::string &engineId);
     std::vector<LookupService::EngineRow> lookupEngineList();
-    JsEngineHost *loadedHost(const std::string &engineId);
-    // Destroys a host loaded only for a lookup, unless a session has started
-    // on it since.
-    void unloadLookupHost(const std::string &engineId);
-    // Every host goes through here, so what holds on to one (the Find Input
-    // Code lookups) lets go first.
-    void destroyHost(const std::string &engineId);
+    InputEngine *loadedEngine(const std::string &engineId);
+    // The JS host of a loaded JS engine, else null.
+    JsEngineHost *jsHost(const std::string &engineId);
+    // Unloads an engine loaded only for a lookup, unless a session has
+    // started on it since.
+    void unloadLookupEngine(const std::string &engineId);
+    // Every engine is unloaded through here, so what holds on to one (the
+    // Find Input Code lookups) lets go first.
+    void unloadEngine(const std::string &engineId);
 
     bool outputToSimplifiedAvailable(const EngineInfo &engine) const;
     bool outputToSimplifiedActive(const EngineInfo &engine) const;
@@ -353,13 +362,13 @@ private:
 
     // Scopes hot reloads to relevant changes, mirroring the macOS host's
     // tracked-file set: while an engine is live, only files it expressed
-    // interest in (plus the icon candidates) count. Without a host there is
-    // no such record, and the next load reads every file afresh anyway, so
-    // only the manifest, the entry and the icon candidates count. (A failed
-    // engine takes any change, through reconcileEngineFolder.) Returns the
-    // path that triggers the reload; a failed fetch that resolves now is
-    // found later, off the main loop, and comes through the host's fetch
-    // recovery observer instead.
+    // interest in (plus the icon candidates) count. Without a loaded JS
+    // engine there is no such record, and the next load reads every file
+    // afresh anyway, so only the manifest, the entry and the icon candidates
+    // count. (A failed engine takes any change, through
+    // reconcileEngineFolder.) Returns the path that triggers the reload; a
+    // failed fetch that resolves now is found later, off the main loop, and
+    // comes through the JS host's fetch recovery observer instead.
     std::optional<std::string>
     reloadTrigger(const EngineInfo &engine,
                   const std::set<std::string> &changedPaths);
@@ -400,11 +409,11 @@ private:
     // Derives what the addon keeps from the engine's current manifest: its
     // settings, its menu actions and its icon.
     void applyManifest(EngineInfo &engine);
-    // Hot reload: applies the on-disk manifest and drops the engine's JS
-    // host, which the next session loads afresh. Contexts that still have
-    // the engine activated (the Update button's reload, or an activate that
-    // came before another context's deactivate) get a new session on a new
-    // host at once; kept sessions just go.
+    // Hot reload: applies the on-disk manifest and unloads the engine, which
+    // the next session loads afresh. Contexts that still have the engine
+    // activated (the Update button's reload, or an activate that came before
+    // another context's deactivate) get a new session on the newly loaded
+    // engine at once; kept sessions just go.
     void reloadEngine(const std::string &engineId);
     // Updated and UpdatedManually are noted when the change is detected,
     // naming the file; the other two when they happen.
@@ -452,7 +461,7 @@ private:
     // After alertSound_ so it is destroyed first: its portal callbacks
     // reach into that object.
     SoundTheme soundTheme_;
-    // One per process, shared by every engine host and by the sessions that
+    // One per process, shared by every loaded engine and by the sessions that
     // segment marked text; declared before both so it outlives them.
     IntlCache intlCache_;
     MacishTypeConfig config_;
@@ -467,16 +476,17 @@ private:
     // declaration index. Always rebuilt alongside the engine's settings.
     std::map<std::string, std::vector<std::unique_ptr<fcitx::Action>>>
         engineMenuActions_;
-    std::map<std::string, std::unique_ptr<JsEngineHost>> hosts_;
-    // Engines without a live host, and why: one whose folder vanished keeps
-    // its entry in fcitx's list until a restart, which keeps the restart
-    // action on offer.
-    enum class HostFailure { Load, FolderGone };
-    std::map<std::string, HostFailure> failedHosts_;
+    // Before the sessions, which hold on to their engine.
+    std::map<std::string, std::unique_ptr<InputEngine>> loadedEngines_;
+    // Engines that failed to load or whose folder vanished, and why: one
+    // whose folder vanished keeps its entry in fcitx's list until a restart,
+    // which keeps the restart action on offer.
+    enum class EngineFailure { Load, FolderGone };
+    std::map<std::string, EngineFailure> failedEngines_;
     // A context is in at most one of these. Active sessions are between the
-    // instance's activate and deactivate hooks; a kept one waits with its
-    // instance for the context's next activate, and goes when the context
-    // goes, starts a session on another engine, or the engine reloads.
+    // engine's activate and deactivate; a kept one waits with its state for
+    // the context's next activate, and goes when the context goes, starts a
+    // session on another engine, or the engine reloads.
     std::map<fcitx::InputContext *, std::unique_ptr<EngineSession>> sessions_;
     std::map<fcitx::InputContext *, std::unique_ptr<EngineSession>>
         keptSessions_;
@@ -496,7 +506,7 @@ private:
     fcitx::ScopedConnection findInputCodeConn_;
     // The window's DBus surface; null when fcitx has no bus to export it on,
     // which takes Find Input Code off the status area and its hotkey. After
-    // the hosts and sessions, so it goes first.
+    // loadedEngines_ and the sessions, so it goes first.
     std::unique_ptr<LookupService> lookupService_;
     // The host-owned switches and their status-area actions (attached only
     // where available). The state files sit under macishtype/state/ because

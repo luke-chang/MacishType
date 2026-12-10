@@ -30,6 +30,7 @@
 #include <fcitx/userinterfacemanager.h>
 
 #include "I18n.h"
+#include "JavaScriptEngine.h"
 #include "Log.h"
 #include "OneShotTimer.h"
 #include "OptionName.h"
@@ -88,25 +89,6 @@ void noticeHotkeyConflicts(const MacishTypeConfig &config) {
             }
         }
     }
-}
-
-// Resolves the per-input-method orientation token to a concrete direction.
-// "system" (and any absent/unknown token) follows the sole fcitx global that
-// carries a candidate direction — classicui's "Vertical Candidate List" —
-// falling back to horizontal when it is unreadable. Read fresh each activate
-// so a changed global is picked up on the next session.
-bool resolveLayoutVertical(const std::string &token) {
-    if (token == "vertical") {
-        return true;
-    }
-    if (token == "horizontal") {
-        return false;
-    }
-    fcitx::RawConfig classicui;
-    fcitx::readAsIni(classicui, fcitx::StandardPathsType::PkgConfig,
-                     "conf/classicui.conf");
-    const auto *value = classicui.valueByPath("Vertical Candidate List");
-    return value != nullptr && *value == "True";
 }
 
 // Compact label shown in panels: the manifest label when declared, else
@@ -354,7 +336,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
             // an edit: reconcile re-resolves the winning layer (fixing a
             // stale storage root) and reloads unconditionally, never gated
             // on the edit option — the removal tip promised recovery.
-            if (failedHosts_.count(engineId) != 0) {
+            if (failedEngines_.count(engineId) != 0) {
                 reconcileEngineFolder(
                     engineId,
                     fileName(notableChange(*engine, changedPaths)));
@@ -366,8 +348,8 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
         },
         [this](const std::string &engineId,
                const std::set<std::string> &changedPaths) {
-            if (auto found = hosts_.find(engineId); found != hosts_.end()) {
-                found->second->handleStorageChanges(changedPaths);
+            if (auto *host = jsHost(engineId)) {
+                host->handleStorageChanges(changedPaths);
             }
         },
         [this](const std::string &name, const std::set<std::string> &) {
@@ -575,10 +557,11 @@ void InputMethodEngine::setConfigForInputMethod(
     fcitx::safeSaveAsIni(*found->second, fcitx::StandardPathsType::PkgConfig,
                          settingsConfigPath(engineId));
     // The new values are not pushed to a live engine here: the contract
-    // refreshes manifest.settings only at session boundaries, never
-    // mid-composition. They apply the next time the engine activates
-    // (changing settings means focusing configtool, so returning to a
-    // text field is itself an activate).
+    // refreshes manifest.settings at session boundaries. They apply the next
+    // time the engine activates (changing settings means focusing
+    // configtool, so returning to a text field is itself an activate).
+    // Settings are engine-wide, so a context of another focus group still
+    // composing on the engine sees them from then on too.
 }
 
 std::string
@@ -703,14 +686,14 @@ void InputMethodEngine::dispatchToSession(const EngineInfo *engine,
 void InputMethodEngine::handleSessionlessKey(EngineInfo &engine,
                                              fcitx::KeyEvent &keyEvent) {
     auto *inputContext = keyEvent.inputContext();
-    // Self-heal first: a restored folder reloads its host without any
+    // Self-heal first: a restored folder reloads its engine without any
     // re-activate on a context the user stayed on (fcitx only activates
     // on focus, IM-switch, and group changes), so the session is rebuilt
-    // lazily here. failedHosts_ and failedConstructions_ cache genuine
+    // lazily here. failedEngines_ and failedConstructions_ cache genuine
     // failures, keeping this check cheap on every key of a dead engine.
     bool constructorFailed = failedConstructions_.count(inputContext) != 0;
-    if (auto *host = constructorFailed ? nullptr : hostForEngine(engine)) {
-        if (auto *session = startSession(engine, host, inputContext)) {
+    if (auto *loaded = constructorFailed ? nullptr : engineFor(engine)) {
+        if (auto *session = startSession(engine, loaded, inputContext)) {
             clearFailurePrompt(inputContext);
             dispatchToSession(&engine, *session, keyEvent);
             return;
@@ -799,31 +782,26 @@ void InputMethodEngine::activate(const fcitx::InputMethodEntry &entry,
     // A session still active here never got its deactivate; the context is
     // alive, so it ends as a by-hand switch would.
     parkSession(inputContext, false);
-    // Ahead of hostForEngine, so this context does not resume or start on
-    // the old host. Usually the reload already happened at the last
+    // Ahead of engineFor, so this context does not resume or start on the
+    // old engine. Usually the reload already happened at the last
     // deactivate; one still waiting means another context's deactivate is
-    // late, and that context's session is ended and rebuilt on the new host.
+    // late, and that context's session is ended and rebuilt on the new one.
     applyStaleReload(engine->id);
-    if (auto *host = hostForEngine(*engine)) {
-        startSession(*engine, host, inputContext);
+    if (auto *loaded = engineFor(*engine)) {
+        startSession(*engine, loaded, inputContext);
     }
 }
 
 EngineSession *
-InputMethodEngine::startSession(const EngineInfo &engine, JsEngineHost *host,
+InputMethodEngine::startSession(const EngineInfo &engine, InputEngine *loaded,
                                 fcitx::InputContext *inputContext) {
     // Settings apply at this session boundary (mirrors macOS re-reading on
-    // activate): push the persisted values before the instance is
-    // constructed so it observes them, or, for a kept one, as
-    // settingschange before its activate hook. Deduplicated, so an
-    // unchanged config is a no-op.
+    // activate): given before the session's state is made so it observes
+    // them, or, for a kept one, before its activate. A JS engine hears them
+    // as settingschange, deduplicated, so an unchanged config is a no-op.
     if (auto settings = engineSettings_.find(engine.id);
         settings != engineSettings_.end()) {
-        host->updateSettings(settings->second->valuesToJson());
-        host->setAssociatedModeEnabled(
-            settings->second->associatedModeEnabled());
-        host->setLayoutVertical(
-            resolveLayoutVertical(settings->second->layoutDirection()));
+        loaded->applySettings(*settings->second);
     }
     std::unique_ptr<EngineSession> session;
     if (auto kept = keptSessions_.find(inputContext);
@@ -835,7 +813,7 @@ InputMethodEngine::startSession(const EngineInfo &engine, JsEngineHost *host,
         keptSessions_.erase(kept);
     }
     if (!session) {
-        session = createSession(host, inputContext);
+        session = createSession(loaded, inputContext);
         if (!session) {
             return nullptr;
         }
@@ -878,15 +856,15 @@ void InputMethodEngine::composeStatusActions(
     // Dividers collapse (none leading, trailing, or doubled) and are
     // skipped under kimpanel, which would draw them as blank clickable
     // rows.
-    auto host = hosts_.find(engine.id);
+    auto *host = jsHost(engine.id);
     auto menuActions = engineMenuActions_.find(engine.id);
-    if (host == hosts_.end() || menuActions == engineMenuActions_.end()) {
+    if (host == nullptr || menuActions == engineMenuActions_.end()) {
         return;
     }
     const bool kimpanel = currentUIIsKimpanel();
     fcitx::Action *pendingDivider = nullptr;
     bool haveMenuItems = false;
-    for (const auto &item : host->second->resolvedMenu()) {
+    for (const auto &item : host->resolvedMenu()) {
         if (item.index >= menuActions->second.size()) {
             continue;
         }
@@ -978,7 +956,7 @@ void InputMethodEngine::handleMenuValuesChanged(
     const std::string &engineId,
     const std::vector<std::pair<std::string, bool>> &values) {
     // Persist from the callback payload: the first notification fires inside
-    // JsEngineHost::load(), before hosts_ holds the entry.
+    // JsEngineHost::load(), before loadedEngines_ holds the engine.
     fcitx::RawConfig raw;
     for (const auto &[key, value] : values) {
         raw.setValueByPath(encodeOptionName(key), value ? "True" : "False");
@@ -986,10 +964,10 @@ void InputMethodEngine::handleMenuValuesChanged(
     fcitx::safeSaveAsIni(raw, fcitx::StandardPathsType::PkgConfig,
                          menuConfigPath(engineId));
     // A value change can alter the attach set through hiddenWhen, so
-    // recompose. hosts_.find, never hostForEngine — its miss path loads,
-    // and the first notification arrives from inside load() itself; that
-    // window has no session for this engine either.
-    if (hosts_.find(engineId) == hosts_.end()) {
+    // recompose. jsHost, never engineFor — its miss path loads, and the
+    // first notification arrives from inside load() itself; that window has
+    // no session for this engine either.
+    if (jsHost(engineId) == nullptr) {
         return;
     }
     const auto *engine = engineById(engineId);
@@ -1005,22 +983,22 @@ void InputMethodEngine::handleMenuValuesChanged(
 
 bool InputMethodEngine::menuItemValue(const std::string &engineId,
                                       const std::string &key) {
-    auto host = hosts_.find(engineId);
-    if (host == hosts_.end()) {
+    auto *host = jsHost(engineId);
+    if (host == nullptr) {
         return false;
     }
-    return host->second->menuValue(key).value_or(false);
+    return host->menuValue(key).value_or(false);
 }
 
 void InputMethodEngine::flipMenuItem(const std::string &engineId,
                                      const std::string &key) {
-    auto host = hosts_.find(engineId);
-    if (host == hosts_.end()) {
+    auto *host = jsHost(engineId);
+    if (host == nullptr) {
         // A parked engine's actions can stay attached (and clickable) until
         // the next activate; the click degrades to a no-op.
         return;
     }
-    host->second->flipMenuValue(key);
+    host->flipMenuValue(key);
 }
 
 bool InputMethodEngine::currentUIIsKimpanel() const {
@@ -1054,8 +1032,8 @@ bool InputMethodEngine::flipSwitch(EngineSwitchAction &action,
                                    const std::string &engineId) {
     auto &engineSwitch = action.engineSwitch();
     setSwitch(action, engineId, !engineSwitch.on(engineId));
-    if (auto host = hosts_.find(engineId); host != hosts_.end()) {
-        host->second->dispatchToggleChange(engineSwitch.toggleKey());
+    if (auto *host = jsHost(engineId)) {
+        host->dispatchToggleChange(engineSwitch.toggleKey());
     }
     return engineSwitch.on(engineId);
 }
@@ -1107,10 +1085,10 @@ std::string InputMethodEngine::findInputCodeProgram() const {
 }
 
 bool InputMethodEngine::servesLookup(const EngineInfo &engine) const {
-    auto failure = failedHosts_.find(engine.id);
+    auto failure = failedEngines_.find(engine.id);
     return engine.manifest.reverseLookup &&
-           (failure == failedHosts_.end() ||
-            failure->second != HostFailure::FolderGone);
+           (failure == failedEngines_.end() ||
+            failure->second != EngineFailure::FolderGone);
 }
 
 EngineInfo *InputMethodEngine::lookupEngine(const std::string &engineId) {
@@ -1129,12 +1107,17 @@ std::vector<LookupService::EngineRow> InputMethodEngine::lookupEngineList() {
     return rows;
 }
 
-JsEngineHost *InputMethodEngine::loadedHost(const std::string &engineId) {
-    auto found = hosts_.find(engineId);
-    return found != hosts_.end() ? found->second.get() : nullptr;
+InputEngine *InputMethodEngine::loadedEngine(const std::string &engineId) {
+    auto found = loadedEngines_.find(engineId);
+    return found != loadedEngines_.end() ? found->second.get() : nullptr;
 }
 
-void InputMethodEngine::unloadLookupHost(const std::string &engineId) {
+JsEngineHost *InputMethodEngine::jsHost(const std::string &engineId) {
+    auto *engine = dynamic_cast<JavaScriptEngine *>(loadedEngine(engineId));
+    return engine != nullptr ? &engine->host() : nullptr;
+}
+
+void InputMethodEngine::unloadLookupEngine(const std::string &engineId) {
     for (const auto *sessions : {&sessions_, &keptSessions_}) {
         for (const auto &[inputContext, session] : *sessions) {
             if (session->engineId() == engineId) {
@@ -1142,20 +1125,20 @@ void InputMethodEngine::unloadLookupHost(const std::string &engineId) {
             }
         }
     }
-    if (auto *host = loadedHost(engineId)) {
-        host->releaseReverseLookup();
+    if (auto *loaded = loadedEngine(engineId)) {
+        loaded->releaseReverseLookup();
     }
-    destroyHost(engineId);
+    unloadEngine(engineId);
     watcher_->unwatchStorage(engineId);
     MACISHTYPE_INFO() << "Unloaded the engine Find Input Code loaded: "
                       << engineId;
 }
 
-void InputMethodEngine::destroyHost(const std::string &engineId) {
+void InputMethodEngine::unloadEngine(const std::string &engineId) {
     if (lookupService_) {
         lookupService_->dropEngine(engineId);
     }
-    hosts_.erase(engineId);
+    loadedEngines_.erase(engineId);
 }
 
 void InputMethodEngine::deactivate(const fcitx::InputMethodEntry &entry,
@@ -1218,7 +1201,7 @@ void InputMethodEngine::rescanEngineFolders() {
             });
         if (position != engines_.end() && position->id == engine.id) {
             // Known engines are the per-engine watcher's concern; leaving
-            // them untouched keeps live hosts undisturbed.
+            // them untouched keeps loaded engines undisturbed.
             continue;
         }
         MACISHTYPE_INFO() << "Engine discovered: " << engine.id;
@@ -1274,7 +1257,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
             // engine is left untouched — the directory is an incomplete
             // shadow, and repointing root onto it would break a working
             // engine over an unrelated mkdir; its own layer still serves it.
-            if (failedHosts_.count(name) != 0) {
+            if (failedEngines_.count(name) != 0) {
                 engine->root = existingDir;
                 watcher_->watchEngine(engine->id, engine->root);
             }
@@ -1284,7 +1267,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // then park the engine until the folder returns or fcitx5
         // restarts — its entry cannot leave fcitx's list at runtime.
         endSessionsOf(name);
-        destroyHost(name);
+        unloadEngine(name);
         // The engine's icon theme entry deliberately stays. The entry cannot
         // leave fcitx's list, so removing the icon would only turn a stale
         // icon into a missing one; and keeping the file name lets a restored
@@ -1295,7 +1278,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // gone, and reloadEngine's re-resolve does not run on this path, so
         // nothing else clears the bookkeeping.
         watcher_->unwatchStorage(name);
-        failedHosts_[name] = HostFailure::FolderGone;
+        failedEngines_[name] = EngineFailure::FolderGone;
         pendingReloads_.erase(name);
         staleEngines_.erase(name);
         MACISHTYPE_INFO() << "Engine folder removed: " << name;
@@ -1339,20 +1322,37 @@ InputMethodEngine::engineForEntry(const fcitx::InputMethodEntry &entry) {
     return nullptr;
 }
 
-JsEngineHost *InputMethodEngine::hostForEngine(EngineInfo &engine) {
-    if (auto found = hosts_.find(engine.id); found != hosts_.end()) {
-        return found->second.get();
+InputEngine *InputMethodEngine::engineFor(EngineInfo &engine) {
+    if (auto *loaded = loadedEngine(engine.id)) {
+        return loaded;
     }
-    if (failedHosts_.count(engine.id) != 0) {
+    if (failedEngines_.count(engine.id) != 0) {
         return nullptr;
     }
-    return buildHost(engine);
+    return loadEngine(engine);
 }
 
-JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
+InputEngine *InputMethodEngine::loadEngine(EngineInfo &engine) {
     if (!applyManifestFromDisk(engine)) {
         return nullptr;
     }
+    std::unique_ptr<InputEngine> loaded = loadJavaScriptEngine(engine);
+    if (!loaded) {
+        MACISHTYPE_ERROR() << "Engine failed to load, disabled until it "
+                              "changes on disk: "
+                           << engine.id;
+        failedEngines_[engine.id] = EngineFailure::Load;
+        noteEngineChange(engine.id, EngineChange::LoadFailed);
+        return nullptr;
+    }
+    auto [stored, inserted] =
+        loadedEngines_.try_emplace(engine.id, std::move(loaded));
+    FCITX_UNUSED(inserted);
+    return stored->second.get();
+}
+
+std::unique_ptr<JavaScriptEngine>
+InputMethodEngine::loadJavaScriptEngine(const EngineInfo &engine) {
     auto settings = engineSettings_.find(engine.id);
     // Each `manifest.toggle` key reads and writes the same switch as its
     // hotkey and status-area action while the capability resolves
@@ -1375,7 +1375,7 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
                 },
             });
     }
-    auto host = JsEngineHost::load({
+    auto loaded = JavaScriptEngine::load({
         .engineId = engine.id,
         .engineRoot = engine.root,
         .storageRoot = engine.storageRoot,
@@ -1389,36 +1389,20 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
         .eventLoop = &hostEventLoop_,
         .intl = intlCache_,
     });
-    if (!host) {
-        MACISHTYPE_ERROR() << "Engine failed to load, disabled until it "
-                              "changes on disk: "
-                           << engine.id;
-        failedHosts_[engine.id] = HostFailure::Load;
-        noteEngineChange(engine.id, EngineChange::LoadFailed);
+    if (!loaded) {
         return nullptr;
     }
-    auto [inserted, unused] = hosts_.emplace(engine.id, std::move(host));
-    FCITX_UNUSED(unused);
-    auto *loadedHost = inserted->second.get();
-
-    // The host gates its associated-mode dictionary fallback on this, and
-    // holds the resolved base orientation for manifests that leave it open.
-    if (settings != engineSettings_.end()) {
-        loadedHost->setAssociatedModeEnabled(
-            settings->second->associatedModeEnabled());
-        loadedHost->setLayoutVertical(
-            resolveLayoutVertical(settings->second->layoutDirection()));
-    }
+    auto *host = &loaded->host();
 
     // Storage watches follow the engine's `storage` listener count; the
     // observer replays the state accumulated while the entry module
     // evaluated.
-    loadedHost->setStorageListeningObserver(
-        [this, engineId = engine.id, loadedHost](bool active) {
+    host->setStorageListeningObserver(
+        [this, engineId = engine.id, host](bool active) {
             if (!active) {
                 watcher_->unwatchStorage(engineId);
-            } else if (loadedHost->ensureStorageRoot()) {
-                watcher_->watchStorage(engineId, loadedHost->storageRoot());
+            } else if (host->ensureStorageRoot()) {
+                watcher_->watchStorage(engineId, host->storageRoot());
             } else {
                 MACISHTYPE_INFO() << "Not watching the storage of " << engineId
                                   << ", the engine folder is gone";
@@ -1428,7 +1412,7 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
 
     // The watcher callback's folder check applies here too: a recovery that
     // lands after an rm -rf, before the root reconcile, must not reload.
-    loadedHost->setFetchRecoveryObserver(
+    host->setFetchRecoveryObserver(
         [this, engineId = engine.id](const std::string &path) {
             const auto *found = engineById(engineId);
             std::error_code errorCode;
@@ -1439,7 +1423,7 @@ JsEngineHost *InputMethodEngine::buildHost(EngineInfo &engine) {
             handleEngineEdit(engineId, path);
         });
 
-    return loadedHost;
+    return loaded;
 }
 
 bool InputMethodEngine::outputToSimplifiedAvailable(
@@ -1484,14 +1468,14 @@ void InputMethodEngine::convertCommit(fcitx::InputContext *inputContext,
 }
 
 std::unique_ptr<EngineSession>
-InputMethodEngine::createSession(JsEngineHost *host,
+InputMethodEngine::createSession(InputEngine *loaded,
                                  fcitx::InputContext *inputContext) {
     auto session = std::make_unique<EngineSession>(
-        host, inputContext, intlCache_, alertSound_, instance_->eventLoop());
+        loaded, inputContext, intlCache_, alertSound_, instance_->eventLoop());
     if (session->valid()) {
         return session;
     }
-    failedConstructions_[inputContext] = host->engineId();
+    failedConstructions_[inputContext] = loaded->id();
     return nullptr;
 }
 
@@ -1518,8 +1502,8 @@ InputMethodEngine::endSessionsOf(const std::string &engineId) {
 std::optional<std::string>
 InputMethodEngine::reloadTrigger(const EngineInfo &engine,
                                  const std::set<std::string> &changedPaths) {
-    if (auto found = hosts_.find(engine.id); found != hosts_.end()) {
-        if (auto trigger = found->second->reloadTrigger(changedPaths)) {
+    if (auto *host = jsHost(engine.id)) {
+        if (auto trigger = host->reloadTrigger(changedPaths)) {
             return trigger;
         }
     } else {
@@ -1560,7 +1544,7 @@ void InputMethodEngine::handleEngineEdit(const std::string &engineId,
 
 void InputMethodEngine::reloadWhenIdle(const std::string &engineId,
                                        const std::string &file, bool gated) {
-    // Swapping the host would end a session mid-typing; the old engine keeps
+    // Swapping the engine would end a session mid-typing; the old one keeps
     // serving until no context has it activated, or another context
     // activates it.
     if (engineInUse(engineId)) {
@@ -1616,7 +1600,7 @@ void InputMethodEngine::applyStaleReload(const std::string &engineId) {
 void InputMethodEngine::reloadEngine(const std::string &engineId) {
     MACISHTYPE_INFO() << "Engine changed on disk, reloading: " << engineId;
     staleEngines_.erase(engineId);
-    // Constructors that failed on the old host get another try on the new
+    // Constructors that failed on the old engine get another try on the new
     // one, at the context's next key.
     for (auto it = failedConstructions_.begin();
          it != failedConstructions_.end();) {
@@ -1625,7 +1609,7 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
     }
 
     auto affected = endSessionsOf(engineId);
-    destroyHost(engineId);
+    unloadEngine(engineId);
 
     EngineInfo *engine = engineById(engineId);
     if (engine == nullptr) {
@@ -1636,21 +1620,15 @@ void InputMethodEngine::reloadEngine(const std::string &engineId) {
         applyManifestFromDisk(*engine);
         return;
     }
-    auto *host = buildHost(*engine);
-    if (host == nullptr) {
+    auto *loaded = loadEngine(*engine);
+    if (loaded == nullptr) {
         return;
     }
+    // A reload rebuilds these sessions outside any activate, and starting
+    // them is also what re-attaches their status actions (the old per-engine
+    // ones died when applyManifestFromDisk rebuilt them).
     for (auto *inputContext : affected) {
-        auto session = createSession(host, inputContext);
-        if (!session) {
-            continue;
-        }
-        session->activate(associatedSelectionKeys());
-        sessions_[inputContext] = std::move(session);
-        // A reload rebuilds this session outside any activate, so nothing
-        // else re-attaches the status actions (the old per-engine ones died
-        // when applyManifestFromDisk rebuilt them).
-        composeStatusActions(*engine, inputContext);
+        startSession(*engine, loaded, inputContext);
     }
 }
 
@@ -1658,20 +1636,20 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
     // Ahead of the erase below, which can take a vanished folder's restart
     // need with it.
     const bool restartWasNeeded = restartWouldHelp();
-    failedHosts_.erase(engine.id);
+    failedEngines_.erase(engine.id);
     // All on-disk state applies, so a deferred edit is served; leaving it
     // would pin CheckUpdate true and force a redundant reload.
     pendingReloads_.erase(engine.id);
     settleUpdateRequest(engine.id);
     // The manifest and the entry are one disk snapshot, so a manifest that
-    // no longer parses fails the load; the failed-host retry path picks it
+    // no longer parses fails the load; the failed-engine retry path picks it
     // up once it parses again.
     auto manifest = parseManifest(engine.root / "manifest.json", languages_);
     if (!manifest) {
         MACISHTYPE_ERROR() << "Engine failed to load, its manifest does not "
                               "parse: "
                            << engine.id;
-        failedHosts_[engine.id] = HostFailure::Load;
+        failedEngines_[engine.id] = EngineFailure::Load;
         noteEngineChange(engine.id, EngineChange::LoadFailed);
         return false;
     }
@@ -1699,9 +1677,9 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
 
 bool InputMethodEngine::restartWouldHelp() const {
     return entryFieldsStale() ||
-           std::any_of(failedHosts_.begin(), failedHosts_.end(),
+           std::any_of(failedEngines_.begin(), failedEngines_.end(),
                        [](const auto &failure) {
-                           return failure.second == HostFailure::FolderGone;
+                           return failure.second == EngineFailure::FolderGone;
                        });
 }
 

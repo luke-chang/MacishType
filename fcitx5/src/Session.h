@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -10,10 +9,8 @@
 #include <fcitx-utils/event.h>
 #include <fcitx/inputcontext.h>
 
-#include <MacishType/EngineActions.h>
-#include <MacishType/EngineHost.h>
-#include <MacishType/EventData.h>
 #include <MacishType/Intl.h>
+#include "InputEngine.h"
 #include "WebKeyMap.h"
 
 namespace fcitx {
@@ -25,22 +22,22 @@ namespace MacishType::Fcitx5 {
 
 class AlertSound;
 
-// One engine session per input context using the engine: owns the JS
-// instance, which outlives deactivate until the context resumes it, the
-// composition state (marked/staged text, candidates, associated mode), and
-// the mapping onto the fcitx input panel. Mirrors the macOS
+// One engine session per input context using the engine: owns the engine's
+// state for the context, which outlives deactivate until the context resumes
+// it, the composition state (marked/staged text, candidates, associated
+// mode), and the mapping onto the fcitx input panel. Mirrors the macOS
 // InputController's action executor.
 class EngineSession {
 public:
-    EngineSession(JsEngineHost *host, fcitx::InputContext *inputContext,
+    EngineSession(InputEngine *engine, fcitx::InputContext *inputContext,
                   IntlCache &intl, AlertSound &alertSound,
                   fcitx::EventLoop &eventLoop);
     ~EngineSession();
     EngineSession(const EngineSession &) = delete;
     EngineSession &operator=(const EngineSession &) = delete;
 
-    bool valid() const { return instanceId_ != 0; }
-    const std::string &engineId() const { return host_->engineId(); }
+    bool valid() const { return state_ != nullptr; }
+    const std::string &engineId() const { return engine_->id(); }
 
     // Full key pipeline: candidate-window interception, associated-mode
     // tier, then the engine's handleKey. A key the engine declines while
@@ -61,7 +58,7 @@ public:
     void showNotice(std::string text, int durationMilliseconds);
 
     // Fixes the associated-mode selection keys for this activation (an addon
-    // setting, so they can change between two) and runs the activate hook.
+    // setting, so they can change between two) and activates the engine.
     // No-op while already activated.
     void activate(AssociatedSelectionKeys selectionKeys);
     // Client reset (in-app commit, cursor move): abandon the composition,
@@ -69,10 +66,11 @@ public:
     void resetFromClient();
     // The input method is deactivated (focus-out or a by-hand input-method
     // switch): commit the staged prefix and drop the composing rest, then
-    // run the compositionEnded and deactivate hooks. The instance stays for
-    // the next activate. preeditAlreadyCommitted is true on focus-out, where
-    // fcitx5 has already committed the staged prefix from the client
-    // preedit, so we must not commit it again. No-op unless activated.
+    // tell the engine the composition ended and deactivate it. The engine's
+    // state stays for the next activate. preeditAlreadyCommitted is true on
+    // focus-out, where fcitx5 has already committed the staged prefix from
+    // the client preedit, so we must not commit it again. No-op unless
+    // activated.
     void deactivate(bool preeditAlreadyCommitted);
 
 private:
@@ -86,20 +84,18 @@ private:
         Notice,     // a host notice, never seen by the engine
     };
 
-    // Host→JS invocation with an action queue on the stack; queued actions
-    // apply after the hook (and its microtasks) return.
-    std::optional<bool> invokeEngineMethod(const char *method,
-                                           JSValue eventObject);
-    void queueAction(const std::string &name, int argc, JSValueConst *argv);
-    void applyAction(DecodedAction action);
+    // Applies the engine's actions in order; returns whether it handled the
+    // call.
+    bool applyResult(EngineHandleResult result);
+    void applyAction(EngineAction action);
 
     // Tier 1a: policy-gated candidate window keys.
     bool dispatchCandidateWindowKey(const WebKeyEvent &web);
 
-    void applyUpdateMarkedText(UpdateMarkedTextAction action);
+    void applyUpdateMarkedText(EngineAction action);
     void publishPreedit(const fcitx::Text &preedit);
-    void applyUpdateCandidates(UpdateCandidatesAction action);
-    void applyUpdateMessage(UpdateMessageAction action);
+    void applyUpdateCandidates(EngineAction action);
+    void applyUpdateMessage(EngineAction action);
     void startMessageCountdown(int durationMilliseconds);
     // Whether the engine has nothing up: nothing is composing, and the panel
     // shows neither the engine's candidate window nor its message. The host
@@ -114,13 +110,12 @@ private:
     void retireMessage();
     void navigate(const std::string &direction, bool wrapping);
     void confirmCandidateAt(size_t absoluteIndex);
-    void confirmCandidate(const ActionCandidate &candidate,
-                          int absoluteIndex);
+    void confirmCandidate(const Candidate &candidate, int absoluteIndex);
     void fireSelectionChanged();
     void enterAssociatedMode(const std::string &heldChar,
                              std::optional<std::vector<std::string>> candidates);
     // Ends the composition from outside the engine's calls: runs
-    // endComposition(insertion) and fires the compositionEnded hook.
+    // endComposition(insertion) and tells the engine the composition ended.
     void endCompositionAndNotify(const std::string &insertion);
     // Commits `insertion` when non-empty, clears composition and candidate
     // state either way. The macOS endComposition equivalent.
@@ -152,22 +147,24 @@ private:
     // slot holds no candidate.
     bool confirmCandidateOnPage(int pageIndex);
 
-    JSValue makeEvent(const WebKeyEvent *web,
-                      const ActionCandidate *candidate, int absoluteIndex);
+    // The session and its window as the engine's next call sees them.
+    EngineContext makeContext() const;
+    CandidateWindowState makeWindowState() const;
 
-    JsEngineHost *host_;
+    InputEngine *engine_;
     fcitx::InputContext *inputContext_;
     IntlCache &intl_;
     AlertSound &alertSound_;
     fcitx::EventLoop &eventLoop_;
-    uint64_t instanceId_ = 0;
+    // Null when the engine could not set up a session.
+    std::unique_ptr<EngineState> state_;
     bool activated_ = false;
 
     std::string markedText_;
     std::string stagedText_;
     // The line an aux-only panel shows (an engine message or a host notice);
     // empty otherwise, as setPanelContent leaves it.
-    // makeEvent hands it to the engine only as its own message.
+    // makeContext hands it to the engine only as its own message.
     std::string auxText_;
     // The message's or notice's duration countdown; only ever alive while
     // panel_ is Message or Notice, likewise kept by setPanelContent.
@@ -177,15 +174,13 @@ private:
     // Candidate payloads (source for confirm/selection events), indexed
     // absolutely. Cursor/page selection state lives in the CommonCandidateList
     // (see candidateList()), not here.
-    std::vector<ActionCandidate> candidates_;
+    std::vector<Candidate> candidates_;
     PanelContent panel_ = PanelContent::None;
     // The configuration of the engine's list on screen, per-update overrides
     // included; read only while candidatesVisible().
     CandidateWindowConfig windowConfig_;
     AssociatedSelectionKeys associatedSelectionKeys_ =
         AssociatedSelectionKeys::FollowEngine;
-
-    std::vector<std::vector<DecodedAction>> queueStack_;
 };
 
 } // namespace MacishType::Fcitx5

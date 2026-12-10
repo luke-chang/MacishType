@@ -62,11 +62,15 @@ public:
     // field is absent or gated); the addon feeds it to the host.
     bool associatedModeEnabled() const;
 
-    // Selected orientation token ("system"/"horizontal"/"vertical"), or empty
-    // when the picker is absent (the manifest fixes the direction). "system"
-    // means follow the fcitx global; the addon resolves it to a concrete
-    // direction before pushing it to the host.
-    std::string layoutDirection() const;
+    // Whether candidates list vertically while the engine's candidate window
+    // configuration leaves the direction open, which is when the
+    // orientation picker exists. "system" follows the sole fcitx global that
+    // carries a candidate direction — classicui's "Vertical Candidate List"
+    // — falling back to horizontal when it is unreadable. Without the
+    // picker the global is the answer too, though the manifest's direction
+    // normally overrides it. Read fresh each call, so a session that starts
+    // after the global changed picks it up.
+    bool layoutVertical() const;
 
 private:
     enum class Kind { Toggle, Text, Number, Picker, HiddenDefault, Gated };

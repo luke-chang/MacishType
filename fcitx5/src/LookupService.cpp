@@ -67,11 +67,11 @@ LookupService::LookupService(InputMethodEngine &owner, fcitx::dbus::Bus &bus)
 }
 
 LookupService::~LookupService() {
-    // The hosts outlive this object; a prepare still in flight must not call
-    // back into it.
+    // The engines outlive this object; a prepare still in flight must not
+    // call back into it.
     for (auto &[engineId, state] : lookups_) {
         for (auto &[caller, waiter] : state.waiting) {
-            state.host->cancelReverseLookupWait(waiter.token);
+            state.engine->cancelReverseLookupWait(waiter.token);
         }
     }
 }
@@ -122,16 +122,16 @@ void LookupService::lookup(fcitx::dbus::Message &message) {
             .send();
         return;
     }
-    const bool hadHost = owner_.loadedHost(engineId) != nullptr;
-    auto *host = owner_.hostForEngine(*engine);
-    if (host == nullptr) {
+    const bool wasLoaded = owner_.loadedEngine(engineId) != nullptr;
+    auto *loaded = owner_.engineFor(*engine);
+    if (loaded == nullptr) {
         message.createError(kLookupErrorLoadFailed, kFailedToLoad).send();
         return;
     }
     // Loading re-reads the manifest, which may no longer declare it.
     if (!owner_.servesLookup(*engine)) {
-        if (!hadHost) {
-            owner_.unloadLookupHost(engineId);
+        if (!wasLoaded) {
+            owner_.unloadLookupEngine(engineId);
         }
         message
             .createError(kLookupErrorUnavailable,
@@ -142,13 +142,13 @@ void LookupService::lookup(fcitx::dbus::Message &message) {
 
     std::string caller = message.sender();
     auto &state = lookups_[engineId];
-    state.host = host;
-    if (!hadHost) {
-        state.hostLoadedForLookup = true;
+    state.engine = loaded;
+    if (!wasLoaded) {
+        state.loadedForLookup = true;
     }
     if (state.holders.insert(caller).second) {
         if (state.holders.size() == 1) {
-            host->incrementActive();
+            loaded->incrementActive();
         }
         watchCaller(caller);
     }
@@ -176,7 +176,7 @@ void LookupService::lookup(fcitx::dbus::Message &message) {
     state.waiting.emplace(caller, std::move(waiter));
     // An engine whose prepare settles synchronously answers inside this call,
     // before the token comes back; it is never needed then.
-    const uint64_t token = host->prepareReverseLookup(
+    const uint64_t token = loaded->prepareReverseLookup(
         [this, engineId, caller](bool ready) {
             answer(engineId, caller, ready);
         });
@@ -216,12 +216,12 @@ void LookupService::answer(const std::string &engineId,
         waiter.failedReply.send();
         return;
     }
-    waiter.reply << rowsFor(*state.host, engineId, waiter.text);
+    waiter.reply << rowsFor(*state.engine, engineId, waiter.text);
     waiter.reply.send();
 }
 
 std::vector<LookupService::Row>
-LookupService::rowsFor(JsEngineHost &host, const std::string &engineId,
+LookupService::rowsFor(InputEngine &engine, const std::string &engineId,
                        const std::string &text) {
     std::vector<Row> rows;
     GraphemeIndex index(owner_.intlCache_, text);
@@ -242,7 +242,7 @@ LookupService::rowsFor(JsEngineHost &host, const std::string &engineId,
             break;
         }
         std::vector<Code> codes;
-        for (auto &code : host.reverseLookup(character)) {
+        for (auto &code : engine.reverseLookup(character)) {
             codes.emplace_back(std::move(code.code),
                                std::move(code.annotation));
         }
@@ -274,20 +274,20 @@ void LookupService::callerVanished(const std::string &caller) {
         }
         if (auto pending = state.waiting.find(caller);
             pending != state.waiting.end()) {
-            state.host->cancelReverseLookupWait(pending->second.token);
+            state.engine->cancelReverseLookupWait(pending->second.token);
             state.waiting.erase(pending);
         }
         if (!state.holders.empty()) {
             ++found;
             continue;
         }
-        JsEngineHost *host = state.host;
+        InputEngine *held = state.engine;
         const std::string engineId = found->first;
-        const bool unload = state.hostLoadedForLookup;
+        const bool unload = state.loadedForLookup;
         found = lookups_.erase(found);
-        host->decrementActive();
+        held->decrementActive();
         if (unload) {
-            owner_.unloadLookupHost(engineId);
+            owner_.unloadLookupEngine(engineId);
         }
     }
     if (auto watch = callerWatches_.find(caller);

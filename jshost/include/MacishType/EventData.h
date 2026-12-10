@@ -5,6 +5,7 @@
 
 #include <quickjs.h>
 
+#include "MacishType/CandidateWindowConfig.h"
 #include "MacishType/IndexLabels.h"
 #include "MacishType/PageRange.h"
 #include "MacishType/WebKeyEvent.h"
@@ -13,17 +14,6 @@ namespace MacishType {
 
 class JsEngineHost;
 struct ActionCandidate;
-
-// Effective candidate window behavior: the engine/manifest overlay
-// resolved against the contract defaults.
-struct CandidateWindowConfig {
-    std::string indexLabels = "1234567890";
-    int pageSize = 9;
-    bool vertical = false;
-    bool handleNavigationKeys = true;
-    bool handleIndexLabelKeys = true;
-    bool indexLabelDigitsRequireShift = false;
-};
 
 CandidateWindowConfig resolvedCandidateWindowConfig(const JsEngineHost &host);
 

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdlib>
 
+#include <fcitx-config/iniparser.h>
+#include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/stringutils.h>
 
 #include <MacishType/HostSeams.h>
@@ -350,11 +352,22 @@ void EngineSettings::materializeOrientation() {
     options_.push_back(std::move(option));
 }
 
-std::string EngineSettings::layoutDirection() const {
-    if (orientationOption_ == nullptr) {
-        return {};
+bool EngineSettings::layoutVertical() const {
+    if (orientationOption_ != nullptr) {
+        const std::string &token =
+            static_cast<const PickerOption *>(orientationOption_)->value();
+        if (token == "vertical") {
+            return true;
+        }
+        if (token == "horizontal") {
+            return false;
+        }
     }
-    return static_cast<const PickerOption *>(orientationOption_)->value();
+    fcitx::RawConfig classicui;
+    fcitx::readAsIni(classicui, fcitx::StandardPathsType::PkgConfig,
+                     "conf/classicui.conf");
+    const auto *value = classicui.valueByPath("Vertical Candidate List");
+    return value != nullptr && *value == "True";
 }
 
 std::string EngineSettings::valuesToJson() const {

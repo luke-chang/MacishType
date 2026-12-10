@@ -11,26 +11,23 @@
 #include <fcitx-utils/dbus/message.h>
 #include <fcitx-utils/dbus/servicewatcher.h>
 
-namespace MacishType {
-class JsEngineHost;
-}
-
 namespace MacishType::Fcitx5 {
 
+class InputEngine;
 class InputMethodEngine;
 
 // The DBus surface of the Find Input Code window (LookupProtocol.h), on
 // fcitx's own bus connection. It hands the window the request it was opened
 // with, lists the engines declaring `capabilities.reverseLookup`, and looks
-// characters up on their hosts. Messages are handled raw, so a lookup is
-// answered whenever the engine's prepare settles.
+// characters up on them. Messages are handled raw, so a lookup is answered
+// whenever the engine's prepare settles.
 //
 // A caller that looks an engine up holds it until it leaves the bus, which
 // for the window means until it closes: switching engines back and forth
-// stays instant. The first hold counts on the host's active refcount, the
-// one sessions drive, so the reverse index stays and is released after the
-// usual idle grace once nothing holds it. A host loaded only for a lookup
-// goes with the last hold, unless a session has started on it meanwhile.
+// stays instant. The first hold counts on the engine's active refcount, the
+// one sessions drive, so the reverse index stays until nothing holds it. An
+// engine loaded only for a lookup goes with the last hold, unless a session
+// has started on it meanwhile.
 class LookupService {
 public:
     using EngineRow =
@@ -47,9 +44,9 @@ public:
     // up, which the window takes over DBus.
     void setLaunchRequest(std::string engineId, std::string text);
 
-    // Called before the addon destroys an engine's host: answers the waiting
-    // lookups as canceled and forgets the holds, which were counted on that
-    // host. Callers take a fresh hold with their next lookup.
+    // Called before the addon unloads an engine: answers the waiting lookups
+    // as canceled and forgets the holds, which were counted on that loaded
+    // engine. Callers take a fresh hold with their next lookup.
     void dropEngine(const std::string &engineId);
 
 private:
@@ -60,7 +57,7 @@ private:
     // the call's three possible answers made up front: a reply can only be
     // created from the call message, which goes with the call.
     struct Waiter {
-        // The host's token for this wait, to drop it with.
+        // The engine's token for this wait, to drop it with.
         uint64_t token = 0;
         std::string text;
         fcitx::dbus::Message reply;
@@ -68,9 +65,9 @@ private:
         fcitx::dbus::Message canceledReply;
     };
     struct EngineLookup {
-        // The engine's host, alive for as long as this entry: the addon drops
-        // the entry before it destroys the host.
-        JsEngineHost *host = nullptr;
+        // The loaded engine, alive for as long as this entry: the addon drops
+        // the entry before it unloads the engine.
+        InputEngine *engine = nullptr;
         std::set<std::string> holders;
         // One wait per caller. A newer lookup takes the earlier one's place,
         // which is answered as canceled, so a prepare that never settles
@@ -79,7 +76,7 @@ private:
         // A prepare failed; answered as such while the engine stays held, so
         // a failing prepare is not rerun on every keystroke.
         bool failed = false;
-        bool hostLoadedForLookup = false;
+        bool loadedForLookup = false;
     };
 
     LookupService(InputMethodEngine &owner, fcitx::dbus::Bus &bus);
@@ -89,11 +86,11 @@ private:
     void lookup(fcitx::dbus::Message &message);
     void answer(const std::string &engineId, const std::string &caller,
                 bool ready);
-    std::vector<Row> rowsFor(JsEngineHost &host, const std::string &engineId,
+    std::vector<Row> rowsFor(InputEngine &engine, const std::string &engineId,
                              const std::string &text);
     void watchCaller(const std::string &caller);
     // Ends the caller's holds, dropping its waiting lookups; the last hold on
-    // an engine releases its host.
+    // an engine loaded only for lookups unloads it.
     void callerVanished(const std::string &caller);
 
     InputMethodEngine &owner_;

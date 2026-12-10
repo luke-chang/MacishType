@@ -176,27 +176,4 @@ std::optional<DecodedAction> decodeAction(JSContext *ctx,
     return std::nullopt;
 }
 
-void applyCandidateWindowOverrides(CandidateWindowConfig &config,
-                                   const CandidateWindowOverrides &overrides) {
-    if (overrides.pageSize) {
-        config.pageSize = *overrides.pageSize;
-    }
-    if (overrides.indexLabels) {
-        config.indexLabels = *overrides.indexLabels;
-    }
-    if (overrides.vertical) {
-        config.vertical = *overrides.vertical;
-    }
-    if (overrides.handleNavigationKeys) {
-        config.handleNavigationKeys = *overrides.handleNavigationKeys;
-    }
-    if (overrides.handleIndexLabelKeys) {
-        config.handleIndexLabelKeys = *overrides.handleIndexLabelKeys;
-    }
-    if (overrides.indexLabelDigitsRequireShift) {
-        config.indexLabelDigitsRequireShift =
-            *overrides.indexLabelDigitsRequireShift;
-    }
-}
-
 } // namespace MacishType
