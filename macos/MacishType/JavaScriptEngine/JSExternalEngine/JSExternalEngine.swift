@@ -177,6 +177,35 @@ class JSExternalEngine: JavaScriptEngine {
         loadStatus = .notConfigured
     }
 
+    static func configureFolderPanel(_ panel: NSOpenPanel) {
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+    }
+
+    /// Opens the folder picker inside `folder`, where Open with nothing
+    /// selected picks the folder itself. A suggestion never sets the folder
+    /// on its own: the user's pick is the consent to load code that sees
+    /// every key typed.
+    func suggestFolder(_ folder: URL, parent: NSWindow?) {
+        if folderBookmark.url?.path == folder.path {
+            return
+        }
+        Task {
+            let picked = await folderBookmark.pick(
+                parent: parent,
+                configure: { panel in
+                    Self.configureFolderPanel(panel)
+                    panel.directoryURL = folder
+                    panel.message = String(localized: "Load the JS engine in this folder?")
+                },
+                validate: Self.manifestValidationError
+            )
+            if picked {
+                EngineModifiedNotifier.shared.promptToEnableIfFirstTime(parent: parent)
+            }
+        }
+    }
+
     /// Manifest content errors (malformed JSON, invalid entry) are
     /// intentionally NOT checked here — they surface as `.failed` after
     /// load, where the status string explains the failure in context.
@@ -240,10 +269,7 @@ class JSExternalEngine: JavaScriptEngine {
                     buttonTitle: "Choose Folder…",
                     bookmark: engine.folderBookmark,
                     validatePick: JSExternalEngine.manifestValidationError,
-                    configurePanel: { panel in
-                        panel.canChooseDirectories = true
-                        panel.canChooseFiles = false
-                    },
+                    configurePanel: { JSExternalEngine.configureFolderPanel($0) },
                     onPicked: { parent in
                         EngineModifiedNotifier.shared.promptToEnableIfFirstTime(parent: parent)
                     }

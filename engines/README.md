@@ -10,6 +10,17 @@ it sits in — or is linked into with a junction —
 `ReadDirectoryChangesW`); on fcitx5 it sits in — or is symlinked into —
 `~/.local/share/fcitx5/macishtype/engines/<name>/` (watched with inotify).
 
+An install script on macOS can take the user straight to that picker:
+
+```sh
+open "macishtype://settings/JSExternal?folder=$HOME/Library/Application%20Support/MyEngine"
+```
+
+Settings opens on the JS page with the folder picker already inside
+`folder` (an absolute path, percent-encoded), and clicking Open loads it.
+When that folder is already the engine folder, or without `?folder=`, only
+the page opens.
+
 ## Required layout
 
 ```

@@ -20,6 +20,10 @@ class App: NSApplication {
 @main
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var server: IMKServer?
+    /// URLs that arrive before launch finishes: a launching copy may yet
+    /// exit (`isInstalledCopy`), and nothing is set up before that check.
+    private var launchFinished = false
+    private var pendingURLs: [URL] = []
 
     static func main() {
         // Inside the App Sandbox, JSC's default signal-based VM traps
@@ -68,6 +72,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationManager.shared.registerDelegate()
 
         setupMainMenu()
+
+        launchFinished = true
+        pendingURLs.forEach(handleURL)
+        pendingURLs = []
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard launchFinished else {
+            pendingURLs += urls
+            return
+        }
+        urls.forEach(handleURL)
+    }
+
+    private func handleURL(_ url: URL) {
+        guard let request = SettingsURLRequest(url: url) else {
+            Logger.app.notice("Ignored URL \(url.absoluteString, privacy: .public)")
+            return
+        }
+        Logger.app.info("Opening Settings for URL \(url.absoluteString, privacy: .public)")
+        if let pageID = request.pageID, !SettingsSidebarItem.all.contains(where: { $0.id == pageID }) {
+            Logger.app.notice("No Settings page \(pageID, privacy: .public)")
+        }
+        let window = WindowManager.shared.openSettings(initialEngineID: request.pageID)
+
+        guard let folder = request.folder else { return }
+        let engine = JSExternalEngine.shared
+        guard request.pageID == engine.engineID else {
+            Logger.app.notice("Ignored the URL's folder: it applies to the \(engine.engineID, privacy: .public) page only")
+            return
+        }
+        engine.suggestFolder(folder, parent: window)
     }
 
     /// An input method is only ever meant to run from an Input Methods directory.

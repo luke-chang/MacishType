@@ -24,7 +24,8 @@ class WindowManager {
     /// the NSWindow however it likes; we handle activation policy,
     /// activation, de-duplication (bring existing to front instead of
     /// opening a duplicate), close observers, and bookkeeping.
-    func showWindow(_ id: Identifier, factory: () -> NSWindow) {
+    @discardableResult
+    func showWindow(_ id: Identifier, factory: () -> NSWindow) -> NSWindow {
         // While any of our windows is open the app runs as a regular app, in
         // the Dock and Cmd+Tab. Besides giving the window a way back to the
         // front, this keeps the input menu working: any click in the menu bar
@@ -44,7 +45,7 @@ class WindowManager {
         if let existing = windows[id] {
             Self.raise(existing)
             Logger.windowManager.info("Brought \(id.rawValue, privacy: .public) window to front")
-            return
+            return existing
         }
 
         let window = factory()
@@ -71,6 +72,7 @@ class WindowManager {
         windows[id] = window
         Self.raise(window)
         Logger.windowManager.info("Opened \(id.rawValue, privacy: .public) window")
+        return window
     }
 
     /// Leaves a window showing a sheet open, as `performClose` would: `close()`
@@ -128,11 +130,12 @@ extension WindowManager {
         }
     }
 
-    func openSettings(initialEngineID: String? = nil) {
+    @discardableResult
+    func openSettings(initialEngineID: String? = nil) -> NSWindow {
         if let existing = windows[.settings] as? SettingsWindow {
             existing.selectEngine(id: initialEngineID)
         }
-        showWindow(.settings) { SettingsWindow(initialEngineID: initialEngineID) }
+        return showWindow(.settings) { SettingsWindow(initialEngineID: initialEngineID) }
     }
 
     func openCodeLookup(seedText: String? = nil, initialEngineID: String? = nil) {

@@ -80,7 +80,7 @@ After a code change:
 
 ### External JavaScript engine
 
-A MacishType JavaScript engine is a folder with `manifest.json` and an entry module (e.g. `index.js`). Load it from MacishType's own **Settings → JS → Engine folder → Choose Folder…**; the host watches the folder with FSEvents and reloads on edit, so iterating doesn't require restarting the input method.
+A MacishType JavaScript engine is a folder with `manifest.json` and an entry module (e.g. `index.js`). Load it from MacishType's own **Settings → JS → Engine folder → Choose Folder…**; the host watches the folder with FSEvents and reloads on edit, so iterating doesn't require restarting the input method. An install script can open that picker already inside the engine folder with `open "macishtype://settings/JSExternal?folder=<percent-encoded absolute path>"`.
 
 Start here:
 

@@ -833,6 +833,22 @@
         }
       }
     },
+    "Load the JS engine in this folder?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load the JS engine in this folder?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要載入這個資料夾中的 JS 引擎嗎？"
+          }
+        }
+      }
+    },
     "Loading…" : {
       "localizations" : {
         "en" : {
