@@ -518,14 +518,9 @@ export interface InputEngine {
    *
    * Return `true` to mark the key consumed; queued mutators apply.
    * Returning `false` / `undefined` (including omitting the method) makes
-   * the host dismiss associated mode (flush staged) and then process the
-   * key fresh via `handleKey`.
-   *
-   * Omitting the method falls back to host default (Escape dismisses,
-   * everything else triggers fall-through). Engines that define this
-   * method to override behavior should typically still handle Escape
-   * — JavaScript lacks `super`, so there's no automatic fallback to
-   * the host default.
+   * the host dismiss associated mode (flush staged) after the queued
+   * mutators. Escape and Clear stop there; any other key is then processed
+   * fresh via `handleKey`.
    */
   handleAssociatedKey?(event: KeyEvent): boolean | void;
   /**

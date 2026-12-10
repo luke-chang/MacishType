@@ -550,18 +550,15 @@ class InputEngine: ObservableObject {
         return .handled([.updateMarkedText(message)])
     }
 
-    /// Associated-mode key handler. `.notHandled` dismisses associated
-    /// mode (flushStaged) and re-dispatches the key via `handleKey`.
-    /// Default impl: Escape dismisses; everything else falls through.
+    /// Associated-mode key handler. `.notHandled` gets the host default after
+    /// its actions: associated mode is dismissed (flushStaged), and Escape or
+    /// Clear stops there while any other key is re-dispatched via `handleKey`.
     func handleAssociatedKey(
         context: InputEngineContext,
         keyEvent: KeyEventInput,
         candidateWindow: CandidateWindowState
     ) -> EngineHandleResult {
-        if keyEvent.isEscapeKey {
-            return .handled([.flushStaged()])
-        }
-        return .notHandled()
+        .notHandled()
     }
 
     /// While composing, asks whether this key should flush the staged text

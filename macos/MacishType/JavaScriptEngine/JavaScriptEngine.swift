@@ -1880,13 +1880,7 @@ class JavaScriptEngine: InputEngine {
         keyEvent: KeyEventInput,
         candidateWindow: CandidateWindowState
     ) -> EngineHandleResult {
-        // No JS instance, or JS class doesn't define the hook → base default.
-        guard let instance = jsInstance(for: context),
-              let method = instance.objectForKeyedSubscript("handleAssociatedKey"),
-              !method.isUndefined else {
-            return super.handleAssociatedKey(
-                context: context, keyEvent: keyEvent, candidateWindow: candidateWindow)
-        }
+        guard let instance = jsInstance(for: context) else { return .notHandled() }
         let sink = ActionSink()
         let event = makeEvent(
             keyEvent: keyEvent,

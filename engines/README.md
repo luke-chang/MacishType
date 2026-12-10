@@ -802,13 +802,11 @@ source of truth. Highlights:
   keys when `handleNavigationKeys` / `handleIndexLabelKeys` is off —
   see `handleKey` above — index labels with no candidate behind them,
   and Enter while nothing is highlighted).
-  Return `true` to consume the key.
-  Returning `false` / `undefined` (including omitting the method)
-  makes the host dismiss associated mode and process the key fresh
-  via `handleKey`.
-
-  Omitting the method gives the host default: Escape calls
-  `flushStaged()` to dismiss; other keys fall through.
+  Return `true` to consume the key; queued mutators apply.
+  Return `false` / `undefined` (or omit the method) to fall back: after
+  the queued mutators, the host dismisses associated mode
+  (`flushStaged()`). Escape and Clear stop there; any other key is then
+  processed fresh via `handleKey`.
 - `candidateConfirmed(event)` — after the host commits a candidate
   (engine-driven or user-picked), or as an empty commit (`candidate` is
   `""`, `absoluteIndex` is -1) when `commitSelectedCandidate` runs with
@@ -1124,8 +1122,9 @@ optionally append more text.
 
 Enter associated mode: `heldChar` becomes staged marked text and
 `candidates` appear as suggested follow-ups. Picking a candidate commits
-`heldChar + chosen`; typing anything else commits `heldChar` alone and
-the new key is processed normally.
+`heldChar + chosen`; a key the engine leaves to the host commits `heldChar`
+alone (where the key goes next: `handleAssociatedKey` under
+[Lifecycle](#lifecycle)).
 
 Most engines never call this directly. With `enableAssociatedMode` on, the
 host enters associated mode automatically during

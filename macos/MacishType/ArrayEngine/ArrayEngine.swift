@@ -203,7 +203,7 @@ final class ArrayEngine: InputEngine {
     }
 
     /// Page the associated-candidate window with the same keys as elsewhere;
-    /// other keys fall through to the base (dismiss + re-dispatch).
+    /// other keys get the host default.
     override func handleAssociatedKey(
         context: InputEngineContext, keyEvent: KeyEventInput, candidateWindow: CandidateWindowState
     ) -> EngineHandleResult {

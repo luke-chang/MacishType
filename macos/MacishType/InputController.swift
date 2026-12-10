@@ -415,8 +415,10 @@ class InputController: IMKInputController {
                 executeActions(actions, client: client)
                 return true
             case .notHandled(let actions):
-                // Tier 2: dismiss + fall through to engine.handleKey
+                // Tier 2: dismiss; Escape or Clear ends there, anything else
+                // falls through to engine.handleKey
                 executeActions(actions + [.flushStaged()], client: client)
+                if keyEvent.isEscapeKey { return true }
             }
         } else {
             // Tier 1b: while a composition is in progress, let the engine commit
