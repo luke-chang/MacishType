@@ -14,6 +14,8 @@ this host and on the macOS and Windows ones ([`macos/`](../macos/),
   input method (`macishtype-<name>`), switchable like any other IM
 - Write engines in JavaScript — engine folders hot-reload on edit, no fcitx5
   restart needed
+- Drop-in `.cin` tables — an engine folder holding just a `.cin` file
+  becomes an input method too
 - Native settings — manifest `settings` render per input method in
   `fcitx5-configtool` and reach the live engine immediately
 - Panel integration — engine labels and SVG icons show in the status area
@@ -103,6 +105,8 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
      engine's identity and must be `[A-Za-z0-9_-]`, or discovery skips it.
      If the engine ships a `setup.py`, run it in the source folder first —
      it puts the generated data tables in place.
+   - A `.cin` table installs by hand only, into a folder of its own there
+     (see [CIN tables](#cin-tables)).
 3. Open `fcitx5-configtool` → **Input Method** → **Add**, and pick the
    engines from the list — each appears as its own input method. If a newly
    installed folder is not listed, press **Update** in configtool's "Found
@@ -288,6 +292,35 @@ Host notes for this platform:
 - `Intl` is provided on top of quickjs-ng, backed by the system ICU — a
   common option subset of `Segmenter`, `DateTimeFormat`, `NumberFormat`,
   `PluralRules`, and `Collator`.
+
+## CIN tables
+
+An engine folder can hold an input-method table in the CIN format in place
+of a JavaScript engine; the addon types with the table itself. The folder
+holds exactly one `.cin` file and no `manifest.json` (a folder with one is a
+JavaScript engine), plus an optional icon under the default name
+(`icon-symbolic.svg`, `icon.svg` or `icon.png`):
+
+```
+mytable/
+├── mytable.cin
+└── icon.svg   (optional)
+```
+
+- **Name**: the table's `%cname`, else its `%ename`, else the folder name.
+- **Language**: none, as for a JavaScript engine without
+  `intendedLanguage`, so associated words and Simplified output stay off,
+  and configtool's **Add** list shows it only when searched for.
+- **Encoding**: the table is UTF-8, a leading BOM allowed; a table in any
+  other encoding fails to load.
+- **Typing**: when no `%selkey` key can extend a code that has candidates
+  into another code, candidates show as the code is typed and a label key
+  picks one; otherwise Space or a `%endkey` key converts the code first.
+- **Settings**: the input method's configtool page offers live candidates
+  for a table that allows them, and the character set to draw candidates
+  from.
+
+Full-width input and Find Input Code work with every CIN table.
 
 ## Known issue: kimpanel on GNOME
 

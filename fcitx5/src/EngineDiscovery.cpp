@@ -2,10 +2,15 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <system_error>
 
 #include <fcitx-utils/standardpaths.h>
 
+#include <MacishType/CinTable.h>
+#include <MacishType/Utf8.h>
+
+#include "CinEngine.h"
 #include "Log.h"
 
 namespace MacishType::Fcitx5 {
@@ -90,25 +95,124 @@ ResolvedIcon resolveIcon(const std::filesystem::path &root,
     return {};
 }
 
+bool isFolderTableName(const std::string &name) {
+    return !name.starts_with('.') && asciiLowered(name).ends_with(".cin");
+}
+
+std::filesystem::path containedFile(const std::filesystem::path &root,
+                                    const std::filesystem::path &relative) {
+    std::error_code errorCode;
+    auto canonicalRoot = std::filesystem::canonical(root, errorCode);
+    if (errorCode) {
+        return {};
+    }
+    auto path = std::filesystem::canonical(canonicalRoot / relative, errorCode);
+    if (errorCode || !std::filesystem::is_regular_file(path, errorCode) ||
+        path.string().rfind(canonicalRoot.string() + "/", 0) != 0) {
+        return {};
+    }
+    return path;
+}
+
 namespace {
 
-// Builds the EngineInfo for one already-located folder; nullopt when the
-// manifest does not parse.
+// What discovery takes from a table, kept per file so that rescans, and the
+// re-read before every load, parse only a table that changed.
+struct TableSummary {
+    std::filesystem::file_time_type modified;
+    std::uintmax_t size = 0;
+    std::string name;
+    bool previewable = false;
+};
+
+const TableSummary &summarizeTable(const std::filesystem::path &path) {
+    static std::map<std::filesystem::path, TableSummary> summaries;
+    std::error_code errorCode;
+    TableSummary summary;
+    summary.modified = std::filesystem::last_write_time(path, errorCode);
+    summary.size = std::filesystem::file_size(path, errorCode);
+    if (auto found = summaries.find(path);
+        !errorCode && found != summaries.end() &&
+        found->second.modified == summary.modified &&
+        found->second.size == summary.size) {
+        return found->second;
+    }
+    std::string error;
+    if (auto table = CinTable::load(path, &error)) {
+        summary.name = table->cname().empty() ? table->ename() : table->cname();
+        summary.previewable = table->isPreviewable();
+    } else {
+        MACISHTYPE_NOTICE() << "CIN table does not load, so the engine fails "
+                               "when it loads: "
+                            << path << ": " << error;
+    }
+    return summaries.insert_or_assign(path, std::move(summary)).first->second;
+}
+
+// The manifest of a folder without manifest.json, made up from its one *.cin
+// table; nullopt, with a notice, when the folder has no table or several.
+std::optional<ManifestData>
+tableFolderManifest(const std::filesystem::path &root) {
+    std::vector<std::pair<std::string, std::filesystem::path>> tables;
+    std::error_code errorCode;
+    for (const auto &entry :
+         std::filesystem::directory_iterator(root, errorCode)) {
+        std::string name = entry.path().filename().string();
+        if (!isFolderTableName(name)) {
+            continue;
+        }
+        if (auto path = containedFile(root, name); !path.empty()) {
+            tables.emplace_back(std::move(name), std::move(path));
+        }
+    }
+    if (tables.size() != 1) {
+        MACISHTYPE_NOTICE()
+            << (tables.empty() ? "Skipping engine folder with neither a "
+                                 "manifest.json nor a .cin table: "
+                               : "Skipping engine folder with several .cin "
+                                 "tables: ")
+            << root;
+        return std::nullopt;
+    }
+    auto &[name, path] = tables.front();
+    const TableSummary &table = summarizeTable(path);
+    ManifestData manifest;
+    manifest.entry = std::move(name);
+    manifest.displayName = table.name;
+    manifest.fullwidthInput = true;
+    manifest.reverseLookup = true;
+    manifest.settingsSections = cinSettingsSections(table.previewable);
+    return manifest;
+}
+
+} // namespace
+
 std::optional<EngineInfo>
-buildEngineInfo(const std::string &id, const std::filesystem::path &fullPath,
-                const std::vector<std::string> &languages) {
-    auto manifest = parseManifest(fullPath / "manifest.json", languages);
+readEngineFolder(const std::string &id, const std::filesystem::path &root,
+                 const std::vector<std::string> &languages) {
+    const auto manifestPath = root / "manifest.json";
+    // Any manifest.json makes the folder a JS engine's, as on every host:
+    // one that is a dangling link or cannot be read too, to be skipped.
+    std::error_code errorCode;
+    const bool hasManifest =
+        std::filesystem::symlink_status(manifestPath, errorCode).type() !=
+        std::filesystem::file_type::not_found;
+    auto manifest = hasManifest ? parseManifest(manifestPath, languages)
+                                : tableFolderManifest(root);
     if (!manifest) {
-        MACISHTYPE_NOTICE() << "Skipping engine folder without a valid "
-                               "manifest.json: "
-                            << fullPath;
+        if (hasManifest) {
+            MACISHTYPE_NOTICE() << "Skipping engine folder without a valid "
+                                   "manifest.json: "
+                                << root;
+        }
         return std::nullopt;
     }
     // Assigned field by field: positional aggregate init would silently
     // misalign the moment EngineInfo gains or reorders a member.
     EngineInfo engine;
     engine.id = id;
-    engine.root = fullPath;
+    engine.root = root;
+    engine.type = hasManifest ? EngineType::JavaScript : EngineType::Cin;
     engine.manifest = std::move(*manifest);
     engine.icon = resolveIcon(engine.root, engine.manifest.icon);
     // Discovery serves the resolved path; the addon overwrites this with an
@@ -119,19 +223,17 @@ buildEngineInfo(const std::string &id, const std::filesystem::path &fullPath,
             fcitx::StandardPathsType::PkgData) /
         kEnginesSubdir;
     const bool userLayer =
-        fullPath.string().rfind(userEngines.string() + "/", 0) == 0;
+        root.string().rfind(userEngines.string() + "/", 0) == 0;
     engine.storageRoot = userLayer ? std::filesystem::path()
                                    : xdgStateHome() / "fcitx5/macishtype" / id;
     return engine;
 }
 
-} // namespace
-
 std::vector<EngineInfo>
 discoverEngines(const std::vector<std::string> &languages,
-                bool *sawUnparsableManifest) {
-    if (sawUnparsableManifest != nullptr) {
-        *sawUnparsableManifest = false;
+                bool *sawFolderWithoutEngine) {
+    if (sawFolderWithoutEngine != nullptr) {
+        *sawFolderWithoutEngine = false;
     }
     const auto &paths = fcitx::StandardPaths::global();
     auto folders = paths.locate(
@@ -152,13 +254,14 @@ discoverEngines(const std::vector<std::string> &languages,
                 << fullPath;
             continue;
         }
-        if (auto engine = buildEngineInfo(id, fullPath, languages)) {
+        if (auto engine = readEngineFolder(id, fullPath, languages)) {
             engines.push_back(std::move(*engine));
-        } else if (sawUnparsableManifest != nullptr) {
-            // A validly-named folder that failed to parse: a new engine
-            // mid-authoring. The caller keeps its update affordance live so
-            // the next pull re-scans once the manifest is fixed.
-            *sawUnparsableManifest = true;
+        } else if (sawFolderWithoutEngine != nullptr) {
+            // A validly-named folder holding no engine: a new one
+            // mid-authoring, whose manifest does not parse or which has no
+            // table or several. The caller keeps its update affordance live
+            // so the next pull re-scans once the folder holds an engine.
+            *sawFolderWithoutEngine = true;
         }
     }
 
@@ -185,7 +288,7 @@ discoverEngine(const std::string &id,
         if (!std::filesystem::is_directory(candidate, errorCode)) {
             continue;
         }
-        return buildEngineInfo(id, candidate, languages);
+        return readEngineFolder(id, candidate, languages);
     }
     return std::nullopt;
 }

@@ -108,4 +108,8 @@ const HostServices &hostServices();
 // against the addon-side helper.
 std::string translated(const char *text);
 
+// The associated-mode dictionary bundled for `language`; empty when there is
+// none.
+std::filesystem::path associatedDictionaryPath(const std::string &language);
+
 } // namespace MacishType

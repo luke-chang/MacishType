@@ -4,6 +4,7 @@
 #include <map>
 #include <vector>
 
+#include <fcitx-utils/utf8.h>
 #include <fontconfig/fontconfig.h>
 
 #include <MacishType/FontCoverage.h>
@@ -14,11 +15,20 @@ namespace MacishType::Fcitx5 {
 
 namespace {
 
-std::string computeCoverage() {
+struct Coverage {
+    // One bitmap per plane, LSB first; empty when fontconfig reported no
+    // fonts, which counts as full coverage.
+    std::map<uint32_t, std::vector<uint8_t>> planes;
+    std::string bitmapBase64;
+};
+
+Coverage fullCoverage() { return {{}, fullCoverageBitmapBase64()}; }
+
+Coverage computeCoverage() {
     if (FcInit() != FcTrue) {
         MACISHTYPE_NOTICE() << "fontCoverage: FcInit failed; claiming full "
                                "coverage";
-        return fullCoverageBitmapBase64();
+        return fullCoverage();
     }
     FcPattern *pattern = FcPatternCreate();
     FcObjectSet *objects = FcObjectSetBuild(FC_CHARSET, nullptr);
@@ -28,7 +38,7 @@ std::string computeCoverage() {
     if (fonts == nullptr) {
         MACISHTYPE_NOTICE() << "fontCoverage: FcFontList failed; claiming "
                                "full coverage";
-        return fullCoverageBitmapBase64();
+        return fullCoverage();
     }
 
     std::map<uint32_t, std::vector<uint8_t>> planes;
@@ -74,19 +84,41 @@ std::string computeCoverage() {
     if (planes.empty() || codepointCount == 0) {
         MACISHTYPE_NOTICE() << "fontCoverage: no charsets found; claiming "
                                "full coverage";
-        return fullCoverageBitmapBase64();
+        return fullCoverage();
     }
     MACISHTYPE_INFO() << "fontCoverage: " << codepointCount
                       << " codepoints across " << planes.size()
                       << " plane(s) from " << fontCount << " fonts";
-    return base64Encode(serializeCoveragePlanes(planes));
+    std::string bitmapBase64 = base64Encode(serializeCoveragePlanes(planes));
+    return {std::move(planes), std::move(bitmapBase64)};
+}
+
+const Coverage &coverage() {
+    static const Coverage cached = computeCoverage();
+    return cached;
 }
 
 } // namespace
 
 const std::string &FontconfigCoverageProvider::coverageBitmapBase64() {
-    static const std::string cached = computeCoverage();
-    return cached;
+    return coverage().bitmapBase64;
+}
+
+CoverageClass FontconfigCoverageProvider::classify(std::string_view text) {
+    const auto &planes = coverage().planes;
+    bool supplementary = false;
+    for (uint32_t codepoint : fcitx::utf8::MakeUTF8CharRange(text)) {
+        if (!planes.empty()) {
+            auto plane = planes.find(codepoint >> 16);
+            uint32_t offset = codepoint & 0xffffU;
+            if (plane == planes.end() ||
+                (plane->second[offset >> 3] & (1U << (offset & 7))) == 0) {
+                return CoverageClass::None;
+            }
+        }
+        supplementary = supplementary || codepoint > 0xffffU;
+    }
+    return supplementary ? CoverageClass::Supplementary : CoverageClass::Basic;
 }
 
 } // namespace MacishType::Fcitx5

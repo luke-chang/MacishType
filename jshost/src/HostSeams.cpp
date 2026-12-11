@@ -22,4 +22,12 @@ std::string translated(const char *text) {
     return text;
 }
 
+std::filesystem::path associatedDictionaryPath(const std::string &language) {
+    ResourceLocator *resources = installedServices.resources;
+    if (language.empty() || resources == nullptr) {
+        return {};
+    }
+    return resources->locateDataTable("AssociatedDictionary", language);
+}
+
 } // namespace MacishType

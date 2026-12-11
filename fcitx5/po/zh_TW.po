@@ -160,3 +160,26 @@ msgstr "啟用簡體中文轉換"
 
 msgid "Simplified Chinese conversion off"
 msgstr "停用簡體中文轉換"
+
+msgid "No match"
+msgstr "無此字"
+
+msgid "Preview candidates while typing"
+msgstr "即時預覽候選字"
+
+msgid "Character set"
+msgstr "候選字集"
+
+msgid "Standard"
+msgstr "僅標準字集"
+
+msgid "All displayable"
+msgstr "全部可顯示字集"
+
+msgid "Full"
+msgstr "完整字集"
+
+msgid ""
+"Full keeps the entire table, which may include characters that need an "
+"extra font installed to display."
+msgstr "完整字集保留整張表格，可能包含需要額外安裝字型才能顯示的字。"

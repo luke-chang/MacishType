@@ -1,0 +1,22 @@
+# A code a label key extends (a, then 1, is a1), so candidates come only
+# after Space or the end key.
+%ename NormalFixture
+%selkey 123
+%endkey ;
+%keyname begin
+a 甲
+b 乙
+%keyname end
+%chardef begin
+a 中
+a 申
+a 由
+a1 存
+b 包
+aa 國
+aa 圖
+aa 園
+aa 團
+a; 心
+a; 文
+%chardef end

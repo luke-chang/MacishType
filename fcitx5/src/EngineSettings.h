@@ -61,6 +61,12 @@ public:
     // Current value of the enableAssociatedMode toggle (false when the
     // field is absent or gated); the addon feeds it to the host.
     bool associatedModeEnabled() const;
+    // The current value of the toggle `key`, or `fallback` when it did not
+    // materialize (absent, or a gated system field).
+    bool toggleValue(const std::string &key, bool fallback) const;
+    // The token picked for the picker `key`; empty when it did not
+    // materialize.
+    std::string pickerToken(const std::string &key) const;
 
     // Whether candidates list vertically while the engine's candidate window
     // configuration leaves the direction open, which is when the

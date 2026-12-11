@@ -79,7 +79,8 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
     // Tier 1b/2: associated mode. A handled key stops here; anything else
     // dismisses associated mode (committing the held char). An Escape-like
     // key ends there; other keys fall through to handleKey on the reset
-    // context.
+    // context. Outside it, an engine may have the staged text committed
+    // before a key starts a new composition.
     if (associating_) {
         if (applyResult(engine_->handleAssociatedKey(
                 makeContext(), *state_, web, keyEvent.rawKey(),
@@ -92,6 +93,10 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
             keyEvent.filterAndAccept();
             return;
         }
+    } else if (!markedText_.empty() &&
+               engine_->shouldFlushStagedBeforeHandling(
+                   makeContext(), *state_, web, makeWindowState())) {
+        applyAction(EngineAction::flushStaged());
     }
 
     // Idle as handleKey sees it, after any associated-mode flush and before

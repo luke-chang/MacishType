@@ -1,5 +1,6 @@
 add_library(macishtype SHARED
     AlertSound.cpp
+    CinEngine.cpp
     CoreAdapters.cpp
     EngineDiscovery.cpp
     EngineSettings.cpp

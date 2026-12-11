@@ -433,13 +433,25 @@ std::string EngineSettings::valuesToJson() const {
 }
 
 bool EngineSettings::associatedModeEnabled() const {
+    return toggleValue("enableAssociatedMode", false);
+}
+
+bool EngineSettings::toggleValue(const std::string &key, bool fallback) const {
     for (const auto &bound : fields_) {
-        if (bound.schema.key == "enableAssociatedMode" &&
-            bound.kind == Kind::Toggle) {
+        if (bound.schema.key == key && bound.kind == Kind::Toggle) {
             return static_cast<const ToggleOption *>(bound.option)->value();
         }
     }
-    return false;
+    return fallback;
+}
+
+std::string EngineSettings::pickerToken(const std::string &key) const {
+    for (const auto &bound : fields_) {
+        if (bound.schema.key == key && bound.kind == Kind::Picker) {
+            return static_cast<const PickerOption *>(bound.option)->value();
+        }
+    }
+    return {};
 }
 
 } // namespace MacishType::Fcitx5

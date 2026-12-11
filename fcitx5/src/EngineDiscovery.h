@@ -21,6 +21,8 @@ struct ResolvedIcon {
     IconKind kind = IconKind::None;
 };
 
+enum class EngineType { JavaScript, Cin };
+
 struct EngineInfo {
     // Folder name under the engines directory; [A-Za-z0-9_-] only.
     // Doubles as the stable identity: the input method unique name is
@@ -29,6 +31,9 @@ struct EngineInfo {
     // Engine folder as discovered (may be a symlink; resolved lazily by the
     // JS host, which needs realpath containment anyway).
     std::filesystem::path root;
+    // JavaScript when the folder has a manifest.json, else Cin.
+    EngineType type = EngineType::JavaScript;
+    // Parsed from manifest.json, or for a CIN engine made up from its table.
     ManifestData manifest;
     // Manifest icon resolved against the engine folder. Discovery only reads
     // from disk; installing it into the icon theme (and thus deciding what
@@ -62,19 +67,38 @@ std::vector<std::string> iconCandidatePaths(const std::filesystem::path &root,
 ResolvedIcon resolveIcon(const std::filesystem::path &root,
                          const std::string &icon);
 
+// `relative` resolved inside the engine folder, symlinks followed; empty
+// when that is no regular file inside it.
+std::filesystem::path containedFile(const std::filesystem::path &root,
+                                    const std::filesystem::path &relative);
+
+// Whether `name`, a file right inside an engine folder, is a table the folder
+// can be read by: a .cin file that is not hidden, which leaves out the
+// AppleDouble `._` files macOS copies leave and editor locks such as `.#`.
+bool isFolderTableName(const std::string &name);
+
+// The engine one folder holds: the JS engine its parsable manifest.json
+// describes, or without a manifest, the CIN engine of the single *.cin table
+// in it. A CIN engine takes its name and settings from the table and has no
+// language; a table that does not load leaves the engine listed, to fail when
+// it loads. nullopt when the folder holds no engine.
+std::optional<EngineInfo>
+readEngineFolder(const std::string &id, const std::filesystem::path &root,
+                 const std::vector<std::string> &languages);
+
 // Scans <pkgdata>/macishtype/engines/* across XDG layers (user shadows
-// system). A folder qualifies if its name is valid and it carries a
-// parsable manifest.json. Returns engines sorted by id for stable listing
-// order. When `sawUnparsableManifest` is given, it is set to whether any
-// validly-named folder was skipped for a manifest that did not parse (a
-// new engine still being authored).
+// system). A folder qualifies if its name is valid and it holds an engine
+// (see readEngineFolder). Returns engines sorted by id for stable listing
+// order. When `sawFolderWithoutEngine` is given, it is set to whether any
+// validly-named folder was skipped for holding no engine (a new engine
+// still being authored).
 std::vector<EngineInfo>
 discoverEngines(const std::vector<std::string> &languages,
-                bool *sawUnparsableManifest = nullptr);
+                bool *sawFolderWithoutEngine = nullptr);
 
 // Resolves one engine id to its winning XDG layer (same first-layer-wins
 // order as discoverEngines) and rebuilds its EngineInfo from disk. nullopt
-// when no layer holds a directory with a parsable manifest.
+// when the winning directory holds no engine, or no layer has one.
 std::optional<EngineInfo>
 discoverEngine(const std::string &id,
                const std::vector<std::string> &languages);

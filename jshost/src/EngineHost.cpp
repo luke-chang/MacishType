@@ -327,17 +327,6 @@ std::optional<std::string> normalizeRelativePath(const std::string &path) {
     return result;
 }
 
-std::filesystem::path associatedDictionaryPath(const std::string &language) {
-    if (language.empty()) {
-        return {};
-    }
-    ResourceLocator *resources = hostServices().resources;
-    if (resources == nullptr) {
-        return {};
-    }
-    return resources->locateDataTable("AssociatedDictionary", language);
-}
-
 } // namespace
 
 // Loading --------------------------------------------------------------

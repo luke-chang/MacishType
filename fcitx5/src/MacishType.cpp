@@ -29,6 +29,7 @@
 #include <fcitx/text.h>
 #include <fcitx/userinterfacemanager.h>
 
+#include "CinEngine.h"
 #include "I18n.h"
 #include "JavaScriptEngine.h"
 #include "Log.h"
@@ -436,7 +437,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     checkUpdateWatcher_ = instance_->watchEvent(
         fcitx::EventType::CheckUpdate, fcitx::EventWatcherPhase::Default,
         [this](fcitx::Event &event) {
-            if (!pendingReloads_.empty() || enginesHaveUnparsableManifest_ ||
+            if (!pendingReloads_.empty() || sawFolderWithoutEngine_ ||
                 fcitx::StandardPaths::global().timestamp(
                     fcitx::StandardPathsType::PkgData,
                     "macishtype/engines") > enginesTimestamp_ ||
@@ -1209,7 +1210,7 @@ void InputMethodEngine::rescanEngineFolders() {
     int64_t snapshot = fcitx::StandardPaths::global().timestamp(
         fcitx::StandardPathsType::PkgData, "macishtype/engines");
     auto discovered = discoverEngines(languages_,
-                                      &enginesHaveUnparsableManifest_);
+                                      &sawFolderWithoutEngine_);
     for (auto &engine : discovered) {
         auto position = std::lower_bound(
             engines_.begin(), engines_.end(), engine,
@@ -1253,9 +1254,9 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
     }
     auto resolved = discoverEngine(name, languages_);
     if (!resolved) {
-        // No layer holds a parsable manifest, but a directory may still
-        // exist (a restore-in-progress copy whose manifest.json lands after
-        // the folder event, or a higher-layer shadow mid-creation).
+        // No layer holds an engine, but a directory may still exist (a
+        // restore-in-progress copy whose manifest or table lands after the
+        // folder event, or a higher-layer shadow mid-creation).
         std::error_code errorCode;
         std::filesystem::path existingDir;
         for (const auto &candidate :
@@ -1310,8 +1311,12 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
     // it against the new root, which is also where the icon-theme entry is
     // refreshed.
     watcher_->watchEngine(engine->id, engine->root);
-    noteEngineChange(engine->id, EngineChange::Updated, changedFile);
-    reloadWhenIdle(engine->id, changedFile, false);
+    const std::string file =
+        !changedFile.empty() ? changedFile
+        : resolved->type == EngineType::Cin ? resolved->manifest.entry
+                                            : "manifest.json";
+    noteEngineChange(engine->id, EngineChange::Updated, file);
+    reloadWhenIdle(engine->id, file, false);
 }
 
 AssociatedSelectionKeys InputMethodEngine::associatedSelectionKeys() const {
@@ -1349,7 +1354,15 @@ InputEngine *InputMethodEngine::loadEngine(EngineInfo &engine) {
     if (!applyManifestFromDisk(engine)) {
         return nullptr;
     }
-    std::unique_ptr<InputEngine> loaded = loadJavaScriptEngine(engine);
+    std::unique_ptr<InputEngine> loaded;
+    switch (engine.type) {
+    case EngineType::JavaScript:
+        loaded = loadJavaScriptEngine(engine);
+        break;
+    case EngineType::Cin:
+        loaded = loadCinEngine(engine);
+        break;
+    }
     if (!loaded) {
         MACISHTYPE_ERROR() << "Engine failed to load, disabled until it "
                               "changes on disk: "
@@ -1439,6 +1452,26 @@ InputMethodEngine::loadJavaScriptEngine(const EngineInfo &engine) {
     return loaded;
 }
 
+std::unique_ptr<CinEngine>
+InputMethodEngine::loadCinEngine(const EngineInfo &engine) {
+    auto tablePath = containedFile(engine.root, engine.manifest.entry);
+    if (tablePath.empty()) {
+        MACISHTYPE_ERROR() << "CIN table missing or outside the engine "
+                              "folder: "
+                           << engine.root / engine.manifest.entry;
+        return nullptr;
+    }
+    std::string error;
+    auto loaded =
+        CinEngine::load(engine.id, tablePath, engine.manifest.intendedLanguage,
+                        coreServices_.fontCoverage(), intlCache_, &error);
+    if (!loaded) {
+        MACISHTYPE_ERROR() << "CIN table does not load: " << tablePath << ": "
+                           << error;
+    }
+    return loaded;
+}
+
 bool InputMethodEngine::outputToSimplifiedAvailable(
     const EngineInfo &engine) const {
     return outputToSimplifiedRequested(engine.manifest.outputToSimplified,
@@ -1522,6 +1555,17 @@ InputMethodEngine::reloadTrigger(const EngineInfo &engine,
     } else {
         for (const auto &path : manifestAndEntryPaths(engine)) {
             if (changedPaths.count(path) != 0) {
+                return path;
+            }
+        }
+    }
+    if (engine.type == EngineType::Cin) {
+        std::error_code errorCode;
+        auto root = std::filesystem::canonical(engine.root, errorCode);
+        for (const auto &path : changedPaths) {
+            std::filesystem::path changed(path);
+            if (changed.parent_path() == root &&
+                isFolderTableName(changed.filename().string())) {
                 return path;
             }
         }
@@ -1654,13 +1698,14 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
     // would pin CheckUpdate true and force a redundant reload.
     pendingReloads_.erase(engine.id);
     settleUpdateRequest(engine.id);
-    // The manifest and the entry are one disk snapshot, so a manifest that
-    // no longer parses fails the load; the failed-engine retry path picks it
-    // up once it parses again.
-    auto manifest = parseManifest(engine.root / "manifest.json", languages_);
-    if (!manifest) {
-        MACISHTYPE_ERROR() << "Engine failed to load, its manifest does not "
-                              "parse: "
+    // The manifest and the entry are one disk snapshot, so a folder that no
+    // longer holds an engine fails the load; the failed-engine retry path
+    // picks it up once it does again. Reading the whole folder also lets an
+    // engine change between JS and CIN.
+    auto read = readEngineFolder(engine.id, engine.root, languages_);
+    if (!read) {
+        MACISHTYPE_ERROR() << "Engine failed to load, its folder no longer "
+                              "holds an engine: "
                            << engine.id;
         failedEngines_[engine.id] = EngineFailure::Load;
         noteEngineChange(engine.id, EngineChange::LoadFailed);
@@ -1669,7 +1714,8 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
     // Manifest edits apply too (settings defaults, modules, candidate
     // window), except the fields fcitx froze at registration — see
     // EntryFields.
-    engine.manifest = std::move(*manifest);
+    engine.type = read->type;
+    engine.manifest = std::move(read->manifest);
     // Even a manifest that kept its old parse result rebuilds all of it:
     // icon file changes count too, served live through the subMode
     // overrides, and persisted settings re-layer over the fresh defaults.

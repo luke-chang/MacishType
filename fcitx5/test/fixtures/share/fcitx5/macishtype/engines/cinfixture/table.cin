@@ -1,0 +1,20 @@
+# A table named by its %cname, with candidates that can show as the code is
+# typed, since no label key (1 to 3) is a code key.
+%gen_inp
+%ename CinFixture
+%cname 字表
+%selkey 123
+%endkey ;
+%keyname begin
+a 甲
+b 乙
+%keyname end
+%chardef begin
+a 中
+a 申
+ab 存
+ab 錢
+a; 由
+c 丙
+c 𠀀
+%chardef end

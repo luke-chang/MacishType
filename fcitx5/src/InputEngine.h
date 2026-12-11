@@ -255,6 +255,22 @@ public:
         FCITX_UNUSED(window);
         return EngineHandleResult::notHandled();
     }
+    // Asked while composing outside associated mode, for a key the window
+    // did not take: true has the host flush the staged text first, so that
+    // handleKey sees the key on a fresh composition. The engine's own
+    // flushStaged would not do: its state reset, applied with the actions,
+    // would undo the composition handleKey starts.
+    virtual bool
+    shouldFlushStagedBeforeHandling(const EngineContext &context,
+                                    const EngineState &state,
+                                    const WebKeyEvent &key,
+                                    const CandidateWindowState &window) const {
+        FCITX_UNUSED(context);
+        FCITX_UNUSED(state);
+        FCITX_UNUSED(key);
+        FCITX_UNUSED(window);
+        return false;
+    }
     // The window confirmed `candidate`, at -1 for a commit action or a
     // suspended highlight. Not handled, the host commits the staged prefix
     // with it; outside associated mode, a single-character candidate instead

@@ -126,6 +126,7 @@ private:
     EngineSwitchState state_;
 };
 
+class CinEngine;
 class InputMethodEngine;
 class JavaScriptEngine;
 
@@ -234,19 +235,21 @@ private:
     // Lazily loads an engine; a load failure is remembered so a broken
     // engine does not re-load on every focus change.
     InputEngine *engineFor(EngineInfo &engine);
-    // Loads an engine that is not loaded, re-reading its manifest first: the
-    // module is read from disk now, so the manifest is too. A loaded engine
-    // keeps the manifest it was loaded with.
+    // Loads an engine that is not loaded, re-reading its folder first: the
+    // module or table is read from disk now, so the manifest is too. A
+    // loaded engine keeps the manifest it was loaded with.
     InputEngine *loadEngine(EngineInfo &engine);
     // The JS module of `engine` with the addon wired in (toggles, menu
     // store, storage and fetch-recovery observers); null when it fails.
     std::unique_ptr<JavaScriptEngine>
     loadJavaScriptEngine(const EngineInfo &engine);
-    // Re-reads the engine's manifest and applies it, except the fields fcitx
-    // froze at registration (see EntryFields). Applying what is on disk
-    // answers an edit left for the Update button and clears a recorded load
-    // failure; false when the manifest no longer parses, which fails the
-    // engine's load.
+    // The table of `engine`; null when it does not load.
+    std::unique_ptr<CinEngine> loadCinEngine(const EngineInfo &engine);
+    // Re-reads the engine's folder and applies its manifest, except the
+    // fields fcitx froze at registration (see EntryFields). Applying what is
+    // on disk answers an edit left for the Update button and clears a
+    // recorded load failure; false when the folder no longer holds an
+    // engine, which fails the engine's load.
     bool applyManifestFromDisk(EngineInfo &engine);
     // Null when the engine cannot set up a session (a JS constructor threw,
     // or the host stopped running it after a watchdog kill), which is
@@ -273,11 +276,11 @@ private:
     // disk state — vanished => defunct with feedback, present-and-known =>
     // re-resolve the winning layer and reload, present-and-unknown =>
     // left to the pull-based path. `changedFile` is what the reload notice
-    // names; a folder-level event names the manifest, which decides whether
-    // the folder serves an engine again.
+    // names; a folder-level event, which gives none, names what decides
+    // whether the folder serves an engine again: its manifest, or a CIN
+    // engine's table.
     void reconcileEngineFolder(const std::string &name,
-                               const std::string &changedFile =
-                                   "manifest.json");
+                               const std::string &changedFile = {});
     // keyEvent path for a context without an active session: rebuilds one
     // lazily when the engine loads and the context's constructor has not
     // failed (the only recovery path for a context that stayed on a restored
@@ -365,7 +368,8 @@ private:
     // interest in (plus the icon candidates) count. Without a loaded JS
     // engine there is no such record, and the next load reads every file
     // afresh anyway, so only the manifest, the entry and the icon candidates
-    // count. (A failed engine takes any change, through
+    // count, and for a CIN engine any other table in the folder, which
+    // changes whether it holds one. (A failed engine takes any change, through
     // reconcileEngineFolder.) Returns the path that triggers the reload; a
     // failed fetch that resolves now is found later, off the main loop, and
     // comes through the JS host's fetch recovery observer instead.
@@ -560,12 +564,12 @@ private:
     // root watches are armed (a directory created afterwards would read
     // as a permanent pending update).
     int64_t enginesTimestamp_ = 0;
-    // Whether the last scan skipped a validly-named folder whose manifest
-    // did not parse (a new engine mid-authoring). Keeps CheckUpdate live —
-    // engines/ mtime does not change when the manifest is fixed in place,
-    // so without this the update affordance would vanish after the first
-    // scan and the fixed engine would never surface until a restart.
-    bool enginesHaveUnparsableManifest_ = false;
+    // Whether the last scan skipped a validly-named folder holding no engine
+    // (a new engine mid-authoring). Keeps CheckUpdate live — engines/ mtime
+    // does not change when the folder is fixed in place, so without this the
+    // update affordance would vanish after the first scan and the fixed
+    // engine would never surface until a restart.
+    bool sawFolderWithoutEngine_ = false;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>
         checkUpdateWatcher_;
     // Which menu items get attached depends on the active UI (kimpanel

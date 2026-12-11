@@ -38,6 +38,8 @@ public:
     CoreServices(const CoreServices &) = delete;
     CoreServices &operator=(const CoreServices &) = delete;
 
+    FontconfigCoverageProvider &fontCoverage() { return fontCoverage_; }
+
 private:
     class Logger : public ::MacishType::Logger {
     public:

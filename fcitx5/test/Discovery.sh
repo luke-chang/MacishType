@@ -203,10 +203,10 @@ check "the folder removal is logged" "$flog" \
 
 # A new folder whose manifest does not parse must keep the update affordance
 # live: fixing the manifest in place does NOT change the engines/ mtime, so
-# without the unparsable-manifest flag the fixed engine would never surface
-# until a restart. brokenfix exists before fcitx starts, so its creation is
-# folded into the startup baseline — CheckUpdate here is driven purely by the
-# flag, not by an mtime bump.
+# without the flag for folders holding no engine the fixed one would never
+# surface until a restart. brokenfix exists before fcitx starts, so its
+# creation is folded into the startup baseline — CheckUpdate here is driven
+# purely by the flag, not by an mtime bump.
 broken_dir="$data_home2/fcitx5/macishtype/engines/brokenfix"
 mkdir -p "$broken_dir"
 printf 'this is not json\n' > "$broken_dir/manifest.json"
