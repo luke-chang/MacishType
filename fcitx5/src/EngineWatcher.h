@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -60,6 +61,16 @@ private:
         WatchKind kind = WatchKind::Engine;
     };
 
+    // Changes waiting out their debounce timer, and where the last of them
+    // stands among all the changes scheduled. Keyed by kind and engine id,
+    // so the streams stay separate.
+    using PendingKey = std::pair<WatchKind, std::string>;
+    struct PendingChanges {
+        std::set<std::string> paths;
+        uint64_t sequence = 0;
+        std::unique_ptr<fcitx::EventSourceTime> timer;
+    };
+
     // With skipWatched, subdirectories that already have a watch are not
     // walked again.
     void watchDirectoryTree(const std::string &engineId,
@@ -74,6 +85,12 @@ private:
     void scheduleCallback(const std::string &engineId,
                           const std::filesystem::path &changedPath,
                           WatchKind kind);
+    // Delivers the batch whose timer woke the loop, and every other batch
+    // whose debounce has run out, in the order their last changes came:
+    // timers due in the same wakeup run in no set order, and a folder's
+    // removal must not reach the addon ahead of the storage changes that
+    // came before it.
+    void deliverDue(const PendingKey &fired);
 
     fcitx::EventLoop *eventLoop_;
     Callback callback_;
@@ -86,10 +103,8 @@ private:
     // too: their watches stay live when an engine moves to another folder.
     std::set<std::filesystem::path> engineRoots_;
     std::map<std::string, int> storageWatchDescriptors_;
-    // Debounce timers and their accumulated paths, keyed by engine id
-    // with a reload/storage prefix so the two streams stay separate.
-    std::map<std::string, std::unique_ptr<fcitx::EventSourceTime>> pending_;
-    std::map<std::string, std::set<std::string>> pendingPaths_;
+    std::map<PendingKey, PendingChanges> pending_;
+    uint64_t nextSequence_ = 0;
 };
 
 } // namespace MacishType::Fcitx5

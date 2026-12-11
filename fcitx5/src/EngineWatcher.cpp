@@ -270,20 +270,41 @@ void EngineWatcher::scheduleCallback(const std::string &engineId,
                                      WatchKind kind) {
     // Editors burst several events per save; (re)arming a one-shot timer
     // coalesces them into one callback carrying every touched path.
-    const char *prefix = kind == WatchKind::Storage ? "storage:"
-                         : kind == WatchKind::Root  ? "root:"
-                                                    : "reload:";
-    std::string slot = prefix + engineId;
-    pendingPaths_[slot].insert(changedPath.string());
-    pending_[slot] = scheduleOneShot(
-        *eventLoop_, kDebounceMicroseconds, [this, engineId, slot, kind] {
-            auto changed = std::move(pendingPaths_[slot]);
-            pendingPaths_.erase(slot);
-            pending_.erase(slot);
-            (kind == WatchKind::Storage ? storageCallback_
-             : kind == WatchKind::Root  ? rootCallback_
-                                        : callback_)(engineId, changed);
-        });
+    PendingKey key{kind, engineId};
+    auto &changes = pending_[key];
+    changes.paths.insert(changedPath.string());
+    changes.sequence = nextSequence_++;
+    changes.timer = scheduleOneShot(*eventLoop_, kDebounceMicroseconds,
+                                    [this, key] { deliverDue(key); });
+}
+
+void EngineWatcher::deliverDue(const PendingKey &fired) {
+    // A timer may fire a hair before its deadline, and its batch has no
+    // other timer to wait for.
+    uint64_t cutoff = fcitx::now(CLOCK_MONOTONIC);
+    if (auto found = pending_.find(fired); found != pending_.end()) {
+        cutoff = std::max(cutoff, found->second.timer->time());
+    }
+    std::vector<std::pair<uint64_t, PendingKey>> due;
+    for (const auto &[key, changes] : pending_) {
+        if (changes.timer->time() <= cutoff) {
+            due.emplace_back(changes.sequence, key);
+        }
+    }
+    std::sort(due.begin(), due.end());
+    for (const auto &[sequence, key] : due) {
+        auto found = pending_.find(key);
+        if (found == pending_.end()) {
+            continue;
+        }
+        // Out of the map before the callback, which may watch or unwatch.
+        auto paths = std::move(found->second.paths);
+        pending_.erase(found);
+        const auto &[kind, engineId] = key;
+        (kind == WatchKind::Storage ? storageCallback_
+         : kind == WatchKind::Root  ? rootCallback_
+                                    : callback_)(engineId, paths);
+    }
 }
 
 } // namespace MacishType::Fcitx5
