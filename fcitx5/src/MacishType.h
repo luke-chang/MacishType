@@ -342,7 +342,7 @@ private:
     // started on it since.
     void unloadLookupEngine(const std::string &engineId);
     // Every engine is unloaded through here, so what holds on to one (the
-    // Find Input Code lookups) lets go first.
+    // Find Input Code lookups) lets go first, and its storage watch goes.
     void unloadEngine(const std::string &engineId);
 
     bool outputToSimplifiedAvailable(const EngineInfo &engine) const;

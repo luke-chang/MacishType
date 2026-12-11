@@ -1129,7 +1129,6 @@ void InputMethodEngine::unloadLookupEngine(const std::string &engineId) {
         loaded->releaseReverseLookup();
     }
     unloadEngine(engineId);
-    watcher_->unwatchStorage(engineId);
     MACISHTYPE_INFO() << "Unloaded the engine Find Input Code loaded: "
                       << engineId;
 }
@@ -1139,6 +1138,8 @@ void InputMethodEngine::unloadEngine(const std::string &engineId) {
         lookupService_->dropEngine(engineId);
     }
     loadedEngines_.erase(engineId);
+    // The engine's storage listeners went with it.
+    watcher_->unwatchStorage(engineId);
 }
 
 void InputMethodEngine::deactivate(const fcitx::InputMethodEntry &entry,
@@ -1274,10 +1275,6 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // folder just re-point the link, which no panel has to rescan to
         // notice. A folder that never comes back is cleaned up by the sweep
         // on the next start.
-        // Disarm the storage watch now: the folder (and its _storage) is
-        // gone, and reloadEngine's re-resolve does not run on this path, so
-        // nothing else clears the bookkeeping.
-        watcher_->unwatchStorage(name);
         failedEngines_[name] = EngineFailure::FolderGone;
         pendingReloads_.erase(name);
         staleEngines_.erase(name);

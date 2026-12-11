@@ -104,6 +104,7 @@ void EngineWatcher::watchStorage(const std::string &engineId,
     }
     watches_[descriptor] = {engineId, directory, WatchKind::Storage};
     storageWatchDescriptors_[engineId] = descriptor;
+    MACISHTYPE_INFO() << "Watching the storage of " << engineId;
 }
 
 void EngineWatcher::watchEnginesRoot(const std::filesystem::path &directory) {
@@ -136,6 +137,7 @@ void EngineWatcher::unwatchStorage(const std::string &engineId) {
     inotify_rm_watch(inotifyFd_, found->second);
     watches_.erase(found->second);
     storageWatchDescriptors_.erase(found);
+    MACISHTYPE_INFO() << "Stopped watching the storage of " << engineId;
 }
 
 void EngineWatcher::watchDirectoryTree(const std::string &engineId,
