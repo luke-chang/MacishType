@@ -122,6 +122,15 @@ check "the window lists the engines declaring the capability" \
     "$engines" '["reverselookupfixture", "ReverseLookup Fixture", '
 check_absent "and not the others" "$engines" '"navfixture"'
 
+# The window lists engines as the input method group does, then the ones the
+# group leaves out by folder name. The fixtures' ids, in list order:
+order="$("$root/test/Isolated.sh" reverselookupfixture \
+    setgroupims:keyboard-us,macishtype-reverselookupfixture,macishtype-cinnormalfixture,macishtype-cinfixture \
+    listengines | grep '"event": "lookup-engines"' |
+    grep -o '\["[a-z]*fixture"' | tr -d '["' | paste -sd' ' -)"
+check_equal "engines in the group come in its order, the rest by folder name" \
+    "$order" "reverselookupfixture cinnormalfixture cinfixture menufixture reverselookupfailfixture reverselookuphangfixture"
+
 check "a character's codes arrive with their annotations" \
     "$out" '["甲", [["ab", ""], ["cd", "alt"]]]'
 check "a character with no codes gets an empty row" "$out" '["乙", []]'

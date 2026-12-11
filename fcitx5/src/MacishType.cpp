@@ -1130,12 +1130,33 @@ EngineInfo *InputMethodEngine::lookupEngine(const std::string &engineId) {
 }
 
 std::vector<LookupService::EngineRow> InputMethodEngine::lookupEngineList() {
-    std::vector<LookupService::EngineRow> rows;
+    // In the order the current input method group lists them, as the
+    // switcher does; the engines it leaves out follow by folder name.
+    const auto &items =
+        instance_->inputMethodManager().currentGroup().inputMethodList();
+    auto positionInGroup = [&items](const EngineInfo &engine) {
+        const std::string name = uniqueNameForEngine(engine);
+        return std::find_if(items.begin(), items.end(),
+                            [&name](const fcitx::InputMethodGroupItem &item) {
+                                return item.name() == name;
+                            }) -
+               items.begin();
+    };
+    std::vector<const EngineInfo *> listed;
     for (const auto &engine : engines_) {
         if (servesLookup(engine)) {
-            rows.emplace_back(engine.id, safeDisplayName(engine),
-                              engine.iconName);
+            listed.push_back(&engine);
         }
+    }
+    std::stable_sort(listed.begin(), listed.end(),
+                     [&positionInGroup](const EngineInfo *lhs,
+                                        const EngineInfo *rhs) {
+                         return positionInGroup(*lhs) < positionInGroup(*rhs);
+                     });
+    std::vector<LookupService::EngineRow> rows;
+    for (const auto *engine : listed) {
+        rows.emplace_back(engine->id, safeDisplayName(*engine),
+                          engine->iconName);
     }
     return rows;
 }
