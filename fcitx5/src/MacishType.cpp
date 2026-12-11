@@ -118,10 +118,26 @@ std::string safeDisplayName(const EngineInfo &engine) {
 // one notification; see reloadNoticeTimer_.
 constexpr uint64_t kNoticeCoalesceMicroseconds = 300 * 1000;
 
-// The engine files its manifest names outright, as the watcher spells them.
-std::array<std::string, 2> manifestAndEntryPaths(const EngineInfo &engine) {
-    return {(engine.root / "manifest.json").lexically_normal().string(),
-            (engine.root / engine.manifest.entry).lexically_normal().string()};
+// The engine files its manifest names outright, as the watcher spells them:
+// under the folder's canonical path, and for one that is a symlink, also as
+// the file it leads to.
+std::vector<std::string> manifestAndEntryPaths(const EngineInfo &engine) {
+    std::error_code errorCode;
+    auto root = std::filesystem::canonical(engine.root, errorCode);
+    if (errorCode) {
+        root = engine.root;
+    }
+    std::vector<std::string> paths;
+    for (const auto &named : {std::filesystem::path("manifest.json"),
+                              std::filesystem::path(engine.manifest.entry)}) {
+        auto path = (root / named).lexically_normal();
+        paths.push_back(path.string());
+        auto target = std::filesystem::canonical(path, errorCode);
+        if (!errorCode && target != path) {
+            paths.push_back(target.string());
+        }
+    }
+    return paths;
 }
 
 // The changed path a notice names when nothing narrower applies: the

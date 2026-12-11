@@ -341,4 +341,56 @@ expect_count "each step reloaded exactly once" \
     "$(log_count 'reloading: reloadmissing')" "$loads"
 expect_count "an unread file written while the reload waits does not count" \
     "$(log_count "$deferral")" $((deferrals + 1))
+
+# Third engine, never loaded, its folder a symlink to one kept elsewhere: the
+# watcher names its files under the real folder, and an edit to its manifest
+# reloads it all the same.
+linked="$data_home/elsewhere/reloadlinked"
+mkdir -p "$linked"
+printf '{ "entry": "index.js", "name": "Reload Linked Test" }\n' \
+    > "$linked/manifest.json"
+printf 'export default class { handleKey() { return false; } }\n' \
+    > "$linked/index.js"
+ln -s "$linked" "$data_home/fcitx5/macishtype/engines/reloadlinked"
+log_file=/tmp/fcitx5-macishtype-reload-linked.log
+: > "$log_file"
+: > "$client_out"
+ISOLATED_LOG="$log_file" ISOLATED_DATA_HOME="$data_home" \
+    "$root/test/Isolated.sh" reloadtest "waitfile:$data_home/linked-edited" \
+    'waitlog:1:reloading: reloadlinked' > "$client_out" &
+client=$!
+wait_for "$client_out" '"event": "im-switched"' 1
+printf '{ "entry": "index.js", "name": "Reload Linked Test", "label": "L" }\n' \
+    > "$linked/manifest.json"
+: > "$data_home/linked-edited"
+wait "$client" || true
+client=
+expect_count "an edit to an unloaded engine behind a symlink reloads it" \
+    "$(log_count 'reloading: reloadlinked')" 1
+
+# Fourth engine, never loaded either, its entry a symlink to a file further
+# in: the watcher names that file, and an edit to it reloads the engine.
+entrylinked="$data_home/fcitx5/macishtype/engines/reloadentrylinked"
+mkdir -p "$entrylinked/src"
+printf '{ "entry": "index.js", "name": "Reload Entry Linked Test" }\n' \
+    > "$entrylinked/manifest.json"
+printf 'export default class { handleKey() { return false; } }\n' \
+    > "$entrylinked/src/main.js"
+ln -s src/main.js "$entrylinked/index.js"
+log_file=/tmp/fcitx5-macishtype-reload-entry-linked.log
+: > "$log_file"
+: > "$client_out"
+ISOLATED_LOG="$log_file" ISOLATED_DATA_HOME="$data_home" \
+    "$root/test/Isolated.sh" reloadtest \
+    "waitfile:$data_home/entry-linked-edited" \
+    'waitlog:1:reloading: reloadentrylinked' > "$client_out" &
+client=$!
+wait_for "$client_out" '"event": "im-switched"' 1
+printf 'export default class { handleKey() { return true; } }\n' \
+    > "$entrylinked/src/main.js"
+: > "$data_home/entry-linked-edited"
+wait "$client" || true
+client=
+expect_count "an edit through an unloaded engine's symlinked entry reloads it" \
+    "$(log_count 'reloading: reloadentrylinked')" 1
 echo "Hot reload checks passed."
