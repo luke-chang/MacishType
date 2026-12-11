@@ -1146,20 +1146,20 @@ void InputMethodEngine::deactivate(const fcitx::InputMethodEntry &entry,
                                    fcitx::InputContextEvent &event) {
     FCITX_UNUSED(entry);
     clearFailurePrompt(event.inputContext());
-    // Focus-out is the one deactivation where fcitx5 auto-commits the
-    // committable client preedit before we run; every other (a by-hand
+    // Focus-out is the one deactivation where the committable client
+    // preedit is committed before we run; every other (a by-hand
     // input-method switch) leaves the staged prefix for us to commit.
     parkSession(event.inputContext(),
                 event.type() == fcitx::EventType::InputContextFocusOut);
 }
 
 void InputMethodEngine::parkSession(fcitx::InputContext *inputContext,
-                                    bool preeditAlreadyCommitted) {
+                                    bool focusOut) {
     auto found = sessions_.find(inputContext);
     if (found == sessions_.end()) {
         return;
     }
-    found->second->deactivate(preeditAlreadyCommitted);
+    found->second->deactivate(focusOut);
     std::string engineId = found->second->engineId();
     keptSessions_[inputContext] = std::move(found->second);
     sessions_.erase(found);

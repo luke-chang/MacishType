@@ -78,6 +78,14 @@ CAPABILITY_SURROUNDING_TEXT = 1 << 6
 # candidate lists and their comments.
 CAPABILITY_CLIENT_SIDE_INPUT_PANEL = 1 << 39
 
+
+def capability_flags(preedit):
+    """The client's capabilities, drawing the preedit itself or not."""
+    flags = CAPABILITY_SURROUNDING_TEXT | CAPABILITY_CLIENT_SIDE_INPUT_PANEL
+    if preedit:
+        flags |= CAPABILITY_PREEDIT | CAPABILITY_FORMATTED_PREEDIT
+    return flags
+
 # Activation and each call's signals arrive within a few ms; this beat lets
 # them land before the first key and before quitting. Anything slower (async
 # engine work, timers, the shell's file writes) is the test's to wait for
@@ -212,6 +220,13 @@ def main():
         # keyboard-us) mid-sequence, keeping focus.
         if spec.startswith("switchim:"):
             keys.append(("switchim", spec[len("switchim:"):]))
+            continue
+        # "setcapability:preedit" or "setcapability:nopreedit" changes
+        # whether the client draws the preedit itself, as a client does when
+        # it toggles its own preedit, with no reset in between.
+        if spec.startswith("setcapability:"):
+            keys.append(("setcapability",
+                         spec[len("setcapability:"):] == "preedit"))
             continue
         # "setsurrounding:TEXT" pushes TEXT as the client's surrounding text
         # with the whole string selected (cursor 0, anchor = char count), so
@@ -422,7 +437,7 @@ def main():
             emit({"event": "forward", "keyval": keyval, "state": state,
                   "isRelease": is_release})
         elif signal == "UpdateClientSideUI":
-            (_preedit, _cursor, aux_up, _aux_down, candidates,
+            (preedit, _cursor, aux_up, _aux_down, candidates,
              candidate_cursor, layout, has_prev, has_next) = values
             emit({
                 "event": "candidates",
@@ -433,6 +448,8 @@ def main():
                 "layout": layout,
                 "hasPrev": has_prev,
                 "hasNext": has_next,
+                # The preedit drawn in the panel, for a client without one.
+                "preedit": "".join(text for text, _format in preedit),
             })
 
     bus.signal_subscribe(None, IC_IFACE, None, ic_path, None,
@@ -444,10 +461,7 @@ def main():
             GLib.VariantType(reply_type) if reply_type else None,
             Gio.DBusCallFlags.NONE, 5000, None)
 
-    ic_call("SetCapability", GLib.Variant(
-        "(t)", (CAPABILITY_PREEDIT | CAPABILITY_FORMATTED_PREEDIT |
-                CAPABILITY_SURROUNDING_TEXT |
-                CAPABILITY_CLIENT_SIDE_INPUT_PANEL,)))
+    ic_call("SetCapability", GLib.Variant("(t)", (capability_flags(True),)))
     ic_call("FocusIn")
     # The first switch to a macishtype IM loads its JS engine synchronously,
     # so this duration doubles as the engine load time.
@@ -516,6 +530,11 @@ def main():
             if entry[0] == "reset":
                 ic_call("Reset")
                 emit({"event": "was-reset"})
+                continue
+            if entry[0] == "setcapability":
+                ic_call("SetCapability",
+                        GLib.Variant("(t)", (capability_flags(entry[1]),)))
+                emit({"event": "capability-set", "preedit": entry[1]})
                 continue
             if entry[0] == "setsurrounding":
                 text = entry[1]

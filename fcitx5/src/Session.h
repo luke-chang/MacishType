@@ -67,11 +67,10 @@ public:
     // The input method is deactivated (focus-out or a by-hand input-method
     // switch): commit the staged prefix and drop the composing rest, then
     // tell the engine the composition ended and deactivate it. The engine's
-    // state stays for the next activate. preeditAlreadyCommitted is true on
-    // focus-out, where fcitx5 has already committed the staged prefix from
-    // the client preedit, so we must not commit it again. No-op unless
-    // activated.
-    void deactivate(bool preeditAlreadyCommitted);
+    // state stays for the next activate. On focus-out a staged prefix in the
+    // client preedit has already been committed (see preeditOnClient_). No-op
+    // unless activated.
+    void deactivate(bool focusOut);
 
 private:
 
@@ -159,6 +158,12 @@ private:
     // Null when the engine could not set up a session.
     std::unique_ptr<EngineState> state_;
     bool activated_ = false;
+    // Whether the preedit last went to the client rather than the panel.
+    // Focus-out commits the committable part of a client preedit before the
+    // session hears of it (fcitx5 does, or the client itself with
+    // ClientUnfocusCommit); a preedit kept in the panel is committed by
+    // nobody else.
+    bool preeditOnClient_ = false;
 
     std::string markedText_;
     std::string stagedText_;

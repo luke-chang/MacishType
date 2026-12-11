@@ -393,8 +393,7 @@ private:
     void deferToUpdate(const std::string &engineId, const std::string &file);
     // Deactivates the context's active session, if any, keeps it for the
     // context's next activate, and applies a reload that was waiting for it.
-    void parkSession(fcitx::InputContext *inputContext,
-                     bool preeditAlreadyCommitted);
+    void parkSession(fcitx::InputContext *inputContext, bool focusOut);
     // Drops the context's active session without running its hooks, and
     // applies a reload that was waiting for it.
     void retireSession(fcitx::InputContext *inputContext);

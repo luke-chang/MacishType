@@ -184,19 +184,20 @@ void EngineSession::resetFromClient() {
     endCompositionAndNotify("");
 }
 
-void EngineSession::deactivate(bool preeditAlreadyCommitted) {
+void EngineSession::deactivate(bool focusOut) {
     if (!activated_) {
         return;
     }
     activated_ = false;
     // macOS parity: deactivating commits the staged prefix and drops the
-    // composing rest. On a focus-out fcitx5 has already committed the
-    // committable client preedit (the staged prefix; the composing rest is
-    // flagged DontCommit), so committing again would duplicate it. Any other
-    // deactivation — switching input method by hand — gets no such
-    // auto-commit, so we commit the staged prefix ourselves.
-    endCompositionAndNotify(preeditAlreadyCommitted ? std::string()
-                                                    : stagedText_);
+    // composing rest. On a focus-out with the preedit on the client, its
+    // committable part (the staged prefix; the composing rest is flagged
+    // DontCommit) is committed already, so committing again would duplicate
+    // it. A preedit kept in the panel, or any other deactivation — switching
+    // input method by hand — gets no such auto-commit, so we commit the
+    // staged prefix ourselves.
+    endCompositionAndNotify(focusOut && preeditOnClient_ ? std::string()
+                                                         : stagedText_);
     engine_->deactivate(*state_);
     engine_->decrementActive();
 }
@@ -348,11 +349,22 @@ void EngineSession::applyUpdateMarkedText(EngineAction action) {
 
 void EngineSession::publishPreedit(const fcitx::Text &preedit) {
     auto &inputPanel = inputContext_->inputPanel();
-    if (inputContext_->capabilityFlags().test(
-            fcitx::CapabilityFlag::Preedit)) {
+    preeditOnClient_ = inputContext_->capabilityFlags().test(
+        fcitx::CapabilityFlag::Preedit);
+    if (preeditOnClient_) {
+        // A panel preedit left from before the capability came back would
+        // stay drawn beside the client's.
+        if (!inputPanel.preedit().empty()) {
+            inputPanel.setPreedit(fcitx::Text());
+            inputContext_->updateUserInterface(
+                fcitx::UserInterfaceComponent::InputPanel);
+        }
         inputPanel.setClientPreedit(preedit);
         inputContext_->updatePreedit();
     } else {
+        // A client preedit left from before the capability went away would
+        // be what focus-out commits.
+        inputPanel.setClientPreedit(fcitx::Text());
         inputPanel.setPreedit(preedit);
         inputContext_->updateUserInterface(
             fcitx::UserInterfaceComponent::InputPanel);
