@@ -17,6 +17,7 @@ struct Checks {
 
 void TestCapsLockRestore(Checks &checks);
 void TestEngineId(Checks &checks);
+void TestEngineNoticePolicy(Checks &checks);
 void TestEngineOrder(Checks &checks);
 void TestFontCoverageScan(Checks &checks);
 void TestFullwidthToggle(Checks &checks);

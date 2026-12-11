@@ -7,6 +7,7 @@
 #include "../Common/JsonWriter.h"
 #include "../Common/StringConvert.h"
 #include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
+#include "../MacishTypeHost/SettingsStore.h"
 #include "../MacishTypeUI/Controls/Button.h"
 #include "../MacishTypeUI/Controls/CheckBox.h"
 #include "../MacishTypeUI/Controls/ComboBox.h"

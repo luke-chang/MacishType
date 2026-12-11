@@ -14,6 +14,7 @@ namespace MacishType::Windows {
 
 class EngineCatalog;
 class InputEngine;
+struct EngineRefresh;
 struct FolderChangeFacts;
 
 // When the JS engines are read again: on a change to their folders, once
@@ -36,6 +37,15 @@ public:
         // What engineStates reports changed: an engine went stale, or a
         // request was served.
         std::function<void()> statesChanged;
+        // An engine folder was read again, with what came of it.
+        std::function<void(const EngineRefresh &)> refreshed;
+        // `file` changed of what engine `id`, named `name`, reads; `waits`
+        // as EngineNotices::Updated takes it.
+        std::function<void(const std::string &id, const std::string &name,
+                           const std::string &file, bool waits)>
+            edited;
+        // Engine `id` no longer waits for a reload.
+        std::function<void(const std::string &id)> staleCleared;
     };
 
     // `settings` is the snapshot last applied, read as it changes.
@@ -77,6 +87,9 @@ public:
     // counter the read missed (the app writing while it listed, or deleting
     // it) keeps the value served, so it cannot come back as a change.
     void ServeRequests();
+    // Reloads engine `id` now if it waits for a reload, as a request from
+    // the settings app would, without the counter. Runs from a posted task.
+    void ReloadStale(const std::string &id);
     // The counters served, which engineStates reports.
     const ReloadRequests &Requests() const { return _requests; }
     // Whether `engine` waits for a reload: its files changed while a
@@ -91,15 +104,18 @@ private:
     FolderChangeFacts Facts(const InputEngine *engine,
                             EngineFolderChange change) const;
     // Does what `facts` call for in folder `folder` of the user's, whose
-    // engine is `engine`; `what` changed, for the log.
+    // engine is `engine`; `what` changed, for the log, and `file` is the
+    // path that changed of what the engine reads, empty when none is known.
     void CarryOut(const std::wstring &folder, const InputEngine *engine,
-                  const FolderChangeFacts &facts, const std::string &what);
+                  const FolderChangeFacts &facts, const std::string &what,
+                  const std::string &file);
     // Reads folder `folder` of `layer` again, ending the sessions on its
     // engine first; loads what replaces it at once when `loadTried` and it
     // had been tried. Runs from a posted task, never inside a call into the
     // engine, or from the runtime's report of a fetch recovery, after which
     // jshost touches nothing of that runtime.
-    void Reload(EngineLayer layer, std::wstring_view folder, bool loadTried);
+    EngineRefresh Reload(EngineLayer layer, std::wstring_view folder,
+                         bool loadTried);
     bool Waits(const InputEngine &engine) const;
 
     EventLoop *_loop;

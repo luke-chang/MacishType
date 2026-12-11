@@ -52,11 +52,13 @@ EngineCatalog::EngineCatalog(JsHostEventLoop *jsHostLoop,
                              SimplifiedOutput *simplified,
                              std::function<void()> statusChanged,
                              StorageWatchHook watchStorage,
-                             FetchRecoveryHook fetchRecovered)
+                             FetchRecoveryHook fetchRecovered,
+                             EngineStatusHook engineStatusChanged)
     : _jsHostLoop(jsHostLoop), _intl(intl), _fullwidth(fullwidth),
       _simplified(simplified), _statusChanged(std::move(statusChanged)),
       _watchStorage(std::move(watchStorage)),
       _fetchRecovered(std::move(fetchRecovered)),
+      _engineStatusChanged(std::move(engineStatusChanged)),
       _languages(PreferredLanguages()), _lastUsedId(ReadLastUsedEngine()),
       _publishedLastUsed(ReadLastUsedEngineState()) {}
 
@@ -80,10 +82,12 @@ InputEngine *EngineCatalog::FindJsEngine(EngineLayer layer,
     return found != _jsEngines.end() ? found->get() : nullptr;
 }
 
-bool EngineCatalog::RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
-                                    bool loadTried,
-                                    const SettingsSnapshot &settings) {
+EngineRefresh EngineCatalog::RefreshJsEngine(EngineLayer layer,
+                                             std::wstring_view folder,
+                                             bool loadTried,
+                                             const SettingsSnapshot &settings) {
     using Kind = EngineFolderContent::Kind;
+    using Change = EngineRefresh::Change;
     auto slot = FindInFolder(_jsEngines, layer, folder);
     EngineFolderContent content = ReadEngineFolder(layer, folder, _languages);
     // A folder of the user's surely gone takes their settings along,
@@ -94,38 +98,41 @@ bool EngineCatalog::RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
         ForgetEngineSettings(Widen(JsEngineIdOf(layer, Narrow(folder))));
     }
     std::vector<std::string> before = RotationIds();
+    EngineRefresh refresh;
     JavaScriptEngine *loading = nullptr;
     if (slot == _jsEngines.end()) {
         if (content.kind != Kind::Found) {
             LogSkippedEngineFolder(layer, folder, content);
-            return false;
+            return refresh;
         }
         std::unique_ptr<JavaScriptEngine> engine =
             Admit(std::move(*content.info), settings);
         MACISHTYPE_INFO() << engine->Id() << ": engine taken in";
+        refresh = {Change::Added, engine->Id(), engine->Name()};
         _jsEngines.push_back(std::move(engine));
     } else {
         JavaScriptEngine &current = **slot;
+        refresh = {Change::Replaced, current.Id(), current.Name()};
         switch (content.kind) {
         case Kind::Unreadable:
-            MACISHTYPE_ERROR() << current.Id() << ": reload failed, "
-                               << content.error;
-            current.Unload(std::move(content.error));
-            return false;
         case Kind::BadManifest:
-            MACISHTYPE_ERROR()
-                << current.Id()
-                << ": reload failed, the manifest does not parse";
+            MACISHTYPE_ERROR() << current.Id() << ": reload failed, "
+                               << (content.kind == Kind::BadManifest
+                                       ? "the manifest does not parse"
+                                       : content.error);
             current.Unload(std::move(content.error));
-            return false;
+            refresh.change = Change::Failed;
+            return refresh;
         case Kind::Missing:
         case Kind::BadName:
             MACISHTYPE_NOTICE() << current.Id()
                                 << " dropped, its folder is gone";
+            refresh.change = Change::FolderGone;
             break;
         case Kind::OtherLanguage:
             MACISHTYPE_NOTICE() << current.Id() << " dropped, it now targets "
                                 << content.info->manifest.intendedLanguage;
+            refresh.change = Change::OtherLanguage;
             break;
         case Kind::Found:
             break;
@@ -151,7 +158,8 @@ bool EngineCatalog::RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
         loading->EnsureLoaded();
     }
     _statusChanged();
-    return RotationIds() != before;
+    refresh.rotationChanged = RotationIds() != before;
+    return refresh;
 }
 
 std::optional<std::string>
@@ -297,9 +305,10 @@ EngineCatalog::Admit(JsEngineInfo info, const SettingsSnapshot &settings) {
     }
     // The published state says whether the engine's full-width mode works,
     // which loading or failing turns over.
-    auto statusChanged = [this] {
+    auto statusChanged = [this](const JavaScriptEngine &engine) {
         PublishLastUsed();
         _statusChanged();
+        _engineStatusChanged(engine);
     };
     auto engine = std::make_unique<JavaScriptEngine>(
         std::move(info), _jsHostLoop, _intl, _fullwidth, _simplified,

@@ -24,7 +24,8 @@ class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
 // wait for the runtime; that loads on the engine's first session or a
-// reload, and `statusChanged` hears whenever LoadStatus changes.
+// reload, and `statusChanged` hears whenever LoadStatus changes, and from
+// every Unload.
 // `watchStorage`, given for an engine whose storage no folder watch covers,
 // hears the storage root once the runtime has storage listeners, and an
 // empty path once it has none or is unloaded. `fetchRecovered`, given for
@@ -39,12 +40,13 @@ public:
     using StorageWatchHook =
         std::function<void(const std::filesystem::path &root)>;
     using FetchRecoveryHook = std::function<void(const std::string &path)>;
+    using StatusHook = std::function<void(const JavaScriptEngine &)>;
 
     JavaScriptEngine(JsEngineInfo info, MacishType::HostEventLoop *loop,
                      MacishType::IntlCache *intl, FullwidthStore *fullwidth,
                      SimplifiedOutput *simplified,
                      std::vector<std::string> languages,
-                     std::function<void()> statusChanged,
+                     StatusHook statusChanged,
                      StorageWatchHook watchStorage,
                      FetchRecoveryHook fetchRecovered);
     ~JavaScriptEngine() override;
@@ -165,7 +167,7 @@ private:
     int _activeSessions = 0;
     std::unique_ptr<MacishType::JsEngineHost> _host;
     EngineLoadStatus _loadStatus;
-    std::function<void()> _statusChanged;
+    StatusHook _statusChanged;
     bool _reportedUnavailable = false;
     // Whether the runtime has storage listeners, as it last reported.
     bool _storageListening = false;

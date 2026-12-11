@@ -8,7 +8,6 @@
 #include "../Common/SettingsNames.h"
 #include "../Common/StringConvert.h"
 #include "../MacishTypeHost/EngineOrder.h"
-#include "../MacishTypeHost/JavaScriptEngine/EngineId.h"
 #include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
 #include "../MacishTypeHost/SettingsStore.h"
 #include "SettingsEdits.h"
@@ -119,11 +118,6 @@ bool WriteEngineOrder(const std::vector<std::wstring> &shown) {
                           std::vector<std::wstring>()),
                       shown));
     });
-}
-
-bool WriteEngineEnabled(const std::wstring &id, bool enabled) {
-    return WriteDword(EngineKeyFullPath(id), Names::c_Enabled, enabled,
-                      EngineEnabledByDefault(id));
 }
 
 bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue) {

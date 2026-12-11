@@ -10,6 +10,7 @@ int main() {
 
     MacishType::Windows::TestCapsLockRestore(checks);
     MacishType::Windows::TestEngineId(checks);
+    MacishType::Windows::TestEngineNoticePolicy(checks);
     MacishType::Windows::TestEngineOrder(checks);
     MacishType::Windows::TestFontCoverageScan(checks);
     MacishType::Windows::TestFullwidthToggle(checks);

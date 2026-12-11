@@ -67,6 +67,10 @@ std::string JsEngineName(const JsEngineInfo &info);
 // manifest name, else from the folder name; "JS" when neither gives one.
 std::string JsEngineLabel(const JsEngineInfo &info);
 
+// %LOCALAPPDATA%\MacishType, where the user's engines and the host's own
+// files go; empty when the known folder cannot be resolved.
+std::filesystem::path LocalDataFolder();
+
 // The engine directory of `layer`, one engine per subfolder:
 // %LOCALAPPDATA%\MacishType\engines for the user's, and `engines` beside
 // the executable for the built-in ones. Empty when it cannot be resolved.

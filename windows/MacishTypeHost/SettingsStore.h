@@ -39,6 +39,8 @@ struct SettingsSnapshot {
     bool engineAlertSounds = SettingsNames::c_EngineAlertSoundsDefault;
     bool autoReloadOnEngineModified =
         SettingsNames::c_AutoReloadOnEngineModifiedDefault;
+    bool notifyOnEngineModified =
+        SettingsNames::c_NotifyOnEngineModifiedDefault;
     AssociatedSelectionKeys associatedModeSelectionKeys =
         AssociatedSelectionKeys::FollowEngine;
     // Engine ids, as the registry holds them.
@@ -85,6 +87,10 @@ std::optional<std::vector<std::wstring>> ReadSimplifiedOutputEngines();
 // Stores engine `id`'s Simplified Chinese output; false when that failed,
 // which is logged.
 bool WriteSimplifiedOutput(std::wstring_view id, bool on);
+
+// Stores whether engine `id` is on, for the settings app's switch and the
+// host's notification alike; false when that failed, which is logged.
+bool WriteEngineEnabled(std::wstring_view id, bool enabled);
 
 // The engine id stored as lastUsedEngine; empty when there is none or it
 // cannot be read.

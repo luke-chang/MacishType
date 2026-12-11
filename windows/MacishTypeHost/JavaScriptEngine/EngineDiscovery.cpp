@@ -28,13 +28,6 @@ std::filesystem::path KnownFolder(const KNOWNFOLDERID &id) {
     return result;
 }
 
-// %LOCALAPPDATA%\MacishType; empty when the known folder cannot be
-// resolved.
-std::filesystem::path LocalDataFolder() {
-    std::filesystem::path local = KnownFolder(FOLDERID_LocalAppData);
-    return local.empty() ? local : local / L"MacishType";
-}
-
 // JsEngineInfo::storageRoot for a built-in engine in folder `folder`.
 std::filesystem::path BuiltInStorageRoot(const std::string &folder) {
     std::filesystem::path local = LocalDataFolder();
@@ -181,6 +174,11 @@ std::string DeriveLabel(const std::string &name) {
 }
 
 } // namespace
+
+std::filesystem::path LocalDataFolder() {
+    std::filesystem::path local = KnownFolder(FOLDERID_LocalAppData);
+    return local.empty() ? local : local / L"MacishType";
+}
 
 std::string JsEngineId(const JsEngineInfo &info) {
     return JsEngineIdOf(info.layer, info.folder);

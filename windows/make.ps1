@@ -1673,6 +1673,10 @@ function Restart-ShellProcesses([object[]]$holders) {
 # settings app changed, recorded where and as the package's removal reads it
 # back. Of the shell's keyboard-switching hotkeys, "3" is unassigned.
 $c_RecordKey = "HKCU:\Software\MacishType\Installer"
+# The app id the host's notifications go out under (Common\NotificationApp.h),
+# and the user's choices Windows keeps for it.
+$c_NotificationAppKey = "HKCU:\Software\Classes\AppUserModelId\MacishType"
+$c_NotificationSettingsKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\MacishType"
 $c_DefaultRecord = "inputMethodOverride"
 $c_CtrlShiftRecord = "ctrlShiftHotkeys"
 $c_UserProfileKey = "HKCU:\Control Panel\International\User Profile"
@@ -2051,7 +2055,8 @@ function Invoke-Uninstall {
     Remove-InstalledKeyboard
     Restore-DefaultInputMethod $override
     [void](Restore-CtrlShift)
-    foreach ($key in @("HKCU:\Software\Microsoft\CTF\TIP\$c_TipClsid", "HKCU:\Software\MacishType")) {
+    foreach ($key in @("HKCU:\Software\Microsoft\CTF\TIP\$c_TipClsid", "HKCU:\Software\MacishType",
+                       $c_NotificationAppKey, $c_NotificationSettingsKey)) {
         if (Test-Path -LiteralPath $key) {
             Remove-Item -LiteralPath $key -Recurse -Force
             Write-Host "deleted $key"
@@ -2237,6 +2242,9 @@ switch ($Target) {
         } catch {
             Write-Host "cannot remove the built-in engines: $_"
         }
+        # Nothing posts under it once the host is gone; the user's choices
+        # for it stay.
+        Remove-Item -LiteralPath $c_NotificationAppKey -Recurse -Force -ErrorAction SilentlyContinue
         Write-Host "unregistered and host stopped"
         # Applications that loaded the TIP keep its image mapped until they are
         # reopened, which leaves the renamed copies behind. Everything that

@@ -200,6 +200,9 @@ std::optional<SettingsSnapshot> ReadSnapshot() {
     settings.autoReloadOnEngineModified =
         ReadBool(root, Names::c_AutoReloadOnEngineModified, report)
             .value_or(settings.autoReloadOnEngineModified);
+    settings.notifyOnEngineModified =
+        ReadBool(root, Names::c_NotifyOnEngineModified, report)
+            .value_or(settings.notifyOnEngineModified);
     settings.associatedModeSelectionKeys =
         ReadAssociatedKeys(root, report)
             .value_or(settings.associatedModeSelectionKeys);
@@ -412,31 +415,47 @@ std::optional<std::vector<std::wstring>> ReadSimplifiedOutputEngines() {
     return ids;
 }
 
-bool WriteSimplifiedOutput(std::wstring_view id, bool on) {
+namespace {
+
+// Writes value `name` under engine `id`'s key, deleting it when it is the
+// default, which makes no key just to hold nothing. False when that failed,
+// which is logged.
+bool WriteEngineDword(std::wstring_view id, const wchar_t *name, DWORD value,
+                      DWORD defaultValue) {
     std::wstring path = EngineKeyFullPath(id);
     LSTATUS status = ERROR_SUCCESS;
-    if (on) {
+    if (value != defaultValue) {
         RegistryKey key = RegistryKey::Create(HKEY_CURRENT_USER, path.c_str(),
                                               KEY_SET_VALUE, &status);
         if (key) {
-            status = key.WriteDword(Names::c_OutputToSimplified, 1);
+            status = key.WriteDword(name, value);
         }
     } else {
-        // Off is the absent value: no key is made just to hold nothing.
         RegistryKey key = RegistryKey::Open(HKEY_CURRENT_USER, path.c_str(),
                                             KEY_SET_VALUE, &status);
         if (key) {
-            status = key.DeleteValue(Names::c_OutputToSimplified);
+            status = key.DeleteValue(name);
         } else if (status == ERROR_FILE_NOT_FOUND) {
             status = ERROR_SUCCESS;
         }
     }
     if (status != ERROR_SUCCESS) {
-        MACISHTYPE_ERROR() << "cannot store the Simplified Chinese output of "
-                           << Narrow(id) << ", error " << status;
+        MACISHTYPE_ERROR() << "cannot write " << Narrow(id) << '\\'
+                           << Narrow(name) << ", error " << status;
         return false;
     }
     return true;
+}
+
+} // namespace
+
+bool WriteSimplifiedOutput(std::wstring_view id, bool on) {
+    return WriteEngineDword(id, Names::c_OutputToSimplified, on, false);
+}
+
+bool WriteEngineEnabled(std::wstring_view id, bool enabled) {
+    return WriteEngineDword(id, Names::c_Enabled, enabled,
+                            EngineEnabledByDefault(id));
 }
 
 std::string ReadLastUsedEngine() {

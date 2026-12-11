@@ -41,7 +41,9 @@ void EngineReloads::Start() {
 }
 
 void EngineReloads::Rediscover() {
-    _stale.clear();
+    for (const std::string &id : std::exchange(_stale, {})) {
+        _hooks.staleCleared(id);
+    }
     _engines->LoadJsEngines(*_settings);
 }
 
@@ -51,6 +53,7 @@ void EngineReloads::FolderChanged(const std::wstring &folder,
     InputEngine *engine = _engines->FindJsEngine(EngineLayer::User, folder);
     FolderChangeFacts facts = Facts(engine, change);
     std::string what;
+    std::string file;
     if (engine == nullptr) {
         facts.manifestChanged =
             change == EngineFolderChange::Files &&
@@ -64,10 +67,11 @@ void EngineReloads::FolderChanged(const std::wstring &folder,
         if (std::optional<std::string> trigger =
                 _engines->ReloadTrigger(*engine, paths)) {
             what = *trigger + " changed";
+            file = *trigger;
             facts.readChanged = true;
         }
     }
-    CarryOut(folder, engine, facts, what);
+    CarryOut(folder, engine, facts, what, file);
 }
 
 void EngineReloads::FetchRecovered(const std::wstring &folder,
@@ -83,7 +87,7 @@ void EngineReloads::FetchRecovered(const std::wstring &folder,
     InputEngine *engine = _engines->FindJsEngine(EngineLayer::User, folder);
     FolderChangeFacts facts = Facts(engine, EngineFolderChange::Files);
     facts.readChanged = true;
-    CarryOut(folder, engine, facts, path + " now resolves");
+    CarryOut(folder, engine, facts, path + " now resolves", path);
 }
 
 FolderChangeFacts EngineReloads::Facts(const InputEngine *engine,
@@ -105,7 +109,8 @@ FolderChangeFacts EngineReloads::Facts(const InputEngine *engine,
 void EngineReloads::CarryOut(const std::wstring &folder,
                              const InputEngine *engine,
                              const FolderChangeFacts &facts,
-                             const std::string &what) {
+                             const std::string &what,
+                             const std::string &file) {
     switch (DecideFolderChange(facts)) {
     case ReloadVerdict::Ignore:
         return;
@@ -125,13 +130,23 @@ void EngineReloads::CarryOut(const std::wstring &folder,
         if (_stale.insert(engine->Id()).second) {
             _hooks.statesChanged();
         }
+        if (!file.empty()) {
+            _hooks.edited(engine->Id(), engine->Name(), file,
+                          !facts.automatic);
+        }
         return;
-    case ReloadVerdict::Reload:
+    case ReloadVerdict::Reload: {
         if (!what.empty()) {
             MACISHTYPE_INFO() << engine->Id() << ": " << what;
         }
-        Reload(EngineLayer::User, folder, false);
+        EngineRefresh refresh = Reload(EngineLayer::User, folder, false);
+        // A reload that failed or dropped the engine says so itself.
+        if (!file.empty() &&
+            refresh.change == EngineRefresh::Change::Replaced) {
+            _hooks.edited(refresh.id, refresh.name, file, false);
+        }
         return;
+    }
     }
 }
 
@@ -213,17 +228,38 @@ void EngineReloads::ServeRequests() {
     }
 }
 
-void EngineReloads::Reload(EngineLayer layer, std::wstring_view folder,
-                           bool loadTried) {
+void EngineReloads::ReloadStale(const std::string &id) {
+    if (!_stale.contains(id)) {
+        MACISHTYPE_INFO() << id << " no longer waits for a reload";
+        return;
+    }
+    std::wstring wideId = Widen(id);
+    if (std::optional<JsEngineRef> engine = ParseJsEngineId(wideId)) {
+        Reload(engine->layer, engine->folder, true);
+    }
+}
+
+EngineRefresh EngineReloads::Reload(EngineLayer layer,
+                                    std::wstring_view folder,
+                                    bool loadTried) {
+    bool wasStale = false;
     if (InputEngine *engine = _engines->FindJsEngine(layer, folder)) {
         MACISHTYPE_INFO() << engine->Id() << ": reloading";
-        _stale.erase(engine->Id());
+        wasStale = _stale.erase(engine->Id()) > 0;
         _hooks.endSessions(*engine);
     }
-    if (_engines->RefreshJsEngine(layer, folder, loadTried, *_settings)) {
+    EngineRefresh refresh =
+        _engines->RefreshJsEngine(layer, folder, loadTried, *_settings);
+    if (refresh.rotationChanged) {
         _hooks.rotationChanged();
     }
     _hooks.folderRead();
+    // The engine refreshed is the one found above, by the same folder.
+    if (wasStale) {
+        _hooks.staleCleared(refresh.id);
+    }
+    _hooks.refreshed(refresh);
+    return refresh;
 }
 
 bool EngineReloads::Stale(const InputEngine &engine) const {

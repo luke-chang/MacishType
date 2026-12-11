@@ -22,6 +22,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)JsonWriter.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)Log.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ModulePath.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)NotificationApp.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)PipePeer.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)PipeProtocol.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ProcessName.h" />

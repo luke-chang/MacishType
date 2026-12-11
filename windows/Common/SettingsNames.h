@@ -22,6 +22,12 @@ inline constexpr wchar_t c_AutoReloadOnEngineModified[] =
     L"autoReloadOnEngineModified";
 inline constexpr bool c_AutoReloadOnEngineModifiedDefault = true;
 
+// REG_DWORD 0 or 1: whether the host posts a notification as one of the
+// user's engines turns up, goes, changes on disk or fails to load.
+inline constexpr wchar_t c_NotifyOnEngineModified[] =
+    L"notifyOnEngineModified";
+inline constexpr bool c_NotifyOnEngineModifiedDefault = true;
+
 // REG_SZ, the keys that select in the associated-mode window: followEngine
 // (the default, left to the engine's associatedModeIndexLabels), numbers,
 // or shiftNumbers.

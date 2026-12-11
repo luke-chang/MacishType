@@ -76,8 +76,9 @@ it lists them all.
      puts the generated data tables in place.
    - The host picks the folder up within a moment; nothing needs
      restarting. A new engine starts turned off, so that nothing that puts
-     a folder there gets switched to unasked: turn it on with **Enable this
-     input method** on its page in the settings app.
+     a folder there gets switched to unasked: turn it on with **Enable** on
+     the notification that announces it, or later with **Enable this input
+     method** on its page in the settings app.
 4. Pick MacishType with Win+Space. If it is not listed, add it in Windows:
    **Settings → Time & language → Language & region**, then **…** next to
    Chinese (Traditional, Taiwan) → **Language options** → **Add a
@@ -157,7 +158,7 @@ New-Item -ItemType Junction -Path "$env:LOCALAPPDATA\MacishType\engines\myengine
 ```
 
 Like any engine new to the engines folder, it starts turned off; turn it
-on in the settings app.
+on from its notification or in the settings app.
 
 ### Iteration loop
 

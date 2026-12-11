@@ -23,6 +23,31 @@ class JsHostEventLoop;
 struct JsEngineInfo;
 struct SettingsSnapshot;
 
+// What EngineCatalog::RefreshJsEngine made of a folder.
+struct EngineRefresh {
+    enum class Change {
+        // No engine had the folder, and none was taken in.
+        None,
+        // An engine was taken in from a folder no engine had.
+        Added,
+        // The engine was replaced in place by what its folder holds now.
+        Replaced,
+        // The folder could not be read again: the engine stays, failed.
+        Failed,
+        // The engine was dropped, its folder gone.
+        FolderGone,
+        // The engine was dropped, its manifest now targeting another
+        // language.
+        OtherLanguage,
+    };
+    Change change = Change::None;
+    // The engine taken in, or the one replaced, failed or dropped, as it
+    // was.
+    std::string id;
+    std::string name;
+    bool rotationChanged = false;
+};
+
 // The engines this host runs, in discovery order (the native engine first,
 // in a build that has one, then the built-in JS engines and the user's,
 // each by folder name), and the rotation the user steps through. It knows
@@ -41,6 +66,9 @@ public:
     // has it.
     using FetchRecoveryHook = std::function<void(const std::wstring &folder,
                                                  const std::string &path)>;
+    // What hears that the LoadStatus of JS engine `engine` changed, or that
+    // a reload failed it again.
+    using EngineStatusHook = std::function<void(const InputEngine &engine)>;
 
     // `statusChanged` hears whenever an engine's LoadStatus may read
     // differently: one loaded or failed, or the engines were rediscovered.
@@ -51,7 +79,8 @@ public:
                   FullwidthStore *fullwidth, SimplifiedOutput *simplified,
                   std::function<void()> statusChanged,
                   StorageWatchHook watchStorage,
-                  FetchRecoveryHook fetchRecovered);
+                  FetchRecoveryHook fetchRecovered,
+                  EngineStatusHook engineStatusChanged);
     ~EngineCatalog();
     EngineCatalog(const EngineCatalog &) = delete;
     EngineCatalog &operator=(const EngineCatalog &) = delete;
@@ -73,10 +102,11 @@ public:
     // the engine keeps its old identity but stays unloaded until a later
     // one. A folder gone, or no longer this host's, drops its engine; one
     // no engine has is taken in, unloaded like a discovered one. Every
-    // session on the engine must be gone first. Returns whether the
-    // rotation changed. Called through EngineReloads, as LoadJsEngines is.
-    bool RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
-                         bool loadTried, const SettingsSnapshot &settings);
+    // session on the engine must be gone first. Called through
+    // EngineReloads, as LoadJsEngines is.
+    EngineRefresh RefreshJsEngine(EngineLayer layer, std::wstring_view folder,
+                                  bool loadTried,
+                                  const SettingsSnapshot &settings);
 
     // What JavaScriptEngine::ReloadTrigger says of `engine`; nullopt for
     // the native engine.
@@ -140,6 +170,7 @@ private:
     std::function<void()> _statusChanged;
     StorageWatchHook _watchStorage;
     FetchRecoveryHook _fetchRecovered;
+    EngineStatusHook _engineStatusChanged;
     // Read once: a reload keeps them.
     std::vector<std::string> _languages;
 #ifndef MACISHTYPE_NO_EXAMPLE_ENGINE

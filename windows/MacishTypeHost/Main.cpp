@@ -2,6 +2,8 @@
 // session's state, and serves the TIP over the per-user pipe. Runs as a
 // console process during development (Ctrl+C to quit).
 
+#include <winrt/base.h>
+
 #include <windows.h>
 
 #include <map>
@@ -32,6 +34,7 @@
 #include "CandidateWindow.h"
 #include "DataTablePath.h"
 #include "EngineCatalog.h"
+#include "EngineNotices.h"
 #include "EngineReloads.h"
 #include "EngineSession.h"
 #include "EngineWatcher.h"
@@ -116,6 +119,10 @@ bool InUse(const BackendState &state, const InputEngine &engine);
 void DropEngineSessions(BackendState &state, const InputEngine &engine);
 void RotationChanged(BackendState &state);
 void PreloadAssociatedDictionaries(BackendState &state);
+void EngineLoadStatusChanged(BackendState &state, const InputEngine &engine);
+void EngineRefreshed(BackendState &state, const EngineRefresh &refresh);
+void EnableFromNotice(BackendState &state, const std::string &id);
+void OpenFromNotice(BackendState &state, const std::string &id);
 void OnSwitcherEvent(BackendState &state, SwitcherEvent kind, int index);
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id);
@@ -260,10 +267,23 @@ struct BackendState {
         },
         [this](const std::wstring &folder, const std::string &path) {
             reloads.FetchRecovered(folder, path);
+        },
+        [this](const InputEngine &engine) {
+            EngineLoadStatusChanged(*this, engine);
         }};
     uint32_t renderIdCounter = 0;
     // The snapshot last applied, which engines loaded later take theirs from.
     SettingsSnapshot settings;
+    EngineNotices notices{
+        loop, &settings,
+        EngineNotices::Hooks{
+            .enable =
+                [this](const std::string &id) { EnableFromNotice(*this, id); },
+            .reload =
+                [this](const std::string &id) { reloads.ReloadStale(id); },
+            .open =
+                [this](const std::string &id) { OpenFromNotice(*this, id); },
+        }};
     EngineReloads reloads{
         loop, &engines, &settings,
         EngineReloads::Hooks{
@@ -278,6 +298,17 @@ struct BackendState {
             .rotationChanged = [this] { RotationChanged(*this); },
             .folderRead = [this] { PreloadAssociatedDictionaries(*this); },
             .statesChanged = [this] { EngineStatesChanged(*this); },
+            .refreshed =
+                [this](const EngineRefresh &refresh) {
+                    EngineRefreshed(*this, refresh);
+                },
+            .edited =
+                [this](const std::string &id, const std::string &name,
+                       const std::string &file, bool waits) {
+                    notices.Updated(id, name, file, waits);
+                },
+            .staleCleared =
+                [this](const std::string &id) { notices.StaleCleared(id); },
         }};
     // After everything a folder change reaches.
     EngineWatcher engineWatcher{
@@ -726,6 +757,62 @@ void ApplySettings(BackendState &state, SettingsSnapshot settings) {
     if (autoReloadTurnedOn) {
         state.reloads.AutomaticTurnedOn();
     }
+    state.notices.SettingsApplied();
+}
+
+void EngineLoadStatusChanged(BackendState &state, const InputEngine &engine) {
+    if (engine.LoadStatus().state == EngineLoadStatus::State::Failed) {
+        state.notices.LoadFailed(engine.Id(), engine.Name());
+    } else {
+        state.notices.Loaded(engine.Id());
+    }
+}
+
+void EngineRefreshed(BackendState &state, const EngineRefresh &refresh) {
+    using Change = EngineRefresh::Change;
+    switch (refresh.change) {
+    case Change::Added:
+        state.notices.Added(refresh.id, refresh.name);
+        break;
+    case Change::FolderGone:
+    case Change::OtherLanguage:
+        state.notices.Removed(refresh.id, refresh.name,
+                              refresh.change == Change::OtherLanguage);
+        break;
+    // A failure is heard from the engine's status.
+    case Change::None:
+    case Change::Replaced:
+    case Change::Failed:
+        break;
+    }
+}
+
+// The engine of the user's that id `id` names, if it is still listed.
+const InputEngine *NoticedEngine(const BackendState &state,
+                                 const std::string &id) {
+    std::wstring wideId = Widen(id);
+    std::optional<JsEngineRef> engine = ParseJsEngineId(wideId);
+    return engine ? state.engines.FindJsEngine(engine->layer, engine->folder)
+                  : nullptr;
+}
+
+// A notification's Enable. The settings watch then puts the engine in the
+// rotation, as when the settings app turns it on.
+void EnableFromNotice(BackendState &state, const std::string &id) {
+    if (NoticedEngine(state, id) == nullptr) {
+        MACISHTYPE_INFO() << id << " is gone, nothing to turn on";
+        return;
+    }
+    std::wstring wideId = Widen(id);
+    if (!state.settings.EngineEnabled(wideId) &&
+        WriteEngineEnabled(wideId, true)) {
+        MACISHTYPE_INFO() << id << " turned on from its notification";
+    }
+}
+
+void OpenFromNotice(BackendState &state, const std::string &id) {
+    OpenSettingsApp(NoticedEngine(state, id) != nullptr ? Widen(id)
+                                                        : L"general");
 }
 
 // Whether a session is typing on `engine`: only the active one composes.
@@ -1404,6 +1491,9 @@ int wmain(int argc, wchar_t **argv) {
     if (!ShouldServe(argc, argv)) {
         return 0;
     }
+    // For the notifications. The loop never pumps messages, which the
+    // multithreaded apartment does not need.
+    winrt::init_apartment();
     InstallJsHostServices();
 
     MACISHTYPE_INFO() << "MacishTypeHost " << VersionFull()
@@ -1480,6 +1570,8 @@ int wmain(int argc, wchar_t **argv) {
         engineIds += engine->Id();
     }
     MACISHTYPE_INFO() << "pipe server up, engines: " << engineIds;
+
+    state.notices.Start();
 
     // The follow-up tables are parsed here, off every user-visible path;
     // left to the first activate they stall that thread's focus change.

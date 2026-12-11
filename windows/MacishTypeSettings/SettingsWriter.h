@@ -31,7 +31,6 @@ bool WriteTextServiceBool(const wchar_t *name, bool value, bool defaultValue);
 bool BroadcastIfWritten(bool written);
 // `shown` is every engine listed, in the order the user gave them.
 bool WriteEngineOrder(const std::vector<std::wstring> &shown);
-bool WriteEngineEnabled(const std::wstring &id, bool enabled);
 bool WriteAssociatedMode(const std::wstring &id, bool on, bool defaultValue);
 bool WriteFontSize(const std::wstring &id, int size);
 // `valueJson` goes into the engine's manifestSettings under `field`'s key.

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../Common/NotificationApp.h"
 #include "../Common/SettingsNames.h"
 #include "../Common/ToggleHotkeys.h"
 #include "ComApartment.h"
@@ -39,6 +40,19 @@ void TurnOffCtrlShiftSwitch(const InstallSession &session, HKEY user) {
         service.DeleteValue(SettingsNames::c_CtrlShiftCyclesEngines) ==
             ERROR_SUCCESS) {
         session.Log(L"turned off changing engines with Ctrl+Shift");
+    }
+}
+
+// The app id the host registered for its notifications, for the user whose
+// hive `user` is: with the host gone it would linger in their notification
+// settings.
+void ForgetNotificationApp(const InstallSession &session, HKEY user) {
+    const RegistryKey ids =
+        RegistryKey::Open(user, NotificationApp::c_RegistrationParentPath,
+                          DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE);
+    if (ids && ids.DeleteTree(NotificationApp::c_AppUserModelId) ==
+                   ERROR_SUCCESS) {
+        session.Log(L"removed the notifications' app id");
     }
 }
 
@@ -336,6 +350,7 @@ extern "C" UINT __stdcall RevertUserChoices(MSIHANDLE install) {
         DeleteRecord(c_RemovedRecord);
         RestoreDefault(session);
         if (const RegistryKey user = CurrentUserHive(KEY_READ | KEY_WRITE)) {
+            ForgetNotificationApp(session, user.Get());
             bool restored = RestoreSystemCtrlShift(
                 user.Get(), [&session](bool, std::wstring_view line) {
                     session.Log(line);

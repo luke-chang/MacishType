@@ -165,6 +165,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="EngineCatalog.cpp" />
+    <ClCompile Include="EngineNoticePolicy.cpp" />
+    <ClCompile Include="EngineNotices.cpp" />
     <ClCompile Include="EngineReloads.cpp" />
     <ClCompile Include="EngineSession.cpp" />
     <ClCompile Include="EngineWatcher.cpp" />
@@ -198,6 +200,9 @@
     <ClInclude Include="AlertSound.h" />
     <ClInclude Include="EngineCatalog.h" />
     <ClInclude Include="EngineFolderChange.h" />
+    <ClInclude Include="EngineNoticePolicy.h" />
+    <ClInclude Include="EngineNotices.h" />
+    <ClInclude Include="EngineNoticeStrings.h" />
     <ClInclude Include="EngineReloads.h" />
     <ClInclude Include="EngineSession.h" />
     <ClInclude Include="EngineWatcher.h" />
@@ -240,6 +245,7 @@
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />
+    <ResourceCompile Include="EngineNoticeStrings.rc" />
     <ResourceCompile Include="Flyouts\FlyoutStrings.rc" />
     <ResourceCompile Include="MacishTypeHost.rc" />
   </ItemGroup>

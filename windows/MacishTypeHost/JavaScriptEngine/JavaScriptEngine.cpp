@@ -143,7 +143,7 @@ JavaScriptEngine::JavaScriptEngine(JsEngineInfo info,
                                    FullwidthStore *fullwidth,
                                    SimplifiedOutput *simplified,
                                    std::vector<std::string> languages,
-                                   std::function<void()> statusChanged,
+                                   StatusHook statusChanged,
                                    StorageWatchHook watchStorage,
                                    FetchRecoveryHook fetchRecovered)
     : _id(JsEngineId(info)), _intl(intl), _fullwidth(fullwidth),
@@ -339,7 +339,10 @@ void JavaScriptEngine::Unload(std::string error) {
     SetStorageListening(false);
     _host.reset();
     _manifestFailed = true;
-    SetLoadStatus({EngineLoadStatus::State::Failed, std::move(error)});
+    // Heard even when it failed the same way before: every Unload follows a
+    // load or reload that just failed.
+    _loadStatus = {EngineLoadStatus::State::Failed, std::move(error)};
+    _statusChanged(*this);
 }
 
 std::optional<std::string> JavaScriptEngine::ReloadTrigger(
@@ -390,7 +393,7 @@ void JavaScriptEngine::SetStorageListening(bool listening) {
 void JavaScriptEngine::SetLoadStatus(EngineLoadStatus status) {
     if (status != _loadStatus) {
         _loadStatus = std::move(status);
-        _statusChanged();
+        _statusChanged(*this);
     }
 }
 

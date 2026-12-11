@@ -1,0 +1,45 @@
+// Hand-written: the resource editor rewrites this file and drops the
+// include below. Keep the pragma on line 3 -- VS preserves UTF-8 only there.
+#pragma code_page(65001)
+
+// The engine notifications' strings, laid out as FlyoutStrings.rc is. %1 is
+// the engine's name in a title and the changed file's in a body.
+#include "EngineNoticeStrings.h"
+
+// 0x7C04 = zh-Hant (primary 0x04, sublang 0x1F; no symbolic name).
+LANGUAGE 0x04, 0x1F
+STRINGTABLE
+BEGIN
+    IDS_NOTICE_ADDED_TITLE "發現新引擎「%1」"
+    IDS_NOTICE_ADDED_OFF "按「啟用」立即開始使用，或稍後到設定中啟用。"
+    IDS_NOTICE_ADDED_ON "已啟用，可以直接使用。"
+    IDS_NOTICE_ENABLE "啟用"
+    IDS_NOTICE_UPDATED_TITLE "「%1」引擎更新"
+    IDS_NOTICE_UPDATED "偵測到 %1 檔案變動，將自動重新載入。"
+    IDS_NOTICE_UPDATE_WAITS "偵測到 %1 檔案變動，按「重新載入」套用。"
+    IDS_NOTICE_RELOAD "重新載入"
+    IDS_NOTICE_FAILED_TITLE "「%1」載入失敗"
+    IDS_NOTICE_FAILED "點擊此處前往設定查看原因。"
+    IDS_NOTICE_REMOVED_TITLE "「%1」已移除"
+    IDS_NOTICE_REMOVED_FOLDER "它的資料夾已刪除。"
+    IDS_NOTICE_REMOVED_LANGUAGE "它的 manifest 改為其他語言。"
+END
+
+// 0x0409 = en-US.
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    IDS_NOTICE_ADDED_TITLE "New engine found: “%1”"
+    IDS_NOTICE_ADDED_OFF "Select Enable to start using it now, or turn it on later in Settings."
+    IDS_NOTICE_ADDED_ON "It is on and ready to use."
+    IDS_NOTICE_ENABLE "Enable"
+    IDS_NOTICE_UPDATED_TITLE "“%1” engine updated"
+    IDS_NOTICE_UPDATED "Detected a change to %1; reloading automatically."
+    IDS_NOTICE_UPDATE_WAITS "Detected a change to %1. Select Reload to apply it."
+    IDS_NOTICE_RELOAD "Reload"
+    IDS_NOTICE_FAILED_TITLE "“%1” failed to load"
+    IDS_NOTICE_FAILED "Click to see why in Settings."
+    IDS_NOTICE_REMOVED_TITLE "“%1” removed"
+    IDS_NOTICE_REMOVED_FOLDER "Its folder was deleted."
+    IDS_NOTICE_REMOVED_LANGUAGE "Its manifest now targets another language."
+END
