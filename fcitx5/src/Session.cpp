@@ -557,7 +557,9 @@ void EngineSession::renderCandidates(int initialCursor) {
     }
     auto &inputPanel = inputContext_->inputPanel();
     inputPanel.setCandidateList(std::move(list));
-    inputPanel.setAuxUp(associating_
+    // A preedit kept in the panel shares the header's line, so the held text
+    // stands alone there.
+    inputPanel.setAuxUp(associating_ && preeditOnClient_
                             ? fcitx::Text(translated("Associated words"))
                             : fcitx::Text());
     inputContext_->updateUserInterface(

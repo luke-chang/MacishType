@@ -20,6 +20,9 @@ enter="$("$root/test/Isolated.sh" assocfixture 97:38)"
 picked="$("$root/test/Isolated.sh" assocfixture 97:38 49:10)"
 dismissed="$("$root/test/Isolated.sh" assocfixture 97:38 98:56)"
 returned="$("$root/test/Isolated.sh" assocfixture 97:38 65293:36)"
+# Control+Alt+P (112:33:12), fcitx5's TogglePreedit, keeps the preedit, the
+# held char included, in the panel.
+panel_enter="$("$root/test/Isolated.sh" assocfixture 112:33:12 97:38)"
 
 check() {
     if printf '%s\n' "$2" | grep -qF "$3"; then
@@ -48,6 +51,10 @@ check "committing a single char enters associated mode with a header" \
     "$enter" '"auxUp": "關聯字"'
 check "associated candidates come from the host dictionary" \
     "$assoc_line" '"text": "文"'
+# The header would run into the held char on the panel's preedit line.
+panel_assoc_line="$(printf '%s\n' "$panel_enter" | grep -F '"text": "文"' || true)"
+check "a preedit kept in the panel leaves the header out" \
+    "$panel_assoc_line" '"auxUp": ""'
 check "picking a follow-up commits held + follow-up" \
     "$picked" '{"event": "commit", "text": "中文"}'
 check "an unhandled key dismisses, committing the held char alone" \
