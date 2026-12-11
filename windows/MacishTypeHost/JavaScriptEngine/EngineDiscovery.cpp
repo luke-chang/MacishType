@@ -5,12 +5,12 @@
 #include <shlobj.h>
 
 #include <algorithm>
-#include <cctype>
 #include <system_error>
 
 #include "../../Common/Log.h"
 #include "../../Common/ModulePath.h"
 #include "../../Common/StringConvert.h"
+#include "MacishType/Utf8.h"
 
 namespace MacishType::Windows {
 
@@ -152,14 +152,16 @@ EngineFolderContent ReadFolder(EngineLayer layer,
 std::string DeriveLabel(const std::string &name) {
     std::string label;
     for (size_t i = 0; i < name.size();) {
-        unsigned char lead = static_cast<unsigned char>(name[i]);
-        size_t length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        char lead = name[i];
+        size_t length =
+            MacishType::utf8SequenceLength(static_cast<uint8_t>(lead));
         if (i + length > name.size()) {
             break;
         }
         std::string glyph = name.substr(i, length);
         i += length;
-        bool latin = length == 1 && std::isalpha(lead) != 0;
+        char folded = MacishType::asciiLower(lead);
+        bool latin = length == 1 && folded >= 'a' && folded <= 'z';
         if (!latin && length == 1) {
             continue;
         }

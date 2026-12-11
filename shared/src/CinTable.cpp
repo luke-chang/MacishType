@@ -21,18 +21,6 @@ bool isBlank(char byte) { return byte == ' ' || byte == '\t'; }
 
 bool isAscii(char byte) { return static_cast<unsigned char>(byte) < 0x80; }
 
-char asciiLower(char byte) {
-    return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + 32) : byte;
-}
-
-std::string asciiLowered(std::string_view text) {
-    std::string lowered(text);
-    for (char &byte : lowered) {
-        byte = asciiLower(byte);
-    }
-    return lowered;
-}
-
 std::string_view trimmed(std::string_view text) {
     while (!text.empty() && isBlank(text.front())) {
         text.remove_prefix(1);

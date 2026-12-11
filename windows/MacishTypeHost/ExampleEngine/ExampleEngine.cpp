@@ -1,11 +1,11 @@
 #include "ExampleEngine.h"
 
 #include <array>
-#include <cctype>
 #include <map>
 #include <string>
 
 #include "../SettingsStore.h"
+#include "MacishType/Utf8.h"
 
 namespace MacishType::Windows {
 
@@ -46,11 +46,9 @@ bool IsCompositionCharacter(const WebKeyEvent &event) {
            event.key[0] <= 'z';
 }
 
-std::string Lowered(std::string text) {
-    for (char &ch : text) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    }
-    return text;
+// A composition character (a to z) as the marked text shows it.
+char Uppercased(char letter) {
+    return static_cast<char>(letter - 'a' + 'A');
 }
 
 } // namespace
@@ -63,7 +61,8 @@ void ExampleEngine::ApplyUserSettings(const EngineUserSettings &settings) {
 std::vector<Candidate>
 ExampleEngine::LookupCandidates(const std::string &marked) const {
     const auto &table = DemoTable();
-    if (auto found = table.find(Lowered(marked)); found != table.end()) {
+    if (auto found = table.find(MacishType::asciiLowered(marked));
+        found != table.end()) {
         std::vector<Candidate> candidates;
         for (const char *text : found->second) {
             candidates.push_back({text, "demo"});
@@ -129,8 +128,7 @@ ExampleEngine::HandleKey(const EngineContext &context, EngineState &,
         if (!event.metaKey && !event.ctrlKey && !event.altKey &&
             IsCompositionCharacter(event)) {
             return EngineHandleResult::Handled(ComposingActions(
-                context.markedText +
-                static_cast<char>(std::toupper(event.key[0]))));
+                context.markedText + Uppercased(event.key[0])));
         }
         // Unhandled keys are eaten so composing stays intact.
         return EngineHandleResult::HandledEmpty();
@@ -141,8 +139,8 @@ ExampleEngine::HandleKey(const EngineContext &context, EngineState &,
     }
     // altKey excluded: a modified letter declines instead of composing.
     if (!event.altKey && IsCompositionCharacter(event)) {
-        return EngineHandleResult::Handled(ComposingActions(
-            std::string(1, static_cast<char>(std::toupper(event.key[0])))));
+        return EngineHandleResult::Handled(
+            ComposingActions(std::string(1, Uppercased(event.key[0]))));
     }
     return EngineHandleResult::NotHandled();
 }

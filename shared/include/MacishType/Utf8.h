@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace MacishType {
@@ -30,6 +31,22 @@ inline size_t utf8BomLength(std::string_view text) {
 // The length of the sequence `lead` opens in valid UTF-8.
 inline size_t utf8SequenceLength(uint8_t lead) {
     return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+}
+
+// A to Z lowered, every other byte kept: case folding for tags, names and
+// codes that the user's locale (Turkish dotless i) must not change. Safe on
+// UTF-8, whose multi-byte sequences use no ASCII bytes.
+inline char asciiLower(char byte) {
+    return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte - 'A' + 'a')
+                                      : byte;
+}
+
+inline std::string asciiLowered(std::string_view text) {
+    std::string lowered(text);
+    for (char &byte : lowered) {
+        byte = asciiLower(byte);
+    }
+    return lowered;
 }
 
 } // namespace MacishType

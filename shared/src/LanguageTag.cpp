@@ -1,9 +1,9 @@
 #include "MacishType/LanguageTag.h"
 
 #include <algorithm>
-#include <cctype>
 
 #include "MacishType/IntlIcu.h"
+#include "MacishType/Utf8.h"
 
 namespace MacishType {
 
@@ -12,8 +12,8 @@ namespace {
 bool equalIgnoringCase(std::string_view left, std::string_view right) {
     return left.size() == right.size() &&
            std::equal(left.begin(), left.end(), right.begin(),
-                      [](unsigned char lhs, unsigned char rhs) {
-                          return std::tolower(lhs) == std::tolower(rhs);
+                      [](char lhs, char rhs) {
+                          return asciiLower(lhs) == asciiLower(rhs);
                       });
 }
 

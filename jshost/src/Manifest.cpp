@@ -15,6 +15,7 @@
 #include "MacishType/Log.h"
 #include "MacishType/HostSeams.h"
 #include "MacishType/QjsUtil.h"
+#include "MacishType/Utf8.h"
 
 namespace MacishType {
 
@@ -45,19 +46,12 @@ std::optional<std::string> readFile(const std::filesystem::path &path) {
     return buffer.str();
 }
 
-std::string lowered(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) {
-        return static_cast<char>(std::tolower(ch));
-    });
-    return text;
-}
-
 // Script aliases so a zh-TW preference can pick a zh-Hant manifest name and
 // vice versa.
 std::vector<std::string> lookupKeysForLanguage(const std::string &language) {
     std::vector<std::string> keys{language};
     auto dash = language.find('-');
-    if (lowered(language.substr(0, dash)) == "zh") {
+    if (asciiLowered(std::string_view(language).substr(0, dash)) == "zh") {
         std::string script = likelyScript(language);
         if (script == "Hant") {
             keys.push_back("zh-Hant");
@@ -858,7 +852,7 @@ std::optional<Condition> parseCondition(JSContext *ctx, JSValueConst value) {
 }
 
 std::string fcitxLanguageCode(const std::string &intendedLanguage) {
-    std::string lower = lowered(intendedLanguage);
+    std::string lower = asciiLowered(intendedLanguage);
     if (lower == "zh-hant") {
         return "zh_TW";
     }

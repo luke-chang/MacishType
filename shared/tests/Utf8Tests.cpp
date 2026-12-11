@@ -17,6 +17,7 @@
 
 namespace {
 
+using MacishType::asciiLowered;
 using MacishType::isStrictUtf8;
 using MacishType::utf8BomLength;
 
@@ -187,4 +188,11 @@ void testUtf8Validation(Checks &checks) {
                   "a BOM past the start is not a leading one");
     checks.expect(utf8BomLength("\xEF\xBB") == 0,
                   "a truncated BOM is not a BOM");
+
+    checks.expect(asciiLowered("Table.CIN") == "table.cin" &&
+                      asciiLowered("ZH-HANT-TW") == "zh-hant-tw",
+                  "ASCII letters lower");
+    checks.expect(asciiLowered("\xC3\x89\xE4\xB8\xAD") ==
+                      "\xC3\x89\xE4\xB8\xAD",
+                  "lowering leaves bytes past ASCII alone");
 }
