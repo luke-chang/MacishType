@@ -77,23 +77,20 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
     }
 
     // Tier 1b/2: associated mode. A handled key stops here; anything else
-    // dismisses associated mode (committing the held char) and falls
-    // through to handleKey on the reset context.
+    // dismisses associated mode (committing the held char). An Escape-like
+    // key ends there; other keys fall through to handleKey on the reset
+    // context.
     if (associating_) {
-        if (auto result = engine_->handleAssociatedKey(
+        if (applyResult(engine_->handleAssociatedKey(
                 makeContext(), *state_, web, keyEvent.rawKey(),
-                makeWindowState())) {
-            if (applyResult(std::move(*result))) {
-                keyEvent.filterAndAccept();
-                return;
-            }
-            applyAction(EngineAction::flushStaged());
-        } else if (isEscapeLikeKey(web)) {
-            applyAction(EngineAction::flushStaged());
+                makeWindowState()))) {
             keyEvent.filterAndAccept();
             return;
-        } else {
-            applyAction(EngineAction::flushStaged());
+        }
+        applyAction(EngineAction::flushStaged());
+        if (isEscapeLikeKey(web)) {
+            keyEvent.filterAndAccept();
+            return;
         }
     }
 

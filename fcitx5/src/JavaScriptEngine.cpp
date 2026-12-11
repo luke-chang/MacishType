@@ -138,13 +138,10 @@ JavaScriptEngine::handleKey(const EngineContext &context, EngineState &state,
                       makeEvent(context, &key, nullptr, -1, window));
 }
 
-std::optional<EngineHandleResult> JavaScriptEngine::handleAssociatedKey(
+EngineHandleResult JavaScriptEngine::handleAssociatedKey(
     const EngineContext &context, EngineState &state, const WebKeyEvent &key,
     const fcitx::Key &rawKey, const CandidateWindowState &window) {
     FCITX_UNUSED(rawKey);
-    if (!host_->instanceHasHook(instanceIdOf(state), "handleAssociatedKey")) {
-        return std::nullopt;
-    }
     return invokeHook("handleAssociatedKey", state,
                       makeEvent(context, &key, nullptr, -1, window));
 }

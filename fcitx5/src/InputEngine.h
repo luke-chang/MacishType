@@ -241,10 +241,10 @@ public:
                                          const WebKeyEvent &key,
                                          const fcitx::Key &rawKey,
                                          const CandidateWindowState &window) = 0;
-    // A key in associated mode that the window did not take. nullopt leaves
-    // it to the host: Escape flushes the held text and stops, any other key
-    // flushes it and goes on to handleKey. Not handled flushes too.
-    virtual std::optional<EngineHandleResult>
+    // A key in associated mode that the window did not take. Not handled,
+    // the host flushes the held text after the actions; an Escape-like key
+    // stops there, any other key goes on to handleKey.
+    virtual EngineHandleResult
     handleAssociatedKey(const EngineContext &context, EngineState &state,
                         const WebKeyEvent &key, const fcitx::Key &rawKey,
                         const CandidateWindowState &window) {
@@ -253,7 +253,7 @@ public:
         FCITX_UNUSED(key);
         FCITX_UNUSED(rawKey);
         FCITX_UNUSED(window);
-        return std::nullopt;
+        return EngineHandleResult::notHandled();
     }
     // The window confirmed `candidate`, at -1 for a commit action or a
     // suspended highlight. Not handled, the host commits the staged prefix

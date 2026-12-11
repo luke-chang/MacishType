@@ -2,7 +2,7 @@
 # Associated mode: committing a single character with follow-ups in the
 # host dictionary (and the setting on) holds the character and offers the
 # follow-ups under a "關聯字" header; picking one commits held+follow-up,
-# any other key commits the held character alone.
+# any other key commits the held character alone, and Escape stops there.
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,14 +15,18 @@ export LANGUAGE="zh_TW:en" LC_ALL=zh_TW.UTF-8
 # assocfixture: KeyA=97:38 commits 中 (dict: 中 -> 文 國 心); digit1=49:10
 # picks the first follow-up; KeyB=98:56 is an unhandled dismiss key;
 # Return=65293:36 with nothing highlighted commits the held char alone and
-# then goes on to the client, like any other key that dismisses.
-enter="$("$root/test/Isolated.sh" assocfixture 97:38)"
+# then goes on to the client, like any other key that dismisses except
+# Escape=65307:9.
+enter="$("$root/test/Isolated.sh" assocfixture 97:38 65307:9)"
 picked="$("$root/test/Isolated.sh" assocfixture 97:38 49:10)"
 dismissed="$("$root/test/Isolated.sh" assocfixture 97:38 98:56)"
 returned="$("$root/test/Isolated.sh" assocfixture 97:38 65293:36)"
 # Control+Alt+P (112:33:12), fcitx5's TogglePreedit, keeps the preedit, the
 # held char included, in the panel.
 panel_enter="$("$root/test/Isolated.sh" assocfixture 112:33:12 97:38)"
+# windowconfigfixture: KeyC=99:54 commits 中, and its handleAssociatedKey
+# declines Escape, which gets the host default all the same.
+declined="$("$root/test/Isolated.sh" windowconfigfixture 99:54 65307:9)"
 
 check() {
     if printf '%s\n' "$2" | grep -qF "$3"; then
@@ -65,6 +69,14 @@ check "Return with nothing highlighted commits the held char alone" \
     "$returned" '{"event": "commit", "text": "中"}'
 check "Return reaches the client once the held char is out" \
     "$returned" '"keyval": 65293, "handled": false'
+check "Escape dismisses, committing the held char alone" \
+    "$enter" '{"event": "commit", "text": "中"}'
+check "Escape stops at the host once the held char is out" \
+    "$enter" '"keyval": 65307, "handled": true'
+check "an Escape the engine declines commits the held char alone" \
+    "$declined" '{"event": "commit", "text": "中"}'
+check "an Escape the engine declines stops at the host too" \
+    "$declined" '"keyval": 65307, "handled": true'
 
 # --- Staged prefix retention through the fallback ---
 # stagedassocfixture: KeyA stages 甲 (of 甲乙) and offers the one-char

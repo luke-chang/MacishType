@@ -29,7 +29,7 @@ public:
                                  EngineState &state, const WebKeyEvent &key,
                                  const fcitx::Key &rawKey,
                                  const CandidateWindowState &window) override;
-    std::optional<EngineHandleResult>
+    EngineHandleResult
     handleAssociatedKey(const EngineContext &context, EngineState &state,
                         const WebKeyEvent &key, const fcitx::Key &rawKey,
                         const CandidateWindowState &window) override;
