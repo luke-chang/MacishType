@@ -18,6 +18,7 @@
 #include "../MacishTypeUI/Controls/ComboBox.h"
 #include "../MacishTypeUI/Controls/ConfirmFlyout.h"
 #include "../MacishTypeUI/Controls/ExpanderItem.h"
+#include "../MacishTypeUI/Controls/InfoBar.h"
 #include "../MacishTypeUI/Controls/Label.h"
 #include "../MacishTypeUI/Controls/Link.h"
 #include "../MacishTypeUI/Controls/NavItem.h"
@@ -211,7 +212,16 @@ std::unique_ptr<SettingsCard> CtrlShiftCard(bool on) {
         std::move(toggle));
 }
 
-void GeneralPage(Widget &page) {
+std::unique_ptr<Widget> NotificationsOffBar() {
+    return std::make_unique<InfoBar>(
+        Look::InfoBarSeverity::Informational,
+        LoadResourceString(IDS_NOTIFICATIONS_OFF), std::wstring(),
+        std::make_unique<Link>(
+            LoadResourceString(IDS_OPEN_NOTIFICATION_SETTINGS),
+            L"ms-settings:notifications"));
+}
+
+void GeneralPage(StackPanel &page) {
     const SettingsSnapshot &settings = Settings();
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_INPUT_METHODS)));
@@ -301,6 +311,27 @@ void GeneralPage(Widget &page) {
                     SettingsNames::c_AutoReloadOnEngineModified, on,
                     SettingsNames::c_AutoReloadOnEngineModifiedDefault));
             })));
+    // Under the switch while Windows holds them back, shown with it on.
+    std::unique_ptr<Widget> offBar =
+        TheApp().notificationsAllowed ? nullptr : NotificationsOffBar();
+    page.Add(std::make_unique<SettingsCard>(
+        L'\xEA8F', LoadResourceString(IDS_NOTIFY_ON_ENGINE_MODIFIED),
+        LoadResourceString(IDS_NOTIFY_ON_ENGINE_MODIFIED_DESCRIPTION),
+        std::make_unique<ToggleSwitch>(
+            settings.notifyOnEngineModified,
+            [panel = &page, bar = offBar.get()](bool on) {
+                bool written = WriteRootBool(
+                    SettingsNames::c_NotifyOnEngineModified, on,
+                    SettingsNames::c_NotifyOnEngineModifiedDefault);
+                SettingsWritten(written);
+                if (written && bar != nullptr && panel->SetShown(bar, on)) {
+                    RaiseStructureChanged(panel->OwnerWindow());
+                }
+            })));
+    if (offBar) {
+        page.SetShown(offBar.get(), settings.notifyOnEngineModified);
+        page.Add(std::move(offBar));
+    }
 }
 
 // The file names mirror the licenses make.ps1's Get-InstalledResources and
@@ -373,15 +404,13 @@ PageContent BuildPage(const std::wstring &pageId) {
     if (const Engine *engine = FindEngine(Engines(), pageId)) {
         return {BuildEnginePage(*engine), engine->name, engine->language};
     }
-    PageContent page{std::make_unique<StackPanel>(4.0f)};
+    auto panel = std::make_unique<StackPanel>(4.0f);
     if (pageId == L"about") {
-        page.title = LoadResourceString(IDS_ABOUT);
-        AboutPage(*page.root);
-    } else {
-        page.title = LoadResourceString(IDS_GENERAL);
-        GeneralPage(*page.root);
+        AboutPage(*panel);
+        return {std::move(panel), LoadResourceString(IDS_ABOUT)};
     }
-    return page;
+    GeneralPage(*panel);
+    return {std::move(panel), LoadResourceString(IDS_GENERAL)};
 }
 
 } // namespace MacishType::Windows

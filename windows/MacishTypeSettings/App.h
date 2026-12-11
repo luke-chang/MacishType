@@ -63,6 +63,10 @@ struct App {
     std::wstring pageId;
     // The settings window.
     Window *window = nullptr;
+    // Whether Windows lets the host's notifications through, as last asked:
+    // the user can turn them off for MacishType or for every app, and a
+    // policy too, all in the Windows settings.
+    bool notificationsAllowed = true;
 
     // The window's root, the navigation pane and the page shown; null
     // before there are any.

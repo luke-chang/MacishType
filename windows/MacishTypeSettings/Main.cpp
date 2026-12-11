@@ -22,6 +22,7 @@
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "CtrlShiftOption.h"
 #include "HostConnection.h"
+#include "NotificationCheck.h"
 #include "SettingsMonitor.h"
 #include "Resource.h"
 
@@ -41,6 +42,7 @@ constexpr UINT c_Refresh = WM_APP + 0x11;
 constexpr UINT c_HostAnswered = WM_APP + 0x12;
 constexpr UINT c_HostGone = WM_APP + 0x13;
 constexpr UINT c_HotkeysChanged = WM_APP + 0x14;
+constexpr UINT c_NotificationsChecked = WM_APP + 0x15;
 // While no host answers, how often to look for one.
 constexpr UINT_PTR c_HostRetryTimer = 3;
 constexpr UINT c_HostRetryMs = 2000;
@@ -122,6 +124,21 @@ void Rebuild() {
     }
 }
 
+// Only the general page shows the notice; another builds the general page
+// afresh when it comes back.
+void ApplyNotificationsAllowed(bool allowed) {
+    App &app = TheApp();
+    MACISHTYPE_DEBUG() << "notifications allowed: " << allowed;
+    if (allowed != app.notificationsAllowed) {
+        MACISHTYPE_INFO() << (allowed ? "Windows lets the notifications through"
+                                      : "Windows holds the notifications back");
+        app.notificationsAllowed = allowed;
+        if (app.pageId == L"general") {
+            Rebuild();
+        }
+    }
+}
+
 // The page `requested` from outside, as the app spells it; one it cannot
 // show, such as an engine it could not read, gives way to the general page.
 std::wstring PageIdOf(const std::wstring &requested) {
@@ -161,11 +178,25 @@ public:
     // The shell's keyboard-switching hotkeys, which the Ctrl+Shift switch
     // gives way to.
     SettingsMonitor hotkeys;
+    NotificationCheck notifications;
     HostConnection host;
 
 protected:
     bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam,
                    LRESULT &result) override {
+        // Back from another app, where the Windows settings may have
+        // turned the notifications off or on. Active() still reads as before
+        // this message, and starts true: the first activation, as the window
+        // shows, follows the check at the start.
+        if (message == WM_ACTIVATE && LOWORD(wParam) != WA_INACTIVE &&
+            !Active()) {
+            notifications.Ask();
+        }
+        if (message == c_NotificationsChecked) {
+            ApplyNotificationsAllowed(wParam != 0);
+            result = 0;
+            return true;
+        }
         if (message == c_SettingsChanged) {
             monitor.Rearm();
             if (ReloadSettings()) {
@@ -417,6 +448,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         MACISHTYPE_NOTICE() << "the system's Ctrl+Shift turned back on shows "
                                "after a restart";
     }
+    window.notifications.Start(window.Hwnd(), c_NotificationsChecked);
     SettleCtrlShiftSwitch();
     LoadEngines();
     if (!app.options.hostStates.empty()) {
@@ -426,6 +458,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     }
 
     app.pageId = PageIdOf(app.options.page);
+    app.notificationsAllowed = NotificationsAllowed();
     auto root = std::make_unique<NavigationView>(BuildPane());
     PageContent page = BuildPage(app.pageId);
     root->SetPage(std::move(page.root), std::move(page.title),

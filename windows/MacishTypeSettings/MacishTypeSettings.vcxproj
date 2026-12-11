@@ -167,6 +167,7 @@
     <ClCompile Include="HostStates.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="NavHeader.cpp" />
+    <ClCompile Include="NotificationCheck.cpp" />
     <ClCompile Include="Pages.cpp" />
     <ClCompile Include="SettingsEdits.cpp" />
     <ClCompile Include="SettingsMonitor.cpp" />
@@ -182,6 +183,7 @@
     <ClInclude Include="HostConnection.h" />
     <ClInclude Include="HostStates.h" />
     <ClInclude Include="NavHeader.h" />
+    <ClInclude Include="NotificationCheck.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="SettingsEdits.h" />
     <ClInclude Include="SettingsMonitor.h" />
