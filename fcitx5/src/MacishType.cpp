@@ -1240,6 +1240,8 @@ EngineInfo *InputMethodEngine::engineById(const std::string &engineId) {
 }
 
 void InputMethodEngine::rescanEngineFolders() {
+    // Queued folder events must be pending for the drop below to catch them.
+    watcher_->handleEvents();
     // Snapshot before scanning: mtimes have whole-second granularity, so
     // reading the timestamp afterwards could hide a folder that appeared
     // within the recording second forever; an occasional redundant
@@ -1263,6 +1265,9 @@ void InputMethodEngine::rescanEngineFolders() {
         auto inserted = engines_.insert(position, std::move(engine));
         applyManifest(*inserted);
         watcher_->watchEngine(inserted->id, inserted->root);
+        // The folder changes that brought this engine in are what the scan
+        // just read; reconciling them would announce it as updated.
+        watcher_->dropRootChanges(inserted->id);
     }
     // The Update button applies everything at once: deferred reloads too.
     // Vanished folders are skipped — their teardown belongs to the root

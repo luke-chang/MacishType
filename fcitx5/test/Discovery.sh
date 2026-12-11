@@ -134,6 +134,18 @@ sleep 1
 write_engine dyn                     # -> step 2 discovers it via Refresh
 touch "$marks/dyn"
 wait_for '"text": "dyn"}'
+# Refresh came within the folder write's debounce (300 ms, plus up to 250 ms
+# of sd-event timer slack); outlast it, then check at once: a reload it set
+# off would also satisfy the client's next waitlog and stall the run.
+sleep 0.7
+discovery="a folder Refresh discovers is not then reloaded as updated"
+if grep -qF 'Engine changed on disk' "$log"; then
+    echo "FAIL: $discovery" >&2
+    grep -aF 'Engine changed on disk' "$log" >&2
+    kill "$runner_pid" 2>/dev/null
+    exit 1
+fi
+echo "PASS: $discovery"
 edit_engine dyn2                     # -> step 3: hot reload at the refocus
 wait_for '"event": "addon-opt-set"'
 edit_engine dyn3                     # -> step 4: deferred until Refresh

@@ -49,6 +49,13 @@ public:
                       const std::filesystem::path &directory);
     void unwatchStorage(const std::string &engineId);
 
+    // Schedules the changes inotify has queued, without waiting for the loop
+    // to wake for them.
+    void handleEvents();
+
+    // Discards the folder-level changes pending for `name`.
+    void dropRootChanges(const std::string &name);
+
 private:
     // Which stream a watch feeds: engine trees debounce into the reload
     // callback, storage dirs into the storage callback, and engines roots
@@ -81,7 +88,6 @@ private:
     // whichever engine's walk reaches it.
     bool isEngineStorage(const std::filesystem::path &directory,
                          const std::string &name) const;
-    void handleEvents();
     void scheduleCallback(const std::string &engineId,
                           const std::filesystem::path &changedPath,
                           WatchKind kind);

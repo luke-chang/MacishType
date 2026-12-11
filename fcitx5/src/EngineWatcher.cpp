@@ -197,6 +197,9 @@ void EngineWatcher::unwatchDirectoryTree(
 }
 
 void EngineWatcher::handleEvents() {
+    if (inotifyFd_ < 0) {
+        return;
+    }
     alignas(inotify_event) char buffer[4096];
     for (;;) {
         ssize_t length = read(inotifyFd_, buffer, sizeof(buffer));
@@ -263,6 +266,10 @@ void EngineWatcher::handleEvents() {
             scheduleCallback(engineId, directory / name, kind);
         }
     }
+}
+
+void EngineWatcher::dropRootChanges(const std::string &name) {
+    pending_.erase(PendingKey{WatchKind::Root, name});
 }
 
 void EngineWatcher::scheduleCallback(const std::string &engineId,
