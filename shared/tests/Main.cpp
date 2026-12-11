@@ -10,6 +10,7 @@
 int main() {
     Checks checks;
 
+    testCinTables(checks);
     testDictionaries(checks);
     testFullwidth(checks);
     testGraphemeIndex(checks);

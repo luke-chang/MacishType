@@ -13,6 +13,7 @@ struct Checks {
     }
 };
 
+void testCinTables(Checks &checks);
 void testDictionaries(Checks &checks);
 void testFullwidth(Checks &checks);
 void testGraphemeIndex(Checks &checks);

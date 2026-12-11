@@ -35,7 +35,7 @@ bool isWholeNumber(double value) {
 } // namespace
 
 bool isValidPageSize(double pageSize) {
-    return isWholeNumber(pageSize) && pageSize >= 1 && pageSize <= 11;
+    return isWholeNumber(pageSize) && pageSize >= 1 && pageSize <= kMaxPageSize;
 }
 
 bool isValidFontSize(double fontSize) {
@@ -43,9 +43,7 @@ bool isValidFontSize(double fontSize) {
 }
 
 bool isValidIndexLabels(const std::string &labels) {
-    return std::all_of(labels.begin(), labels.end(), [](unsigned char ch) {
-        return ch >= 0x20 && ch <= 0x7E;
-    });
+    return std::all_of(labels.begin(), labels.end(), isValidIndexLabel);
 }
 
 bool isValidLayoutDirection(const std::string &direction) {

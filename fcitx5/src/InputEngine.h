@@ -292,6 +292,10 @@ public:
     associatedModeIndexLabels() const {
         return std::nullopt;
     }
+    // The characters that begin one of the engine's codes, which the
+    // associated-mode window's keys leave to typing (see
+    // withAssociatedSelectionKeys); empty for an engine without codes.
+    virtual std::string associatedSelectionKeyConflicts() const { return {}; }
     // Whether a committed character opens follow-ups from the host
     // dictionary.
     virtual bool associatedModeEnabled() const { return false; }

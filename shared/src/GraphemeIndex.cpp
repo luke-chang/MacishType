@@ -58,8 +58,7 @@ int GraphemeIndex::utf16Offset(int index) const {
         // Lead-byte arithmetic is enough here: the constructor already
         // steered invalid UTF-8 onto byte boundaries, and a four-byte
         // sequence is the only one that widens to a surrogate pair.
-        unsigned char lead = static_cast<unsigned char>(text_[i]);
-        size_t length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        size_t length = utf8SequenceLength(static_cast<uint8_t>(text_[i]));
         units += length == 4 ? 2 : 1;
         i += length;
     }

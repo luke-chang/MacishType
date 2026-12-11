@@ -46,7 +46,8 @@ CandidateWindowConfiguration EngineSession::EffectiveConfiguration() const {
     if (_isAssociating) {
         return withAssociatedSelectionKeys(
             std::move(config), _associatedKeys,
-            _engine->AssociatedModeIndexLabels());
+            _engine->AssociatedModeIndexLabels(),
+            _engine->AssociatedSelectionKeyConflicts());
     }
     return config;
 }

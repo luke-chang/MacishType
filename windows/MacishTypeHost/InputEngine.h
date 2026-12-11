@@ -305,6 +305,12 @@ public:
         return std::nullopt;
     }
 
+    // The characters that begin one of the engine's codes, which the
+    // associated-mode window's keys leave to typing (see
+    // withAssociatedSelectionKeys); empty for an engine without codes.
+    // Taken like WindowConfiguration.
+    virtual std::string AssociatedSelectionKeyConflicts() const { return {}; }
+
     // The candidate text size the engine sets (the contract's fontSize),
     // which wins over the user's; nullopt when it sets none. Taken like
     // WindowConfiguration, whose own fontSize it replaces.

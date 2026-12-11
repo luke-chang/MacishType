@@ -3,11 +3,11 @@ cmake_minimum_required(VERSION 3.25)
 # macishtype-shared: the platform-independent pieces every MacishType host
 # needs whether or not it embeds a JS engine — the log facade, the ICU
 # grapheme/Intl handle cache, the cluster index behind contract character
-# indices, UTF-8 validation, the associated-phrase dictionary, the script rule
-# behind navigator.languages, the contract's key event vocabulary, the
-# index-label keystroke rule, the candidate window configuration, the
-# full-width form of a typed key, and the Traditional→Simplified output
-# conversion.
+# indices, UTF-8 validation, the associated-phrase dictionary, the .cin input
+# table, the script rule behind navigator.languages, the contract's key event
+# vocabulary, the index-label keystroke rule, the candidate window
+# configuration, the full-width form of a typed key, and the
+# Traditional→Simplified output conversion.
 # Deliberately free of any JS runtime dependency so a native host can link it
 # without pulling in QuickJS.
 project(macishtype-shared LANGUAGES CXX)
@@ -18,6 +18,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/SourcePathMap.cmake")
 
 add_library(macishtype-shared STATIC
     src/AssociatedDictionary.cpp
+    src/CinTable.cpp
     src/GraphemeIndex.cpp
     src/IntlCache.cpp
     src/LanguageTag.cpp
@@ -47,6 +48,7 @@ target_link_libraries(macishtype-shared PUBLIC ICU::i18n ICU::uc)
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
     add_executable(macishtype-shared-test
+        tests/CinTableTests.cpp
         tests/DictionaryTests.cpp
         tests/FullwidthTests.cpp
         tests/GraphemeTests.cpp

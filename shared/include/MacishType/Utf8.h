@@ -27,4 +27,9 @@ inline size_t utf8BomLength(std::string_view text) {
                          text.size());
 }
 
+// The length of the sequence `lead` opens in valid UTF-8.
+inline size_t utf8SequenceLength(uint8_t lead) {
+    return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+}
+
 } // namespace MacishType

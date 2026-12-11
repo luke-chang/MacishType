@@ -9,6 +9,17 @@
 
 namespace MacishType {
 
+// The most candidates a page holds, and so the most labels it shows.
+inline constexpr int kMaxPageSize = 11;
+
+// The labels digits give a page, in key order.
+inline constexpr std::string_view kDigitIndexLabels = "1234567890";
+
+// What a label may be: printable ASCII, a space for a blank slot.
+inline bool isValidIndexLabel(char label) {
+    return label >= 0x20 && label <= 0x7E;
+}
+
 // The label class indexLabelDigitsRequireShift governs.
 inline bool isDigitIndexLabel(char label) {
     return label >= '0' && label <= '9';
@@ -33,8 +44,8 @@ inline std::string_view shownIndexLabels(std::string_view labels,
 }
 
 // The page-relative position of `label` among the slots a page offers.
-// Labels must be ASCII printable, as isValidIndexLabels enforces on engine
-// configuration, so a byte offset is a label position.
+// Labels must be valid index labels, as isValidIndexLabels enforces on
+// engine configuration, so a byte offset is a label position.
 inline std::optional<int> indexLabelPosition(char label,
                                              std::string_view labels,
                                              int pageSize) {
@@ -127,15 +138,27 @@ parseAssociatedIndexLabels(std::string_view declaration) {
 }
 
 // The associated-mode window's configuration made from the ordinary one
-// (any type with indexLabels, pageSize, and indexLabelDigitsRequireShift):
-// a setting that forces digits wins, else the engine's declaration
-// decides, numbers when it makes none. Digits cap the page at their ten
-// labels; inherit leaves the engine's own labels.
+// (any type with indexLabels, pageSize, indexLabelDigitsRequireShift, and
+// handleNavigationKeys): a setting that forces digits wins, else the
+// engine's declaration decides, numbers when it makes none. Digits cap the
+// page at their ten labels; inherit leaves the engine's own labels.
+//
+// `leadingCodeKeys` are the characters that begin one of the engine's codes
+// (empty for an engine without codes), which associated mode, starting
+// afresh, must leave to typing: when the declaration follows numbers and a
+// digit begins a code, digits take Shift, and when the shifted digits begin
+// codes too, the labels go and the navigation keys pick. Table codes are
+// ASCII written against the US layout, so the characters stand in for the
+// physical keys.
 template <typename Configuration>
 Configuration
 withAssociatedSelectionKeys(Configuration config,
                             AssociatedSelectionKeys setting,
-                            std::optional<AssociatedIndexLabels> declaration) {
+                            std::optional<AssociatedIndexLabels> declaration,
+                            std::string_view leadingCodeKeys) {
+    auto beginsCode = [leadingCodeKeys](std::string_view keys) {
+        return leadingCodeKeys.find_first_of(keys) != std::string_view::npos;
+    };
     bool requireShift = false;
     switch (setting) {
     case AssociatedSelectionKeys::Numbers:
@@ -146,15 +169,26 @@ withAssociatedSelectionKeys(Configuration config,
     case AssociatedSelectionKeys::FollowEngine: {
         AssociatedIndexLabels labels =
             declaration.value_or(AssociatedIndexLabels::Numbers);
+        if (labels == AssociatedIndexLabels::Numbers &&
+            beginsCode(kDigitIndexLabels)) {
+            labels = AssociatedIndexLabels::ShiftNumbers;
+        }
         if (labels == AssociatedIndexLabels::Inherit) {
+            return config;
+        }
+        if (labels == AssociatedIndexLabels::ShiftNumbers &&
+            beginsCode("!@#$%^&*()")) {
+            config.indexLabels.clear();
+            config.handleNavigationKeys = true;
             return config;
         }
         requireShift = labels == AssociatedIndexLabels::ShiftNumbers;
         break;
     }
     }
-    config.indexLabels = "1234567890";
-    config.pageSize = std::min(config.pageSize, 10);
+    config.indexLabels = kDigitIndexLabels;
+    config.pageSize =
+        std::min(config.pageSize, static_cast<int>(kDigitIndexLabels.size()));
     config.indexLabelDigitsRequireShift = requireShift;
     return config;
 }

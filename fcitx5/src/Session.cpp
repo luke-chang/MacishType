@@ -488,9 +488,10 @@ CandidateWindowConfig EngineSession::baselineWindowConfig() const {
     if (!associating_) {
         return config;
     }
-    return withAssociatedSelectionKeys(std::move(config),
-                                       associatedSelectionKeys_,
-                                       engine_->associatedModeIndexLabels());
+    return withAssociatedSelectionKeys(
+        std::move(config), associatedSelectionKeys_,
+        engine_->associatedModeIndexLabels(),
+        engine_->associatedSelectionKeyConflicts());
 }
 
 int EngineSession::selectedIndex() const {

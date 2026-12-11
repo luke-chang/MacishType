@@ -18,6 +18,7 @@ struct Configuration {
     std::string indexLabels;
     int pageSize;
     bool indexLabelDigitsRequireShift;
+    bool handleNavigationKeys;
 };
 
 WebKeyEvent keyEvent(const char *key, const char *code, bool shift = false) {
@@ -141,8 +142,9 @@ void testIndexLabels(Checks &checks) {
                   int pageSize, bool engineRequiresShift, const char *labels,
                   int expectedPageSize, bool requireShift, const char *what) {
             Configuration config = MacishType::withAssociatedSelectionKeys(
-                Configuration{"asdfghjkl;", pageSize, engineRequiresShift},
-                setting, declaration);
+                Configuration{"asdfghjkl;", pageSize, engineRequiresShift,
+                              false},
+                setting, declaration, "");
             checks.expect(config.indexLabels == labels &&
                               config.pageSize == expectedPageSize &&
                               config.indexLabelDigitsRequireShift ==
@@ -171,4 +173,51 @@ void testIndexLabels(Checks &checks) {
     expectAssociated(AssociatedSelectionKeys::FollowEngine, std::nullopt, 12,
                      true, "1234567890", 10, false,
                      "an engine declaring nothing gets numbers");
+
+    // A table's leading code characters keep the keys that type them.
+    auto conflicted = [](AssociatedSelectionKeys setting,
+                         std::optional<AssociatedIndexLabels> declaration,
+                         const char *leadingCodeKeys) {
+        return MacishType::withAssociatedSelectionKeys(
+            Configuration{"asdfghjkl;'", 11, false, false}, setting,
+            declaration, leadingCodeKeys);
+    };
+    Configuration letters = conflicted(AssociatedSelectionKeys::FollowEngine,
+                                       std::nullopt, "fan");
+    checks.expect(letters.indexLabels == "1234567890" &&
+                      !letters.indexLabelDigitsRequireShift,
+                  "codes that begin with letters leave the digits plain");
+    Configuration digit = conflicted(AssociatedSelectionKeys::FollowEngine,
+                                     AssociatedIndexLabels::Numbers, "1a");
+    checks.expect(digit.indexLabels == "1234567890" && digit.pageSize == 10 &&
+                      digit.indexLabelDigitsRequireShift,
+                  "a code that begins with a digit puts the digits on Shift");
+    Configuration both = conflicted(AssociatedSelectionKeys::FollowEngine,
+                                    std::nullopt, "1!");
+    checks.expect(both.indexLabels.empty() && both.pageSize == 11 &&
+                      both.handleNavigationKeys &&
+                      !both.indexLabelDigitsRequireShift,
+                  "codes on both digit rows leave the window without labels");
+    Configuration shifted = conflicted(AssociatedSelectionKeys::FollowEngine,
+                                       AssociatedIndexLabels::ShiftNumbers,
+                                       "!");
+    checks.expect(shifted.indexLabels.empty() && shifted.handleNavigationKeys,
+                  "a declared Shift row that begins codes drops the labels");
+    Configuration inherited = conflicted(
+        AssociatedSelectionKeys::FollowEngine, AssociatedIndexLabels::Inherit,
+        "1!");
+    checks.expect(inherited.indexLabels == "asdfghjkl;'" &&
+                      inherited.pageSize == 11 &&
+                      !inherited.handleNavigationKeys,
+                  "inherit keeps the engine's labels whatever codes begin");
+    Configuration forcedNumbers =
+        conflicted(AssociatedSelectionKeys::Numbers, std::nullopt, "1!");
+    checks.expect(forcedNumbers.indexLabels == "1234567890" &&
+                      !forcedNumbers.indexLabelDigitsRequireShift,
+                  "a setting of numbers ignores the codes");
+    Configuration forcedShift =
+        conflicted(AssociatedSelectionKeys::ShiftNumbers, std::nullopt, "1!");
+    checks.expect(forcedShift.indexLabels == "1234567890" &&
+                      forcedShift.indexLabelDigitsRequireShift,
+                  "a setting of Shift + numbers ignores the codes");
 }
