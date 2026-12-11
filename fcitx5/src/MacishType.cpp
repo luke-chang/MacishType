@@ -192,6 +192,19 @@ const char *checkboxIcon(bool checked) {
                    : "macishtype.checkbox-symbolic";
 }
 
+// What an engine without an icon of its own is served: its kind's badge, as
+// macOS draws its JS and CIN slots, from the same folder and named the same
+// way as checkboxIcon's.
+const char *defaultEngineIcon(EngineType type) {
+    switch (type) {
+    case EngineType::JavaScript:
+        return "macishtype.js-symbolic";
+    case EngineType::Cin:
+        return "macishtype.cin-symbolic";
+    }
+    return "";
+}
+
 } // namespace
 
 std::string MenuItemAction::icon(fcitx::InputContext *) const {
@@ -528,6 +541,9 @@ void InputMethodEngine::setConfig(const fcitx::RawConfig &raw) {
 void InputMethodEngine::refreshEngineIcon(EngineInfo &engine) {
     engine.icon = resolveIcon(engine.root, engine.manifest.icon);
     engine.iconName = iconLinks_->install(engine.id, engine.icon);
+    if (engine.iconName.empty()) {
+        engine.iconName = defaultEngineIcon(engine.type);
+    }
 }
 
 void InputMethodEngine::rebuildEngineSettings(const EngineInfo &engine) {

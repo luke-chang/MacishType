@@ -40,7 +40,8 @@ struct EngineInfo {
     // panels are handed) belongs to the addon.
     ResolvedIcon icon;
     // What panels are served for this engine: an icon-theme name once the
-    // addon has installed one, else `icon.path`. Empty when there is no icon.
+    // addon has installed one, else `icon.path`; without an icon, the badge
+    // of the engine's kind once the addon has applied the manifest.
     std::string iconName;
     // Engine-private persistence (localStorage). Empty for user-layer
     // engines: the host keeps `_storage/` inside the engine folder, so the

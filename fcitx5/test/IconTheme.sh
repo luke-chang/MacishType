@@ -115,11 +115,15 @@ check "an id ending in -symbolic falls back to the path" \
 check_shell "and installs nothing" \
     "[ ! -e '$apps/macishtype-weird-symbolic.svg' ]"
 
-# --- An engine with no icon at all serves nothing ---------------------------
+# --- An engine with no icon of its own gets its kind's badge ----------------
 write_engine noicon ""
 out="$(ISOLATED_DATA_HOME="$data_home" "$root/test/Isolated.sh" noicon iminfo)"
-check "an engine without an icon serves an empty icon" \
-    "$out" '"icon": ""'
+check "a JS engine without an icon is listed with the JS badge" \
+    "$out" '"icon": "macishtype.js-symbolic"'
+out="$(ISOLATED_DATA_HOME="$data_home" "$root/test/Isolated.sh" cinfixture \
+    iminfo)"
+check "a CIN engine without an icon is listed with the C badge" \
+    "$out" '"icon": "macishtype.cin-symbolic"'
 
 # --- Switching variants replaces the entry rather than leaving both ---------
 # plainicon shipped icon.svg above; giving it icon-symbolic.svg makes the
