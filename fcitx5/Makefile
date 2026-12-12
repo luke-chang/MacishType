@@ -171,6 +171,7 @@ test: build
 	test/IntegerOptions.sh
 	test/WindowConfig.sh
 	test/Cin.sh
+	test/DefaultLanguage.sh
 
 # Development install into ~/.local plus a fcitx5 restart. Restarting
 # interrupts typing in the current session — run this yourself.

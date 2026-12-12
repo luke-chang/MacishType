@@ -68,6 +68,16 @@ FCITX_CONFIGURATION(
         fcitx::ToolTipAnnotation(translated(
             "Engines decide when to play it. Which sound it is, and whether "
             "it is heard at all, follows the desktop's sound settings."))};
+    fcitx::OptionWithAnnotation<std::string, fcitx::ToolTipAnnotation>
+        defaultEngineLanguage{
+            this, "DefaultEngineLanguage",
+            translated("Default engine language"), std::string("zh-Hant"),
+            {}, {},
+            fcitx::ToolTipAnnotation(translated(
+                "The language of engines that declare none, such as CIN "
+                "tables: a language, or a language and script, such as "
+                "zh-Hant, en or ja. Empty leaves them without a language. "
+                "Takes effect after fcitx5 restarts."))};
     fcitx::Option<bool> autoReloadEngines{
         this, "AutoReloadEngines",
         translated("Auto-reload an engine when its files change"), true};
@@ -431,6 +441,9 @@ private:
     bool reloadNoticeEnabled();
     void publishReloadNotice();
     bool restartWouldHelp() const;
+    // Offers a restart while the default engine language setting differs
+    // from the one this process discovered engines with.
+    void refreshDefaultLanguageNotice();
 
     // The entry fields fcitx freezes when it first accepts an input method:
     // its list only ever grows at runtime, so nothing can update a
@@ -468,6 +481,12 @@ private:
     // segment marked text; declared before both so it outlives them.
     IntlCache intlCache_;
     MacishTypeConfig config_;
+    // The default engine language setting as discovery read it at startup.
+    std::string defaultLanguage_;
+    // The setting refreshDefaultLanguageNotice last spoke about.
+    std::string noticedLanguage_;
+    uint32_t defaultLanguageNoticeId_ = 0;
+    std::unique_ptr<fcitx::EventSourceTime> defaultLanguageNoticeTimer_;
     std::vector<std::string> languages_;
     std::vector<EngineInfo> engines_;
     // Present for every engine that declares settings sections (it also

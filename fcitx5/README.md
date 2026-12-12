@@ -282,6 +282,10 @@ Host notes for this platform:
   `associatedModeIndexLabels` declaration and falls back to number keys,
   while *Number keys* / *Shift + number keys* force the choice for every
   engine. The setting applies to the next activation, not mid-composition.
+- An engine that declares no `intendedLanguage` takes **Addons →
+  MacishType → Default engine language** (see
+  [`intendedLanguage`](../engines/README.md#intendedlanguage-optional)). A
+  change applies once fcitx5 restarts, which a notification offers.
 - `navigator.languages` and the `fontCoverage` module are load-time
   snapshots: `languagechange` and `fontcoveragechange` never fire on this
   host. Changing the system language or installing fonts takes a re-login
@@ -308,19 +312,19 @@ mytable/
 ```
 
 - **Name**: the table's `%cname`, else its `%ename`, else the folder name.
-- **Language**: none, as for a JavaScript engine without
-  `intendedLanguage`, so associated words and Simplified output stay off,
-  and configtool's **Add** list shows it only when searched for.
+- **Language**: the default engine language, as for a JavaScript engine
+  without `intendedLanguage` (see the host notes above).
 - **Encoding**: the table is UTF-8, a leading BOM allowed; a table in any
   other encoding fails to load.
 - **Typing**: when no `%selkey` key can extend a code that has candidates
   into another code, candidates show as the code is typed and a label key
   picks one; otherwise Space or a `%endkey` key converts the code first.
-- **Settings**: the input method's configtool page offers live candidates
-  for a table that allows them, and the character set to draw candidates
-  from.
+- **Settings**: the input method's configtool page offers associated words
+  when the table's language has a dictionary, live candidates for a table
+  that allows them, and the character set to draw candidates from.
 
-Full-width input and Find Input Code work with every CIN table.
+Full-width input and Find Input Code work with every CIN table, and
+Simplified output with a table whose language is `zh-Hant`.
 
 ## Known issue: kimpanel on GNOME
 

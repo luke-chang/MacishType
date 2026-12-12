@@ -118,6 +118,17 @@ check "a label key that extends a code types it" "$out" \
     '{"event": "commit", "text": "存"}'
 
 # --- Settings ----------------------------------------------------------------
+# A table takes the default engine language, zz here for its fixture
+# dictionary.
+zz_home="$scratch/zzconfig"
+mkdir -p "$zz_home/fcitx5/conf"
+printf 'DefaultEngineLanguage=zz\n' > "$zz_home/fcitx5/conf/macishtype.conf"
+out="$(ISOLATED_CONFIG_HOME="$zz_home" "$root/test/Isolated.sh" \
+    cinnormalfixture setconfig:enableAssociatedMode=True refocus \
+    97:38 32:65 49:10 49:10)"
+check "a picked character opens its associated words" "$out" '"text": "文"'
+check "and picking one commits both" "$out" \
+    '{"event": "commit", "text": "中文"}'
 out="$("$root/test/Isolated.sh" cinfixture \
     setconfig:previewCandidates=False refocus 97:38 'waitevent:1:"text": "甲"' \
     32:65)"

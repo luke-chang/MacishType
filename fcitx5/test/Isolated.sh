@@ -73,6 +73,18 @@ cat > "$config_root/fcitx5/config" <<EOF
 [Behavior]
 ShowInputMethodInformation=False
 EOF
+# Engines that declare no language would otherwise take the shipped zh-Hant
+# default, and with it whatever zh-Hant tables ~/.local holds; they get none
+# unless the test sets the option itself, or ISOLATED_SHIPPED_LANGUAGE asks
+# for the shipped default. Scalar options sit above sections.
+addon_conf="$config_root/fcitx5/conf/macishtype.conf"
+if [ -z "$ISOLATED_SHIPPED_LANGUAGE" ] &&
+    ! grep -qs '^DefaultEngineLanguage=' "$addon_conf"; then
+    mkdir -p "$(dirname "$addon_conf")"
+    { echo 'DefaultEngineLanguage='; cat "$addon_conf" 2>/dev/null || :; } \
+        > "$addon_conf.new"
+    mv "$addon_conf.new" "$addon_conf"
+fi
 
 # ISOLATED_ADDON_DIRS lets a test load the addon from a scratch copy (the
 # uninstall-cleanup test deletes it mid-run; the Find Input Code tests put a

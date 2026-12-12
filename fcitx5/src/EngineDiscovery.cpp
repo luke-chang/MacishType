@@ -197,7 +197,8 @@ tableFolderManifest(const std::filesystem::path &root) {
 
 std::optional<EngineInfo>
 readEngineFolder(const std::string &id, const std::filesystem::path &root,
-                 const std::vector<std::string> &languages) {
+                 const std::vector<std::string> &languages,
+                 const std::string &defaultLanguage) {
     const auto manifestPath = root / "manifest.json";
     // Any manifest.json makes the folder a JS engine's, as on every host:
     // one that is a dangling link or cannot be read too, to be skipped.
@@ -214,6 +215,10 @@ readEngineFolder(const std::string &id, const std::filesystem::path &root,
                                 << root;
         }
         return std::nullopt;
+    }
+    if (manifest->intendedLanguage.empty()) {
+        manifest->intendedLanguage = defaultLanguage;
+        manifest->languageCode = fcitxLanguageCode(defaultLanguage);
     }
     // Assigned field by field: positional aggregate init would silently
     // misalign the moment EngineInfo gains or reorders a member.
@@ -239,6 +244,7 @@ readEngineFolder(const std::string &id, const std::filesystem::path &root,
 
 std::vector<EngineInfo>
 discoverEngines(const std::vector<std::string> &languages,
+                const std::string &defaultLanguage,
                 bool *sawFolderWithoutEngine) {
     if (sawFolderWithoutEngine != nullptr) {
         *sawFolderWithoutEngine = false;
@@ -262,7 +268,8 @@ discoverEngines(const std::vector<std::string> &languages,
                 << fullPath;
             continue;
         }
-        if (auto engine = readEngineFolder(id, fullPath, languages)) {
+        if (auto engine =
+                readEngineFolder(id, fullPath, languages, defaultLanguage)) {
             engines.push_back(std::move(*engine));
         } else if (sawFolderWithoutEngine != nullptr) {
             // A validly-named folder holding no engine: a new one
@@ -282,7 +289,8 @@ discoverEngines(const std::vector<std::string> &languages,
 
 std::optional<EngineInfo>
 discoverEngine(const std::string &id,
-               const std::vector<std::string> &languages) {
+               const std::vector<std::string> &languages,
+               const std::string &defaultLanguage) {
     if (!isValidEngineId(id)) {
         return std::nullopt;
     }
@@ -296,7 +304,7 @@ discoverEngine(const std::string &id,
         if (!std::filesystem::is_directory(candidate, errorCode)) {
             continue;
         }
-        return readEngineFolder(id, candidate, languages);
+        return readEngineFolder(id, candidate, languages, defaultLanguage);
     }
     return std::nullopt;
 }

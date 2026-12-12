@@ -110,10 +110,11 @@ falls back to its own default when the field is omitted: on macOS the
 install time, so declaring the field is how a loaded engine targets a
 different language); on Windows the system's display language, in the
 language-and-script form described below (`zh-TW` becomes `zh-Hant`); on
-fcitx5 there is no per-slot value and the resolved language stays empty —
-the engine still types fine, but the language-keyed features (the
-`symbolNames` / `wordFrequency` module tables, the host's associated-words
-dictionary, the `outputToSimplified` gate) stay off.
+fcitx5 the addon's **Default engine language** setting, `zh-Hant` unless the
+user changes it. Empty, it leaves the language empty — the engine still types
+fine, but the language-keyed features (the `symbolNames` / `wordFrequency`
+module tables, the host's associated-words dictionary, the
+`outputToSimplified` gate) stay off.
 
 Use the **in-bundle localization** convention — the same tags as your
 `Localizable` map keys (language + script, e.g. `zh-Hant`, `en`, `ja`). This
@@ -124,8 +125,9 @@ around the value is ignored, and a value that is empty once trimmed counts
 as omitted.
 
 Read by the language-keyed features above (see [`system`](#system) for the
-associated-mode dictionary lookup), and on Windows to decide which language
-the engine is listed under. Future host features may read it too.
+associated-mode dictionary lookup), and on Windows and fcitx5 to decide
+which language the engine is listed under. Future host features may read it
+too.
 
 ### `candidateWindow` (optional)
 

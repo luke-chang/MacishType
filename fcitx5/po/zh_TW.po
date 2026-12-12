@@ -30,6 +30,17 @@ msgstr "重新啟動 fcitx5 以更新輸入法清單"
 msgid "Restart Now"
 msgstr "立即重新啟動"
 
+msgid "Default engine language changed"
+msgstr "引擎預設語系已變更"
+
+msgid ""
+"“%1” is not a language, or a language and script, such as zh-Hant, so no "
+"engine data matches it."
+msgstr "「%1」不是語言，或語言加文字的寫法（例如 zh-Hant），不會對到任何引擎資料。"
+
+msgid "Restart fcitx5 to apply it."
+msgstr "重新啟動 fcitx5 後生效。"
+
 msgid "Engine removed from disk"
 msgstr "引擎已從磁碟移除"
 
@@ -73,6 +84,15 @@ msgid ""
 "Engines decide when to play it. Which sound it is, and whether it is heard "
 "at all, follows the desktop's sound settings."
 msgstr "由引擎決定何時發聲。發出哪個聲音、以及是否真的聽得到，都跟隨桌面的音效設定。"
+
+msgid "Default engine language"
+msgstr "引擎預設語系"
+
+msgid ""
+"The language of engines that declare none, such as CIN tables: a language, "
+"or a language and script, such as zh-Hant, en or ja. Empty leaves them "
+"without a language. Takes effect after fcitx5 restarts."
+msgstr "套用在沒有宣告語系的引擎，例如 CIN 表格。寫法是語言，或語言加文字，例如 zh-Hant、en、ja。留空則這些引擎沒有語系。重新啟動 fcitx5 後生效。"
 
 msgid "Enable associated words"
 msgstr "啟用關聯字"

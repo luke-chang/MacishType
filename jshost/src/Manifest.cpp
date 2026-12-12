@@ -852,19 +852,7 @@ std::optional<Condition> parseCondition(JSContext *ctx, JSValueConst value) {
     return std::nullopt;
 }
 
-// An author's value as a log line may carry it: escaped, so it cannot break
-// the line, and cut short at a character boundary.
-std::string loggableValue(std::string_view value) {
-    constexpr size_t kLimit = 64;
-    if (value.size() <= kLimit) {
-        return jsonEscape(value);
-    }
-    size_t cut = kLimit;
-    while (cut > 0 && (static_cast<uint8_t>(value[cut]) & 0xC0) == 0x80) {
-        --cut;
-    }
-    return jsonEscape(value.substr(0, cut)) + "\u2026";
-}
+} // namespace
 
 std::string fcitxLanguageCode(const std::string &intendedLanguage) {
     std::string lower = asciiLowered(intendedLanguage);
@@ -878,8 +866,6 @@ std::string fcitxLanguageCode(const std::string &intendedLanguage) {
     std::replace(code.begin(), code.end(), '-', '_');
     return code;
 }
-
-} // namespace
 
 bool isValidEngineId(std::string_view name) {
     if (name.empty()) {

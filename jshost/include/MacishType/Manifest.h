@@ -91,8 +91,9 @@ struct ManifestData {
     // engine folder) from manifest `icon`; empty means the default base
     // "icon". Hosts append platform-appropriate suffixes.
     std::string icon;
-    // Raw manifest intendedLanguage (BCP 47, e.g. zh-Hant); keys the
-    // per-language module data files.
+    // Manifest intendedLanguage (BCP 47, e.g. zh-Hant), trimmed; a host may
+    // fill in its default when it is empty. Keys the per-language module
+    // data files.
     std::string intendedLanguage;
     // Fcitx-style language code derived from intendedLanguage (e.g. zh_TW).
     std::string languageCode;
@@ -127,6 +128,9 @@ struct ManifestData {
     // in shared's TraditionalToSimplified.h.
     std::optional<bool> outputToSimplified;
 };
+
+// The fcitx-style code for a BCP 47 `intendedLanguage` (zh-Hant is zh_TW).
+std::string fcitxLanguageCode(const std::string &intendedLanguage);
 
 // The character set every host accepts for an engine folder name. Also the
 // set any name derived from an id must accept, so derived-name parsers

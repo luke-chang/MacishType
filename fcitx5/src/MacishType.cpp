@@ -29,6 +29,10 @@
 #include <fcitx/text.h>
 #include <fcitx/userinterfacemanager.h>
 
+#include <MacishType/JsonUtil.h>
+#include <MacishType/LanguageTag.h>
+#include <MacishType/Utf8.h>
+
 #include "CinEngine.h"
 #include "I18n.h"
 #include "JavaScriptEngine.h"
@@ -286,8 +290,27 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
                   [this](const std::string &name) {
                       alertSound_.setThemeName(name);
                   }),
-      languages_(preferredLanguages()), engines_(discoverEngines(languages_)) {
+      languages_(preferredLanguages()) {
     MACISHTYPE_INFO() << "MacishType " << versionStampFull() << " loaded";
+    fcitx::readAsIni(config_, "conf/macishtype.conf");
+    // The conf file is edited by hand, and the setting goes out over D-Bus
+    // (the configtool page, engines' language codes), so a value that is not
+    // UTF-8 is dropped here rather than at each use.
+    if (!isStrictUtf8(*config_.defaultEngineLanguage)) {
+        MACISHTYPE_NOTICE()
+            << "DefaultEngineLanguage is not UTF-8, so it is treated as empty";
+        config_.defaultEngineLanguage.setValue(std::string());
+    }
+    defaultLanguage_ = trimmedWhitespace(*config_.defaultEngineLanguage);
+    noticedLanguage_ = defaultLanguage_;
+    if (!defaultLanguage_.empty() &&
+        !isLanguageWithOptionalScript(defaultLanguage_)) {
+        MACISHTYPE_NOTICE()
+            << "DefaultEngineLanguage \"" << loggableValue(defaultLanguage_)
+            << "\" is not in the language or language-script form (such as "
+               "zh-Hant) that hosts match exactly";
+    }
+    engines_ = discoverEngines(languages_, defaultLanguage_);
     MACISHTYPE_INFO() << "Discovered " << engines_.size()
                       << " engine folder(s)";
     // The path this addon was loaded from; the destructor probes it to tell
@@ -298,7 +321,6 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
         dlInfo.dli_fname != nullptr) {
         libraryPath_ = dlInfo.dli_fname;
     }
-    fcitx::readAsIni(config_, "conf/macishtype.conf");
     noticeHotkeyConflicts(config_);
     alertSound_.setEnabled(*config_.alertSound);
     // Registered once; attached per input context only where
@@ -470,14 +492,17 @@ InputMethodEngine::~InputMethodEngine() {
         !std::filesystem::exists(libraryPath_, errorCode)) {
         iconLinks_->removeAll();
     }
-    // The reload notice outlives any single reload on purpose, but its
-    // callbacks capture this; take it down with the addon. Never load the
-    // addon here — only close what an already-running one still holds.
-    if (reloadNotice_.id != 0) {
-        if (auto *notifications =
-                instance_->addonManager().addon("notifications")) {
-            notifications->call<fcitx::INotifications::closeNotification>(
-                reloadNotice_.id);
+    // The reload and default-language notices outlive any single reload on
+    // purpose, but their callbacks capture this; take them down with the
+    // addon. Never load the addon here — only close what an already-running
+    // one still holds.
+    if (auto *notifications =
+            instance_->addonManager().addon("notifications")) {
+        for (uint32_t id : {reloadNotice_.id, defaultLanguageNoticeId_}) {
+            if (id != 0) {
+                notifications->call<fcitx::INotifications::closeNotification>(
+                    id);
+            }
         }
     }
 }
@@ -536,6 +561,57 @@ void InputMethodEngine::setConfig(const fcitx::RawConfig &raw) {
     fullwidthAction_.setHotkey(config_.fullwidthToggleKey.value());
     simplifiedAction_.setHotkey(config_.simplifiedToggleKey.value());
     alertSound_.setEnabled(*config_.alertSound);
+    // Coalesced for the reason reloadNoticeTimer_ is.
+    defaultLanguageNoticeTimer_ = scheduleOneShot(
+        instance_->eventLoop(), kNoticeCoalesceMicroseconds, [this] {
+            defaultLanguageNoticeTimer_.reset();
+            refreshDefaultLanguageNotice();
+        });
+}
+
+void InputMethodEngine::refreshDefaultLanguageNotice() {
+    std::string language(trimmedWhitespace(*config_.defaultEngineLanguage));
+    // Saving another option leaves a notice the user dismissed dismissed.
+    if (language == noticedLanguage_) {
+        return;
+    }
+    noticedLanguage_ = language;
+    auto *notifications = instance_->addonManager().addon("notifications",
+                                                          true);
+    if (notifications == nullptr) {
+        return;
+    }
+    if (language == defaultLanguage_) {
+        if (defaultLanguageNoticeId_ != 0) {
+            notifications->call<fcitx::INotifications::closeNotification>(
+                defaultLanguageNoticeId_);
+            defaultLanguageNoticeId_ = 0;
+        }
+        return;
+    }
+    std::vector<std::string> body;
+    if (!language.empty() && !isLanguageWithOptionalScript(language)) {
+        body.push_back(fcitx::stringutils::replaceAll(
+            translated("“%1” is not a language, or a language and script, "
+                       "such as zh-Hant, so no engine data matches it."),
+            "%1", language));
+    }
+    body.push_back(translated("Restart fcitx5 to apply it."));
+    std::vector<std::string> actions;
+    if (instance_->canRestart()) {
+        actions = {"restart", translated("Restart Now")};
+    }
+    defaultLanguageNoticeId_ =
+        notifications->call<fcitx::INotifications::sendNotification>(
+            "MacishType", defaultLanguageNoticeId_, "input-keyboard",
+            translated("Default engine language changed"),
+            escapeMarkup(fcitx::stringutils::join(body, "\n")), actions, 0,
+            [this](const std::string &action) {
+                if (action == "restart") {
+                    instance_->restart();
+                }
+            },
+            [this](uint32_t) { defaultLanguageNoticeId_ = 0; });
 }
 
 void InputMethodEngine::refreshEngineIcon(EngineInfo &engine) {
@@ -1248,7 +1324,7 @@ void InputMethodEngine::rescanEngineFolders() {
     // CheckUpdate accept is the cheaper failure.
     int64_t snapshot = fcitx::StandardPaths::global().timestamp(
         fcitx::StandardPathsType::PkgData, "macishtype/engines");
-    auto discovered = discoverEngines(languages_,
+    auto discovered = discoverEngines(languages_, defaultLanguage_,
                                       &sawFolderWithoutEngine_);
     for (auto &engine : discovered) {
         auto position = std::lower_bound(
@@ -1294,7 +1370,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // Update flow); the root watch only serves known engines.
         return;
     }
-    auto resolved = discoverEngine(name, languages_);
+    auto resolved = discoverEngine(name, languages_, defaultLanguage_);
     if (!resolved) {
         // No layer holds an engine, but a directory may still exist (a
         // restore-in-progress copy whose manifest or table lands after the
@@ -1744,7 +1820,8 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
     // longer holds an engine fails the load; the failed-engine retry path
     // picks it up once it does again. Reading the whole folder also lets an
     // engine change between JS and CIN.
-    auto read = readEngineFolder(engine.id, engine.root, languages_);
+    auto read =
+        readEngineFolder(engine.id, engine.root, languages_, defaultLanguage_);
     if (!read) {
         MACISHTYPE_ERROR() << "Engine failed to load, its folder no longer "
                               "holds an engine: "

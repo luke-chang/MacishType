@@ -41,4 +41,19 @@ inline std::string jsonEscape(std::string_view text) {
     return escaped;
 }
 
+// An author's value as a log line may carry it: escaped as in JSON, so no
+// control character below U+0020 reaches the log, and cut short at a
+// character boundary.
+inline std::string loggableValue(std::string_view value) {
+    constexpr size_t kLimit = 64;
+    if (value.size() <= kLimit) {
+        return jsonEscape(value);
+    }
+    size_t cut = kLimit;
+    while (cut > 0 && (static_cast<unsigned char>(value[cut]) & 0xC0) == 0x80) {
+        --cut;
+    }
+    return jsonEscape(value.substr(0, cut)) + "\u2026";
+}
+
 } // namespace MacishType

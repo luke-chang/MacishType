@@ -80,12 +80,14 @@ bool isFolderTableName(const std::string &name);
 
 // The engine one folder holds: the JS engine its parsable manifest.json
 // describes, or without a manifest, the CIN engine of the single *.cin table
-// in it. A CIN engine takes its name and settings from the table and has no
-// language; a table that does not load leaves the engine listed, to fail when
-// it loads. nullopt when the folder holds no engine.
+// in it. A CIN engine takes its name and settings from the table; a table
+// that does not load leaves the engine listed, to fail when it loads. An
+// engine that declares no language takes `defaultLanguage`. nullopt when the
+// folder holds no engine.
 std::optional<EngineInfo>
 readEngineFolder(const std::string &id, const std::filesystem::path &root,
-                 const std::vector<std::string> &languages);
+                 const std::vector<std::string> &languages,
+                 const std::string &defaultLanguage);
 
 // Scans <pkgdata>/macishtype/engines/* across XDG layers (user shadows
 // system). A folder qualifies if its name is valid and it holds an engine
@@ -95,6 +97,7 @@ readEngineFolder(const std::string &id, const std::filesystem::path &root,
 // still being authored).
 std::vector<EngineInfo>
 discoverEngines(const std::vector<std::string> &languages,
+                const std::string &defaultLanguage,
                 bool *sawFolderWithoutEngine = nullptr);
 
 // Resolves one engine id to its winning XDG layer (same first-layer-wins
@@ -102,6 +105,7 @@ discoverEngines(const std::vector<std::string> &languages,
 // when the winning directory holds no engine, or no layer has one.
 std::optional<EngineInfo>
 discoverEngine(const std::string &id,
-               const std::vector<std::string> &languages);
+               const std::vector<std::string> &languages,
+               const std::string &defaultLanguage);
 
 } // namespace MacishType::Fcitx5
