@@ -185,6 +185,27 @@ void JavaScriptEngine::ToggleChanged(const std::string &key) {
     }
 }
 
+std::vector<EngineMenuItem> JavaScriptEngine::MenuItems() const {
+    std::vector<EngineMenuItem> items;
+    if (_host == nullptr) {
+        return items;
+    }
+    for (const auto &item : _host->resolvedMenu()) {
+        items.push_back({.divider = item.divider,
+                         .key = item.key,
+                         .label = item.label,
+                         .on = item.value,
+                         .enabled = !item.disabled});
+    }
+    return items;
+}
+
+void JavaScriptEngine::SetMenuItem(const std::string &key, bool on) {
+    if (_host != nullptr && _host->menuValue(key) != on) {
+        _host->flipMenuValue(key);
+    }
+}
+
 void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
     if (settings.enableAssociatedMode == _storedAssociatedMode &&
         settings.manifestSettingsJson == _storedSettingsJson) {
@@ -193,6 +214,12 @@ void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
     _storedAssociatedMode = settings.enableAssociatedMode;
     _storedSettingsJson = settings.manifestSettingsJson;
     ResolveSettings();
+}
+
+void JavaScriptEngine::ApplySettingsWhileIdle() {
+    if (_host != nullptr && _activeSessions == 0) {
+        _host->updateSettings(_settingsJson);
+    }
 }
 
 void JavaScriptEngine::Adopt(JsEngineInfo info) {
@@ -403,9 +430,7 @@ std::unique_ptr<EngineState> JavaScriptEngine::CreateState() {
     }
     // The instance reads the settings as it is constructed; a session
     // still running on the engine keeps the values it started with.
-    if (_activeSessions == 0) {
-        _host->updateSettings(_settingsJson);
-    }
+    ApplySettingsWhileIdle();
     std::string error;
     uint64_t instanceId = _host->createInstance(&error);
     // An engine that cannot construct an instance types nothing, so it

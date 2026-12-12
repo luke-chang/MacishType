@@ -263,6 +263,18 @@ struct CandidateWindowState {
     PageRange page;
 };
 
+// One of the engine's own items in the input method's menu (the contract's
+// manifest menu) as it stands when the menu opens: hidden items are left
+// out, and dividers come as declared.
+struct EngineMenuItem {
+    // A line between groups; the fields below are unused.
+    bool divider = false;
+    std::string key;
+    std::string label;
+    bool on = false;
+    bool enabled = true;
+};
+
 // The native engine interface: single-layer HandleKey returning a
 // declarative action list. Engines are singletons and per-session state
 // lives in the EngineState they create; the session serializes
@@ -288,6 +300,9 @@ public:
     virtual EngineLoadStatus LoadStatus() const {
         return {EngineLoadStatus::State::Loaded};
     }
+    // Loads a lazily loading engine unless it is loaded already or failed
+    // to; returns whether it is loaded.
+    virtual bool EnsureLoaded() { return true; }
 
     // The window configuration the engine declares (the contract's manifest
     // candidateWindow block), engine writes included. A session reads it
@@ -390,11 +405,24 @@ public:
     static constexpr char c_OutputToSimplifiedToggleKey[] =
         "outputToSimplified";
 
+    // The engine's own items for the input method's menu, read each time
+    // it opens; none until the engine is loaded.
+    virtual std::vector<EngineMenuItem> MenuItems() const { return {}; }
+    // The user turned item `key` to `on` from the menu (the contract's
+    // menuchange); nothing happens if it is so already.
+    virtual void SetMenuItem(const std::string &key, bool on) {
+        (void)key;
+        (void)on;
+    }
+
     // The user's settings for this engine, given whenever they change.
     // They reach a session as it activates, never one already running.
     virtual void ApplyUserSettings(const EngineUserSettings &settings) {
         (void)settings;
     }
+    // Hands a loaded engine the latest settings while no session runs on
+    // it, for what reads them between sessions (the menu's conditions).
+    virtual void ApplySettingsWhileIdle() {}
 
     // The window confirmed a candidate (index key, Enter, mouse click);
     // a null candidate (index -1) is a suspended highlight's empty

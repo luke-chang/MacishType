@@ -16,6 +16,7 @@ struct Checks {
 };
 
 void TestCapsLockRestore(Checks &checks);
+void TestContextMenuRows(Checks &checks);
 void TestEngineId(Checks &checks);
 void TestEngineNoticePolicy(Checks &checks);
 void TestEngineOrder(Checks &checks);

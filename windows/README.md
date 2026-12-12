@@ -248,10 +248,7 @@ Host notes for this platform:
 - `name` is the engine's row in the switcher and its line in the badge's
   tooltip; `label` is the taskbar badge (one CJK glyph or two Latin
   letters). Windows has no place for `icon`.
-- Custom manifest `menu` items and `reverseLookup` are not supported yet
-  and will come later. Until then, custom items do not show in the badge's
-  menu, though their values persist and `manifest.menu` reads and writes
-  them.
+- `reverseLookup` is not supported yet and will come later.
 - With `outputToSimplified` available, the menu's **Convert to Simplified
   Chinese** turns the conversion on for the engine, kept across apps. Only
   what the engine commits converts; the composition and the candidate list

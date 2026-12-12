@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -32,6 +33,7 @@
 #include "../MacishTypeUI/Platform/ResourceStrings.h"
 #include "AlertSound.h"
 #include "CandidateWindow.h"
+#include "ContextMenuRows.h"
 #include "DataTablePath.h"
 #include "EngineCatalog.h"
 #include "EngineNotices.h"
@@ -188,15 +190,16 @@ struct BackendState {
     std::optional<MenuOwner> menuOwner;
     // The engine the open context menu acts on: its settings row opens the
     // engine's page, its full-width and Simplified output rows turn the
-    // engine's choices over. Empty when the caller was alphanumeric or no
-    // engine is turned on.
+    // engine's choices over, and the engine's own rows turn its items over.
+    // Empty when the caller was alphanumeric or no engine is turned on.
     std::string contextMenuEngine;
     bool contextMenuAlphanumeric = false;
-    // Whether the full-width and Simplified output rows showed checked: a
-    // pick sets the engine's choice the other way, whatever the engine wrote
-    // while the menu was up.
+    // Whether the full-width and Simplified output rows showed checked, and
+    // the engine's own items as they showed: a pick sets the value the other
+    // way, whatever the engine wrote while the menu was up.
     bool contextMenuFullwidth = false;
     bool contextMenuSimplified = false;
+    std::vector<EngineMenuItem> contextMenuItems;
     // Flyout events waiting for pullMenu, as JSON objects, by the callback
     // window of the TIP they were raised for: a TIP that lost its flyout to
     // another one still has its closed event to pull, and must not take the
@@ -1036,6 +1039,17 @@ void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                                 : Widen(state.contextMenuEngine));
         } else if (id == "about") {
             OpenSettingsApp(L"about");
+        } else if (std::optional<std::string> key = EngineMenuKey(id)) {
+            auto shown = std::ranges::find(state.contextMenuItems, *key,
+                                           &EngineMenuItem::key);
+            InputEngine *engine =
+                state.engines.FindInRotation(state.contextMenuEngine);
+            // Loaded again: a reload while the menu was up leaves the engine
+            // unloaded.
+            if (engine != nullptr && shown != state.contextMenuItems.end() &&
+                engine->EnsureLoaded()) {
+                engine->SetMenuItem(*key, !shown->on);
+            }
         } else {
             MACISHTYPE_DEBUG() << "context menu picked " << id;
         }
@@ -1138,13 +1152,21 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     // engine: full-width is alphanumeric's own, shown disabled where the
     // keyboard is off, and settings opens on the general page, as it does
     // when no engine is turned on. Otherwise both act on the caller's
-    // engine, as an activate would pick it, the full-width and Simplified
-    // output rows only where that engine's mode works.
+    // engine, as an activate would pick it, the engine's own rows and the
+    // full-width and Simplified output rows only where that engine works.
     bool alphanumeric = request.BoolField("alphanumeric");
     state.contextMenuAlphanumeric = alphanumeric;
-    const InputEngine *engine =
+    InputEngine *engine =
         alphanumeric ? nullptr : EngineFor(state, client, request);
     state.contextMenuEngine = engine != nullptr ? engine->Id() : std::string();
+    // Loaded here, as the first key would load it, so a load that fails
+    // takes away every row that acts on the engine. The session just
+    // ended, so the settings the user has changed since can reach the
+    // engine for the conditions of its own rows.
+    if (engine != nullptr && engine->EnsureLoaded()) {
+        engine->ApplySettingsWhileIdle();
+    }
+    bool engineWorks = engine != nullptr && EngineWorksFor(client, *engine);
     bool fullwidthRow =
         alphanumeric ||
         (engine != nullptr && FullwidthAvailableFor(client, *engine));
@@ -1152,13 +1174,15 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     state.contextMenuFullwidth =
         fullwidthEnabled && (alphanumeric ? state.fullwidth.AlphanumericOn()
                                           : state.fullwidth.On(*engine));
-    bool simplifiedRow = engine != nullptr &&
-                         state.simplified.Offered(*engine) &&
-                         EngineWorksFor(client, *engine);
+    bool simplifiedRow = engineWorks && state.simplified.Offered(*engine);
     state.contextMenuSimplified =
         simplifiedRow && state.simplified.On(*engine);
+    state.contextMenuItems =
+        engineWorks ? engine->MenuItems() : std::vector<EngineMenuItem>();
     using Kind = ContextMenuItemKind;
     std::vector<ContextMenuItem> items;
+    AppendEngineMenuRows(items, state.contextMenuItems);
+    AppendMenuSeparator(items);
     if (fullwidthRow) {
         items.push_back(
             {.kind = Kind::Toggle,
@@ -1178,10 +1202,8 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
                          .label = LoadResourceString(IDS_MENU_SIMPLIFIED),
                          .checked = state.contextMenuSimplified});
     }
-    // The capability rows, when there are any, stand apart from the host's.
-    if (!items.empty()) {
-        items.push_back({Kind::Separator});
-    }
+    // Whatever rows the engine has stand apart from the host's.
+    AppendMenuSeparator(items);
     items.push_back(
         {Kind::Action, "settings", LoadResourceString(IDS_MENU_SETTINGS)});
     items.push_back({Kind::Action, "about", LoadResourceString(IDS_MENU_ABOUT)});

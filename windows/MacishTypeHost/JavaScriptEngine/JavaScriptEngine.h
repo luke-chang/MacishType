@@ -58,7 +58,7 @@ public:
     // entry come from one disk snapshot; one that no longer parses, or now
     // targets another language, fails the load, and the engine keeps its
     // identity.
-    bool EnsureLoaded();
+    bool EnsureLoaded() override;
     // Drops the runtime and records the engine as failed for `error`: its
     // manifest no longer parses or now targets another language, or its
     // folder cannot be read. That keeps EnsureLoaded from loading again.
@@ -96,7 +96,10 @@ public:
     bool FullwidthInput() const override;
     std::optional<bool> OutputToSimplifiedDeclared() const override;
     void ToggleChanged(const std::string &key) override;
+    std::vector<EngineMenuItem> MenuItems() const override;
+    void SetMenuItem(const std::string &key, bool on) override;
     void ApplyUserSettings(const EngineUserSettings &settings) override;
+    void ApplySettingsWhileIdle() override;
     CandidateWindowConfiguration WindowConfiguration() const override;
     std::optional<AssociatedIndexLabels>
     AssociatedModeIndexLabels() const override;

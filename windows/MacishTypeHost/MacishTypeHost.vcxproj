@@ -198,6 +198,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AlertSound.h" />
+    <ClInclude Include="ContextMenuRows.h" />
     <ClInclude Include="EngineCatalog.h" />
     <ClInclude Include="EngineFolderChange.h" />
     <ClInclude Include="EngineNoticePolicy.h" />
