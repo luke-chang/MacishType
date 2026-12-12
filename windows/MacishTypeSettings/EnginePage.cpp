@@ -4,6 +4,10 @@
 #include <limits>
 #include <variant>
 
+#include "MacishType/CandidateWindowConfig.h"
+#include "MacishType/IndexLabels.h"
+
+#include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
 #include "../Common/StringConvert.h"
 #include "../MacishTypeHost/JavaScriptEngine/EngineSettingsValues.h"
@@ -105,6 +109,54 @@ std::vector<int> FontSizes(const Engine &engine) {
         sizes.insert(place, engine.fontSize);
     }
     return sizes;
+}
+
+// The associated-mode window the host gives the engine
+// (EngineSession::EffectiveConfiguration), from what the manifest declares:
+// what the engine writes as it runs is not seen here. A value the host
+// refuses keeps the default, as there.
+MacishType::CandidateWindowConfig AssociatedWindow(const Engine &engine) {
+    // A failed parse can leave part of the value behind.
+    JsonValue declared;
+    if (!engine.js ||
+        !ParseJson(engine.js->manifest.candidateWindowJson, &declared)) {
+        declared = {};
+    }
+    MacishType::CandidateWindowConfig config;
+    if (const JsonValue *labels = declared.Field("indexLabels");
+        labels != nullptr && labels->type == JsonValue::Type::String &&
+        std::ranges::all_of(labels->text, MacishType::isValidIndexLabel)) {
+        config.indexLabels = labels->text;
+    }
+    config.indexLabelDigitsRequireShift =
+        declared.BoolField("indexLabelDigitsRequireShift");
+    // JS engines and the example engine report no code keys
+    // (InputEngine::AssociatedSelectionKeyConflicts).
+    return MacishType::withAssociatedSelectionKeys(
+        std::move(config), Settings().associatedModeSelectionKeys,
+        MacishType::parseAssociatedIndexLabels(
+            declared.StringField("associatedModeIndexLabels")),
+        "");
+}
+
+// Which keys select the engine's completions.
+std::wstring PredictionKeysText(const Engine &engine) {
+    MacishType::CandidateWindowConfig window = AssociatedWindow(engine);
+    if (window.indexLabels.empty()) {
+        return LoadResourceString(IDS_PREDICTIONS_ARROW_KEYS);
+    }
+    // The requirement governs digit labels only; other labels select with
+    // their plain key.
+    if (window.indexLabelDigitsRequireShift &&
+        std::ranges::all_of(window.indexLabels,
+                            MacishType::isDigitIndexLabel)) {
+        return LoadResourceString(IDS_PREDICTIONS_SHIFT_NUMBER_KEYS);
+    }
+    if (window.indexLabels == MacishType::kDigitIndexLabels) {
+        return LoadResourceString(IDS_PREDICTIONS_NUMBER_KEYS);
+    }
+    return FormatString(LoadResourceString(IDS_PREDICTIONS_LABEL_KEYS),
+                        Widen(window.indexLabels));
 }
 
 // An engine's settings, each written as the user changes it, grayed out and
@@ -270,7 +322,7 @@ std::unique_ptr<Widget> EnginePage::FontSizeCard(const Engine &engine) {
 
 std::unique_ptr<Widget> EnginePage::PredictionCard(const Engine &engine) {
     return std::make_unique<SettingsCard>(
-        L'\0', LoadResourceString(IDS_PREDICTIONS), L"",
+        L'\0', LoadResourceString(IDS_PREDICTIONS), PredictionKeysText(engine),
         std::make_unique<ToggleSwitch>(
             engine.associatedMode,
             [this, defaultValue = engine.associatedDefault](bool on) {

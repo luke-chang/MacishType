@@ -67,6 +67,10 @@ BEGIN
     IDS_FONT_SIZE "字體大小"
     IDS_TYPING "輸入行為"
     IDS_PREDICTIONS "顯示關聯字"
+    IDS_PREDICTIONS_ARROW_KEYS "此引擎的關聯字以方向鍵與 Enter 選擇；可在「一般」設定調整。"
+    IDS_PREDICTIONS_SHIFT_NUMBER_KEYS "此引擎的關聯字以 Shift + 數字鍵選擇；可在「一般」設定調整。"
+    IDS_PREDICTIONS_NUMBER_KEYS "此引擎的關聯字以數字鍵選擇；可在「一般」設定調整。"
+    IDS_PREDICTIONS_LABEL_KEYS "此引擎的關聯字以「%1」選擇；可在「一般」設定調整。"
     IDS_PREDICTIVE_COMPLETIONS "關聯字"
 
     IDS_BUILT_IN "內建"
@@ -153,6 +157,10 @@ BEGIN
     IDS_FONT_SIZE "Font size"
     IDS_TYPING "Typing"
     IDS_PREDICTIONS "Show predictive completions"
+    IDS_PREDICTIONS_ARROW_KEYS "Completions here are selected with the arrow keys and Enter — adjust in General settings."
+    IDS_PREDICTIONS_SHIFT_NUMBER_KEYS "Completions here are selected with Shift + number keys — adjust in General settings."
+    IDS_PREDICTIONS_NUMBER_KEYS "Completions here are selected with the number keys — adjust in General settings."
+    IDS_PREDICTIONS_LABEL_KEYS "Completions here are selected with the keys “%1” — adjust in General settings."
     IDS_PREDICTIVE_COMPLETIONS "Predictive completions"
 
     IDS_BUILT_IN "Built-in"
