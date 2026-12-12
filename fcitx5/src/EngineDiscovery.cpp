@@ -155,15 +155,23 @@ std::optional<ManifestData>
 tableFolderManifest(const std::filesystem::path &root) {
     std::vector<std::pair<std::string, std::filesystem::path>> tables;
     std::error_code errorCode;
-    for (const auto &entry :
-         std::filesystem::directory_iterator(root, errorCode)) {
-        std::string name = entry.path().filename().string();
+    std::filesystem::directory_iterator entry(root, errorCode);
+    for (; !errorCode && entry != std::filesystem::directory_iterator();
+         entry.increment(errorCode)) {
+        std::string name = entry->path().filename().string();
         if (!isFolderTableName(name)) {
             continue;
         }
         if (auto path = containedFile(root, name); !path.empty()) {
             tables.emplace_back(std::move(name), std::move(path));
         }
+    }
+    // A listing cut short could hide a second table.
+    if (errorCode) {
+        MACISHTYPE_NOTICE() << "Skipping engine folder that could not be "
+                               "listed: "
+                            << root << ": " << errorCode.message();
+        return std::nullopt;
     }
     if (tables.size() != 1) {
         MACISHTYPE_NOTICE()

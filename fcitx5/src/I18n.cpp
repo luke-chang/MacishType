@@ -13,16 +13,15 @@ void registerTextDomain() {
         std::filesystem::path userLocale =
             std::filesystem::path(home) / ".local/share/locale";
         std::error_code errorCode;
-        std::filesystem::directory_iterator languages(userLocale, errorCode);
-        if (!errorCode) {
-            for (const auto &language : languages) {
-                if (std::filesystem::is_regular_file(
-                        language.path() / "LC_MESSAGES" /
-                            "fcitx5-macishtype.mo",
-                        errorCode)) {
-                    fcitx::registerDomain(kTextDomain, userLocale.c_str());
-                    return;
-                }
+        std::filesystem::directory_iterator language(userLocale, errorCode);
+        for (; !errorCode && language != std::filesystem::directory_iterator();
+             language.increment(errorCode)) {
+            std::error_code fileError;
+            if (std::filesystem::is_regular_file(
+                    language->path() / "LC_MESSAGES" / "fcitx5-macishtype.mo",
+                    fileError)) {
+                fcitx::registerDomain(kTextDomain, userLocale.c_str());
+                return;
             }
         }
     }

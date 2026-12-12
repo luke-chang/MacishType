@@ -152,30 +152,29 @@ void EngineWatcher::watchDirectoryTree(const std::string &engineId,
     watches_[descriptor] = {engineId, directory, WatchKind::Engine};
 
     std::error_code errorCode;
-    std::filesystem::directory_iterator iterator(directory, errorCode);
-    if (errorCode) {
-        return;
-    }
-    for (const auto &entry : iterator) {
+    std::filesystem::directory_iterator entry(directory, errorCode);
+    for (; !errorCode && entry != std::filesystem::directory_iterator();
+         entry.increment(errorCode)) {
         // Never follow a symlink: a bundled directory symlink could escape the
         // engine folder (exhausting the inotify budget) or point back inside
         // it and recurse forever. Only real subdirectories are watched.
-        if (entry.is_symlink(errorCode)) {
+        std::error_code fileError;
+        if (entry->is_symlink(fileError)) {
             continue;
         }
-        auto name = entry.path().filename().string();
-        if (!entry.is_directory(errorCode) || isUnwatchedDirectoryName(name) ||
+        auto name = entry->path().filename().string();
+        if (!entry->is_directory(fileError) || isUnwatchedDirectoryName(name) ||
             isEngineStorage(directory, name)) {
             continue;
         }
         if (skipWatched) {
             int existing = inotify_add_watch(
-                inotifyFd_, entry.path().c_str(), kEngineWatchMask);
+                inotifyFd_, entry->path().c_str(), kEngineWatchMask);
             if (existing >= 0 && watches_.count(existing) != 0) {
                 continue;
             }
         }
-        watchDirectoryTree(engineId, entry.path(), skipWatched);
+        watchDirectoryTree(engineId, entry->path(), skipWatched);
     }
 }
 

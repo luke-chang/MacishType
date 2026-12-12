@@ -2487,17 +2487,15 @@ JSValue JsEngineHost::nativeStorageClear(JSContext *ctx, JSValueConst thisVal,
     // would kill the inotify watch serving storage events. Only files
     // carrying the storage prefix are ours to clear.
     std::error_code errorCode;
-    std::filesystem::directory_iterator iterator(host->storageRoot_,
-                                                 errorCode);
-    if (errorCode) {
-        return JS_UNDEFINED;
-    }
-    for (const auto &fileEntry : iterator) {
-        if (!decodeStorageKey(fileEntry.path().filename().string())) {
+    std::filesystem::directory_iterator file(host->storageRoot_, errorCode);
+    for (; !errorCode && file != std::filesystem::directory_iterator();
+         file.increment(errorCode)) {
+        if (!decodeStorageKey(file->path().filename().string())) {
             continue;
         }
-        std::filesystem::remove(fileEntry.path(), errorCode);
-        host->recordSelfWrite(fileEntry.path());
+        std::error_code fileError;
+        std::filesystem::remove(file->path(), fileError);
+        host->recordSelfWrite(file->path());
     }
     return JS_UNDEFINED;
 }
@@ -2512,20 +2510,18 @@ JSValue JsEngineHost::nativeStorageKeys(JSContext *ctx, JSValueConst thisVal,
     if (!host->storageRootUsable()) {
         return array;
     }
-    std::error_code errorCode;
-    std::filesystem::directory_iterator iterator(host->storageRoot_,
-                                                 errorCode);
-    if (errorCode) {
-        return array;
-    }
     // key(index) reports keys sorted alphabetically; the directory iterator
     // order is filesystem-defined, so collect and sort.
     std::vector<std::string> keys;
-    for (const auto &fileEntry : iterator) {
-        if (!fileEntry.is_regular_file(errorCode)) {
+    std::error_code errorCode;
+    std::filesystem::directory_iterator file(host->storageRoot_, errorCode);
+    for (; !errorCode && file != std::filesystem::directory_iterator();
+         file.increment(errorCode)) {
+        std::error_code fileError;
+        if (!file->is_regular_file(fileError)) {
             continue;
         }
-        if (auto key = decodeStorageKey(fileEntry.path().filename().string())) {
+        if (auto key = decodeStorageKey(file->path().filename().string())) {
             keys.push_back(std::move(*key));
         }
     }

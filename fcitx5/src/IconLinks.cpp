@@ -219,39 +219,37 @@ size_t IconLinks::removeMatching(const std::set<std::string> &keep) {
     if (iconsRoot_.empty()) {
         return 0;
     }
-    std::error_code errorCode;
-    auto hicolor = iconsRoot_ / "hicolor";
+    size_t removed = 0;
     // Every size directory, not just scalable/: a link under this naming is
     // ours to clean up wherever it sits.
-    std::filesystem::directory_iterator sizes(hicolor, errorCode);
-    if (errorCode) {
-        return 0;
-    }
-    size_t removed = 0;
-    for (const auto &size : sizes) {
-        auto apps = size.path() / "apps";
-        std::filesystem::directory_iterator entries(apps, errorCode);
-        if (errorCode) {
-            continue;
-        }
-        for (const auto &entry : entries) {
+    std::error_code errorCode;
+    std::filesystem::directory_iterator size(iconsRoot_ / "hicolor",
+                                             errorCode);
+    for (; !errorCode && size != std::filesystem::directory_iterator();
+         size.increment(errorCode)) {
+        std::error_code appsError;
+        std::filesystem::directory_iterator entry(size->path() / "apps",
+                                                  appsError);
+        for (; !appsError && entry != std::filesystem::directory_iterator();
+             entry.increment(appsError)) {
             // Symlinks only. A regular file with one of our names is the
             // user's own — overriding ours is legitimate, deleting it is not.
-            if (!entry.is_symlink(errorCode) || errorCode) {
+            std::error_code fileError;
+            if (!entry->is_symlink(fileError)) {
                 continue;
             }
-            auto fileName = entry.path().filename().string();
+            auto fileName = entry->path().filename().string();
             if (!isOurEntryName(fileName) || keep.count(fileName) != 0) {
                 continue;
             }
             // remove() works on a dangling symlink, which is the common case
             // here (the engine folder it pointed at is gone).
-            if (std::filesystem::remove(entry.path(), errorCode)) {
+            if (std::filesystem::remove(entry->path(), fileError)) {
                 removed++;
-            } else if (errorCode) {
+            } else if (fileError) {
                 MACISHTYPE_NOTICE() << "Cannot remove stale icon theme entry "
-                                    << entry.path() << ": "
-                                    << errorCode.message();
+                                    << entry->path() << ": "
+                                    << fileError.message();
             }
         }
     }
