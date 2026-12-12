@@ -33,6 +33,11 @@ inline size_t utf8SequenceLength(uint8_t lead) {
     return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
 }
 
+// `text`, valid UTF-8, without the whitespace at either end, as macOS's
+// Foundation trims whitespacesAndNewlines: Unicode's White_Space plus U+200B,
+// so U+3000 and U+200B go and U+FEFF stays.
+std::string_view trimmedWhitespace(std::string_view text);
+
 // A to Z lowered, every other byte kept: case folding for tags, names and
 // codes that the user's locale (Turkish dotless i) must not change. Safe on
 // UTF-8, whose multi-byte sequences use no ASCII bytes.

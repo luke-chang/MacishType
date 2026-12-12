@@ -13,4 +13,8 @@ std::string likelyScript(const std::string &tag);
 // zh-Hant-TW becomes zh-TW, while sr-Latn-RS and zh-Hant keep theirs.
 std::string withoutRedundantScript(std::string_view tag);
 
+// Whether `tag` is exactly a lowercase two- or three-letter language with an
+// optional Title-case script (zh-Hant, en, yue), case included.
+bool isLanguageWithOptionalScript(std::string_view tag);
+
 } // namespace MacishType

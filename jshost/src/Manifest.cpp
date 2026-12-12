@@ -14,6 +14,7 @@
 #include "MacishType/LanguageTag.h"
 #include "MacishType/Log.h"
 #include "MacishType/HostSeams.h"
+#include "MacishType/JsonUtil.h"
 #include "MacishType/QjsUtil.h"
 #include "MacishType/Utf8.h"
 
@@ -851,6 +852,20 @@ std::optional<Condition> parseCondition(JSContext *ctx, JSValueConst value) {
     return std::nullopt;
 }
 
+// An author's value as a log line may carry it: escaped, so it cannot break
+// the line, and cut short at a character boundary.
+std::string loggableValue(std::string_view value) {
+    constexpr size_t kLimit = 64;
+    if (value.size() <= kLimit) {
+        return jsonEscape(value);
+    }
+    size_t cut = kLimit;
+    while (cut > 0 && (static_cast<uint8_t>(value[cut]) & 0xC0) == 0x80) {
+        --cut;
+    }
+    return jsonEscape(value.substr(0, cut)) + "\u2026";
+}
+
 std::string fcitxLanguageCode(const std::string &intendedLanguage) {
     std::string lower = asciiLowered(intendedLanguage);
     if (lower == "zh-hant") {
@@ -945,9 +960,19 @@ parseManifest(const std::filesystem::path &manifestPath,
             Qjs::Value intendedLanguage(
                 ctx, JS_GetPropertyStr(ctx, root.get(), "intendedLanguage"));
             if (JS_IsString(intendedLanguage.get())) {
-                data.intendedLanguage =
-                    Qjs::toString(ctx, intendedLanguage.get());
+                data.intendedLanguage = trimmedWhitespace(
+                    Qjs::toString(ctx, intendedLanguage.get()));
                 data.languageCode = fcitxLanguageCode(data.intendedLanguage);
+                if (!data.intendedLanguage.empty() &&
+                    !isLanguageWithOptionalScript(data.intendedLanguage)) {
+                    MACISHTYPE_NOTICE()
+                        << "manifest intendedLanguage \""
+                        << loggableValue(data.intendedLanguage)
+                        << "\" is not in the language or language-script "
+                           "form (such as zh-Hant) that hosts match "
+                           "exactly: "
+                        << manifestPathText;
+                }
             }
 
             Qjs::Value settings(

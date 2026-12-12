@@ -62,4 +62,21 @@ std::string withoutRedundantScript(std::string_view tag) {
                                                          : std::string(tag);
 }
 
+bool isLanguageWithOptionalScript(std::string_view tag) {
+    auto lower = [](char ch) { return ch >= 'a' && ch <= 'z'; };
+    auto upper = [](char ch) { return ch >= 'A' && ch <= 'Z'; };
+    size_t dash = tag.find('-');
+    std::string_view language = tag.substr(0, dash);
+    if (language.size() < 2 || language.size() > 3 ||
+        !std::all_of(language.begin(), language.end(), lower)) {
+        return false;
+    }
+    if (dash == std::string_view::npos) {
+        return true;
+    }
+    std::string_view script = tag.substr(dash + 1);
+    return script.size() == 4 && upper(script.front()) &&
+           std::all_of(script.begin() + 1, script.end(), lower);
+}
+
 } // namespace MacishType

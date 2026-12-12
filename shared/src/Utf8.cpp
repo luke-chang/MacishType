@@ -1,6 +1,50 @@
 #include "MacishType/Utf8.h"
 
+#include <algorithm>
+
 namespace MacishType {
+
+namespace {
+
+bool isWhiteSpace(char32_t codePoint) {
+    return (codePoint >= 0x09 && codePoint <= 0x0D) || codePoint == 0x20 ||
+           codePoint == 0x85 || codePoint == 0xA0 || codePoint == 0x1680 ||
+           (codePoint >= 0x2000 && codePoint <= 0x200B) ||
+           codePoint == 0x2028 || codePoint == 0x2029 ||
+           codePoint == 0x202F || codePoint == 0x205F || codePoint == 0x3000;
+}
+
+// The code point one complete sequence of valid UTF-8 encodes.
+char32_t decodeSequence(std::string_view sequence) {
+    auto byte = [&sequence](size_t index) {
+        return static_cast<char32_t>(static_cast<uint8_t>(sequence[index]));
+    };
+    char32_t codePoint = sequence.size() == 1   ? byte(0)
+                         : sequence.size() == 2 ? byte(0) & 0x1F
+                         : sequence.size() == 3 ? byte(0) & 0x0F
+                                                : byte(0) & 0x07;
+    for (size_t index = 1; index < sequence.size(); ++index) {
+        codePoint = (codePoint << 6) | (byte(index) & 0x3F);
+    }
+    return codePoint;
+}
+
+} // namespace
+
+std::string_view trimmedWhitespace(std::string_view text) {
+    size_t start = text.size();
+    size_t end = 0;
+    for (size_t index = 0; index < text.size();) {
+        std::string_view sequence = text.substr(
+            index, utf8SequenceLength(static_cast<uint8_t>(text[index])));
+        if (!isWhiteSpace(decodeSequence(sequence))) {
+            start = std::min(start, index);
+            end = index + sequence.size();
+        }
+        index += sequence.size();
+    }
+    return start < end ? text.substr(start, end - start) : std::string_view();
+}
 
 bool isStrictUtf8(const uint8_t *data, size_t size) {
     size_t i = 0;

@@ -119,7 +119,9 @@ Use the **in-bundle localization** convention — the same tags as your
 `Localizable` map keys (language + script, e.g. `zh-Hant`, `en`, `ja`). This
 is **not** the region style that `navigator.language` reports (`zh-TW`); the
 two describe different things (engine target vs. user preference) and the
-host matches this value exactly, so `zh-TW` would not resolve.
+host matches this value exactly, so `zh-TW` would not resolve. Whitespace
+around the value is ignored, and a value that is empty once trimmed counts
+as omitted.
 
 Read by the language-keyed features above (see [`system`](#system) for the
 associated-mode dictionary lookup), and on Windows to decide which language

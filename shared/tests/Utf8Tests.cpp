@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include <unicode/uchar.h>
 #include <unicode/utf8.h>
 
 #include "Checks.h"
@@ -19,6 +20,7 @@ namespace {
 
 using MacishType::asciiLowered;
 using MacishType::isStrictUtf8;
+using MacishType::trimmedWhitespace;
 using MacishType::utf8BomLength;
 
 // U8_NEXT reports an ill-formed sequence as a negative code point, so a
@@ -195,4 +197,51 @@ void testUtf8Validation(Checks &checks) {
     checks.expect(asciiLowered("\xC3\x89\xE4\xB8\xAD") ==
                       "\xC3\x89\xE4\xB8\xAD",
                   "lowering leaves bytes past ASCII alone");
+
+    const struct {
+        const char *text;
+        const char *expected;
+        const char *what;
+    } trims[] = {
+        {" zh-Hant\t\n", "zh-Hant", "ASCII whitespace at both ends goes"},
+        {"\xE3\x80\x80zh-Hant\xE3\x80\x80", "zh-Hant",
+         "ideographic spaces go"},
+        {"\xC2\xA0x\xE2\x80\xA8", "x", "no-break space and line separator go"},
+        {"a b", "a b", "inner whitespace stays"},
+        {" \xE3\x80\x80 ", "", "whitespace alone trims to nothing"},
+        {"", "", "an empty string stays empty"},
+        {"x\xE2\x80\x8B", "x", "a zero-width space goes, as Foundation's"},
+        {"\xEF\xBB\xBFx", "\xEF\xBB\xBFx", "a byte order mark stays"},
+        {" \xF0\x9F\x98\x80 ", "\xF0\x9F\x98\x80",
+         "a four-byte character ends it"},
+    };
+    for (const auto &item : trims) {
+        checks.expect(trimmedWhitespace(item.text) == item.expected,
+                      item.what);
+    }
+
+    // ICU's White_Space property is the oracle for the hand-listed set,
+    // plus U+200B, which Foundation keeps from older Unicode.
+    int mismatches = 0;
+    for (UChar32 codePoint = 0; codePoint <= 0x10FFFF; ++codePoint) {
+        if (U_IS_SURROGATE(codePoint)) {
+            continue;
+        }
+        uint8_t encoded[4];
+        int32_t length = 0;
+        U8_APPEND_UNSAFE(encoded, length, codePoint);
+        std::string_view text(reinterpret_cast<const char *>(encoded),
+                              static_cast<size_t>(length));
+        bool trimmed = trimmedWhitespace(text).empty();
+        bool whiteSpace =
+            u_isUWhiteSpace(codePoint) || codePoint == 0x200B;
+        if (trimmed != whiteSpace &&
+            mismatches++ < 5) {
+            std::fprintf(stderr, "U+%04X: trimmed %d\n",
+                         static_cast<unsigned>(codePoint), trimmed ? 1 : 0);
+        }
+    }
+    checks.expect(mismatches == 0,
+                  "every code point trims exactly when ICU calls it "
+                  "White_Space, or it is U+200B");
 }

@@ -611,6 +611,50 @@ def main():
                        "at inner" in reason for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
 
+    # intendedLanguage as a host reads it. Runner-only, since fcitx5's tests
+    # load every shared fixture.
+    def language_log(language):
+        with tempfile.TemporaryDirectory() as scratch:
+            engine = Path(scratch) / "languagefixture"
+            engine.mkdir()
+            (engine / "manifest.json").write_text(json.dumps({
+                "entry": "index.js",
+                "intendedLanguage": language,
+                "modules": {"symbolNames": True},
+            }), encoding="utf-8")
+            (engine / "index.js").write_text("export default class {}\n",
+                                             encoding="utf-8")
+            return log_text_of(cli_events(
+                cli, engine, ("--tables", str(FIXTURE_TABLES))))
+
+    form_notice = "is not in the language or language-script form"
+    log_text = language_log("zh-TW")
+    failures.check("IntendedLanguage",
+                   "an intendedLanguage in the region form still loads, and "
+                   "the log names the form it should take",
+                   f'intendedLanguage "zh-TW" {form_notice}' in log_text,
+                   log_text)
+    log_text = language_log("zh\nforged line\u001b[2J" + "x" * 100)
+    notice = next((line for line in log_text.splitlines()
+                   if form_notice in line), "")
+    failures.check("IntendedLanguage",
+                   "the notice shows an author's value escaped and cut short",
+                   'intendedLanguage "zh\\nforged line\\u001b[2J' in notice
+                   and "x" * 100 not in notice,
+                   log_text)
+    log_text = language_log(" zz\u3000")
+    failures.check("IntendedLanguage",
+                   "whitespace around it goes before the tables are read",
+                   "SymbolNames.zz: " in log_text and
+                   form_notice not in log_text,
+                   log_text)
+    log_text = language_log(" \u3000 ")
+    failures.check("IntendedLanguage",
+                   "whitespace alone counts as no language",
+                   "SymbolNames" not in log_text and
+                   form_notice not in log_text,
+                   log_text)
+
     # menu: the CLI half of the manifest-menu contract, hand-written because
     # its assertions need stdin verbs, counting, and a second run (the
     # daemon half — fcitx actions, TriggerProperty — lives in

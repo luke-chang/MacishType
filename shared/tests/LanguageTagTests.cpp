@@ -8,6 +8,7 @@
 #include "Checks.h"
 #include "MacishType/LanguageTag.h"
 
+using MacishType::isLanguageWithOptionalScript;
 using MacishType::likelyScript;
 using MacishType::withoutRedundantScript;
 
@@ -53,4 +54,21 @@ void testLanguageTags(Checks &checks) {
     }
     checks.expect(likelyScript(longTag).empty(),
                   "likelyScript of an oversized tag is empty");
+
+    const struct {
+        const char *tag;
+        bool expected;
+    } forms[] = {
+        {"zh-Hant", true},     {"en", true},       {"yue", true},
+        {"", false},           {"zh-TW", false},   {"zh-Hant-TW", false},
+        {"zh_TW", false},      {"chinese", false}, {"zh-hant", false},
+        {"zh-HANT", false},    {"Zh-Hant", false},
+    };
+    for (const auto &item : forms) {
+        std::string what = std::string("isLanguageWithOptionalScript(\"") +
+                           item.tag + "\") == " +
+                           (item.expected ? "true" : "false");
+        checks.expect(isLanguageWithOptionalScript(item.tag) == item.expected,
+                      what.c_str());
+    }
 }
