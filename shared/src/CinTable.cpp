@@ -162,6 +162,8 @@ std::optional<CinTable> CinTable::parse(std::string contents,
                 table.ename_ = resolveCinName(tail);
             } else if (first == "%cname") {
                 table.cname_ = tail;
+            } else if (first == "%intended_language") {
+                table.intendedLanguage_ = trimmedWhitespace(tail);
             } else if (first == "%selkey") {
                 selkey = tail;
             } else if (first == "%endkey") {

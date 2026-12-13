@@ -35,6 +35,10 @@ public:
     // when absent.
     const std::string &ename() const { return ename_; }
     const std::string &cname() const { return cname_; }
+    // %intended_language, a MacishType directive: the table's language in
+    // the form a manifest's intendedLanguage takes, trimmed as one is; empty
+    // when absent.
+    const std::string &intendedLanguage() const { return intendedLanguage_; }
     // The longest code in bytes: how long a typed code can grow.
     size_t maxCodeLength() const { return maxCodeLength_; }
     // Whether no index label can extend a code that has candidates into the
@@ -101,6 +105,7 @@ private:
     std::vector<uint32_t> valueRows_;
     std::string ename_;
     std::string cname_;
+    std::string intendedLanguage_;
     std::string indexLabels_;
     std::string leadingCodeKeys_;
     std::set<std::string, std::less<>> endKeys_;

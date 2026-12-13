@@ -80,10 +80,10 @@ bool isFolderTableName(const std::string &name);
 
 // The engine one folder holds: the JS engine its parsable manifest.json
 // describes, or without a manifest, the CIN engine of the single *.cin table
-// in it. A CIN engine takes its name and settings from the table; a table
-// that does not load leaves the engine listed, to fail when it loads. An
-// engine that declares no language takes `defaultLanguage`. nullopt when the
-// folder holds no engine.
+// in it. A CIN engine takes its name, language and settings from the table;
+// a table that does not load leaves the engine listed, to fail when it loads.
+// An engine that declares no language takes `defaultLanguage`. nullopt when
+// the folder holds no engine.
 std::optional<EngineInfo>
 readEngineFolder(const std::string &id, const std::filesystem::path &root,
                  const std::vector<std::string> &languages,

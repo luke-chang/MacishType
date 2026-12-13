@@ -312,8 +312,10 @@ mytable/
 ```
 
 - **Name**: the table's `%cname`, else its `%ename`, else the folder name.
-- **Language**: the default engine language, as for a JavaScript engine
-  without `intendedLanguage` (see the host notes above).
+- **Language**: `%intended_language zh-Hant`, a MacishType directive in a
+  manifest's `intendedLanguage` form, else the default engine language (see
+  the host notes above). Put it after `%chardef end`: hime and gcin stop
+  reading there, and reject it anywhere before.
 - **Encoding**: the table is UTF-8, a leading BOM allowed; a table in any
   other encoding fails to load.
 - **Typing**: when no `%selkey` key can extend a code that has candidates

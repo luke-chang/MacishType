@@ -49,12 +49,21 @@ rows() { printf 'waitevent:%s:"rows": ' "$1"; }
 # Escape=65307:9 Right=65363:114 (the next candidate in the horizontal list).
 
 # --- Discovery ---------------------------------------------------------------
-info="$("$root/test/Isolated.sh" cinfixture iminfo)"
+# ja shows which table takes the default.
+ja_home="$scratch/jaconfig"
+mkdir -p "$ja_home/fcitx5/conf"
+printf 'DefaultEngineLanguage=ja\n' > "$ja_home/fcitx5/conf/macishtype.conf"
+info="$(ISOLATED_CONFIG_HOME="$ja_home" "$root/test/Isolated.sh" cinfixture \
+    iminfo)"
 check "a table names the engine with its %cname" "$info" '"name": "字表"'
-check "and declares no language" "$info" '"language": ""'
-info="$("$root/test/Isolated.sh" cinnormalfixture iminfo)"
+check "and without %intended_language takes the default language" "$info" \
+    '"language": "ja"'
+info="$(ISOLATED_CONFIG_HOME="$ja_home" "$root/test/Isolated.sh" \
+    cinnormalfixture iminfo)"
 check "a table without one is named with its %ename" "$info" \
     '"name": "NormalFixture"'
+check "and %intended_language, after its block, names its language" "$info" \
+    '"language": "zz"'
 
 # --- Candidates as the code is typed (cinfixture) -----------------------------
 out="$("$root/test/Isolated.sh" cinfixture 97:38)"
@@ -118,14 +127,9 @@ check "a label key that extends a code types it" "$out" \
     '{"event": "commit", "text": "存"}'
 
 # --- Settings ----------------------------------------------------------------
-# A table takes the default engine language, zz here for its fixture
-# dictionary.
-zz_home="$scratch/zzconfig"
-mkdir -p "$zz_home/fcitx5/conf"
-printf 'DefaultEngineLanguage=zz\n' > "$zz_home/fcitx5/conf/macishtype.conf"
-out="$(ISOLATED_CONFIG_HOME="$zz_home" "$root/test/Isolated.sh" \
-    cinnormalfixture setconfig:enableAssociatedMode=True refocus \
-    97:38 32:65 49:10 49:10)"
+# cinnormalfixture's zz reads the fixture dictionary.
+out="$("$root/test/Isolated.sh" cinnormalfixture \
+    setconfig:enableAssociatedMode=True refocus 97:38 32:65 49:10 49:10)"
 check "a picked character opens its associated words" "$out" '"text": "文"'
 check "and picking one commits both" "$out" \
     '{"event": "commit", "text": "中文"}'
@@ -153,9 +157,11 @@ data_home="$scratch/data"
 engines="$data_home/fcitx5/macishtype/engines"
 mkdir -p "$engines/cinmanifest" "$engines/cindangling" "$engines/cintwo" \
     "$engines/cinbig5" "$engines/cinreload" "$engines/cinhidden" \
-    "$engines/cinback"
+    "$engines/cinback" "$engines/cinregion"
 printf '{ "entry": "table.cin" }\n' > "$engines/cinmanifest/manifest.json"
 printf '%%chardef begin\na x\n%%chardef end\n' > "$engines/cinmanifest/table.cin"
+printf '%%intended_language zh-TW\n%%chardef begin\na x\n%%chardef end\n' \
+    > "$engines/cinregion/table.cin"
 ln -s missing.json "$engines/cindangling/manifest.json"
 cp "$engines/cinmanifest/table.cin" "$engines/cindangling/table.cin"
 cp "$engines/cinmanifest/table.cin" "$engines/cintwo/one.cin"
@@ -181,6 +187,9 @@ out="$(ISOLATED_LOG="$log" ISOLATED_DATA_HOME="$data_home" \
 check "a table that is not UTF-8 fails to load" "$out" \
     '"text": "引擎載入失敗"'
 check "saying why" "$(cat "$log")" 'the table is not UTF-8'
+check "a table's %intended_language in the region form is logged" \
+    "$(cat "$log")" \
+    '%intended_language "zh-TW" is not in the language or language-script form'
 check "a folder with two tables and no manifest is skipped" "$(cat "$log")" \
     'several .cin tables'
 check "and so is one whose manifest is a dangling link, table or not" \

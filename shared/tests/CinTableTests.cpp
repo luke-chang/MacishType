@@ -131,6 +131,16 @@ void testNames(Checks &checks) {
                   "a suffix that is no language keeps the whole value");
 }
 
+void testIntendedLanguage(Checks &checks) {
+    auto header = parsed(table("%intended_language zh-Hant\n", "a 一\n"));
+    checks.expect(header && header->intendedLanguage() == "zh-Hant",
+                  "%intended_language names the table's language");
+    auto trailing = parsed(table("", "a 一\n") +
+                           "%intended_language \xE3\x80\x80ja\xE3\x80\x80\n");
+    checks.expect(trailing && trailing->intendedLanguage() == "ja",
+                  "after %chardef end it still counts, trimmed");
+}
+
 void testLoading(Checks &checks) {
     ScratchDir scratch;
     checks.expect(!scratch.path().empty(), "a scratch directory exists");
@@ -267,6 +277,7 @@ void testCinTables(Checks &checks) {
     testDirectivesAndBlocks(checks);
     testCodes(checks);
     testNames(checks);
+    testIntendedLanguage(checks);
     testLoading(checks);
     testPreview(checks);
     testValueIndex(checks);

@@ -8,6 +8,8 @@
 #include <fcitx-utils/standardpaths.h>
 
 #include <MacishType/CinTable.h>
+#include <MacishType/JsonUtil.h>
+#include <MacishType/LanguageTag.h>
 #include <MacishType/Utf8.h>
 
 #include "CinEngine.h"
@@ -122,6 +124,7 @@ struct TableSummary {
     std::filesystem::file_time_type modified;
     std::uintmax_t size = 0;
     std::string name;
+    std::string intendedLanguage;
     bool previewable = false;
 };
 
@@ -140,7 +143,17 @@ const TableSummary &summarizeTable(const std::filesystem::path &path) {
     std::string error;
     if (auto table = CinTable::load(path, &error)) {
         summary.name = table->cname().empty() ? table->ename() : table->cname();
+        summary.intendedLanguage = table->intendedLanguage();
         summary.previewable = table->isPreviewable();
+        if (!summary.intendedLanguage.empty() &&
+            !isLanguageWithOptionalScript(summary.intendedLanguage)) {
+            MACISHTYPE_NOTICE()
+                << "%intended_language \""
+                << loggableValue(summary.intendedLanguage)
+                << "\" is not in the language or language-script form (such "
+                   "as zh-Hant) that hosts match exactly: "
+                << path;
+        }
     } else {
         MACISHTYPE_NOTICE() << "CIN table does not load, so the engine fails "
                                "when it loads: "
@@ -187,6 +200,7 @@ tableFolderManifest(const std::filesystem::path &root) {
     ManifestData manifest;
     manifest.entry = std::move(name);
     manifest.displayName = table.name;
+    manifest.intendedLanguage = table.intendedLanguage;
     manifest.fullwidthInput = true;
     manifest.reverseLookup = true;
     manifest.settingsSections = cinSettingsSections(table.previewable);
@@ -218,8 +232,8 @@ readEngineFolder(const std::string &id, const std::filesystem::path &root,
     }
     if (manifest->intendedLanguage.empty()) {
         manifest->intendedLanguage = defaultLanguage;
-        manifest->languageCode = fcitxLanguageCode(defaultLanguage);
     }
+    manifest->languageCode = fcitxLanguageCode(manifest->intendedLanguage);
     // Assigned field by field: positional aggregate init would silently
     // misalign the moment EngineInfo gains or reorders a member.
     EngineInfo engine;
