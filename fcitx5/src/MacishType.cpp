@@ -353,6 +353,9 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     simplifiedAction_.registerAction("macishtype-simplified",
                                      &instance_->userInterfaceManager());
     simplifiedSwitch_.load();
+    capabilityDividerAction_.setSeparator(true);
+    capabilityDividerAction_.registerAction(
+        "macishtype-capability-divider", &instance_->userInterfaceManager());
     commitFilterConnection_ = instance_->connect<fcitx::Instance::CommitFilter>(
         [this](fcitx::InputContext *inputContext, std::string &text) {
             convertCommit(inputContext, text);
@@ -942,58 +945,58 @@ void InputMethodEngine::composeStatusActions(
     // it is what makes mid-session recomposition safe.
     statusArea.clearGroup(fcitx::StatusGroup::InputMethod);
 
-    // Engines declaring the `fullwidthInput` capability get the full-width
-    // mode toggle, the stand-in for macOS's Option+key trigger (Alt+key is a
-    // shortcut modifier here).
-    if (fullwidthAvailable(engine)) {
-        statusArea.addAction(fcitx::StatusGroup::InputMethod,
-                             &fullwidthAction_);
-    }
-
-    if (outputToSimplifiedAvailable(engine)) {
-        statusArea.addAction(fcitx::StatusGroup::InputMethod,
-                             &simplifiedAction_);
-    }
-
-    if (findInputCodeAvailable(engine)) {
-        statusArea.addAction(fcitx::StatusGroup::InputMethod,
-                             &findInputCodeAction_);
-    }
-
-    // Manifest menu items last. resolvedMenu() has dropped the hiddenWhen
-    // ones; disabled joins them because fcitx has no enabled concept.
-    // Dividers collapse (none leading, trailing, or doubled) and are
-    // skipped under kimpanel, which would draw them as blank clickable
-    // rows.
-    auto *host = jsHost(engine.id);
-    auto menuActions = engineMenuActions_.find(engine.id);
-    if (host == nullptr || menuActions == engineMenuActions_.end()) {
-        return;
-    }
+    // A divider waits for an entry to follow it, so none is leading,
+    // trailing, or doubled; none is composed under kimpanel, which would
+    // draw it as a blank clickable row.
     const bool kimpanel = currentUIIsKimpanel();
     fcitx::Action *pendingDivider = nullptr;
-    bool haveMenuItems = false;
-    for (const auto &item : host->resolvedMenu()) {
-        if (item.index >= menuActions->second.size()) {
-            continue;
+    bool haveEntries = false;
+    auto divider = [&](fcitx::Action *action) {
+        if (!kimpanel && haveEntries) {
+            pendingDivider = action;
         }
-        fcitx::Action *action = menuActions->second[item.index].get();
-        if (item.divider) {
-            if (!kimpanel && haveMenuItems) {
-                pendingDivider = action;
-            }
-            continue;
-        }
-        if (item.disabled) {
-            continue;
-        }
+    };
+    auto attach = [&](fcitx::Action *action) {
         if (pendingDivider != nullptr) {
             statusArea.addAction(fcitx::StatusGroup::InputMethod,
                                  pendingDivider);
             pendingDivider = nullptr;
         }
         statusArea.addAction(fcitx::StatusGroup::InputMethod, action);
-        haveMenuItems = true;
+        haveEntries = true;
+    };
+
+    // Manifest menu items first. resolvedMenu() has dropped the hiddenWhen
+    // ones; disabled joins them because fcitx has no enabled concept.
+    auto *host = jsHost(engine.id);
+    auto menuActions = engineMenuActions_.find(engine.id);
+    if (host != nullptr && menuActions != engineMenuActions_.end()) {
+        for (const auto &item : host->resolvedMenu()) {
+            if (item.index >= menuActions->second.size()) {
+                continue;
+            }
+            fcitx::Action *action = menuActions->second[item.index].get();
+            if (item.divider) {
+                divider(action);
+            } else if (!item.disabled) {
+                attach(action);
+            }
+        }
+    }
+
+    // Then the capability entries, behind the host's own divider. Engines
+    // declaring the `fullwidthInput` capability get the full-width mode
+    // toggle, the stand-in for macOS's Option+key trigger (Alt+key is a
+    // shortcut modifier here).
+    divider(&capabilityDividerAction_);
+    if (fullwidthAvailable(engine)) {
+        attach(&fullwidthAction_);
+    }
+    if (outputToSimplifiedAvailable(engine)) {
+        attach(&simplifiedAction_);
+    }
+    if (findInputCodeAvailable(engine)) {
+        attach(&findInputCodeAction_);
     }
 }
 

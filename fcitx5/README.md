@@ -261,8 +261,8 @@ Host notes for this platform:
   `fcitx5-configtool` (default `Ctrl+Alt+L`), seeded with the selected text
   when the app reports its selection. The window lists every engine with the
   capability and looks characters up in the running addon.
-- Custom manifest `menu` toggles appear after the capability entries in the
-  input method's status-area menu (macOS puts them before), with checked
+- Custom manifest `menu` toggles appear before the capability entries in the
+  input method's status-area menu, set apart by a divider, with checked
   state shown as a checkbox icon pair like fcitx's own toggles. An item
   whose `disabledWhen` holds hides instead of graying out, dividers are not
   drawn under kimpanel, and values persist under

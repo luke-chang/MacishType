@@ -544,6 +544,8 @@ private:
     EngineSwitchAction simplifiedAction_{
         this, simplifiedSwitch_, "Convert to Simplified Chinese",
         &InputMethodEngine::outputToSimplifiedAvailable};
+    // Sets the manifest menu items apart from the capability entries.
+    fcitx::SimpleAction capabilityDividerAction_;
     TraditionalToSimplified traditionalToSimplified_{intlCache_};
     // Declared after what it reads, so it disconnects first.
     fcitx::ScopedConnection commitFilterConnection_;

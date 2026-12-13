@@ -98,10 +98,9 @@ check "the first toggle is composed" "$props1" \
 check_order "the capability entries run full-width, Simplified output, Find Input Code" \
     "$props1" macishtype-fullwidth macishtype-simplified \
     macishtype-find-input-code
-check_order "custom items follow the capability entry, in declared order" \
-    "$props1" macishtype-find-input-code \
-    macishtype-menu-menufixture-0 macishtype-menu-menufixture-2 \
-    macishtype-menu-menufixture-4
+check_order "custom items precede the capability entries, in declared order" \
+    "$props1" macishtype-menu-menufixture-0 macishtype-menu-menufixture-2 \
+    macishtype-menu-menufixture-4 macishtype-fullwidth
 check "the second toggle is composed" "$props1" \
     'macishtype-menu-menufixture-2:'
 check "the hidden-condition toggle is composed while its condition is false" \
@@ -110,6 +109,8 @@ check_absent "dividers are not composed on kimpanel" "$props1" \
     'macishtype-menu-menufixture-1:'
 check_absent "dividers are not composed on kimpanel (second divider)" \
     "$props1" 'macishtype-menu-menufixture-3:'
+check_absent "the capability divider is not composed on kimpanel" "$props1" \
+    'macishtype-capability-divider:'
 check_re "an unchecked toggle carries the empty-checkbox icon" "$props1" \
     'macishtype-menu-menufixture-0:[^:"]*:macishtype\.checkbox-symbolic:'
 check_re "a default-true toggle starts checked (icon present)" "$props1" \
