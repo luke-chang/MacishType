@@ -150,7 +150,7 @@ bool TextBox::MakeEdit() {
     // The library registers the rich edit class.
     [[maybe_unused]] static HMODULE richEdit = LoadLibraryW(L"msftedit.dll");
     _edit =
-        CreateWindowExW(WS_EX_LAYERED, MSFTEDIT_CLASS, _pendingText.c_str(),
+        CreateWindowExW(WS_EX_LAYERED, MSFTEDIT_CLASS, L"",
                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, window->Hwnd(),
                         nullptr, GetModuleHandleW(nullptr), nullptr);
     if (_edit == nullptr) {
@@ -159,6 +159,9 @@ bool TextBox::MakeEdit() {
                            << GetLastError();
         return false;
     }
+    // Keeps the formatting of pasted text out. Only an empty edit takes it.
+    SendMessageW(_edit, EM_SETTEXTMODE, TM_PLAINTEXT, 0);
+    SetWindowTextW(_edit, _pendingText.c_str());
     _empty = _pendingText.empty();
     _pendingText.clear();
     // What the edit kept of the text, which a single line can cut short.
