@@ -42,8 +42,13 @@ public:
     const std::wstring &Title() const { return _title; }
     UINT Dpi() const { return _dpi; }
     float Scale() const { return static_cast<float>(_dpi) / 96.0f; }
+    // The content area's size in epx: the client area, less what of it a
+    // maximized window hangs off the monitor's top. The window's epx
+    // coordinates start at its top left.
     float ClientWidth() const;
     float ClientHeight() const;
+    // Where the content area starts in the client area, in pixels.
+    int ContentTop() const;
     bool Active() const { return _active; }
 
     Widget *Root() const { return _root.get(); }

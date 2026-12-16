@@ -116,7 +116,11 @@ float Window::ClientWidth() const {
 float Window::ClientHeight() const {
     RECT client;
     GetClientRect(_hwnd, &client);
-    return static_cast<float>(client.bottom) / Scale();
+    return static_cast<float>(client.bottom - ContentTop()) / Scale();
+}
+
+int Window::ContentTop() const {
+    return IsZoomed(_hwnd) ? ResizeBorder() : 0;
 }
 
 void Window::SetRoot(std::unique_ptr<Widget> root) {
@@ -283,13 +287,14 @@ RECT Window::ToScreenPixels(const Widget *widget, D2D1_RECT_F rect) const {
                       std::lround(local.bottom * scale)};
     ClientToScreen(_hwnd, &topLeft);
     ClientToScreen(_hwnd, &bottomRight);
-    return {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+    int top = ContentTop();
+    return {topLeft.x, topLeft.y + top, bottomRight.x, bottomRight.y + top};
 }
 
 D2D1_POINT_2F Window::ToEpx(POINT point) const {
     float scale = Scale();
     return D2D1::Point2F(static_cast<float>(point.x) / scale,
-                         static_cast<float>(point.y) / scale);
+                         static_cast<float>(point.y - ContentTop()) / scale);
 }
 
 D2D1_POINT_2F Window::ToEpx(LPARAM lParam) const {
@@ -417,11 +422,10 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
             auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam);
             LONG top = params->rgrc[0].top;
             DefWindowProcW(_hwnd, message, wParam, lParam);
+            // All the way up, maximized too, though the window then hangs its
+            // frame off the monitor's edge: DWM finds its caption buttons
+            // only in a client area that starts at the window's top.
             params->rgrc[0].top = top;
-            // A maximized window hangs its frame off the monitor edge.
-            if (IsZoomed(_hwnd)) {
-                params->rgrc[0].top += ResizeBorder();
-            }
             return 0;
         }
         break;
@@ -637,11 +641,13 @@ void Window::RenderNow() {
     KeepFocusAvailable();
     PlaceChildWindows();
     _surface.Render(_dpi, [this](Canvas &canvas) {
+        canvas.PushOffset(0, static_cast<float>(ContentTop()) / Scale());
         DrawBackground(canvas);
         if (_root != nullptr) {
             _root->Draw(canvas);
             DrawFocus(canvas);
         }
+        canvas.PopOffset();
     });
 }
 

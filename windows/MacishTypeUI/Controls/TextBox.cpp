@@ -296,8 +296,10 @@ void TextBox::PlaceWindow() {
                                       : 8;
     int left = static_cast<int>(std::lround((rect.left + 11) * scale));
     int right = static_cast<int>(std::lround((rect.right - textRight) * scale));
-    int top = static_cast<int>(
-        std::lround(rect.top * scale + (32 * scale - _editHeight) / 2));
+    const int contentTop = window->ContentTop();
+    int top = contentTop +
+              static_cast<int>(std::lround(
+                  rect.top * scale + (32 * scale - _editHeight) / 2));
     // A plain container child would paint opaque over the composition
     // content, so the edit clips itself to what its ancestors show with a
     // region.
@@ -306,10 +308,12 @@ void TextBox::PlaceWindow() {
     RECT placed{left, top, right, top + _editHeight};
     RECT visible{
         std::max(left, static_cast<int>(std::lround(viewport.left * scale))),
-        std::max(top, static_cast<int>(std::lround(viewport.top * scale))),
+        std::max(top, contentTop + static_cast<int>(
+                                       std::lround(viewport.top * scale))),
         right,
         std::min(top + _editHeight,
-                 static_cast<int>(std::lround(viewport.bottom * scale)))};
+                 contentTop + static_cast<int>(
+                                  std::lround(viewport.bottom * scale)))};
     // A box its parent does not show keeps its edit hidden too.
     if (IsRectEmpty(&visible) || !IsShown(this)) {
         placed = visible = {};
