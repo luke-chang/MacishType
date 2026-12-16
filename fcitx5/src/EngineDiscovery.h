@@ -78,6 +78,13 @@ std::filesystem::path containedFile(const std::filesystem::path &root,
 // AppleDouble `._` files macOS copies leave and editor locks such as `.#`.
 bool isFolderTableName(const std::string &name);
 
+// <pkgdata>/macishtype/engines in the user's own data directory: the layer
+// that shadows every other.
+std::filesystem::path userEnginesDirectory();
+
+// Whether engine folder `root`, as discovery names it, lies in that layer.
+bool inUserLayer(const std::filesystem::path &root);
+
 // The engine one folder holds: the JS engine its parsable manifest.json
 // describes, or without a manifest, the CIN engine of the single *.cin table
 // in it. A CIN engine takes its name, language and settings from the table;
@@ -89,16 +96,26 @@ readEngineFolder(const std::string &id, const std::filesystem::path &root,
                  const std::vector<std::string> &languages,
                  const std::string &defaultLanguage);
 
+// The engine's entry relative to its folder, read as the JS host reads it: a
+// leading slash means nothing, and `..` is resolved by name.
+std::filesystem::path entryPath(const EngineInfo &engine);
+
+// Whether the engine's entry is there, and for a CIN engine loads: a folder
+// still being copied, or a table that is empty or not UTF-8, reads as an
+// engine before it can work as one.
+bool engineIsWhole(const EngineInfo &engine);
+
 // Scans <pkgdata>/macishtype/engines/* across XDG layers (user shadows
 // system). A folder qualifies if its name is valid and it holds an engine
 // (see readEngineFolder). Returns engines sorted by id for stable listing
-// order. When `sawFolderWithoutEngine` is given, it is set to whether any
-// validly-named folder was skipped for holding no engine (a new engine
-// still being authored).
+// order. When `foldersWithoutEngine` is given, it receives every
+// validly-named folder skipped for holding no engine (a new engine still
+// being authored, or a broken one).
 std::vector<EngineInfo>
 discoverEngines(const std::vector<std::string> &languages,
                 const std::string &defaultLanguage,
-                bool *sawFolderWithoutEngine = nullptr);
+                std::vector<std::filesystem::path> *foldersWithoutEngine =
+                    nullptr);
 
 // Resolves one engine id to its winning XDG layer (same first-layer-wins
 // order as discoverEngines) and rebuilds its EngineInfo from disk. nullopt

@@ -4,6 +4,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <cstdlib>
 #include <dlfcn.h>
@@ -421,9 +422,7 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     // precede the CheckUpdate baseline below — a directory created after
     // the baseline would read as a permanent pending update.
     const auto &paths = fcitx::StandardPaths::global();
-    auto userEngines =
-        paths.userDirectory(fcitx::StandardPathsType::PkgData) /
-        "macishtype/engines";
+    auto userEngines = userEnginesDirectory();
     std::error_code errorCode;
     std::filesystem::create_directories(userEngines, errorCode);
     if (errorCode) {
@@ -469,7 +468,9 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
     // Runtime additions are pull-based, matching how any fcitx IM package
     // surfaces: this accept makes configtool show its native "Found
     // updates" banner, whose Update button refreshes the IM list and
-    // re-enters listInputMethods.
+    // re-enters listInputMethods. The reload notice announces a folder of
+    // the user's as it comes to hold an engine, and its Update Now pulls
+    // the same way.
     // Drifted entry fields join the same affordance even though only a
     // restart can apply them; the reload notification names that remedy.
     checkUpdateWatcher_ = instance_->watchEvent(
@@ -1327,8 +1328,21 @@ void InputMethodEngine::rescanEngineFolders() {
     // CheckUpdate accept is the cheaper failure.
     int64_t snapshot = fcitx::StandardPaths::global().timestamp(
         fcitx::StandardPathsType::PkgData, "macishtype/engines");
+    std::vector<std::filesystem::path> foldersWithoutEngine;
     auto discovered = discoverEngines(languages_, defaultLanguage_,
-                                      &sawFolderWithoutEngine_);
+                                      &foldersWithoutEngine);
+    sawFolderWithoutEngine_ = !foldersWithoutEngine.empty();
+    // A folder of the user's that holds no engine (being written, or broken)
+    // raises no root event when it comes to hold one, so its top level is
+    // watched as a folder made later is (see reconcileFoundFolder). The
+    // scan fcitx makes at startup arms the ones already there. A listed
+    // engine's folder has the engine's own watches.
+    for (const auto &folder : foldersWithoutEngine) {
+        std::string name = folder.filename().string();
+        if (inUserLayer(folder) && engineById(name) == nullptr) {
+            watcher_->watchFolder(name, folder);
+        }
+    }
     for (auto &engine : discovered) {
         auto position = std::lower_bound(
             engines_.begin(), engines_.end(), engine,
@@ -1340,6 +1354,12 @@ void InputMethodEngine::rescanEngineFolders() {
             // them untouched keeps loaded engines undisturbed.
             continue;
         }
+        if (announcedOnly_ && inUserLayer(engine.root) &&
+            foundFolders_.count(engine.id) == 0) {
+            // Keeps CheckUpdate live for it, as a folder with no engine does.
+            sawFolderWithoutEngine_ = true;
+            continue;
+        }
         MACISHTYPE_INFO() << "Engine discovered: " << engine.id;
         auto inserted = engines_.insert(position, std::move(engine));
         applyManifest(*inserted);
@@ -1347,6 +1367,12 @@ void InputMethodEngine::rescanEngineFolders() {
         // The folder changes that brought this engine in are what the scan
         // just read; reconciling them would announce it as updated.
         watcher_->dropRootChanges(inserted->id);
+    }
+    // Every found folder is listed now, except one whose manifest was being
+    // written, or which was being replaced, as the scan read it. That one is
+    // announced again once it holds an engine.
+    for (const auto &[name, displayName] : std::exchange(foundFolders_, {})) {
+        settleNoticeLine(name, EngineChange::Added);
     }
     // The Update button applies everything at once: deferred reloads too.
     // Vanished folders are skipped — their teardown belongs to the root
@@ -1369,8 +1395,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
                                               const std::string &changedFile) {
     EngineInfo *engine = engineById(name);
     if (engine == nullptr) {
-        // Not discovered yet: onboarding stays pull-based (the configtool
-        // Update flow); the root watch only serves known engines.
+        reconcileFoundFolder(name);
         return;
     }
     auto resolved = discoverEngine(name, languages_, defaultLanguage_);
@@ -1438,6 +1463,61 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
                                             : "manifest.json";
     noteEngineChange(engine->id, EngineChange::Updated, file);
     reloadWhenIdle(engine->id, file, false);
+}
+
+void InputMethodEngine::reconcileFoundFolder(const std::string &name) {
+    // The user layer shadows every other, so a folder there is the one
+    // discovery will list.
+    auto folder = userEnginesDirectory() / name;
+    std::error_code errorCode;
+    if (!isValidEngineId(name) ||
+        !std::filesystem::is_directory(folder, errorCode)) {
+        watcher_->unwatchFolder(name);
+        forgetFoundFolder(name);
+        return;
+    }
+    // Newly watched, it comes back here once it is quiet. One announced
+    // before was another folder in its place.
+    if (watcher_->watchFolder(name, folder)) {
+        forgetFoundFolder(name);
+        return;
+    }
+    auto engine = readEngineFolder(name, folder, languages_, defaultLanguage_);
+    // Discovery lists an engine whose entry is missing or whose table does
+    // not load, to fail when used; that is nothing to announce. An entry in
+    // a subfolder is taken on trust, as the watch does not reach there.
+    if (!engine || (!engineIsWhole(*engine) &&
+                    !entryPath(*engine).has_parent_path())) {
+        forgetFoundFolder(name);
+        return;
+    }
+    std::string displayName = safeDisplayName(*engine);
+    auto [found, inserted] = foundFolders_.try_emplace(name, displayName);
+    if (inserted) {
+        MACISHTYPE_INFO() << "Engine folder found, listed at the next update: "
+                          << name;
+        noteEngineChange(name, EngineChange::Added);
+        return;
+    }
+    // A name that changed reaches a line still showing (a table read while
+    // it was still being copied, a manifest edited before the update).
+    if (found->second != displayName) {
+        found->second = std::move(displayName);
+        const auto &changes = reloadNotice_.changes;
+        if (std::any_of(changes.begin(), changes.end(),
+                        [&name](const NoticeEntry &entry) {
+                            return entry.engineId == name &&
+                                   entry.change == EngineChange::Added;
+                        })) {
+            refreshReloadNotice();
+        }
+    }
+}
+
+void InputMethodEngine::forgetFoundFolder(const std::string &name) {
+    if (foundFolders_.erase(name) != 0) {
+        settleNoticeLine(name, EngineChange::Added);
+    }
 }
 
 AssociatedSelectionKeys InputMethodEngine::associatedSelectionKeys() const {
@@ -1818,7 +1898,7 @@ bool InputMethodEngine::applyManifestFromDisk(EngineInfo &engine) {
     // All on-disk state applies, so a deferred edit is served; leaving it
     // would pin CheckUpdate true and force a redundant reload.
     pendingReloads_.erase(engine.id);
-    settleUpdateRequest(engine.id);
+    settleNoticeLine(engine.id, EngineChange::UpdatedManually);
     // The manifest and the entry are one disk snapshot, so a folder that no
     // longer holds an engine fails the load; the failed-engine retry path
     // picks it up once it does again. Reading the whole folder also lets an
@@ -1880,17 +1960,18 @@ void InputMethodEngine::noteEngineChange(const std::string &engineId,
     refreshReloadNotice();
 }
 
-void InputMethodEngine::settleUpdateRequest(const std::string &engineId) {
+void InputMethodEngine::settleNoticeLine(const std::string &engineId,
+                                         EngineChange change) {
     auto &changes = reloadNotice_.changes;
-    auto request = std::find_if(
-        changes.begin(), changes.end(), [&engineId](const NoticeEntry &entry) {
-            return entry.engineId == engineId &&
-                   entry.change == EngineChange::UpdatedManually;
-        });
-    if (request == changes.end()) {
+    auto line = std::find_if(changes.begin(), changes.end(),
+                             [&](const NoticeEntry &entry) {
+                                 return entry.engineId == engineId &&
+                                        entry.change == change;
+                             });
+    if (line == changes.end()) {
         return;
     }
-    changes.erase(request);
+    changes.erase(line);
     refreshReloadNotice();
 }
 
@@ -1911,14 +1992,23 @@ void InputMethodEngine::refreshReloadNotice() {
 }
 
 void InputMethodEngine::publishReloadNotice() {
+    // A pressed Update Now closes the notice and clears its lines, so it
+    // goes first; what this publish has not shown yet comes after it.
+    if (noticeUpdate_) {
+        refreshReloadNotice();
+        return;
+    }
     auto *notifications = instance_->addonManager().addon("notifications",
                                                           true);
     if (notifications == nullptr) {
         return;
     }
     auto nameOf = [this](const std::string &engineId) {
-        const auto *engine = engineById(engineId);
-        return engine != nullptr ? safeDisplayName(*engine) : engineId;
+        if (const auto *engine = engineById(engineId)) {
+            return safeDisplayName(*engine);
+        }
+        auto found = foundFolders_.find(engineId);
+        return found != foundFolders_.end() ? found->second : engineId;
     };
     // `alone` is the body when the line is the notice's only one, with
     // `summary` as its title; `combined` stands in a multi-line body.
@@ -1945,13 +2035,15 @@ void InputMethodEngine::publishReloadNotice() {
             "%1", entry.file);
         lines.push_back({title, body, title + " · " + body});
     }
-    // Failures and removals group their engines into one line each.
+    // Found folders, failures and removals group their engines into one
+    // line each, so a hint has to read right for one and for several.
     auto addGroup = [&](EngineChange kind, const char *lineFormat,
                         const char *hint, const char *groupSummary) {
         std::vector<std::string> names;
         for (const auto &entry : reloadNotice_.changes) {
             if (entry.change == kind) {
-                names.push_back(nameOf(entry.engineId));
+                names.push_back(fcitx::stringutils::replaceAll(
+                    translated("“%1”"), "%1", nameOf(entry.engineId)));
             }
         }
         if (names.empty()) {
@@ -1963,6 +2055,13 @@ void InputMethodEngine::publishReloadNotice() {
         line += " · " + translated(hint);
         lines.push_back({translated(groupSummary), line, line});
     };
+    // The hint names the step after the list update too: listing an engine
+    // does not add it to an input method group. fcitx5-configtool reads the
+    // list as it opens, and nothing reaches a window already open.
+    addGroup(EngineChange::Added, "%1 added to the engines folder",
+             "After updating, use Add in the input method settings; reopen "
+             "the settings if already open",
+             "New engine found");
     addGroup(EngineChange::LoadFailed, "%1 failed to load",
              "See the fcitx5 log for details", "Engine load failed");
     addGroup(EngineChange::Removed, "%1 removed from disk",
@@ -1973,11 +2072,7 @@ void InputMethodEngine::publishReloadNotice() {
     const bool restartHelps = restartWouldHelp();
     if (lines.empty() && !restartHelps) {
         // Every line was settled: nothing is left to show.
-        if (reloadNotice_.id != 0) {
-            notifications->call<fcitx::INotifications::closeNotification>(
-                reloadNotice_.id);
-            reloadNotice_.id = 0;
-        }
+        closeReloadNotice(notifications);
         return;
     }
     std::string summary;
@@ -1995,11 +2090,28 @@ void InputMethodEngine::publishReloadNotice() {
         body.push_back(
             translated("Restart fcitx5 to update the input method list"));
     }
+    // The update does what configtool's Update does, which is what a found
+    // folder or a waiting edit asks for. openSettings is kept for the press:
+    // the notice closing clears the lines before the update runs.
     // canRestart() false means restart() would be a no-op, which a button
-    // must not promise; desktops without the actions capability drop it.
+    // must not promise. Desktops without the actions capability drop both.
+    auto noted = [this](EngineChange change) {
+        return std::any_of(reloadNotice_.changes.begin(),
+                           reloadNotice_.changes.end(),
+                           [change](const NoticeEntry &entry) {
+                               return entry.change == change;
+                           });
+    };
+    const bool openSettings = noted(EngineChange::Added);
     std::vector<std::string> actions;
+    if (openSettings || noted(EngineChange::UpdatedManually)) {
+        actions.insert(actions.end(),
+                       {"update", openSettings
+                                      ? translated("Update and Open Settings")
+                                      : translated("Update Now")});
+    }
     if (restartHelps && instance_->canRestart()) {
-        actions = {"restart", translated("Restart Now")};
+        actions.insert(actions.end(), {"restart", translated("Restart Now")});
     }
     // No timeout: the notice waits to be dismissed, and that dismissal is
     // what ends the round it accumulates.
@@ -2008,20 +2120,65 @@ void InputMethodEngine::publishReloadNotice() {
             "MacishType", reloadNotice_.id, "input-keyboard", summary,
             escapeMarkup(fcitx::stringutils::join(body, "\n")),
             actions, 0,
-            [this](const std::string &action) {
+            [this, openSettings](const std::string &action) {
                 if (action == "restart") {
                     instance_->restart();
+                } else if (action == "update") {
+                    noticeUpdate_ = scheduleOneShot(
+                        instance_->eventLoop(), 0, [this, openSettings] {
+                            noticeUpdate_.reset();
+                            updateFromNotice(openSettings);
+                        });
                 }
             },
-            [this](uint32_t) {
-                // Changes still waiting on the timer have not been seen, so
-                // they stay; only the id goes, so the next send does not try
-                // to replace a closed notification.
-                reloadNotice_.id = 0;
-                if (!reloadNoticeTimer_) {
-                    reloadNotice_ = {};
-                }
-            });
+            [this](uint32_t) { reloadNoticeDismissed(); });
+}
+
+void InputMethodEngine::closeReloadNotice(
+    fcitx::AddonInstance *notifications) {
+    if (reloadNotice_.id != 0) {
+        notifications->call<fcitx::INotifications::closeNotification>(
+            reloadNotice_.id);
+        reloadNotice_.id = 0;
+    }
+}
+
+void InputMethodEngine::reloadNoticeDismissed() {
+    // Changes still waiting on the timer have not been seen, so they stay;
+    // only the id goes, so the next send does not try to replace a closed
+    // notification.
+    reloadNotice_.id = 0;
+    if (!reloadNoticeTimer_) {
+        reloadNotice_ = {};
+    }
+}
+
+void InputMethodEngine::updateFromNotice(bool openSettings) {
+    // Servers take a notice down once a button on it is pressed, unless it
+    // asked to stay (fcitx's notifications addon never does); closing it
+    // here keeps any other server in step. The press ends the round as a
+    // dismissal would.
+    if (auto *notifications =
+            instance_->addonManager().addon("notifications")) {
+        closeReloadNotice(notifications);
+    }
+    reloadNoticeDismissed();
+    MACISHTYPE_INFO() << "Updating the input method list from the reload "
+                         "notice";
+    const auto listedBefore = engines_.size();
+    announcedOnly_ = true;
+    instance_->inputMethodManager().refresh();
+    announcedOnly_ = false;
+    // Nothing to add when the folder was not whole after all.
+    if (openSettings && engines_.size() > listedBefore) {
+        MACISHTYPE_INFO() << "Opening the fcitx5 settings to add the engines "
+                             "just listed";
+        instance_->configure();
+    }
+    // The round is over, the need for a restart is not.
+    if (restartWouldHelp()) {
+        refreshReloadNotice();
+    }
 }
 
 fcitx::AddonInstance *

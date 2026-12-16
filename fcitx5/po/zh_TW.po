@@ -47,14 +47,34 @@ msgstr "引擎已從磁碟移除"
 msgid "Engine status changed"
 msgstr "引擎狀態已變更"
 
+msgid "“%1”"
+msgstr "「%1」"
+
 msgid "%1 failed to load"
-msgstr "%1 載入失敗"
+msgstr "%1載入失敗"
 
 msgid "%1 removed from disk"
-msgstr "%1 已從磁碟移除"
+msgstr "%1已從磁碟移除"
 
 msgid "Restore the folder to recover"
 msgstr "放回資料夾即可復原"
+
+msgid "New engine found"
+msgstr "發現新引擎"
+
+msgid "%1 added to the engines folder"
+msgstr "%1已放入引擎資料夾"
+
+msgid ""
+"After updating, use Add in the input method settings; reopen the settings if "
+"already open"
+msgstr "更新後請到輸入法設定加入，已開著請重開"
+
+msgid "Update Now"
+msgstr "立即更新"
+
+msgid "Update and Open Settings"
+msgstr "更新並開啟設定"
 
 msgid "Auto-reload an engine when its files change"
 msgstr "編輯引擎後自動重新載入"

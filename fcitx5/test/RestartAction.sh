@@ -223,7 +223,7 @@ expect_body 3 "the edit under the session in use is announced with its file" \
     "$(updated 'Beta &amp; Co' index.js)\n$(updated Alpha manifest.json)"
 
 expect_body 4 "an unparsable manifest is a load failure at the refocus" \
-    "$(updated 'Beta &amp; Co' index.js)\nAlpha failed to load · See the fcitx5 log for details"
+    "$(updated 'Beta &amp; Co' index.js)\n“Alpha” failed to load · See the fcitx5 log for details"
 
 check "a lone edit names the engine in the summary" "$(notify_line 5)" \
     '"summary": "“Alpha” engine updated"'
@@ -233,7 +233,7 @@ check "the fresh round is a new notification" "$(notify_line 5)" \
     '"replaces": 0,'
 
 expect_shape 6 "a vanished folder joins the notice and calls for a restart" \
-    "$(updated Alpha '*')\nBeta &amp; Co removed from disk · Restore the folder to recover\nRestart fcitx5 to update the input method list"
+    "$(updated Alpha '*')\n“Beta &amp; Co” removed from disk · Restore the folder to recover\nRestart fcitx5 to update the input method list"
 check "a parked entry alone offers the restart action" "$(notify_line 6)" \
     '"restart", "Restart Now"'
 

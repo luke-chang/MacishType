@@ -119,10 +119,13 @@ std::filesystem::path containedFile(const std::filesystem::path &root,
 namespace {
 
 // What discovery takes from a table, kept per file so that rescans, and the
-// re-read before every load, parse only a table that changed.
+// re-read before every load, parse only a table that changed. One that did
+// not load is read again each time: a chmod can make it load and leaves its
+// time and size alone.
 struct TableSummary {
     std::filesystem::file_time_type modified;
     std::uintmax_t size = 0;
+    bool loads = false;
     std::string name;
     std::string intendedLanguage;
     bool previewable = false;
@@ -135,13 +138,14 @@ const TableSummary &summarizeTable(const std::filesystem::path &path) {
     summary.modified = std::filesystem::last_write_time(path, errorCode);
     summary.size = std::filesystem::file_size(path, errorCode);
     if (auto found = summaries.find(path);
-        !errorCode && found != summaries.end() &&
+        !errorCode && found != summaries.end() && found->second.loads &&
         found->second.modified == summary.modified &&
         found->second.size == summary.size) {
         return found->second;
     }
     std::string error;
     if (auto table = CinTable::load(path, &error)) {
+        summary.loads = true;
         summary.name = table->cname().empty() ? table->ename() : table->cname();
         summary.intendedLanguage = table->intendedLanguage();
         summary.previewable = table->isPreviewable();
@@ -209,6 +213,16 @@ tableFolderManifest(const std::filesystem::path &root) {
 
 } // namespace
 
+std::filesystem::path userEnginesDirectory() {
+    return fcitx::StandardPaths::global().userDirectory(
+               fcitx::StandardPathsType::PkgData) /
+           kEnginesSubdir;
+}
+
+bool inUserLayer(const std::filesystem::path &root) {
+    return root.string().rfind(userEnginesDirectory().string() + "/", 0) == 0;
+}
+
 std::optional<EngineInfo>
 readEngineFolder(const std::string &id, const std::filesystem::path &root,
                  const std::vector<std::string> &languages,
@@ -245,23 +259,29 @@ readEngineFolder(const std::string &id, const std::filesystem::path &root,
     // Discovery serves the resolved path; the addon overwrites this with an
     // icon-theme name once it has installed one.
     engine.iconName = engine.icon.path;
-    auto userEngines =
-        fcitx::StandardPaths::global().userDirectory(
-            fcitx::StandardPathsType::PkgData) /
-        kEnginesSubdir;
-    const bool userLayer =
-        root.string().rfind(userEngines.string() + "/", 0) == 0;
-    engine.storageRoot = userLayer ? std::filesystem::path()
-                                   : xdgStateHome() / "fcitx5/macishtype" / id;
+    engine.storageRoot = inUserLayer(root)
+                             ? std::filesystem::path()
+                             : xdgStateHome() / "fcitx5/macishtype" / id;
     return engine;
+}
+
+std::filesystem::path entryPath(const EngineInfo &engine) {
+    return std::filesystem::path("./" + engine.manifest.entry)
+        .lexically_normal();
+}
+
+bool engineIsWhole(const EngineInfo &engine) {
+    auto entry = containedFile(engine.root, entryPath(engine));
+    return !entry.empty() && (engine.type != EngineType::Cin ||
+                              summarizeTable(entry).loads);
 }
 
 std::vector<EngineInfo>
 discoverEngines(const std::vector<std::string> &languages,
                 const std::string &defaultLanguage,
-                bool *sawFolderWithoutEngine) {
-    if (sawFolderWithoutEngine != nullptr) {
-        *sawFolderWithoutEngine = false;
+                std::vector<std::filesystem::path> *foldersWithoutEngine) {
+    if (foldersWithoutEngine != nullptr) {
+        foldersWithoutEngine->clear();
     }
     const auto &paths = fcitx::StandardPaths::global();
     auto folders = paths.locate(
@@ -285,12 +305,12 @@ discoverEngines(const std::vector<std::string> &languages,
         if (auto engine =
                 readEngineFolder(id, fullPath, languages, defaultLanguage)) {
             engines.push_back(std::move(*engine));
-        } else if (sawFolderWithoutEngine != nullptr) {
+        } else if (foldersWithoutEngine != nullptr) {
             // A validly-named folder holding no engine: a new one
             // mid-authoring, whose manifest does not parse or which has no
             // table or several. The caller keeps its update affordance live
             // so the next pull re-scans once the folder holds an engine.
-            *sawFolderWithoutEngine = true;
+            foldersWithoutEngine->push_back(fullPath);
         }
     }
 

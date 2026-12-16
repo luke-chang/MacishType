@@ -279,18 +279,28 @@ private:
     endSessionsOf(const std::string &engineId);
     // Merges engine folders that appeared since the last scan into
     // engines_ and applies deferred reloads; runs at the head of
-    // listInputMethods so fcitx's refresh (the configtool Update button)
-    // picks up runtime additions — the pull-based onboarding path.
+    // listInputMethods so fcitx's refresh (the configtool Update button, or
+    // the reload notice's Update Now) picks up runtime additions — the
+    // pull-based onboarding path.
     void rescanEngineFolders();
     // Root-watch receiver: reconciles one engines/<name> folder against
     // disk state — vanished => defunct with feedback, present-and-known =>
     // re-resolve the winning layer and reload, present-and-unknown =>
-    // left to the pull-based path. `changedFile` is what the reload notice
-    // names; a folder-level event, which gives none, names what decides
-    // whether the folder serves an engine again: its manifest, or a CIN
-    // engine's table.
+    // reconcileFoundFolder. `changedFile` is what the reload notice names;
+    // a folder-level event, which gives none, names what decides whether
+    // the folder serves an engine again: its manifest, or a CIN engine's
+    // table.
     void reconcileEngineFolder(const std::string &name,
                                const std::string &changedFile = {});
+    // A folder of the user's that no engine has: announced once it holds
+    // one, its top level watched until then, since a copy makes the folder
+    // before its manifest or table. Listing it is still left to the
+    // pull-based path. Other layers are left alone: what lands there comes
+    // with a package the user installed.
+    void reconcileFoundFolder(const std::string &name);
+    // Folder `name` stopped holding an engine before it was listed. Takes
+    // its line off the notice.
+    void forgetFoundFolder(const std::string &name);
     // keyEvent path for a context without an active session: rebuilds one
     // lazily when the engine loads and the context's constructor has not
     // failed (the only recovery path for a context that stayed on a restored
@@ -429,17 +439,36 @@ private:
     // engine at once; kept sessions just go.
     void reloadEngine(const std::string &engineId);
     // Updated and UpdatedManually are noted when the change is detected,
-    // naming the file; the other two when they happen.
-    enum class EngineChange { Updated, UpdatedManually, LoadFailed, Removed };
+    // naming the file; Added when a folder of the user's comes to hold an
+    // engine nobody has listed yet; the other two when they happen.
+    enum class EngineChange {
+        Updated,
+        UpdatedManually,
+        Added,
+        LoadFailed,
+        Removed
+    };
     void noteEngineChange(const std::string &engineId, EngineChange change,
                           const std::string &file = {});
-    // Drops the engine's request to press Update, which was just answered.
-    void settleUpdateRequest(const std::string &engineId);
+    // Drops the engine's line of kind `change`, whose request was just
+    // answered (UpdatedManually, Added) or no longer stands.
+    void settleNoticeLine(const std::string &engineId, EngineChange change);
     // Republishes the notice without a new line of its own, for a restart
-    // that became necessary or an update line that was settled.
+    // that became necessary or a line that was settled.
     void refreshReloadNotice();
     bool reloadNoticeEnabled();
     void publishReloadNotice();
+    // Takes the notice off the screen, if it is up.
+    void closeReloadNotice(fcitx::AddonInstance *notifications);
+    // The user is done with the notice: its id goes, and so does the round
+    // it gathered, unless changes not yet shown are waiting on the timer.
+    void reloadNoticeDismissed();
+    // The notice's update button: dismisses the notice, then does what the
+    // configtool Update button does; with `openSettings`, opens the fcitx5
+    // settings if that listed an engine. Runs from a loop turn of its own,
+    // never inside the notifications addon's action callback (see
+    // noticeUpdate_).
+    void updateFromNotice(bool openSettings);
     bool restartWouldHelp() const;
     // Offers a restart while the default engine language setting differs
     // from the one this process discovered engines with.
@@ -580,6 +609,17 @@ private:
     // previous notification and strands it on screen instead. Non-null
     // while a publish is pending.
     std::unique_ptr<fcitx::EventSourceTime> reloadNoticeTimer_;
+    // A press on Update Now, put off until the notifications addon has
+    // returned from the action callback: it runs that callback with the
+    // notice's own record live, which closing the notice would free.
+    std::unique_ptr<fcitx::EventSourceTime> noticeUpdate_;
+    // Folders of the user's that came to hold an engine while fcitx5 runs
+    // and have not been listed yet, by id, with the engine's display name
+    // for the notice. Each is announced once.
+    std::map<std::string, std::string> foundFolders_;
+    // Set while Update Now scans: a folder of the user's not announced yet
+    // may still be coming in, and fcitx would freeze what it reads as now.
+    bool announcedOnly_ = false;
     // CheckUpdate baseline: max mtime across the engines layers at the
     // last scan. Recorded only after the user layer is created and the
     // root watches are armed (a directory created afterwards would read

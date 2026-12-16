@@ -42,6 +42,20 @@ public:
     // typed and symlinked folders (no IN_ISDIR) count too.
     void watchEnginesRoot(const std::filesystem::path &directory);
 
+    // Watches folder `name` of an engines root, which holds no engine yet,
+    // at its top level only: its manifest.json or its one table, which
+    // decide whether it holds one, lie there. Its changes reach the root
+    // callback as `name`'s, like its churn in the engines root; writes count
+    // too, so a copy is not taken for finished halfway through a file.
+    // True when the watch is new: it then reports one change once the folder
+    // is quiet, for what landed before it. Idempotent; ends when watchEngine
+    // is given the name.
+    bool watchFolder(const std::string &name,
+                     const std::filesystem::path &folder);
+    // A watch follows its directory, so a folder moved away would go on
+    // reporting under its old name.
+    void unwatchFolder(const std::string &name);
+
     // Storage watches are armed on demand (the engine has `storage`
     // listeners) and flat — key files only, no subdirectories. The
     // directory must exist (JsEngineHost::ensureStorageRoot).
@@ -84,6 +98,9 @@ private:
                             const std::filesystem::path &directory,
                             bool skipWatched = false);
     void unwatchDirectoryTree(const std::filesystem::path &directory);
+    // Removes an inotify watch neither watches_ nor folderWatches_ records
+    // any more.
+    void releaseWatch(int descriptor);
     // Whether `name` inside `directory` is an engine folder's own storage,
     // whichever engine's walk reaches it.
     bool isEngineStorage(const std::filesystem::path &directory,
@@ -109,6 +126,10 @@ private:
     // too: their watches stay live when an engine moves to another folder.
     std::set<std::filesystem::path> engineRoots_;
     std::map<std::string, int> storageWatchDescriptors_;
+    // By folder name. Apart from watches_, since inotify has one watch per
+    // directory and several names can lead to one, a listed engine's
+    // included.
+    std::map<std::string, int> folderWatches_;
     std::map<PendingKey, PendingChanges> pending_;
     uint64_t nextSequence_ = 0;
 };

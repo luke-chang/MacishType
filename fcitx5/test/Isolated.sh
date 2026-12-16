@@ -102,6 +102,19 @@ export XDG_CONFIG_HOME="$config_root"
 # scratch unless the caller wants to reach in (storage tests do).
 export XDG_STATE_HOME="${ISOLATED_STATE_HOME:-$config_root/state}"
 
+# fcitx5 opens its settings through fcitx5-configtool, which looks the program
+# up in PATH. Stand-ins take their place, as the real ones would abort for want
+# of a display; the one it settles on leaves a line in $ISOLATED_SETTINGS_LOG.
+stub_bin="$(mktemp -d)"
+scratch_dirs="$scratch_dirs $stub_bin"
+printf '#!/bin/sh\necho opened >> "%s"\n' "${ISOLATED_SETTINGS_LOG:-/dev/null}" \
+    > "$stub_bin/fcitx5-config-qt"
+for program in systemsettings systemsettings5 ukui-control-center; do
+    printf '#!/bin/sh\nexit 1\n' > "$stub_bin/$program"
+done
+chmod +x "$stub_bin"/*
+export PATH="$stub_bin:$PATH"
+
 # Frontends stay out. So does the notifications addon, unless the client
 # impersonates the daemon (--notifications): the isolated instance must never
 # reach the user's real one.

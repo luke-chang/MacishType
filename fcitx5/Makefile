@@ -159,6 +159,7 @@ test: build
 	test/Discovery.sh
 	test/EntryFields.sh
 	test/RestartAction.sh
+	test/FoundEngine.sh
 	test/TextCodec.sh
 	test/ReverseLookup.sh
 	test/Modules.sh

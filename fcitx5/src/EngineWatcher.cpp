@@ -22,6 +22,9 @@ constexpr uint32_t kWatchMask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM |
 // IN_ONLYDIR (with IN_DONT_FOLLOW) refuses a directory that was replaced by a
 // symlink before its event got handled.
 constexpr uint32_t kEngineWatchMask = kWatchMask | IN_ATTRIB | IN_ONLYDIR;
+// A file being copied raises nothing else between its creation and its
+// close, which can outlast the debounce.
+constexpr uint32_t kIncomingWatchMask = kEngineWatchMask | IN_MODIFY;
 
 // Engine-private persistence; its traffic feeds storage events, not reloads.
 constexpr std::string_view kStorageName = "_storage";
@@ -80,6 +83,52 @@ void EngineWatcher::watchEngine(const std::string &engineId,
     }
     engineRoots_.insert(canonicalRoot);
     watchDirectoryTree(engineId, canonicalRoot);
+    unwatchFolder(engineId);
+}
+
+bool EngineWatcher::watchFolder(const std::string &name,
+                                const std::filesystem::path &folder) {
+    if (inotifyFd_ < 0) {
+        return false;
+    }
+    std::error_code errorCode;
+    auto canonicalFolder = std::filesystem::canonical(folder, errorCode);
+    if (errorCode) {
+        return false;
+    }
+    int descriptor = inotify_add_watch(inotifyFd_, canonicalFolder.c_str(),
+                                       kIncomingWatchMask);
+    if (descriptor < 0) {
+        return false;
+    }
+    auto watched = folderWatches_.find(name);
+    if (watched != folderWatches_.end() && watched->second == descriptor) {
+        return false;
+    }
+    unwatchFolder(name);
+    folderWatches_[name] = descriptor;
+    scheduleCallback(name, folder, WatchKind::Root);
+    return true;
+}
+
+void EngineWatcher::unwatchFolder(const std::string &name) {
+    auto found = folderWatches_.find(name);
+    if (found == folderWatches_.end()) {
+        return;
+    }
+    int descriptor = found->second;
+    folderWatches_.erase(found);
+    releaseWatch(descriptor);
+}
+
+void EngineWatcher::releaseWatch(int descriptor) {
+    if (watches_.count(descriptor) == 0 &&
+        std::none_of(folderWatches_.begin(), folderWatches_.end(),
+                     [descriptor](const auto &folder) {
+                         return folder.second == descriptor;
+                     })) {
+        inotify_rm_watch(inotifyFd_, descriptor);
+    }
 }
 
 bool EngineWatcher::isEngineStorage(const std::filesystem::path &directory,
@@ -134,9 +183,10 @@ void EngineWatcher::unwatchStorage(const std::string &engineId) {
     if (found == storageWatchDescriptors_.end()) {
         return;
     }
-    inotify_rm_watch(inotifyFd_, found->second);
-    watches_.erase(found->second);
+    int descriptor = found->second;
+    watches_.erase(descriptor);
     storageWatchDescriptors_.erase(found);
+    releaseWatch(descriptor);
     MACISHTYPE_INFO() << "Stopped watching the storage of " << engineId;
 }
 
@@ -187,8 +237,9 @@ void EngineWatcher::unwatchDirectoryTree(
                           watched.begin(), watched.end());
         if (it->second.kind == WatchKind::Engine &&
             prefixEnd == directory.end()) {
-            inotify_rm_watch(inotifyFd_, it->first);
+            int descriptor = it->first;
             it = watches_.erase(it);
+            releaseWatch(descriptor);
         } else {
             ++it;
         }
@@ -211,10 +262,6 @@ void EngineWatcher::handleEvents() {
                 reinterpret_cast<const inotify_event *>(buffer + offset);
             offset += sizeof(inotify_event) + event->len;
 
-            auto watch = watches_.find(event->wd);
-            if (watch == watches_.end()) {
-                continue;
-            }
             // The kernel auto-removes a watch when its directory is deleted,
             // emitting IN_IGNORED (empty name). Reclaim the bookkeeping so a
             // descriptor freed by a folder deletion cannot later be matched
@@ -227,10 +274,29 @@ void EngineWatcher::handleEvents() {
                              ? storageWatchDescriptors_.erase(it)
                              : std::next(it);
                 }
+                std::erase_if(folderWatches_, [event](const auto &folder) {
+                    return folder.second == event->wd;
+                });
                 watches_.erase(event->wd);
                 continue;
             }
             std::string name = event->len > 0 ? event->name : "";
+            // Hidden names count: rsync writes each file under one first.
+            if (!isIgnoredName(true, name)) {
+                for (const auto &[folder, descriptor] : folderWatches_) {
+                    if (descriptor == event->wd) {
+                        scheduleCallback(folder, name, WatchKind::Root);
+                    }
+                }
+            }
+            auto watch = watches_.find(event->wd);
+            if (watch == watches_.end()) {
+                continue;
+            }
+            // A folder watch on the same directory may have asked for it.
+            if (event->mask & IN_MODIFY) {
+                continue;
+            }
             const auto &[engineId, directory, kind] = watch->second;
             if (isIgnoredName(kind == WatchKind::Engine, name) ||
                 isEngineStorage(directory, name)) {

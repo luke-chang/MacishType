@@ -109,8 +109,9 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
      (see [CIN tables](#cin-tables)).
 3. Open `fcitx5-configtool` → **Input Method** → **Add**, and pick the
    engines from the list — each appears as its own input method. If a newly
-   installed folder is not listed, press **Update** in configtool's "Found
-   updates" banner: it re-reads the engine folders, no restart needed.
+   installed folder is not listed, press **Update and Open Settings** on the
+   notification that announces it, or **Update** in configtool's "Found
+   updates" banner: either re-reads the engine folders, no restart needed.
 
 ### Upgrade
 
