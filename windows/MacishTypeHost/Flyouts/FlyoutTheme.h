@@ -15,8 +15,9 @@ struct Wash {
     float alpha;
 };
 
-inline D2D1_COLOR_F WashColor(Wash wash) {
-    return D2D1::ColorF(wash.color, wash.alpha);
+// At a share of its own opacity, for what fades.
+inline D2D1_COLOR_F WashColor(Wash wash, float opacity = 1.0f) {
+    return D2D1::ColorF(wash.color, wash.alpha * opacity);
 }
 
 // Every color a flyout paints, per theme. Light and dark were solved from
@@ -56,7 +57,12 @@ struct FlyoutTheme {
     // this reproduces its flat fallback exactly and stays a wash rather than
     // a second acrylic layer.
     Wash scrollTrack;
+    // Around the expanded bar, inside its edge; only high contrast has one.
+    Wash scrollTrackBorder;
     Wash scrollThumbExpanded;
+    // An arrow at rest is the expanded thumb's color; this is one under the
+    // pointer or pressed.
+    Wash scrollArrowActive;
     Wash focusOuter;
     Wash focusInner;
     // High contrast forbids material and dims nothing: no acrylic, no washes.

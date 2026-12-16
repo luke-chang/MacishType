@@ -13,9 +13,13 @@ inline float ElapsedMs(FlyoutClock::time_point since) {
         .count();
 }
 
-// The stock flyout's motion all decelerates hard.
+// The stock flyout's motion decelerates hard, but for the wheel's, which slows
+// evenly to a stop.
 inline float EaseOut(float progress) {
     return CubicBezier(0.0f, 0.0f, 0.0f, 1.0f, progress);
+}
+inline float EaseOutEvenly(float progress) {
+    return 1.0f - (1.0f - progress) * (1.0f - progress);
 }
 
 } // namespace MacishType::Windows

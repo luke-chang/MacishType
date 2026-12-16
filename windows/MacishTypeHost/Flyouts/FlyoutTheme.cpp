@@ -29,7 +29,9 @@ constexpr FlyoutTheme c_LightTheme = {
     .chipText = {0x000000, 114.0f / 255.0f},
     .scrollThumb = {0x868686, 1.0f},
     .scrollTrack = {0xFFFFFF, 0.538f},
+    .scrollTrackBorder = {0x000000, 0.0f},
     .scrollThumbExpanded = {0x8A8A8A, 1.0f},
+    .scrollArrowActive = {0x000000, 158.0f / 255.0f},
     .focusOuter = {0x1A1A1A, 1.0f},
     .focusInner = {0xFBFBFB, 1.0f},
     .highContrast = false,
@@ -65,7 +67,9 @@ constexpr FlyoutTheme c_DarkTheme = {
     .chipText = {0xFFFFFF, 135.0f / 255.0f},
     .scrollThumb = {0x9B9B9B, 1.0f},
     .scrollTrack = {0xFFFFFF, 0.0365f},
+    .scrollTrackBorder = {0x000000, 0.0f},
     .scrollThumbExpanded = {0x9F9F9F, 1.0f},
+    .scrollArrowActive = {0xFFFFFF, 197.0f / 255.0f},
     .focusOuter = {0xFFFFFF, 1.0f},
     .focusInner = {0x0B0B0B, 1.0f},
     .highContrast = false,
@@ -87,11 +91,13 @@ constexpr FlyoutTheme c_DarkTheme = {
 // hover are both the plain HIGHLIGHT fill (they are indistinguishable), row
 // text on a fill switches to HIGHLIGHTTEXT, and the footer link runs
 // HOTLIGHT / WINDOWTEXT / HIGHLIGHT across its three states while its
-// background never changes.
+// background never changes. The scrollbar runs at BTNTEXT, which parts from
+// WINDOWTEXT in schemes like the yellow-on-black one.
 FlyoutTheme BuildHighContrastTheme() {
     FlyoutTheme theme = c_LightTheme;
     UINT32 window = SysColor(COLOR_WINDOW);
     UINT32 text = SysColor(COLOR_WINDOWTEXT);
+    UINT32 buttonText = SysColor(COLOR_BTNTEXT);
     UINT32 highlight = SysColor(COLOR_HIGHLIGHT);
     UINT32 highlightText = SysColor(COLOR_HIGHLIGHTTEXT);
     UINT32 hotlight = SysColor(COLOR_HOTLIGHT);
@@ -111,9 +117,11 @@ FlyoutTheme BuildHighContrastTheme() {
     theme.footerTextPressed = {highlight, 1.0f};
     theme.chipBorder = {text, 1.0f};
     theme.chipText = {text, 1.0f};
-    theme.scrollThumb = {text, 1.0f};
+    theme.scrollThumb = {buttonText, 1.0f};
     theme.scrollTrack = {window, 1.0f};
-    theme.scrollThumbExpanded = {text, 1.0f};
+    theme.scrollTrackBorder = {buttonText, 1.0f};
+    theme.scrollThumbExpanded = {buttonText, 1.0f};
+    theme.scrollArrowActive = {highlight, 1.0f};
     theme.focusOuter = {text, 1.0f};
     theme.focusInner = {window, 1.0f};
     theme.highContrast = true;
@@ -158,8 +166,7 @@ constexpr FlyoutTheme c_MenuDarkTheme = [] {
 }();
 
 // The switcher's mapping with the menu's differences: labels and marks run
-// at BTNTEXT, which parts from WINDOWTEXT in schemes like the yellow-on-black
-// one, and the focus ring has no inner stroke.
+// at BTNTEXT, as the scrollbar does, and the focus ring has no inner stroke.
 FlyoutTheme BuildMenuHighContrastTheme() {
     FlyoutTheme theme = BuildHighContrastTheme();
     UINT32 menuText = SysColor(COLOR_BTNTEXT);

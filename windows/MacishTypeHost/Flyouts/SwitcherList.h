@@ -90,8 +90,8 @@ public:
     // False when there is nothing to scroll.
     bool OnWheel(int delta);
     bool Pressed() const { return _pressedRow >= 0 || _scroller.Held(); }
-    // Advances the animations; true while one is still running or the
-    // scrollbar has a fade ahead of it. `moved` says whether this frame moved
+    // Advances the animations; true while one is still running, or the
+    // scrollbar has a held press or a fade ahead of it. `moved` says whether this frame moved
     // anything, counting the one after the last that did.
     bool Tick(bool *moved);
 
