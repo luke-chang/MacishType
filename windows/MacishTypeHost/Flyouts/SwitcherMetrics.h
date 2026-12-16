@@ -51,21 +51,6 @@ inline constexpr float c_ChipGap = 8.0f;
 inline constexpr float c_ChipRadius = 3.0f;
 inline constexpr float c_ChipBorderWidth = 1.0f;
 
-// The scrollbar in both of its states: parked it is a bare thumb held off the
-// right edge, under the pointer it grows into a track with a thumb and an
-// arrow at each end, the thumb then traveling only between the arrows.
-inline constexpr float c_ScrollBarWidth = 2.0f;
-inline constexpr float c_ScrollBarInset = 3.0f;
-inline constexpr float c_ScrollBarExpanded = 12.0f;
-inline constexpr float c_ScrollBarExpandedInset = 1.0f;
-inline constexpr float c_ScrollThumbExpanded = 6.0f;
-inline constexpr float c_ScrollArrow = 6.0f;
-inline constexpr float c_ScrollThumbMin = 16.0f;
-// One wheel notch measured 64.5 physical pixels of content. Scrolling is not
-// snapped to rows: the list comes to rest at arbitrary offsets.
-inline constexpr float c_WheelStep = 32.0f;
-inline constexpr float c_ScrollMs = 160.0f;
-
 // The focus ring frames the row's whole pitch inset by 1 and the panel's
 // full width. The footer's is inset further: 2 at the sides, 5 below the
 // divider.
@@ -76,18 +61,6 @@ inline constexpr float c_FocusFooterTop = 5.0f;
 // The flyout slides out from behind the taskbar and back again, with no fade:
 // five frames at 60Hz in either direction.
 inline constexpr float c_SlideMs = 83.0f;
-
-// The scrollbar is an indicator. It comes up with the panel and goes again
-// about half a second after the panel settles; once the pointer has been over
-// the panel it lingers about two seconds from the last pointer event, whether
-// or not the pointer is still inside. Coming back is not animated at all.
-// Resting on the bar holds it up and expands it after a delay; the widening
-// itself is close enough to linear over its few frames.
-inline constexpr float c_RailOpenHoldMs = 490.0f;
-inline constexpr float c_RailIdleHoldMs = 2050.0f;
-inline constexpr float c_RailFadeMs = 90.0f;
-inline constexpr float c_RailExpandMs = 400.0f;
-inline constexpr float c_RailGrowMs = 85.0f;
 
 // Raised by the chord instead of a click, the switcher comes up without its
 // header and footer, and only after a pause: a chord let go inside it

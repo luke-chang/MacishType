@@ -9,9 +9,9 @@
 #include <optional>
 #include <vector>
 
+#include "FlyoutScroller.h"
 #include "FlyoutTheme.h"
 #include "FlyoutTiming.h"
-#include "SwitcherMetrics.h"
 #include "SwitcherTypes.h"
 
 namespace MacishType::Windows {
@@ -29,7 +29,13 @@ public:
     // badge that cannot be shaped leaves its row without one.
     bool PrepareFormats(IDWriteFactory *dwrite, float scale);
     // Where the list draws, in window coordinates.
-    void SetBounds(const D2D1_RECT_F &bounds) { _bounds = bounds; }
+    void SetBounds(const D2D1_RECT_F &bounds) {
+        _bounds = bounds;
+        _scroller.SetBounds(bounds, _scale);
+    }
+    // Works out the hover for the bounds and the scroll as they are: before
+    // every frame of a panel at rest.
+    void TrackPointer() { _hoverRow = HoverRow(); }
     // Forgets the ring, the hover, the press, the accent bar's crossfade and
     // the scrollbar's activity, and brings the selection into view: where a
     // fresh show starts.
@@ -39,7 +45,7 @@ public:
     void Settled();
     // How long the scrollbar stays up after the panel settles before its
     // first fade; the HUD holds it longer than the full flyout does.
-    void SetRailOpenHold(float ms) { _railOpenHold = ms; }
+    void SetRailOpenHold(float ms) { _scroller.SetOpenHold(ms); }
 
     int Count() const { return static_cast<int>(_entries.size()); }
     // A row that exists and can be picked.
@@ -69,16 +75,21 @@ public:
     void Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
               const D2D1_COLOR_F &accent);
 
-    // Mouse. Each reports whether a repaint is due.
+    bool Scrollable() const { return _scroller.Scrollable(); }
+
+    // Mouse. A move and a leave report whether a repaint is due.
     bool OnMouseMove(POINT point);
     bool OnMouseLeave();
-    // True when the press landed on something (a row or the thumb); the
+    // True when the press landed on something (a row or the scrollbar); the
     // owner captures the mouse for the release.
     bool OnButtonDown(POINT point);
     // The row a click completed on, if any.
     std::optional<int> OnButtonUp(POINT point);
+    // The mouse was taken away from a press.
+    void DropPress();
+    // False when there is nothing to scroll.
     bool OnWheel(int delta);
-    bool Pressed() const { return _pressedRow >= 0 || _draggingThumb; }
+    bool Pressed() const { return _pressedRow >= 0 || _scroller.Held(); }
     // Advances the animations; true while one is still running or the
     // scrollbar has a fade ahead of it. `moved` says whether this frame moved
     // anything, counting the one after the last that did.
@@ -88,12 +99,6 @@ private:
     struct Badge {
         Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
         D2D1_RECT_F ink = {};
-    };
-    // The expanded scrollbar's track, between its two arrows.
-    struct Track {
-        float top;
-        float height;
-        float thumb;
     };
     // A bar still going out after the selection left its row.
     struct Fade {
@@ -107,27 +112,15 @@ private:
     // over disabled rows; the stops past the last row always count. `from`
     // itself when nothing else does.
     int Step(int from, int step, int stops) const;
-    float MaxScroll() const;
     void ScrollRowIntoView(int row, bool animate);
     // Back to the selected row's bar alone, at full strength.
     void DropCrossfade();
-    void Activity();
-    float RailHold() const {
-        return _railTouched ? SwitcherMetrics::c_RailIdleHoldMs : _railOpenHold;
-    }
-    float RailAlpha() const;
-    float RailExpand() const;
     float IndicatorHeight(bool pressed) const;
-    // The track between the arrows, which the widening brings in.
-    Track TrackAt(float grow) const;
-    Track ExpandedTrack() const { return TrackAt(1.0f); }
-    float ThumbTop(const Track &track) const;
     int RowAt(POINT point) const;
-    bool OverScrollBar(POINT point) const;
+    int HoverRow();
     void DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
                  const D2D1_COLOR_F &accent, int index, float rowTop);
     void DrawRing(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
-    void DrawScrollBar(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
 
     std::vector<SwitcherEntry> _entries;
     // One per entry; a row whose badge has no format draws without one.
@@ -144,12 +137,7 @@ private:
     // moves on its own and only Enter moves the selection.
     int _focus = -1;
 
-    // Logical scroll offset and its animation.
-    float _scroll = 0.0f;
-    float _scrollFrom = 0.0f;
-    float _scrollTarget = 0.0f;
-    FlyoutClock::time_point _scrollStart = {};
-    bool _scrolling = false;
+    FlyoutScroller _scroller;
 
     // The accent bar's collapse-and-spring on press and release.
     FlyoutClock::time_point _indicatorStart = {};
@@ -158,16 +146,7 @@ private:
     // clock.
     FlyoutClock::time_point _selectionStart = {};
     std::vector<Fade> _fading;
-    // The scrollbar's activity clock: it fades out a hold after the last
-    // pointer event, longer once the pointer has ever been over the panel.
-    FlyoutClock::time_point _railIdle = {};
-    FlyoutClock::time_point _railHover = {};
-    float _railOpenHold = SwitcherMetrics::c_RailOpenHoldMs;
     bool _wasMoving = false;
-    bool _railTouched = false;
-    bool _overBar = false;
-    bool _draggingThumb = false;
-    float _dragGrab = 0.0f;
 };
 
 } // namespace MacishType::Windows

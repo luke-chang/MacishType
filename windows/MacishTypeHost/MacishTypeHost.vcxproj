@@ -173,6 +173,7 @@
     <ClCompile Include="ExampleEngine\ExampleEngine.cpp" />
     <ClCompile Include="Flyouts\ContextMenuFlyout.cpp" />
     <ClCompile Include="Flyouts\ContextMenuPanel.cpp" />
+    <ClCompile Include="Flyouts\FlyoutScroller.cpp" />
     <ClCompile Include="Flyouts\FlyoutShield.cpp" />
     <ClCompile Include="Flyouts\FlyoutTheme.cpp" />
     <ClCompile Include="Flyouts\FlyoutWindow.cpp" />
@@ -216,6 +217,7 @@
     <ClInclude Include="Flyouts\FlyoutKey.h" />
     <ClInclude Include="Flyouts\FlyoutProxy.h" />
     <ClInclude Include="Flyouts\FlyoutProxyImpl.h" />
+    <ClInclude Include="Flyouts\FlyoutScroller.h" />
     <ClInclude Include="Flyouts\FlyoutShield.h" />
     <ClInclude Include="Flyouts\FlyoutStrings.h" />
     <ClInclude Include="Flyouts\FlyoutTheme.h" />

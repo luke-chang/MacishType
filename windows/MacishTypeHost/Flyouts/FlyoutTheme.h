@@ -84,7 +84,7 @@ ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode);
 
 // The same, for the input method's menu: the stock's flyout-type menu shares
 // the subtle fills and text alphas with the switcher but has a palette and an
-// acrylic recipe of its own. The footer, chip and scrollbar fields go unused.
+// acrylic recipe of its own. The footer and chip fields go unused.
 ResolvedFlyoutTheme ResolveMenuTheme(ThemeMode mode);
 
 } // namespace MacishType::Windows

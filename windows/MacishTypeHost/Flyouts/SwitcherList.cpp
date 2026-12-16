@@ -35,6 +35,8 @@ void SwitcherList::SetEntries(std::vector<SwitcherEntry> entries,
     if (!Enabled(_selected)) {
         _selected = Step(_selected, 1, Count());
     }
+    _scroller.SetExtent(M::c_RowHeight * static_cast<float>(Count()),
+                        Height());
 }
 
 int SwitcherList::Step(int from, int step, int stops) const {
@@ -105,23 +107,13 @@ void SwitcherList::ResetTransient() {
     _focus = -1;
     _hoverRow = -1;
     _pressedRow = -1;
-    _overBar = false;
-    _draggingThumb = false;
     DropCrossfade();
-    _railTouched = false;
-    _railIdle = FlyoutClock::now();
     // A fresh show starts at the top and brings the selection in from there.
-    _scrolling = false;
-    _scroll = 0.0f;
-    _scrollTarget = 0.0f;
+    _scroller.Reset();
     ScrollRowIntoView(_selected, false);
 }
 
-void SwitcherList::Settled() {
-    if (!_railTouched) {
-        _railIdle = FlyoutClock::now();
-    }
-}
+void SwitcherList::Settled() { _scroller.Settled(); }
 
 void SwitcherList::SetSelected(int index) {
     if (Count() == 0) {
@@ -149,7 +141,7 @@ void SwitcherList::SelectNext(bool animate) {
     }
     _selected = next;
     ScrollRowIntoView(_selected, animate);
-    Activity();
+    _scroller.Activity();
 }
 
 float SwitcherList::Height() const {
@@ -157,47 +149,14 @@ float SwitcherList::Height() const {
                     M::c_ListHeightMax);
 }
 
-float SwitcherList::MaxScroll() const {
-    return std::max(0.0f,
-                    M::c_RowHeight * static_cast<float>(Count()) - Height());
-}
-
-// A row past either edge comes into view with half of its neighbor showing
-// beyond it, so the edge reads as "more this way" rather than as the end of
-// the list; a row already fully in view stays where it is. The list ends
-// clamp the peek away, which is what says "this is the end".
 void SwitcherList::ScrollRowIntoView(int row, bool animate) {
-    float top = static_cast<float>(row) * M::c_RowHeight;
-    float bottom = top + M::c_RowHeight;
-    float wanted = _scrollTarget;
-    if (top < _scrollTarget) {
-        wanted = top - M::c_RowHeight / 2;
-    } else if (bottom > _scrollTarget + Height()) {
-        wanted = bottom + M::c_RowHeight / 2 - Height();
-    }
-    wanted = std::clamp(wanted, 0.0f, MaxScroll());
-    if (wanted == _scrollTarget) {
-        return;
-    }
-    _scrollTarget = wanted;
-    if (!animate) {
-        _scroll = wanted;
-        _scrolling = false;
-        return;
-    }
-    _scrollFrom = _scroll;
-    _scrollStart = FlyoutClock::now();
-    _scrolling = true;
+    _scroller.ScrollIntoView(static_cast<float>(row) * M::c_RowHeight,
+                             M::c_RowHeight, animate);
 }
 
 void SwitcherList::DropCrossfade() {
     _selectionStart = {};
     _fading.clear();
-}
-
-void SwitcherList::Activity() {
-    _railIdle = FlyoutClock::now();
-    _railTouched = true;
 }
 
 // Down from no ring lands on the entry after the selected one, so the ring
@@ -212,29 +171,7 @@ void SwitcherList::MoveFocus(int step, int extraStops) {
     if (_focus < Count()) {
         ScrollRowIntoView(_focus, true);
     }
-    Activity();
-}
-
-float SwitcherList::RailAlpha() const {
-    if (_overBar) {
-        return 1.0f;
-    }
-    float hold = RailHold();
-    float idle = ElapsedMs(_railIdle);
-    if (idle <= hold) {
-        return 1.0f;
-    }
-    return std::max(0.0f, 1.0f - (idle - hold) / M::c_RailFadeMs);
-}
-
-// 0 while the pointer has not rested on the bar long enough, then grows to 1
-// as the bar widens.
-float SwitcherList::RailExpand() const {
-    if (!_overBar) {
-        return 0.0f;
-    }
-    float since = ElapsedMs(_railHover) - M::c_RailExpandMs;
-    return std::clamp(since / M::c_RailGrowMs, 0.0f, 1.0f);
+    _scroller.Activity();
 }
 
 // The accent bar's height through its collapse-and-spring transition.
@@ -254,25 +191,6 @@ float SwitcherList::IndicatorHeight(bool pressed) const {
     return peak + (target - peak) * progress;
 }
 
-SwitcherList::Track SwitcherList::TrackAt(float grow) const {
-    Track track;
-    track.top = _bounds.top + M::c_ScrollArrow * 2 * grow * _scale;
-    track.height =
-        (_bounds.bottom - _bounds.top) - M::c_ScrollArrow * 4 * grow * _scale;
-    float content = M::c_RowHeight * static_cast<float>(Count());
-    track.thumb = std::max(M::c_ScrollThumbMin * _scale,
-                           track.height * (Height() / content));
-    return track;
-}
-
-float SwitcherList::ThumbTop(const Track &track) const {
-    float range = MaxScroll();
-    if (range <= 0.0f) {
-        return track.top;
-    }
-    return track.top + (track.height - track.thumb) * (_scroll / range);
-}
-
 // Which row the point is over, or -1 when it is outside the list, in the gap
 // between two rows, or on a disabled row.
 int SwitcherList::RowAt(POINT point) const {
@@ -282,7 +200,7 @@ int SwitcherList::RowAt(POINT point) const {
         x >= _bounds.right) {
         return -1;
     }
-    float offset = (y - _bounds.top) / _scale + _scroll;
+    float offset = (y - _bounds.top) / _scale + _scroller.Offset();
     int index = static_cast<int>(offset / M::c_RowHeight);
     if (index < 0 || index >= Count()) {
         return -1;
@@ -295,22 +213,18 @@ int SwitcherList::RowAt(POINT point) const {
     return index;
 }
 
-bool SwitcherList::OverScrollBar(POINT point) const {
-    if (MaxScroll() <= 0.0f) {
-        return false;
-    }
-    auto x = static_cast<float>(point.x);
-    auto y = static_cast<float>(point.y);
-    return y >= _bounds.top && y < _bounds.bottom &&
-           x >= _bounds.right - M::c_ScrollBarExpanded * 1.5f * _scale &&
-           x < _bounds.right;
+// The bar sits over the row and takes the hover with it: the stock panel
+// drops the row highlight as soon as the pointer is on the scrollbar.
+int SwitcherList::HoverRow() {
+    std::optional<POINT> pointer = _scroller.TrackPointer();
+    return pointer ? RowAt(*pointer) : -1;
 }
 
 void SwitcherList::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
                         const D2D1_COLOR_F &accent) {
     d2d->PushAxisAlignedClip(_bounds, D2D1_ANTIALIAS_MODE_ALIASED);
     float pitch = M::c_RowHeight * _scale;
-    float rowTop = _bounds.top - _scroll * _scale;
+    float rowTop = _bounds.top - _scroller.Offset() * _scale;
     for (int i = 0; i < Count(); ++i) {
         if (rowTop < _bounds.bottom && rowTop + pitch > _bounds.top) {
             DrawRow(d2d, theme, accent, i, rowTop);
@@ -319,7 +233,7 @@ void SwitcherList::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
     }
     d2d->PopAxisAlignedClip();
     DrawRing(d2d, theme);
-    DrawScrollBar(d2d, theme);
+    _scroller.Draw(d2d, theme);
 }
 
 void SwitcherList::DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
@@ -429,8 +343,9 @@ void SwitcherList::DrawRing(ID2D1DeviceContext *d2d, const FlyoutTheme &theme) {
         return;
     }
     float inset = M::c_FocusInset * _scale;
-    float top = _bounds.top +
-                (static_cast<float>(_focus) * M::c_RowHeight - _scroll) * _scale;
+    float top = _bounds.top + (static_cast<float>(_focus) * M::c_RowHeight -
+                               _scroller.Offset()) *
+                                  _scale;
     float bottom = top + M::c_RowHeight * _scale - inset;
     top += inset;
     if (bottom <= _bounds.top || top >= _bounds.bottom) {
@@ -444,124 +359,23 @@ void SwitcherList::DrawRing(ID2D1DeviceContext *d2d, const FlyoutTheme &theme) {
     d2d->PopAxisAlignedClip();
 }
 
-// Collapsed is a bare thumb against the panel; expanded adds a filled track
-// with an arrow at each end, and the thumb then travels only between them.
-// Everything in between is the same drawing with the widths, the arrow inset
-// and the track's opacity scaled by the expansion.
-void SwitcherList::DrawScrollBar(ID2D1DeviceContext *d2d,
-                                 const FlyoutTheme &theme) {
-    float alpha = RailAlpha();
-    if (MaxScroll() <= 0.0f || alpha <= 0.0f) {
-        return;
-    }
-    float grow = RailExpand();
-    Wash thumbWash = grow > 0.0f ? theme.scrollThumbExpanded : theme.scrollThumb;
-    thumbWash.alpha *= alpha;
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(d2d->CreateSolidColorBrush(WashColor(thumbWash), &brush))) {
-        return;
-    }
-    float right = _bounds.right;
-    float barWidth = M::c_ScrollBarWidth +
-                     (M::c_ScrollBarExpanded - M::c_ScrollBarWidth) * grow;
-    float inset = M::c_ScrollBarInset +
-                  (M::c_ScrollBarExpandedInset - M::c_ScrollBarInset) * grow;
-    float barLeft = right - (barWidth + inset) * _scale;
-    if (grow > 0.0f) {
-        Wash trackWash = theme.scrollTrack;
-        trackWash.alpha *= alpha * grow;
-        ComPtr<ID2D1SolidColorBrush> track;
-        if (SUCCEEDED(d2d->CreateSolidColorBrush(WashColor(trackWash),
-                                                 &track))) {
-            d2d->FillRectangle(D2D1::RectF(barLeft, _bounds.top,
-                                           barLeft + barWidth * _scale,
-                                           _bounds.bottom),
-                               track.Get());
-        }
-    }
-
-    Track track = TrackAt(grow);
-    float thumbWidth = M::c_ScrollBarWidth +
-                       (M::c_ScrollThumbExpanded - M::c_ScrollBarWidth) * grow;
-    float thumbTop = ThumbTop(track);
-    float thumbLeft = barLeft + (barWidth - thumbWidth) / 2 * _scale;
-    D2D1_ROUNDED_RECT bar = {
-        D2D1::RectF(thumbLeft, thumbTop, thumbLeft + thumbWidth * _scale,
-                    thumbTop + track.thumb),
-        thumbWidth / 2 * _scale, thumbWidth / 2 * _scale};
-    d2d->FillRoundedRectangle(bar, brush.Get());
-
-    if (grow <= 0.0f) {
-        return;
-    }
-    // Arrows as two strokes rather than a glyph, so nothing depends on an
-    // icon font being installed.
-    Wash arrowWash = thumbWash;
-    arrowWash.alpha *= grow;
-    brush->SetColor(WashColor(arrowWash));
-    float centerX = barLeft + barWidth / 2 * _scale;
-    float wing = 3.0f * _scale;
-    for (int end = 0; end < 2; end++) {
-        float tipY = end == 0 ? _bounds.top + M::c_ScrollArrow * _scale
-                              : _bounds.bottom - M::c_ScrollArrow * _scale;
-        float direction = end == 0 ? 1.0f : -1.0f;
-        d2d->DrawLine(
-            D2D1::Point2F(centerX - wing, tipY + wing * direction / 2),
-            D2D1::Point2F(centerX, tipY - wing * direction / 2), brush.Get(),
-            1.2f * _scale);
-        d2d->DrawLine(
-            D2D1::Point2F(centerX, tipY - wing * direction / 2),
-            D2D1::Point2F(centerX + wing, tipY + wing * direction / 2),
-            brush.Get(), 1.2f * _scale);
-    }
-}
-
 bool SwitcherList::OnMouseMove(POINT point) {
-    if (_draggingThumb) {
-        Track track = ExpandedTrack();
-        float travel = std::max(1.0f, track.height - track.thumb);
-        float wanted =
-            (static_cast<float>(point.y) - _dragGrab - track.top) / travel;
-        _scroll = std::clamp(wanted * MaxScroll(), 0.0f, MaxScroll());
-        _scrollTarget = _scroll;
-        _scrolling = false;
-        Activity();
-        return true;
-    }
-    bool overBar = OverScrollBar(point);
-    // The bar sits over the row and takes the hover with it: the stock panel
-    // drops the row highlight as soon as the pointer is on the scrollbar.
-    int row = overBar ? -1 : RowAt(point);
-    // Any movement over the panel counts as activity, even one that changes
-    // nothing else, and the timer has to run out the fade that follows it.
-    Activity();
-    if (overBar && !_overBar) {
-        _railHover = FlyoutClock::now();
-    }
-    _hoverRow = row;
-    _overBar = overBar;
-    return true;
+    _scroller.Move(point);
+    return HoverRow() != _hoverRow || _scroller.Stale();
 }
 
 bool SwitcherList::OnMouseLeave() {
-    if (_hoverRow < 0 && !_overBar) {
+    bool overBar = _scroller.Leave();
+    if (_hoverRow < 0 && !overBar) {
         return false;
     }
     _hoverRow = -1;
-    _overBar = false;
     return true;
 }
 
 bool SwitcherList::OnButtonDown(POINT point) {
-    if (OverScrollBar(point)) {
-        Track track = ExpandedTrack();
-        float top = ThumbTop(track);
-        auto y = static_cast<float>(point.y);
-        if (y >= top && y < top + track.thumb) {
-            _draggingThumb = true;
-            _dragGrab = y - top;
-            return true;
-        }
+    if (_scroller.Press(point)) {
+        return true;
     }
     int row = RowAt(point);
     if (row < 0) {
@@ -577,57 +391,28 @@ bool SwitcherList::OnButtonDown(POINT point) {
 }
 
 std::optional<int> SwitcherList::OnButtonUp(POINT point) {
-    if (_draggingThumb) {
-        _draggingThumb = false;
+    if (_scroller.Release(point) || _pressedRow < 0) {
         return std::nullopt;
     }
-    if (_pressedRow < 0) {
-        return std::nullopt;
-    }
-    int row = RowAt(point);
     int pressed = _pressedRow;
-    _pressedRow = -1;
-    if (pressed == _selected) {
+    DropPress();
+    return RowAt(point) == pressed ? std::optional(pressed) : std::nullopt;
+}
+
+void SwitcherList::DropPress() {
+    if (_pressedRow == _selected) {
         _indicatorStart = FlyoutClock::now();
     }
-    if (row == pressed) {
-        return pressed;
-    }
-    return std::nullopt;
+    _pressedRow = -1;
+    _scroller.DropPress();
 }
 
-bool SwitcherList::OnWheel(int delta) {
-    if (MaxScroll() <= 0.0f) {
-        return false;
-    }
-    // Scrolling counts as activity too, so the rail is up while it moves.
-    Activity();
-    float wanted = _scrollTarget -
-                   static_cast<float>(delta) / WHEEL_DELTA * M::c_WheelStep;
-    _scrollTarget = std::clamp(wanted, 0.0f, MaxScroll());
-    if (_scrollTarget != _scroll) {
-        _scrollFrom = _scroll;
-        _scrollStart = FlyoutClock::now();
-        _scrolling = true;
-    }
-    return true;
-}
+bool SwitcherList::OnWheel(int delta) { return _scroller.Wheel(delta); }
 
 bool SwitcherList::Tick(bool *moved) {
-    bool busy = false;
+    bool scrolled = false;
+    bool busy = _scroller.Tick(&scrolled);
     bool moving = false;
-    if (_scrolling) {
-        moving = true;
-        float progress =
-            std::min(1.0f, ElapsedMs(_scrollStart) / M::c_ScrollMs);
-        _scroll = _scrollFrom + (_scrollTarget - _scrollFrom) * EaseOut(progress);
-        if (progress >= 1.0f) {
-            _scrolling = false;
-            _scroll = _scrollTarget;
-        } else {
-            busy = true;
-        }
-    }
     std::erase_if(_fading, [](const Fade &fade) {
         return ElapsedMs(fade.start) >= M::c_IndicatorFadeMs;
     });
@@ -638,24 +423,8 @@ bool SwitcherList::Tick(bool *moved) {
         busy = true;
         moving = true;
     }
-    // Keep ticking while the rail still has something to do: count down to
-    // its fade, run the fade, or wait out the expand delay. Only the fade
-    // and the widening move pixels; the holds and the delay do not.
-    if (MaxScroll() > 0.0f) {
-        float hold = RailHold();
-        float idle = ElapsedMs(_railIdle);
-        float grow = RailExpand();
-        if (idle < hold + M::c_RailFadeMs || (_overBar && grow < 1.0f)) {
-            busy = true;
-        }
-        bool fading = !_overBar && idle > hold && idle < hold + M::c_RailFadeMs;
-        bool growing = grow > 0.0f && grow < 1.0f;
-        if (fading || growing) {
-            moving = true;
-        }
-    }
     // One frame after the last that moved paints the settled state.
-    *moved = moving || _wasMoving;
+    *moved = scrolled || moving || _wasMoving;
     _wasMoving = moving;
     return busy;
 }

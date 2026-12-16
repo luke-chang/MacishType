@@ -126,12 +126,17 @@ FlyoutTheme BuildHighContrastTheme() {
 // themes, heavier in dark; its divider is a black wash in light and a white
 // one in dark. The tone lands on the flat fallback, so there is no tint over
 // the material; the tones themselves are the fitted values, within a level
-// of the fallback either way.
+// of the fallback either way. The scrollbar's expanded track is the flat
+// fallback of in-app acrylic, which is this panel's own color: it is drawn as
+// nothing, and the thumb, one translucent token in both its states, has the
+// same color over either.
 constexpr FlyoutTheme c_MenuLightTheme = [] {
     FlyoutTheme theme = c_LightTheme;
     theme.panel = c_LightMenuSurface.panel;
     theme.border = {0x000000, c_LightMenuSurface.borderAlpha};
     theme.divider = {0x000000, 15.0f / 255.0f};
+    theme.scrollThumb = theme.scrollThumbExpanded;
+    theme.scrollTrack = {0xFFFFFF, 0.0f};
     // Two steps off the documented FocusStrokeColorInner in both themes:
     // these are the measured pixels rather than the token.
     theme.focusInner = {0xFDFDFD, 1.0f};
@@ -144,6 +149,8 @@ constexpr FlyoutTheme c_MenuDarkTheme = [] {
     theme.panel = c_DarkMenuSurface.panel;
     theme.border = {0x000000, c_DarkMenuSurface.borderAlpha};
     theme.divider = {0xFFFFFF, 21.0f / 255.0f};
+    theme.scrollThumb = theme.scrollThumbExpanded;
+    theme.scrollTrack = {0xFFFFFF, 0.0f};
     theme.focusInner = {0x0D0D0D, 1.0f};
     theme.tintOpacity = 0.0f;
     theme.material = c_DarkMenuSurface.material;

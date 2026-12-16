@@ -3,6 +3,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 
 #include "../../Common/HostLocale.h"
@@ -23,21 +24,13 @@ constexpr wchar_t c_CheckGlyph = 0xE73E;
 
 ContextMenuPanel::ContextMenuPanel(EventSink sink) : _sink(std::move(sink)) {}
 
-ContextMenuPanel::~ContextMenuPanel() {
-    if (Window() != nullptr) {
-        KillTimer(Window(), c_AnimationTimer);
-    }
-}
-
 ResolvedFlyoutTheme ContextMenuPanel::ThemeFor(ThemeMode mode) const {
     return ResolveMenuTheme(mode);
 }
 
 // Everything hanging off the old handle goes with it: the shield posts its
-// dismiss there, the formats bake the DPI the window comes up with, and mouse
-// tracking is per window.
+// dismiss there, and the formats bake the DPI the window comes up with.
 bool ContextMenuPanel::OnWindowCreated() {
-    _tracking = false;
     _shield = std::make_unique<FlyoutShield>(Window(), c_DismissMessage);
     return CreateFormats();
 }
@@ -56,6 +49,8 @@ bool ContextMenuPanel::CreateFormats() {
                 &_checkInk)) {
         return false;
     }
+    // A label too long for the panel is cut off, never wrapped.
+    _titleFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     _acceleratorFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
     return true;
 }
@@ -70,13 +65,12 @@ void ContextMenuPanel::Show(ContextMenuSnapshot snapshot) {
     }
     RefreshMaterial(_snapshot.themeMode);
     Reposition(_snapshot.anchor);
-    // The rows may have changed under a press in progress.
-    if (GetCapture() == Window()) {
-        ReleaseCapture();
-    }
     _hoverRow = -1;
     _pressedRow = -1;
     _focusRow = -1;
+    _scroller.Reset();
+    // The rows may have changed under a press in progress.
+    ReleaseMouse();
     bool entering = !_shown;
     if (entering) {
         _slideOffset = SlideDistance();
@@ -87,8 +81,12 @@ void ContextMenuPanel::Show(ContextMenuSnapshot snapshot) {
     Raise(true);
     _shown = true;
     if (entering) {
-        StartSlide();
+        _sliding = true;
+        _slideStart = FlyoutClock::now();
     }
+    // In a menu already up, the scrollbar came back with the new rows and has
+    // its fade ahead of it.
+    StartTicking();
 }
 
 void ContextMenuPanel::Key(FlyoutKey key) {
@@ -133,14 +131,9 @@ void ContextMenuPanel::Close() {
     }
     _shown = false;
     _sliding = false;
-    KillTimer(Window(), c_AnimationTimer);
-    if (GetCapture() == Window()) {
-        ReleaseCapture();
-    }
+    ReleaseMouse();
     ShowWindow(Window(), SW_HIDE);
     _shield->Hide();
-    _hoverRow = -1;
-    _pressedRow = -1;
     _focusRow = -1;
     Emit(ContextMenuEvent::Closed, {});
 }
@@ -175,7 +168,10 @@ void ContextMenuPanel::MoveFocus(int step) {
         index = ((index + step) % count + count) % count;
         if (Selectable(index)) {
             _focusRow = index;
-            Render();
+            _scroller.ScrollIntoView(_rows[static_cast<size_t>(index)].top,
+                                     M::c_RowHeight, true);
+            _scroller.Activity();
+            Invalidate();
             return;
         }
     }
@@ -211,30 +207,42 @@ bool ContextMenuPanel::InPanel(POINT point) const {
            y < panel.bottom;
 }
 
+D2D1_RECT_F ContextMenuPanel::ListBounds() const {
+    D2D1_RECT_F panel = PanelRect();
+    float padding = M::c_PanelPadding * Scale();
+    return D2D1::RectF(panel.left, panel.top + padding, panel.right,
+                       panel.bottom - padding);
+}
+
 int ContextMenuPanel::HitTest(POINT point) const {
-    if (!InPanel(point)) {
+    D2D1_RECT_F list = ListBounds();
+    auto y = static_cast<float>(point.y);
+    if (!InPanel(point) || y < list.top || y >= list.bottom) {
         return -1;
     }
-    float scale = Scale();
-    auto y = static_cast<float>(point.y);
-    float top = PanelRect().top + M::c_PanelPadding * scale;
+    float offset = (y - list.top) / Scale() + _scroller.Offset();
     for (int i = 0; i < ItemCount(); ++i) {
-        float bottom = top + ItemHeight(i) * scale;
-        if (y >= top && y < bottom) {
+        float top = _rows[static_cast<size_t>(i)].top;
+        if (offset >= top && offset < top + ItemHeight(i)) {
             return Selectable(i) ? i : -1;
         }
-        top = bottom;
     }
     return -1;
+}
+
+// The scrollbar sits over the rows and takes the hover from the one under it.
+int ContextMenuPanel::HoverRow() {
+    std::optional<POINT> pointer = _scroller.TrackPointer();
+    return pointer ? HitTest(*pointer) : -1;
 }
 
 // As wide as the longest row: the label's column offset on the left, and on
 // the right either a matching gap or the shortcut column.
 POINT ContextMenuPanel::Layout(const FlyoutDock &dock) {
     float scale = Scale();
-    size_t count = _snapshot.items.size();
-    _labelTops.assign(count, -M::c_TitleSize / 2 * scale);
-    _acceleratorTops.assign(count, -M::c_AcceleratorSize / 2 * scale);
+    RowLayout unplaced = {.labelTop = -M::c_TitleSize / 2 * scale,
+                          .acceleratorTop = -M::c_AcceleratorSize / 2 * scale};
+    _rows.assign(_snapshot.items.size(), unplaced);
     auto isToggle = [](const ContextMenuItem &item) {
         return item.kind == ContextMenuItemKind::Toggle;
     };
@@ -243,38 +251,44 @@ POINT ContextMenuPanel::Layout(const FlyoutDock &dock) {
                     : M::c_TextLeft;
     float widest = 0.0f;
     float listHeight = 0.0f;
-    for (size_t i = 0; i < count; ++i) {
+    for (size_t i = 0; i < _rows.size(); ++i) {
         const ContextMenuItem &item = _snapshot.items[i];
+        RowLayout &row = _rows[i];
+        row.top = listHeight;
         listHeight += ItemHeight(static_cast<int>(i));
         if (item.kind == ContextMenuItemKind::Separator) {
             continue;
         }
         D2D1_RECT_F ink = {};
         if (InkBox(DWrite(), _titleFormat.Get(), item.label, &ink)) {
-            _labelTops[i] = -(ink.bottom - ink.top) / 2 - ink.top;
+            row.labelTop = -(ink.bottom - ink.top) / 2 - ink.top;
         }
-        float row =
-            _textLeft +
-            MeasureTextWidth(DWrite(), _titleFormat.Get(), item.label) / scale;
-        if (item.accelerator.empty()) {
-            row += M::c_TextRightPad;
-        } else {
+        row.labelTail = M::c_TextRightPad;
+        if (!item.accelerator.empty()) {
             if (InkBox(DWrite(), _acceleratorFormat.Get(), item.accelerator,
                        &ink)) {
-                _acceleratorTops[i] = -(ink.bottom - ink.top) / 2 - ink.top;
+                row.acceleratorTop = -(ink.bottom - ink.top) / 2 - ink.top;
             }
-            row += M::c_AcceleratorGap +
-                   MeasureTextWidth(DWrite(), _acceleratorFormat.Get(),
-                                    item.accelerator) /
-                       scale +
-                   M::c_AcceleratorRight;
+            row.labelTail = M::c_AcceleratorGap +
+                            MeasureTextWidth(DWrite(), _acceleratorFormat.Get(),
+                                             item.accelerator) /
+                                scale +
+                            M::c_AcceleratorRight;
         }
-        widest = std::max(widest, row);
+        float label =
+            MeasureTextWidth(DWrite(), _titleFormat.Get(), item.label) / scale;
+        widest = std::max(widest, _textLeft + label + row.labelTail);
     }
     // Centered on the anchor along the taskbar, held the inset clear of
-    // either end of the work area.
-    return PlacePanel(dock, std::max(M::c_MinPanelWidth, widest),
-                      2 * M::c_PanelPadding + listHeight, _snapshot.anchor);
+    // either end of the work area, and cut down to fit inside it.
+    D2D1_SIZE_F room = MaxPanelSize(dock);
+    _cutLabels = widest > room.width;
+    float panelWidth =
+        std::min(std::max(M::c_MinPanelWidth, widest), room.width);
+    float panelHeight =
+        std::min(2 * M::c_PanelPadding + listHeight, room.height);
+    _scroller.SetExtent(listHeight, panelHeight - 2 * M::c_PanelPadding);
+    return PlacePanel(dock, panelWidth, panelHeight, _snapshot.anchor);
 }
 
 D2D1_RECT_F ContextMenuPanel::PanelRect() const {
@@ -295,23 +309,42 @@ void ContextMenuPanel::DrawContent() {
         return;
     }
     float scale = Scale();
-    D2D1_RECT_F panel = PanelRect();
-    float top = panel.top + M::c_PanelPadding * scale;
-    float focusTop = 0.0f;
+    D2D1_RECT_F list = ListBounds();
+    _scroller.SetBounds(list, scale);
+    if (!_sliding) {
+        _hoverRow = HoverRow();
+    }
+    float origin = list.top - _scroller.Offset() * scale;
+    // Only a list that scrolls brings rows past its edges, or a divider and
+    // the ring's straight sides into the corners: a menu that fits is left
+    // unclipped.
+    bool clip = _scroller.Scrollable();
+    if (clip) {
+        PushPanelClip();
+        d2d->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+    }
     for (int i = 0; i < ItemCount(); ++i) {
-        DrawRow(d2d, brush.Get(), i, top);
-        if (i == _focusRow) {
-            focusTop = top;
+        float top = origin + _rows[static_cast<size_t>(i)].top * scale;
+        if (top < list.bottom && top + ItemHeight(i) * scale > list.top) {
+            DrawRow(d2d, brush.Get(), i, top);
         }
-        top += ItemHeight(i) * scale;
     }
     // Unlike the row wash, the ring frames the row's whole box and runs out
-    // to the panel's inner edges.
+    // to the panel's inner edges; on a row the list cuts, it is cut too.
     if (Selectable(_focusRow)) {
+        float focusTop =
+            origin + _rows[static_cast<size_t>(_focusRow)].top * scale;
         DrawFocusRing(d2d, Theme(),
-                      D2D1::RectF(panel.left, focusTop, panel.right,
+                      D2D1::RectF(list.left, focusTop, list.right,
                                   focusTop + M::c_RowHeight * scale),
                       scale);
+    }
+    if (clip) {
+        d2d->PopAxisAlignedClip();
+    }
+    _scroller.Draw(d2d, Theme());
+    if (clip) {
+        PopPanelClip();
     }
 }
 
@@ -371,18 +404,23 @@ void ContextMenuPanel::DrawRow(ID2D1DeviceContext *d2d,
 
     // Centered on the label's ink, not hung off the row's top: in the stock
     // menu the ink's center and the row's are the same pixel.
-    auto row = static_cast<size_t>(index);
+    const RowLayout &row = _rows[static_cast<size_t>(index)];
     brush->SetColor(textColor(theme.textPrimary));
-    float labelTop = center + _labelTops[row];
+    float labelTop = center + row.labelTop;
+    // A label too long for the panel is cut off where its column ends,
+    // through the middle of a glyph if need be, with no ellipsis.
     d2d->DrawTextW(item.label.c_str(), static_cast<UINT32>(item.label.size()),
                    _titleFormat.Get(),
                    D2D1::RectF(panel.left + _textLeft * scale, labelTop,
-                               panel.right, labelTop + M::c_RowHeight * scale),
-                   brush);
+                               panel.right - row.labelTail * scale,
+                               labelTop + M::c_RowHeight * scale),
+                   brush,
+                   _cutLabels ? D2D1_DRAW_TEXT_OPTIONS_CLIP
+                              : D2D1_DRAW_TEXT_OPTIONS_NONE);
 
     if (!item.accelerator.empty()) {
         brush->SetColor(textColor(theme.textSecondary));
-        float acceleratorTop = center + _acceleratorTops[row];
+        float acceleratorTop = center + row.acceleratorTop;
         d2d->DrawTextW(
             item.accelerator.c_str(),
             static_cast<UINT32>(item.accelerator.size()),
@@ -398,45 +436,42 @@ void ContextMenuPanel::OnScaleChanged() { CreateFormats(); }
 
 void ContextMenuPanel::OnDisplayChanged() { _shield->Show(); }
 
-void ContextMenuPanel::StartSlide() {
-    _sliding = true;
-    _slideStart = FlyoutClock::now();
-    SetTimer(Window(), c_AnimationTimer, 8, nullptr);
-}
-
-void ContextMenuPanel::Tick() {
-    if (!_sliding) {
-        KillTimer(Window(), c_AnimationTimer);
-        return;
+bool ContextMenuPanel::Advance(bool *repaint) {
+    if (!_shown) {
+        return false;
     }
-    float progress = std::min(1.0f, ElapsedMs(_slideStart) / M::c_SlideMs);
-    _slideOffset = SlideDistance() * (1.0f - EaseOut(progress));
-    Render();
-    if (progress >= 1.0f) {
-        _sliding = false;
-        KillTimer(Window(), c_AnimationTimer);
+    bool slid = _sliding;
+    if (_sliding) {
+        float progress = std::min(1.0f, ElapsedMs(_slideStart) / M::c_SlideMs);
+        _slideOffset = SlideDistance() * (1.0f - EaseOut(progress));
+        if (progress >= 1.0f) {
+            _sliding = false;
+            _scroller.Settled();
+        }
     }
+    bool scrolled = false;
+    bool busy = _scroller.Tick(&scrolled);
+    *repaint = slid || scrolled;
+    return busy || _sliding;
 }
 
 void ContextMenuPanel::OnMouseMove(POINT point) {
-    if (!_tracking) {
-        TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, Window(), 0};
-        TrackMouseEvent(&track);
-        _tracking = true;
-    }
     if (!_shown) {
         return;
     }
-    int row = HitTest(point);
-    if (row != _hoverRow) {
-        _hoverRow = row;
+    _scroller.Move(point);
+    // Every move puts the scrollbar's fade off, which then has to run out.
+    if (_scroller.Scrollable()) {
+        StartTicking();
+    }
+    if (HoverRow() != _hoverRow || _scroller.Stale()) {
         Render();
     }
 }
 
 void ContextMenuPanel::OnMouseLeave() {
-    _tracking = false;
-    if (_hoverRow >= 0) {
+    bool overBar = _scroller.Leave();
+    if (_hoverRow >= 0 || overBar) {
         _hoverRow = -1;
         Render();
     }
@@ -450,6 +485,11 @@ void ContextMenuPanel::OnButtonDown(POINT point) {
         Close();
         return;
     }
+    if (_scroller.Press(point)) {
+        SetCapture(Window());
+        Invalidate();
+        return;
+    }
     int row = HitTest(point);
     if (row < 0) {
         return;
@@ -461,6 +501,11 @@ void ContextMenuPanel::OnButtonDown(POINT point) {
 
 // Letting go away from the row the press began on cancels it.
 void ContextMenuPanel::OnButtonUp(POINT point) {
+    if (_scroller.Release(point)) {
+        ReleaseCapture();
+        Invalidate();
+        return;
+    }
     if (_pressedRow < 0) {
         return;
     }
@@ -474,31 +519,31 @@ void ContextMenuPanel::OnButtonUp(POINT point) {
     Render();
 }
 
+void ContextMenuPanel::OnCaptureLost() {
+    if (_pressedRow < 0 && !_scroller.Held()) {
+        return;
+    }
+    _pressedRow = -1;
+    _scroller.DropPress();
+    if (_shown) {
+        Invalidate();
+    }
+}
+
+void ContextMenuPanel::OnWheel(int delta) {
+    if (_shown && _scroller.Wheel(delta)) {
+        StartTicking();
+    }
+}
+
 LRESULT ContextMenuPanel::HandleMessage(UINT message, WPARAM wparam,
                                         LPARAM lparam) {
-    POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
     switch (message) {
-    case WM_TIMER:
-        if (wparam == c_AnimationTimer) {
-            Tick();
-        }
-        return 0;
-    case WM_MOUSEMOVE:
-        OnMouseMove(point);
-        return 0;
-    case WM_MOUSELEAVE:
-        OnMouseLeave();
-        return 0;
-    case WM_LBUTTONDOWN:
-        OnButtonDown(point);
-        return 0;
-    case WM_LBUTTONUP:
-        OnButtonUp(point);
-        return 0;
     // Like the shield, any button outside the panel takes the menu down.
     case WM_RBUTTONDOWN:
     case WM_MBUTTONDOWN:
-        if (_shown && !InPanel(point)) {
+        if (_shown &&
+            !InPanel({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)})) {
             Close();
         }
         return 0;

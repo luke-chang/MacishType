@@ -1,6 +1,7 @@
 #include "FlyoutWindow.h"
 
 #include <dwmapi.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
@@ -215,6 +216,9 @@ void FlyoutWindow::ReleaseWindow() {
     if (_window != nullptr) {
         HWND window = _window;
         _window = nullptr;
+        // The timer and the mouse tracking go with the window.
+        _ticking = false;
+        _mouseTracked = false;
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         DestroyWindow(window);
     }
@@ -324,7 +328,7 @@ void FlyoutWindow::Raise(bool show) {
 POINT FlyoutWindow::PlacePanel(const FlyoutDock &dock, float panelWidth,
                                float panelHeight, POINT center) {
     LONG margin = std::lround(FlyoutMetrics::c_ShadowMargin * _scale);
-    auto inset = static_cast<LONG>(FlyoutMetrics::c_CornerInset * _scale);
+    LONG inset = CornerInset();
     bool horizontal = IsHorizontal(dock.edge);
     bool nearEnd = dock.edge == DockEdge::Left || dock.edge == DockEdge::Top;
     // The margin on both sides of the span; in depth, the inset on the
@@ -363,11 +367,28 @@ POINT FlyoutWindow::PlacePanel(const FlyoutDock &dock, float panelWidth,
                       : POINT{depthOrigin, spanOrigin};
 }
 
+D2D1_SIZE_F FlyoutWindow::MaxPanelSize(const FlyoutDock &dock) const {
+    LONG insets = 2 * CornerInset();
+    const RECT &bounds = dock.bounds;
+    return D2D1::SizeF(
+        static_cast<float>(bounds.right - bounds.left - insets) / _scale,
+        static_cast<float>(bounds.bottom - bounds.top - insets) / _scale);
+}
+
+LONG FlyoutWindow::CornerInset() const {
+    return static_cast<LONG>(FlyoutMetrics::c_CornerInset * _scale);
+}
+
 D2D1_RECT_F FlyoutWindow::SlidRect(float offset) const {
     float left = _frame.panelOrigin.x + _frame.slideAxis.x * offset;
     float top = _frame.panelOrigin.y + _frame.slideAxis.y * offset;
     return D2D1::RectF(left, top, left + _frame.panelSize.width,
                        top + _frame.panelSize.height);
+}
+
+D2D1_ROUNDED_RECT FlyoutWindow::PanelShape() const {
+    float radius = FlyoutMetrics::c_CornerRadius * _scale;
+    return {PanelRect(), radius, radius};
 }
 
 void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
@@ -385,6 +406,17 @@ void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
     Context()->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
     Context()->FillRoundedRectangle(panel, brush.Get());
     Context()->PopAxisAlignedClip();
+}
+
+// Without the geometry the layer still goes on, unmasked, for the pop.
+void FlyoutWindow::PushPanelClip() {
+    D2D1_ROUNDED_RECT panel = PanelShape();
+    ComPtr<ID2D1Factory> factory;
+    Context()->GetFactory(&factory);
+    ComPtr<ID2D1RoundedRectangleGeometry> geometry;
+    factory->CreateRoundedRectangleGeometry(panel, &geometry);
+    Context()->PushLayer(D2D1::LayerParameters1(panel.rect, geometry.Get()),
+                         nullptr);
 }
 
 void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {
@@ -430,9 +462,7 @@ bool FlyoutWindow::Render() {
         return false;
     }
 
-    D2D1_RECT_F rect = PanelRect();
-    float radius = FlyoutMetrics::c_CornerRadius * _scale;
-    D2D1_ROUNDED_RECT panel = {rect, radius, radius};
+    D2D1_ROUNDED_RECT panel = PanelShape();
     // The shadow goes with the material, as the stock's does.
     if (_acrylic) {
         DrawShadow(panel);
@@ -448,21 +478,92 @@ bool FlyoutWindow::Render() {
 
     // Keep the material clipped to the panel, shadow margin excluded.
     try {
+        const D2D1_RECT_F &rect = panel.rect;
         winrt::Windows::Foundation::Numerics::float2 size = {
             rect.right - rect.left, rect.bottom - rect.top};
         _composition.backdrop.Offset({rect.left, rect.top, 0.0f});
         _composition.backdrop.Size(size);
         _composition.clip.Size(size);
-        _composition.clip.CornerRadius({radius, radius});
+        _composition.clip.CornerRadius({panel.radiusX, panel.radiusY});
     } catch (winrt::hresult_error const &) {
         return false;
     }
     return true;
 }
 
+void FlyoutWindow::Invalidate() {
+    StartTicking();
+    Render();
+}
+
+// Setting a timer that is running starts its wait over, and a touchpad's
+// wheel messages come fast enough to keep putting it off.
+void FlyoutWindow::StartTicking() {
+    if (!_ticking) {
+        _ticking = SetTimer(_window, c_AnimationTimer, 8, nullptr) != 0;
+    }
+}
+
+void FlyoutWindow::StopTicking() {
+    KillTimer(_window, c_AnimationTimer);
+    _ticking = false;
+}
+
+// The scrollbar's holds keep the timer alive without moving a pixel; only a
+// frame that moved one is worth drawing.
+void FlyoutWindow::Tick() {
+    bool repaint = false;
+    bool busy = Advance(&repaint);
+    if (repaint) {
+        Render();
+    }
+    if (!busy) {
+        StopTicking();
+    }
+}
+
+void FlyoutWindow::ReleaseMouse() {
+    if (GetCapture() == _window) {
+        ReleaseCapture();
+    }
+}
+
 LRESULT FlyoutWindow::HandleMessage(UINT message, WPARAM wparam,
                                     LPARAM lparam) {
+    POINT point = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
     switch (message) {
+    case WM_MOUSEMOVE:
+        if (!_mouseTracked) {
+            TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, _window, 0};
+            TrackMouseEvent(&track);
+            _mouseTracked = true;
+        }
+        OnMouseMove(point);
+        return 0;
+    case WM_MOUSELEAVE:
+        _mouseTracked = false;
+        OnMouseLeave();
+        return 0;
+    case WM_LBUTTONDOWN:
+        OnButtonDown(point);
+        return 0;
+    case WM_LBUTTONUP:
+        OnButtonUp(point);
+        return 0;
+    // Also sent for capturing again what is captured already.
+    case WM_CAPTURECHANGED:
+        if (reinterpret_cast<HWND>(lparam) != _window) {
+            OnCaptureLost();
+        }
+        return 0;
+    case WM_MOUSEWHEEL:
+        OnWheel(GET_WHEEL_DELTA_WPARAM(wparam));
+        return 0;
+    case WM_TIMER:
+        if (wparam == c_AnimationTimer) {
+            Tick();
+        }
+        return 0;
     case WM_PAINT:
         ValidateRect(_window, nullptr);
         return 0;
@@ -490,14 +591,14 @@ LRESULT FlyoutWindow::HandleMessage(UINT message, WPARAM wparam,
             RefreshMaterial(_themeMode);
             OnThemeChanged();
             OnDesktopChanged();
-            Render();
+            Invalidate();
         }
         return 0;
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
         if (IsWindowVisible(_window)) {
             OnDesktopChanged();
-            Render();
+            Invalidate();
         }
         return 0;
     default:

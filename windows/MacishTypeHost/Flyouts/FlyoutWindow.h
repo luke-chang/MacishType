@@ -28,7 +28,8 @@ inline constexpr float c_ShadowBlur = 6.0f;
 inline constexpr float c_ShadowOffsetY = 6.0f;
 inline constexpr float c_ShadowOpacity = 0.22f;
 // How far the panel keeps in from the work area's edge on the taskbar's
-// side, and from either end along the taskbar.
+// side and from either end along the taskbar; a panel cut down to fit the
+// work area keeps it from the far side too.
 inline constexpr float c_CornerInset = 13.0f;
 } // namespace FlyoutMetrics
 
@@ -100,6 +101,9 @@ protected:
     // on screen.
     POINT PlacePanel(const FlyoutDock &dock, float panelWidth,
                      float panelHeight, POINT center);
+    // The largest logical panel PlacePanel can keep the inset clear of every
+    // edge of the dock's work area.
+    D2D1_SIZE_F MaxPanelSize(const FlyoutDock &dock) const;
     // The panel's rectangle in window coordinates, device pixels, `offset`
     // along the way out toward the taskbar from where it rests.
     D2D1_RECT_F SlidRect(float offset) const;
@@ -109,10 +113,22 @@ protected:
     // and the thread's device when that is what went; the next call makes
     // them again under the same composition tree.
     bool Render();
+    // Repaints now and keeps ticking for whatever animates.
+    void Invalidate();
+    void StartTicking();
+    // Gives up the capture a press took, if it is still held.
+    void ReleaseMouse();
+    // The panel with its rounded corners.
+    D2D1_ROUNDED_RECT PanelShape() const;
     // The panel's fill inside `clip`: the tint over the material, or the flat
     // token when there is none.
     void PaintFill(const D2D1_ROUNDED_RECT &panel, const D2D1_RECT_F &clip,
                    UINT32 flat, float tintLevel, float tintOpacity);
+
+    // Cuts what is drawn until the pop by the panel's rounded shape: for
+    // content that scrolls through the corners.
+    void PushPanelClip();
+    void PopPanelClip() { Context()->PopLayer(); }
 
     // The palette RefreshMaterial resolves, read afresh on every call.
     virtual ResolvedFlyoutTheme ThemeFor(ThemeMode mode) const = 0;
@@ -125,6 +141,21 @@ protected:
     // up; the shadow goes under the fills and the border between the two.
     virtual void DrawFill(const D2D1_ROUNDED_RECT &panel) = 0;
     virtual void DrawContent() = 0;
+    // Brings the subclass's animations up to now, on every tick; true while
+    // one still runs or is yet to come. `repaint`, false to begin with, says
+    // whether anything moved.
+    virtual bool Advance(bool *repaint) = 0;
+    // The mouse, in window coordinates. A press that landed on something
+    // captures it.
+    virtual void OnMouseMove(POINT point) = 0;
+    virtual void OnMouseLeave() = 0;
+    virtual void OnButtonDown(POINT point) = 0;
+    virtual void OnButtonUp(POINT point) = 0;
+    // The capture is gone, taken away or given up. OnButtonUp gives it up
+    // only after it has dealt with the press, so one still standing here will
+    // get no release.
+    virtual void OnCaptureLost() = 0;
+    virtual void OnWheel(int delta) = 0;
     virtual void OnScaleChanged() {}
     // A window was made for the flyout, the first one or a replacement:
     // whatever the subclass hangs off the handle is made again here. False
@@ -140,8 +171,9 @@ protected:
     // Messages the base does not take; the default is DefWindowProc.
     virtual LRESULT HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
 
-    // Message ids from here up are the subclass's.
+    // Message ids from here up are the subclass's, and so are timer ids.
     static constexpr UINT c_FirstSubclassMessage = WM_APP + 16;
+    static constexpr UINT_PTR c_FirstSubclassTimer = 16;
 
 private:
     struct Composition {
@@ -162,12 +194,17 @@ private:
     void PlaceWindow(POINT anchor, bool fresh);
     // A desktop change under a showing window.
     void OnDesktopChanged();
+    void Tick();
+    void StopTicking();
+    // FlyoutMetrics::c_CornerInset in whole device pixels.
+    LONG CornerInset() const;
     void DrawShadow(const D2D1_ROUNDED_RECT &panel);
     void DrawBorder(const D2D1_ROUNDED_RECT &panel);
 
     // Posted by the effects watch from the system's change callbacks, which
     // run off the UI thread.
     static constexpr UINT c_ThemeMessage = WM_APP + 1;
+    static constexpr UINT_PTR c_AnimationTimer = 1;
 
     // Device pixels: where the panel rests in its window and how large it
     // is, and the way out -- a unit step toward the taskbar, and how far
@@ -195,6 +232,8 @@ private:
     bool _creationFailed = false;
     // Moving the window can bring a DPI change straight back into Reposition.
     bool _repositioning = false;
+    bool _ticking = false;
+    bool _mouseTracked = false;
 
     Composition _composition;
     EffectsWatch _effects;

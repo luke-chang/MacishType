@@ -1,12 +1,11 @@
 #include "SwitcherPanel.h"
 
-#include <windowsx.h>
-
 #include <algorithm>
 
 #include "../../Common/HostLocale.h"
 #include "../../MacishTypeUI/Platform/ResourceStrings.h"
 #include "FlyoutDrawing.h"
+#include "FlyoutScroller.h"
 #include "FlyoutStrings.h"
 #include "SwitcherMetrics.h"
 
@@ -18,7 +17,8 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr SwitcherChrome c_FullChrome = {M::c_HeaderHeight, M::c_FooterHeight,
-                                         true, M::c_RailOpenHoldMs};
+                                         true,
+                                         FlyoutScrollMetrics::c_RailOpenHoldMs};
 constexpr SwitcherChrome c_HudChrome = {0.0f, 0.0f, false,
                                         M::c_HudRailOpenHoldMs};
 
@@ -26,22 +26,13 @@ constexpr SwitcherChrome c_HudChrome = {0.0f, 0.0f, false,
 
 SwitcherPanel::SwitcherPanel(EventSink sink) : _sink(std::move(sink)) {}
 
-SwitcherPanel::~SwitcherPanel() {
-    if (Window() != nullptr) {
-        KillTimer(Window(), c_AnimationTimer);
-        KillTimer(Window(), c_RevealTimer);
-    }
-}
-
 ResolvedFlyoutTheme SwitcherPanel::ThemeFor(ThemeMode mode) const {
     return ResolveFlyoutTheme(mode);
 }
 
 // Everything hanging off the old handle goes with it: the shield posts its
-// dismiss there, the formats bake the DPI the window comes up with, and mouse
-// tracking is per window.
+// dismiss there, and the formats bake the DPI the window comes up with.
 bool SwitcherPanel::OnWindowCreated() {
-    _tracking = false;
     _shield = std::make_unique<FlyoutShield>(Window(), c_DismissMessage);
     if (!CreateFormats()) {
         return false;
@@ -89,6 +80,8 @@ void SwitcherPanel::Show(SwitcherSnapshot snapshot) {
     _hoverFooter = false;
     _pressedFooter = false;
     _tabRow = -1;
+    // The rows may have changed under a press in progress.
+    ReleaseMouse();
     if (_snapshot.hud &&
         (_phase == Phase::Hidden || _phase == Phase::Pending)) {
         // Laid out and waiting: a chord let go inside the delay picks
@@ -244,6 +237,7 @@ void SwitcherPanel::Close() {
     case Phase::Shown:
         Emit(SwitcherEvent::Closed, -1);
         StartSlide(true);
+        ReleaseMouse();
         return;
     default:
         return;
@@ -297,7 +291,19 @@ void SwitcherPanel::DrawContent() {
         DrawHeader(d2d);
     }
     _list.SetBounds(ListBounds());
+    if (!_sliding) {
+        _list.TrackPointer();
+    }
+    // The HUD is the list alone, which takes the rows it cuts and its
+    // scrollbar through the panel's corners.
+    bool clip = _snapshot.hud && _list.Scrollable();
+    if (clip) {
+        PushPanelClip();
+    }
     _list.Draw(d2d, Theme(), Accent());
+    if (clip) {
+        PopPanelClip();
+    }
     if (Chrome().footer > 0.0f) {
         DrawFooter(d2d);
     }
@@ -396,14 +402,12 @@ void SwitcherPanel::DrawFooter(ID2D1DeviceContext *d2d) {
         fill = _pressedFooter ? theme.subtleTertiary : theme.subtleSecondary;
     }
     if (fill.alpha > 0.0f) {
-        float radius = FlyoutMetrics::c_CornerRadius * scale;
-        D2D1_ROUNDED_RECT rounded = {panel, radius, radius};
         d2d->PushAxisAlignedClip(
             D2D1::RectF(panel.left, footerTop + M::c_DividerHeight * scale,
                         panel.right, panel.bottom),
             D2D1_ANTIALIAS_MODE_ALIASED);
         brush->SetColor(WashColor(fill));
-        d2d->FillRoundedRectangle(rounded, brush.Get());
+        d2d->FillRoundedRectangle(PanelShape(), brush.Get());
         d2d->PopAxisAlignedClip();
     }
 
@@ -435,15 +439,6 @@ void SwitcherPanel::OnScaleChanged() { CreateFormats(); }
 
 void SwitcherPanel::OnDisplayChanged() { ArmDismiss(); }
 
-void SwitcherPanel::StartTimer() {
-    SetTimer(Window(), c_AnimationTimer, 8, nullptr);
-}
-
-void SwitcherPanel::Invalidate() {
-    StartTimer();
-    Render();
-}
-
 // Retargeting mid-slide starts from wherever the panel currently is, so a
 // fast toggle does not jump.
 void SwitcherPanel::StartSlide(bool hiding) {
@@ -451,14 +446,12 @@ void SwitcherPanel::StartSlide(bool hiding) {
     _sliding = true;
     _slideFrom = _slideOffset;
     _slideStart = FlyoutClock::now();
-    StartTimer();
+    StartTicking();
 }
 
-void SwitcherPanel::Tick() {
-    bool busy = false;
-    bool repaint = false;
+bool SwitcherPanel::Advance(bool *repaint) {
+    bool slid = _sliding;
     if (_sliding) {
-        repaint = true;
         bool hiding = _phase == Phase::Hiding;
         float progress = std::min(1.0f, ElapsedMs(_slideStart) / M::c_SlideMs);
         // Out is a hard decelerate; in is its mirror, so the panel leaves
@@ -474,45 +467,38 @@ void SwitcherPanel::Tick() {
                 _shield->Hide();
                 _phase = Phase::Hidden;
                 _hoverFooter = false;
-                _pressedFooter = false;
                 _list.OnMouseLeave();
-            } else {
-                _list.Settled();
+                return false;
             }
-        } else {
-            busy = true;
+            _list.Settled();
         }
     }
     bool listMoved = false;
-    if (_list.Tick(&listMoved)) {
-        busy = true;
-    }
-    // The scrollbar's holds keep the timer alive without moving a pixel;
-    // only a frame that moved one is worth drawing.
-    if ((repaint || listMoved) && _phase != Phase::Hidden) {
-        Render();
-    }
-    if (!busy) {
-        KillTimer(Window(), c_AnimationTimer);
-    }
+    bool busy = _list.Tick(&listMoved);
+    *repaint = slid || listMoved;
+    return busy || _sliding;
 }
 
 void SwitcherPanel::OnMouseMove(POINT point) {
-    if (!_tracking) {
-        TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, Window(), 0};
-        TrackMouseEvent(&track);
-        _tracking = true;
-    }
     if (!Interactive()) {
         return;
     }
-    _list.OnMouseMove(point);
-    _hoverFooter = !_list.Pressed() && InFooter(point);
-    Invalidate();
+    bool repaint = _list.OnMouseMove(point);
+    bool hoverFooter = !_list.Pressed() && InFooter(point);
+    if (hoverFooter != _hoverFooter) {
+        _hoverFooter = hoverFooter;
+        repaint = true;
+    }
+    // Every move puts the scrollbar's fade off, which then has to run out.
+    if (_list.Scrollable()) {
+        StartTicking();
+    }
+    if (repaint) {
+        Render();
+    }
 }
 
 void SwitcherPanel::OnMouseLeave() {
-    _tracking = false;
     bool repaint = _list.OnMouseLeave();
     if (_hoverFooter) {
         _hoverFooter = false;
@@ -562,24 +548,32 @@ void SwitcherPanel::OnButtonUp(POINT point) {
     Invalidate();
 }
 
-void SwitcherPanel::OnWheel(int delta) {
-    if (!Interactive()) {
+void SwitcherPanel::OnCaptureLost() {
+    if (!_pressedFooter && !_list.Pressed()) {
         return;
     }
-    _list.OnWheel(delta);
-    StartTimer();
+    _pressedFooter = false;
+    _list.DropPress();
+    if (Interactive()) {
+        Invalidate();
+    }
+}
+
+void SwitcherPanel::OnWheel(int delta) {
+    if (Interactive() && _list.OnWheel(delta)) {
+        StartTicking();
+    }
 }
 
 LRESULT SwitcherPanel::HandleMessage(UINT message, WPARAM wparam,
                                      LPARAM lparam) {
     switch (message) {
     case WM_TIMER:
-        if (wparam == c_AnimationTimer) {
-            Tick();
-        } else if (wparam == c_RevealTimer) {
+        if (wparam == c_RevealTimer) {
             Reveal();
+            return 0;
         }
-        return 0;
+        break;
     // The footer reads as a link, and the stock flyout swaps to the hand
     // cursor over it.
     case WM_SETCURSOR:
@@ -593,21 +587,6 @@ LRESULT SwitcherPanel::HandleMessage(UINT message, WPARAM wparam,
             }
         }
         break;
-    case WM_MOUSEMOVE:
-        OnMouseMove({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
-        return 0;
-    case WM_MOUSELEAVE:
-        OnMouseLeave();
-        return 0;
-    case WM_LBUTTONDOWN:
-        OnButtonDown({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
-        return 0;
-    case WM_LBUTTONUP:
-        OnButtonUp({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
-        return 0;
-    case WM_MOUSEWHEEL:
-        OnWheel(GET_WHEEL_DELTA_WPARAM(wparam));
-        return 0;
     case c_DismissMessage:
         Close();
         return 0;

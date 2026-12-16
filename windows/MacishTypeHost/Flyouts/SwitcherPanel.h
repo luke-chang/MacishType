@@ -42,7 +42,6 @@ public:
         std::function<void(SwitcherEvent kind, int index, uint64_t generation)>;
 
     explicit SwitcherPanel(EventSink sink);
-    ~SwitcherPanel() override;
 
     // Lays out, positions and slides the flyout in for the snapshot; a
     // flyout already up takes the new content in place.
@@ -59,12 +58,18 @@ protected:
     void OnScaleChanged() override;
     bool OnWindowCreated() override;
     void OnDisplayChanged() override;
+    bool Advance(bool *repaint) override;
+    void OnMouseMove(POINT point) override;
+    void OnMouseLeave() override;
+    void OnButtonDown(POINT point) override;
+    void OnButtonUp(POINT point) override;
+    void OnCaptureLost() override;
+    void OnWheel(int delta) override;
     LRESULT HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) override;
 
 private:
     static constexpr UINT c_DismissMessage = c_FirstSubclassMessage;
-    static constexpr UINT_PTR c_AnimationTimer = 1;
-    static constexpr UINT_PTR c_RevealTimer = 2;
+    static constexpr UINT_PTR c_RevealTimer = c_FirstSubclassTimer;
 
     bool CreateFormats();
     // Puts a laid-out panel on screen and slides it in.
@@ -73,8 +78,6 @@ private:
     void CancelReveal();
     // The full flyout's shield, or the HUD's bare foreground watch.
     void ArmDismiss();
-    // Repaints now and keeps ticking for whatever animates.
-    void Invalidate();
     const SwitcherChrome &Chrome() const;
     // Shown and not on its way out.
     bool Interactive() const;
@@ -83,18 +86,11 @@ private:
     void DrawHeader(ID2D1DeviceContext *d2d);
     void DrawFooter(ID2D1DeviceContext *d2d);
     void StartSlide(bool hiding);
-    void StartTimer();
-    void Tick();
     void Pick(int index);
     // The settings footer, by click or by Enter.
     void ChooseSettings();
     void Close();
     void Emit(SwitcherEvent kind, int index);
-    void OnMouseMove(POINT point);
-    void OnMouseLeave();
-    void OnButtonDown(POINT point);
-    void OnButtonUp(POINT point);
-    void OnWheel(int delta);
 
     EventSink _sink;
     SwitcherSnapshot _snapshot;
@@ -124,7 +120,6 @@ private:
     bool _pressedFooter = false;
     // The row the ring was on before Tab moved it to the footer.
     int _tabRow = -1;
-    bool _tracking = false;
 };
 
 } // namespace MacishType::Windows
