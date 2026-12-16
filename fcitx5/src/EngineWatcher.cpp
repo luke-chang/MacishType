@@ -72,7 +72,8 @@ EngineWatcher::~EngineWatcher() {
 }
 
 void EngineWatcher::watchEngine(const std::string &engineId,
-                                const std::filesystem::path &root) {
+                                const std::filesystem::path &root,
+                                bool incoming) {
     if (inotifyFd_ < 0) {
         return;
     }
@@ -82,8 +83,46 @@ void EngineWatcher::watchEngine(const std::string &engineId,
         return;
     }
     engineRoots_.insert(canonicalRoot);
-    watchDirectoryTree(engineId, canonicalRoot);
+    engineEntries_[engineId] =
+        std::filesystem::canonical(root.parent_path(), errorCode) /
+        root.filename();
+    const auto earlier = takeEngineWatches(engineId);
+    watchDirectoryTree(engineId, canonicalRoot, incoming);
+    // A watch follows its directory: one the walk did not take up again is
+    // on a folder moved away, and would report under the paths of the one
+    // now in its place.
+    for (int descriptor : earlier) {
+        releaseWatch(descriptor);
+    }
     unwatchFolder(engineId);
+    if (incoming) {
+        // The storage went with the folder moved away: what happens to it
+        // there would read as the engine's data changing.
+        unwatchStorage(engineId);
+        pending_.erase(PendingKey{WatchKind::Storage, engineId});
+        scheduleCallback(engineId, canonicalRoot, WatchKind::Engine);
+    }
+}
+
+void EngineWatcher::unwatchEngine(const std::string &engineId) {
+    for (int descriptor : takeEngineWatches(engineId)) {
+        releaseWatch(descriptor);
+    }
+}
+
+std::vector<int>
+EngineWatcher::takeEngineWatches(const std::string &engineId) {
+    std::vector<int> descriptors;
+    std::erase_if(watches_, [&](const auto &entry) {
+        const auto &[descriptor, watch] = entry;
+        if (watch.kind != WatchKind::Engine || watch.engineId != engineId) {
+            return false;
+        }
+        descriptors.push_back(descriptor);
+        return true;
+    });
+    pending_.erase(PendingKey{WatchKind::Engine, engineId});
+    return descriptors;
 }
 
 bool EngineWatcher::watchFolder(const std::string &name,
@@ -192,14 +231,14 @@ void EngineWatcher::unwatchStorage(const std::string &engineId) {
 
 void EngineWatcher::watchDirectoryTree(const std::string &engineId,
                                        const std::filesystem::path &directory,
-                                       bool skipWatched) {
-    int descriptor =
-        inotify_add_watch(inotifyFd_, directory.c_str(), kEngineWatchMask);
+                                       bool incoming, bool skipWatched) {
+    const uint32_t mask = incoming ? kIncomingWatchMask : kEngineWatchMask;
+    int descriptor = inotify_add_watch(inotifyFd_, directory.c_str(), mask);
     if (descriptor < 0) {
         return;
     }
     // inotify reuses the descriptor when the directory is already watched.
-    watches_[descriptor] = {engineId, directory, WatchKind::Engine};
+    watches_[descriptor] = {engineId, directory, WatchKind::Engine, incoming};
 
     std::error_code errorCode;
     std::filesystem::directory_iterator entry(directory, errorCode);
@@ -218,13 +257,13 @@ void EngineWatcher::watchDirectoryTree(const std::string &engineId,
             continue;
         }
         if (skipWatched) {
-            int existing = inotify_add_watch(
-                inotifyFd_, entry->path().c_str(), kEngineWatchMask);
+            int existing =
+                inotify_add_watch(inotifyFd_, entry->path().c_str(), mask);
             if (existing >= 0 && watches_.count(existing) != 0) {
                 continue;
             }
         }
-        watchDirectoryTree(engineId, entry->path(), skipWatched);
+        watchDirectoryTree(engineId, entry->path(), incoming, skipWatched);
     }
 }
 
@@ -293,11 +332,11 @@ void EngineWatcher::handleEvents() {
             if (watch == watches_.end()) {
                 continue;
             }
+            const auto &[engineId, directory, kind, incoming] = watch->second;
             // A folder watch on the same directory may have asked for it.
-            if (event->mask & IN_MODIFY) {
+            if ((event->mask & IN_MODIFY) && !incoming) {
                 continue;
             }
-            const auto &[engineId, directory, kind] = watch->second;
             if (isIgnoredName(kind == WatchKind::Engine, name) ||
                 isEngineStorage(directory, name)) {
                 continue;
@@ -311,13 +350,22 @@ void EngineWatcher::handleEvents() {
                                     IN_MOVED_FROM)) == 0) {
                     continue;
                 }
+                // The reconcile this schedules reads the engine's folder
+                // anew, which settles what is pending from inside it, or from
+                // inside one moved away from this name. A folder of the name
+                // in another engines root settles nothing.
+                if (auto entry = engineEntries_.find(name);
+                    entry != engineEntries_.end() &&
+                    entry->second == directory / name) {
+                    pending_.erase(PendingKey{WatchKind::Engine, name});
+                }
                 scheduleCallback(name, directory / name, kind);
                 continue;
             }
             if (kind == WatchKind::Engine && (event->mask & IN_ISDIR) &&
                 !isUnwatchedDirectoryName(name)) {
                 if (event->mask & (IN_CREATE | IN_MOVED_TO)) {
-                    watchDirectoryTree(engineId, directory / name);
+                    watchDirectoryTree(engineId, directory / name, incoming);
                 } else if (event->mask & IN_MOVED_FROM) {
                     // A watch follows its directory, which would keep
                     // reporting from outside the engine folder.
@@ -325,7 +373,8 @@ void EngineWatcher::handleEvents() {
                 } else if (event->mask & IN_ATTRIB) {
                     // A chmod may open up a directory, or subdirectories of
                     // one, that the walk could not enter before.
-                    watchDirectoryTree(engineId, directory / name, true);
+                    watchDirectoryTree(engineId, directory / name, incoming,
+                                       true);
                 }
             }
             scheduleCallback(engineId, directory / name, kind);
@@ -365,8 +414,10 @@ void EngineWatcher::deliverDue(const PendingKey &fired) {
     }
     std::sort(due.begin(), due.end());
     for (const auto &[sequence, key] : due) {
+        // A callback before this one may have dropped the batch, or started
+        // another under its key, which waits out a debounce of its own.
         auto found = pending_.find(key);
-        if (found == pending_.end()) {
+        if (found == pending_.end() || found->second.sequence != sequence) {
             continue;
         }
         // Out of the map before the callback, which may watch or unwatch.

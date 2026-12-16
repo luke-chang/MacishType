@@ -289,9 +289,11 @@ private:
     // reconcileFoundFolder. `changedFile` is what the reload notice names;
     // a folder-level event, which gives none, names what decides whether
     // the folder serves an engine again: its manifest, or a CIN engine's
-    // table.
+    // table. `ownFolder` tells a folder-level event on the engine's folder
+    // from one on another layer's folder of the name.
     void reconcileEngineFolder(const std::string &name,
-                               const std::string &changedFile = {});
+                               const std::string &changedFile = {},
+                               bool ownFolder = true);
     // A folder of the user's that no engine has: announced once it holds
     // one, its top level watched until then, since a copy makes the folder
     // before its manifest or table. Listing it is still left to the
@@ -590,6 +592,9 @@ private:
         bool gated = true;
     };
     std::map<std::string, StaleReload> staleEngines_;
+    // Live engines whose folder was replaced by one that holds no engine yet
+    // or is still being copied.
+    std::set<std::string> incomingFolders_;
     // The single reload notice: every engine change since the user last
     // dismissed it, in update order, each engine once with its latest
     // change. Replaced in place on every publish.

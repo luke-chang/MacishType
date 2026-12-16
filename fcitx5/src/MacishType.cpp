@@ -135,7 +135,7 @@ std::vector<std::string> manifestAndEntryPaths(const EngineInfo &engine) {
     }
     std::vector<std::string> paths;
     for (const auto &named : {std::filesystem::path("manifest.json"),
-                              std::filesystem::path(engine.manifest.entry)}) {
+                              entryPath(engine)}) {
         auto path = (root / named).lexically_normal();
         paths.push_back(path.string());
         auto target = std::filesystem::canonical(path, errorCode);
@@ -391,8 +391,10 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
             // prior load failure) getting file changes is a recovery, not
             // an edit: reconcile re-resolves the winning layer (fixing a
             // stale storage root) and reloads unconditionally, never gated
-            // on the edit option — the removal tip promised recovery.
-            if (failedEngines_.count(engineId) != 0) {
+            // on the edit option — the removal tip promised recovery. So
+            // is a change in a folder still coming in.
+            if (failedEngines_.count(engineId) != 0 ||
+                incomingFolders_.count(engineId) != 0) {
                 reconcileEngineFolder(
                     engineId,
                     fileName(notableChange(*engine, changedPaths)));
@@ -408,8 +410,18 @@ InputMethodEngine::InputMethodEngine(fcitx::Instance *instance)
                 host->handleStorageChanges(changedPaths);
             }
         },
-        [this](const std::string &name, const std::set<std::string> &) {
-            reconcileEngineFolder(name);
+        [this](const std::string &name, const std::set<std::string> &changed) {
+            // A folder of the same name in another layer changes nothing
+            // for a live engine whose own still wins.
+            const auto *engine = engineById(name);
+            std::error_code errorCode;
+            const bool ownFolder =
+                engine == nullptr ||
+                changed.count((std::filesystem::canonical(
+                                   engine->root.parent_path(), errorCode) /
+                               name)
+                                  .string()) != 0;
+            reconcileEngineFolder(name, {}, ownFolder);
         });
     // Watch every discovered engine from the start, so manifest edits apply
     // even for engines that have not been activated yet (and a failing one
@@ -1392,18 +1404,52 @@ void InputMethodEngine::rescanEngineFolders() {
 }
 
 void InputMethodEngine::reconcileEngineFolder(const std::string &name,
-                                              const std::string &changedFile) {
+                                              const std::string &changedFile,
+                                              bool ownFolder) {
     EngineInfo *engine = engineById(name);
     if (engine == nullptr) {
         reconcileFoundFolder(name);
         return;
     }
     auto resolved = discoverEngine(name, languages_, defaultLanguage_);
+    const bool incoming = incomingFolders_.count(name) != 0;
+    std::error_code errorCode;
+    if (failedEngines_.count(name) == 0 &&
+        std::filesystem::is_directory(engine->root, errorCode) &&
+        (!resolved || resolved->root == engine->root)) {
+        // A live engine still served from its own folder, whatever another
+        // layer has under the name short of an engine. One put in its place
+        // may still be coming in: what the old one loaded serves until the
+        // new one is quiet and holds an engine, so nothing may reload it
+        // earlier. Each time the folder goes quiet comes back here, with
+        // what changed. An engine that then fails to load is reported as
+        // one broken in place is.
+        if (changedFile.empty()) {
+            if (ownFolder) {
+                MACISHTYPE_INFO() << "Engine folder replaced, keeping the "
+                                     "loaded version until it holds an "
+                                     "engine: "
+                                  << name;
+                watcher_->watchEngine(name, engine->root, true);
+                incomingFolders_.insert(name);
+                staleEngines_.erase(name);
+                pendingReloads_.erase(name);
+                settleNoticeLine(name, EngineChange::UpdatedManually);
+            }
+            return;
+        }
+        if (!resolved) {
+            resolved = readEngineFolder(name, engine->root, languages_,
+                                        defaultLanguage_);
+        }
+        if (!resolved) {
+            return;
+        }
+    }
     if (!resolved) {
         // No layer holds an engine, but a directory may still exist (a
         // restore-in-progress copy whose manifest or table lands after the
         // folder event, or a higher-layer shadow mid-creation).
-        std::error_code errorCode;
         std::filesystem::path existingDir;
         for (const auto &candidate :
              fcitx::StandardPaths::global().locateAll(
@@ -1415,12 +1461,13 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
             }
         }
         if (!existingDir.empty()) {
-            // Only re-root a PARKED engine (torn down when its folder
-            // vanished): re-arm its content watch on the directory so the
-            // manifest landing drives recovery. A live or never-activated
-            // engine is left untouched — the directory is an incomplete
-            // shadow, and repointing root onto it would break a working
-            // engine over an unrelated mkdir; its own layer still serves it.
+            // Only re-root a FAILED engine (parked when its folder vanished,
+            // or one that did not load): re-arm its content watch on the
+            // directory so the manifest landing drives recovery. A live or
+            // never-activated engine is left untouched — the directory is
+            // an incomplete shadow, and repointing root onto it would break
+            // a working engine over an unrelated mkdir; its own layer still
+            // serves it.
             if (failedEngines_.count(name) != 0) {
                 engine->root = existingDir;
                 watcher_->watchEngine(engine->id, engine->root);
@@ -1432,6 +1479,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         // restarts — its entry cannot leave fcitx's list at runtime.
         endSessionsOf(name);
         unloadEngine(name);
+        watcher_->unwatchEngine(name);
         // The engine's icon theme entry deliberately stays. The entry cannot
         // leave fcitx's list, so removing the icon would only turn a stale
         // icon into a missing one; and keeping the file name lets a restored
@@ -1441,6 +1489,7 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
         failedEngines_[name] = EngineFailure::FolderGone;
         pendingReloads_.erase(name);
         staleEngines_.erase(name);
+        incomingFolders_.erase(name);
         MACISHTYPE_INFO() << "Engine folder removed: " << name;
         noteEngineChange(name, EngineChange::Removed);
         return;
@@ -1453,12 +1502,13 @@ void InputMethodEngine::reconcileEngineFolder(const std::string &name,
     // nobody's typing, and the removal tip promises it.
     engine->root = resolved->root;
     engine->storageRoot = resolved->storageRoot;
+    incomingFolders_.erase(name);
     // The icon is deliberately not copied here: reloadEngine below re-resolves
     // it against the new root, which is also where the icon-theme entry is
     // refreshed.
     watcher_->watchEngine(engine->id, engine->root);
     const std::string file =
-        !changedFile.empty() ? changedFile
+        !changedFile.empty() && !incoming ? changedFile
         : resolved->type == EngineType::Cin ? resolved->manifest.entry
                                             : "manifest.json";
     noteEngineChange(engine->id, EngineChange::Updated, file);

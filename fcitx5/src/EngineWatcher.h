@@ -7,6 +7,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <fcitx-utils/event.h>
 
@@ -32,9 +33,15 @@ public:
     EngineWatcher(const EngineWatcher &) = delete;
     EngineWatcher &operator=(const EngineWatcher &) = delete;
 
-    // Idempotent; re-watching an engine refreshes its directory set.
+    // Idempotent; re-watching an engine refreshes its directory set, and
+    // leaves the directories its folder no longer leads to. With `incoming`,
+    // for a folder still being copied in, writes count as changes until the
+    // next watchEngine without it, and one change is reported once the
+    // folder is quiet, whether or not anything more lands. The storage watch
+    // ends, until the engine loaded next asks for one.
     void watchEngine(const std::string &engineId,
-                     const std::filesystem::path &root);
+                     const std::filesystem::path &root, bool incoming = false);
+    void unwatchEngine(const std::string &engineId);
 
     // Watches an engines parent directory (one XDG layer) for folders
     // appearing and vanishing. Flat, non-recursive; the directory must
@@ -80,6 +87,7 @@ private:
         std::string engineId;
         std::filesystem::path directory;
         WatchKind kind = WatchKind::Engine;
+        bool incoming = false;
     };
 
     // Changes waiting out their debounce timer, and where the last of them
@@ -92,11 +100,16 @@ private:
         std::unique_ptr<fcitx::EventSourceTime> timer;
     };
 
+    // Takes the engine's watches out of watches_ and returns them, for the
+    // caller to release those it does not record again. Its pending changes
+    // go: they came before whoever re-watches it read the folder, and may
+    // be of a directory moved away.
+    std::vector<int> takeEngineWatches(const std::string &engineId);
     // With skipWatched, subdirectories that already have a watch are not
     // walked again.
     void watchDirectoryTree(const std::string &engineId,
                             const std::filesystem::path &directory,
-                            bool skipWatched = false);
+                            bool incoming, bool skipWatched = false);
     void unwatchDirectoryTree(const std::filesystem::path &directory);
     // Removes an inotify watch neither watches_ nor folderWatches_ records
     // any more.
@@ -123,8 +136,11 @@ private:
     std::unique_ptr<fcitx::EventSourceIO> ioSource_;
     std::map<int, Watch> watches_;
     // Every canonical engine folder watchEngine has resolved, earlier ones
-    // too: their watches stay live when an engine moves to another folder.
+    // too.
     std::set<std::filesystem::path> engineRoots_;
+    // Where each engine's folder, or the link to it, sits in its engines
+    // root, spelled as the watch on that root spells it.
+    std::map<std::string, std::filesystem::path> engineEntries_;
     std::map<std::string, int> storageWatchDescriptors_;
     // By folder name. Apart from watches_, since inotify has one watch per
     // directory and several names can lead to one, a listed engine's

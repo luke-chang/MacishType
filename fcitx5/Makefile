@@ -160,6 +160,7 @@ test: build
 	test/EntryFields.sh
 	test/RestartAction.sh
 	test/FoundEngine.sh
+	test/MovedFolder.sh
 	test/TextCodec.sh
 	test/ReverseLookup.sh
 	test/Modules.sh
