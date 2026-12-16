@@ -1,11 +1,10 @@
 #include "LookupService.h"
 
-#include <set>
-#include <string_view>
 #include <utility>
 
 #include <MacishType/GraphemeIndex.h>
 #include <MacishType/IntlIcu.h>
+#include <MacishType/LookupCharacters.h>
 
 #include "Log.h"
 #include "LookupProtocol.h"
@@ -19,8 +18,6 @@ constexpr char kFailedToLoad[] = "The input method failed to load";
 constexpr char kFailedToPrepare[] = "The input method failed to prepare";
 
 constexpr size_t kMaxLookupTextBytes = 16 * 1024;
-// One row per distinct character; the rest of a longer query is dropped.
-constexpr size_t kMaxLookupCharacters = 200;
 
 // Bounds the segmentation cost of a pathological selection or paste.
 void capLookupText(std::string &text) {
@@ -30,19 +27,6 @@ void capLookupText(std::string &text) {
     auto end = static_cast<int32_t>(kMaxLookupTextBytes);
     U8_SET_CP_START(reinterpret_cast<const uint8_t *>(text.data()), 0, end);
     text.resize(end);
-}
-
-bool isWhitespaceCluster(std::string_view cluster) {
-    const auto length = static_cast<int32_t>(cluster.size());
-    int32_t offset = 0;
-    while (offset < length) {
-        UChar32 codePoint = 0;
-        U8_NEXT(cluster.data(), offset, length, codePoint);
-        if (codePoint < 0 || !u_isUWhiteSpace(codePoint)) {
-            return false;
-        }
-    }
-    return true;
 }
 
 } // namespace
@@ -216,31 +200,15 @@ void LookupService::answer(const std::string &engineId,
         waiter.failedReply.send();
         return;
     }
-    waiter.reply << rowsFor(*state.engine, engineId, waiter.text);
+    waiter.reply << rowsFor(*state.engine, waiter.text);
     waiter.reply.send();
 }
 
 std::vector<LookupService::Row>
-LookupService::rowsFor(InputEngine &engine, const std::string &engineId,
-                       const std::string &text) {
+LookupService::rowsFor(InputEngine &engine, const std::string &text) {
     std::vector<Row> rows;
     GraphemeIndex index(owner_.intlCache_, text);
-    std::set<std::string> seen;
-    for (int i = 0; i < index.count(); i++) {
-        std::string_view cluster = index.cluster(i);
-        if (isWhitespaceCluster(cluster)) {
-            continue;
-        }
-        std::string character(cluster);
-        if (!seen.insert(character).second) {
-            continue;
-        }
-        if (rows.size() >= kMaxLookupCharacters) {
-            MACISHTYPE_DEBUG() << engineId
-                               << ": Find Input Code query truncated at "
-                               << kMaxLookupCharacters << " characters";
-            break;
-        }
+    for (std::string &character : lookupCharacters(index)) {
         std::vector<Code> codes;
         for (auto &code : engine.reverseLookup(character)) {
             codes.emplace_back(std::move(code.code),

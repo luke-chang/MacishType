@@ -110,10 +110,11 @@ compat="$(printf '\357\250\214')"           # U+FA0C
 unified="$(printf '\345\205\200')"          # U+5140, its canonical equivalent
 decomposed="$(printf 'e\314\201')"          # U+0065 U+0301
 precomposed="$(printf '\303\251')"          # U+00E9
+zwsp="$(printf '\342\200\213')"             # U+200B
 log="$scratch/content.log"
 out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" reverselookupfixture \
     listengines \
-    "lookup:reverselookupfixture:a 甲甲乙丙丁戊" "$(rows 1)" \
+    "lookup:reverselookupfixture:a ${zwsp}甲甲乙丙丁戊" "$(rows 1)" \
     "lookup:reverselookupfixture:a${gear}b" "$(rows 2)" \
     "lookup:reverselookupfixture:${compat}${unified}${decomposed}${precomposed}" \
     "$(rows 3)")"
@@ -137,6 +138,7 @@ check "a character with no codes gets an empty row" "$out" '["乙", []]'
 check "every code arrives, with no cap" "$out" '["cC", ""], ["cD", ""]]]'
 check "an ASCII character is looked up too" "$out" '[["a", []], ["甲", '
 check_absent "whitespace is skipped" "$out" '[" ", '
+check_absent "the zero width space too" "$out" "[\"$zwsp\", "
 check "a repeated character gets one row, in first-seen order" \
     "$out" '["甲", [["ab", ""], ["cd", "alt"]]], ["乙", []], ["丙", '
 check "number codes and annotations stringify, and empty codes drop" \

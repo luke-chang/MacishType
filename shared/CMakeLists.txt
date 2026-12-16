@@ -6,8 +6,8 @@ cmake_minimum_required(VERSION 3.25)
 # indices, UTF-8 validation, the associated-phrase dictionary, the .cin input
 # table, the script rule behind navigator.languages, the contract's key event
 # vocabulary, the index-label keystroke rule, the candidate window
-# configuration, the full-width form of a typed key, and the
-# Traditional→Simplified output conversion.
+# configuration, the full-width form of a typed key, the choice of characters
+# Find Input Code lists, and the Traditional→Simplified output conversion.
 # Deliberately free of any JS runtime dependency so a native host can link it
 # without pulling in QuickJS.
 project(macishtype-shared LANGUAGES CXX)
@@ -23,6 +23,7 @@ add_library(macishtype-shared STATIC
     src/IntlCache.cpp
     src/LanguageTag.cpp
     src/Log.cpp
+    src/LookupCharacters.cpp
     src/RefCountedDictionary.cpp
     src/TableFile.cpp
     src/TraditionalToSimplified.cpp
@@ -55,6 +56,7 @@ if(PROJECT_IS_TOP_LEVEL)
         tests/IndexLabelTests.cpp
         tests/KeyEventTests.cpp
         tests/LanguageTagTests.cpp
+        tests/LookupCharactersTests.cpp
         tests/Main.cpp
         tests/TraditionalToSimplifiedTests.cpp
         tests/Utf8Tests.cpp

@@ -17,6 +17,7 @@ int main() {
     testIndexLabels(checks);
     testKeyEvents(checks);
     testLanguageTags(checks);
+    testLookupCharacters(checks);
     testTraditionalToSimplified(checks);
     testUtf8Validation(checks);
 

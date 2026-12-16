@@ -4,8 +4,9 @@ What every MacishType host needs regardless of whether it embeds a JS
 engine: the log facade, the ICU handle cache behind grapheme segmentation,
 the cluster index behind contract character indices, UTF-8 validation, the
 associated-phrase dictionary, the contract's key event vocabulary, the
-index-label keystroke rule, the full-width form of a typed key, and the
-Traditional→Simplified output conversion.
+index-label keystroke rule, the full-width form of a typed key, the choice of
+characters Find Input Code lists, and the Traditional→Simplified output
+conversion.
 
 ## What belongs here
 

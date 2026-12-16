@@ -86,8 +86,7 @@ private:
     void lookup(fcitx::dbus::Message &message);
     void answer(const std::string &engineId, const std::string &caller,
                 bool ready);
-    std::vector<Row> rowsFor(InputEngine &engine, const std::string &engineId,
-                             const std::string &text);
+    std::vector<Row> rowsFor(InputEngine &engine, const std::string &text);
     void watchCaller(const std::string &caller);
     // Ends the caller's holds, dropping its waiting lookups; the last hold on
     // an engine loaded only for lookups unloads it.
