@@ -17,7 +17,8 @@ namespace MacishType::Windows {
 // does not care about elevation, so it takes the click an elevated window
 // would have had. Alpha stays non-zero -- a fully transparent layered window
 // is transparent to hit-testing too -- and WS_EX_NOACTIVATE with
-// MA_NOACTIVATE keeps the click from moving focus.
+// MA_NOACTIVATE keeps the click from moving focus. It shares the flyout's
+// z-order band, so notifications and the start menu are beneath it too.
 //
 // It is two bands per monitor rather than one desktop-sized window: a window
 // covering a whole monitor puts SHQueryUserNotificationState into QUNS_BUSY,

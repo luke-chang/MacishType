@@ -91,7 +91,7 @@ protected:
     // While the flyout stays up, the base lays it out again against the same
     // anchor whenever the desktop changes under it.
     void Reposition(POINT anchor);
-    // Puts the window at the top of the topmost band, showing it if asked.
+    // Puts the window at the top of its band, showing it if asked.
     void Raise(bool show);
     // Frames a panel of this logical size against the dock -- the shadow
     // margin on three sides and, on the taskbar's, only the corner inset out

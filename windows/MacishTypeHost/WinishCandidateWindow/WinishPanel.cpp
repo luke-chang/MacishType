@@ -13,10 +13,9 @@
 #include "../../MacishTypeUI/Platform/ResourceStrings.h"
 #include "../../MacishTypeUI/Platform/SystemTheme.h"
 #include "../../MacishTypeUI/Platform/UICompositor.h"
-#include "WinishBand.h"
+#include "../WindowBand.h"
 #include "WinishMetrics.h"
 #include "WinishStrings.h"
-
 
 namespace MacishType::Windows {
 
@@ -128,12 +127,8 @@ void WinishPanel::EnsureWindow() {
     if (_ownerWindow == nullptr) {
         exStyle |= WS_EX_TOPMOST;
     }
-    // An owned panel follows its owner's band; only the free-floating one
-    // has to climb past the shell.
-    DWORD band = _ownerWindow == nullptr ? c_CandidateBand
-                                         : WindowBand(_ownerWindow);
     _window = CreateBandedWindow(exStyle, classAtom, WS_POPUP, 0, 0, 10, 10,
-                                 _ownerWindow, band);
+                                 _ownerWindow);
     if (_window != nullptr) {
         SetWindowLongPtrW(_window, GWLP_USERDATA,
                           reinterpret_cast<LONG_PTR>(this));

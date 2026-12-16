@@ -1,5 +1,7 @@
 #include "FlyoutShield.h"
 
+#include "../WindowBand.h"
+
 namespace MacishType::Windows {
 
 namespace {
@@ -48,12 +50,10 @@ void FlyoutShield::Show() {
         classAtom = RegisterClassW(&shieldClass);
     }
     while (_bands.size() < bands.size()) {
-        HWND band = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW |
-                                        WS_EX_NOREDIRECTIONBITMAP |
-                                        WS_EX_TOPMOST,
-                                    c_ShieldClass, L"", WS_POPUP, 0, 0, 0, 0,
-                                    nullptr, nullptr,
-                                    GetModuleHandleW(nullptr), nullptr);
+        HWND band = CreateBandedWindow(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP |
+                WS_EX_TOPMOST,
+            classAtom, WS_POPUP, 0, 0, 0, 0, nullptr);
         if (band == nullptr) {
             break;
         }

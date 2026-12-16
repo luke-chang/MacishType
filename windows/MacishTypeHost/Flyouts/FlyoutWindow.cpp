@@ -12,6 +12,7 @@
 #include "../../MacishTypeUI/Platform/Material.h"
 #include "../../MacishTypeUI/Platform/MonitorDpi.h"
 #include "../../MacishTypeUI/Platform/SystemTheme.h"
+#include "../WindowBand.h"
 
 #pragma comment(lib, "dwmapi")
 
@@ -181,11 +182,10 @@ bool FlyoutWindow::Create() {
             return false;
         }
     }
-    HWND window = CreateWindowExW(
+    HWND window = CreateBandedWindow(
         WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP |
             WS_EX_TOPMOST,
-        MAKEINTATOM(classAtom), L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr,
-        GetModuleHandleW(nullptr), nullptr);
+        classAtom, WS_POPUP, 0, 0, 10, 10, nullptr);
     if (window == nullptr) {
         return false;
     }

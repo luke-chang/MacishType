@@ -7,7 +7,7 @@
 #include "../../MacishTypeUI/Platform/D2DDevices.h"
 #include "../../MacishTypeUI/Platform/D2DHelpers.h"
 #include "../../MacishTypeUI/Platform/DWriteHelpers.h"
-#include "WinishBand.h"
+#include "../WindowBand.h"
 #include "WinishMetrics.h"
 
 namespace MacishType::Windows {
@@ -73,7 +73,7 @@ void WinishTooltip::EnsureWindow(HWND owner) {
         exStyle |= WS_EX_TOPMOST;
     }
     _window = CreateBandedWindow(exStyle, classAtom, WS_POPUP, 0, 0, 10, 10,
-                                 owner, WindowBand(owner));
+                                 owner);
 }
 
 bool WinishTooltip::EnsureComposition(SIZE size) {
