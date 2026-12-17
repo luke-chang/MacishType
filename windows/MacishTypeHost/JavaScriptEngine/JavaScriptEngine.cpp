@@ -206,6 +206,61 @@ void JavaScriptEngine::SetMenuItem(const std::string &key, bool on) {
     }
 }
 
+bool JavaScriptEngine::ReverseLookup() const {
+    return _info.manifest.reverseLookup;
+}
+
+uint64_t JavaScriptEngine::PrepareReverseLookup(
+    std::function<void(bool ready)> onReady) {
+    if (_host == nullptr) {
+        onReady(false);
+        return 0;
+    }
+    return _host->prepareReverseLookup(std::move(onReady));
+}
+
+void JavaScriptEngine::CancelReverseLookupWait(uint64_t token) {
+    if (_host != nullptr) {
+        _host->cancelReverseLookupWait(token);
+    }
+}
+
+std::vector<ReverseCode>
+JavaScriptEngine::ReverseLookupCodes(const std::string &character) {
+    std::vector<ReverseCode> codes;
+    if (_host == nullptr) {
+        return codes;
+    }
+    for (auto &code : _host->reverseLookup(character)) {
+        codes.push_back({std::move(code.code), std::move(code.annotation)});
+    }
+    return codes;
+}
+
+void JavaScriptEngine::HoldReverseLookup() {
+    if (_host != nullptr) {
+        _host->incrementActive();
+    }
+}
+
+void JavaScriptEngine::ReleaseReverseLookup() {
+    if (_host != nullptr) {
+        _host->decrementActive();
+    }
+}
+
+void JavaScriptEngine::UnloadAfterLookup() {
+    if (_host == nullptr) {
+        return;
+    }
+    // The lookup is over, as the engine hears from its endReverseLookup.
+    _host->releaseReverseLookup();
+    SetStorageListening(false);
+    _host.reset();
+    MACISHTYPE_INFO() << Id() << ": engine unloaded, its lookup over";
+    SetLoadStatus({});
+}
+
 void JavaScriptEngine::ApplyUserSettings(const EngineUserSettings &settings) {
     if (settings.enableAssociatedMode == _storedAssociatedMode &&
         settings.manifestSettingsJson == _storedSettingsJson) {

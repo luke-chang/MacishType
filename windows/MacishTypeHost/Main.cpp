@@ -49,6 +49,7 @@
 #include "IcuProbe.h"
 #include "JavaScriptEngine/JsHostEventLoop.h"
 #include "JavaScriptEngine/JsHostServices.h"
+#include "LookupService.h"
 #include "PipeServer.h"
 #include "SettingsApp.h"
 #include "SettingsStore.h"
@@ -56,6 +57,7 @@
 #include "SimplifiedOutput.h"
 #include "StartupGate.h"
 #include "UIThread.h"
+#include "WindowWatchers.h"
 
 namespace {
 
@@ -116,8 +118,9 @@ struct BackendState;
 void ReapProcess(BackendState &state, DWORD pid);
 void ForgetAllClients(BackendState &state);
 void RefreshSettings(BackendState &state);
-void EngineStatesChanged(BackendState &state);
 bool InUse(const BackendState &state, const InputEngine &engine);
+bool HasSession(const BackendState &state, const InputEngine &engine,
+                const std::set<DWORD> &besides);
 void DropEngineSessions(BackendState &state, const InputEngine &engine);
 void RotationChanged(BackendState &state);
 void PreloadAssociatedDictionaries(BackendState &state);
@@ -215,15 +218,15 @@ struct BackendState {
     // Names this host process to the TIPs: a context id issued by an
     // earlier host must not pass for one of ours after a restart.
     uint32_t instance;
-    // One death watch per client process, shared by its contexts. A
-    // client evicted from the pipe pool that then exits produces no
-    // disconnect, so the pipe alone cannot report it; the process handle
+    // One death watch per client process, shared by its contexts and its
+    // lookups. A client evicted from the pipe pool that then exits produces
+    // no disconnect, so the pipe alone cannot report it; the process handle
     // can, and is immune to pid reuse.
     struct ProcessWatch {
         HANDLE process = nullptr;
         HANDLE wait = nullptr;
         WatchContext *context = nullptr;
-        int clients = 0;
+        int holds = 0;
     };
     std::map<DWORD, ProcessWatch> processes;
     // Client processes already logged as running a TIP of another build.
@@ -240,12 +243,9 @@ struct BackendState {
     // switches.
     std::map<std::string, MacishType::AssociatedDictionary::Handle>
         associatedDictionaries;
-    // Windows that asked to hear when the engine states change, by the
-    // process that owns each: one per process, and the owner tells a window
-    // that went from another that took its handle. Declared before the
+    // Who asked to hear when the engine states change. Declared before the
     // engines, whose status changes ring them.
-    std::map<DWORD, HWND> statesWatchers;
-    EventLoop::Handle statesRing;
+    WindowWatchers statesWatchers{loop, EngineStatesMessage()};
     // Declared before the engines, which read it as they load.
     FontCoverage fontCoverage{
         loop, [this](const FontCoverageSnapshot &scan, bool bitmapChanged) {
@@ -264,7 +264,7 @@ struct BackendState {
     // so they are destroyed first.
     EngineCatalog engines{
         &jsHostLoop, &intl, &fullwidth, &simplified,
-        [this] { EngineStatesChanged(*this); },
+        [this] { statesWatchers.Ring(); },
         [this](const std::wstring &folder, const std::filesystem::path &root) {
             engineWatcher.WatchBuiltInStorage(folder, root);
         },
@@ -287,6 +287,20 @@ struct BackendState {
             .open =
                 [this](const std::string &id) { OpenFromNotice(*this, id); },
         }};
+    // After the engines it holds, so it lets go of them first.
+    LookupService lookups{
+        loop, &engines, &intl,
+        LookupService::Hooks{
+            .hasSession =
+                [this](const InputEngine &engine,
+                       const std::set<DWORD> &besides) {
+                    return HasSession(*this, engine, besides);
+                },
+            .watchProcess = [this](DWORD pid) { WatchProcess(pid); },
+            .unwatchProcess = [this](DWORD pid) { UnwatchProcess(pid); },
+            // One left stale waits no longer, with nothing loaded to keep.
+            .unloaded = [this] { reloads.SessionLeft(); },
+        }};
     EngineReloads reloads{
         loop, &engines, &settings,
         EngineReloads::Hooks{
@@ -296,11 +310,13 @@ struct BackendState {
                 },
             .endSessions =
                 [this](const InputEngine &engine) {
+                    // First, while it can tell whose sessions there were.
+                    lookups.EngineGoes(engine);
                     DropEngineSessions(*this, engine);
                 },
             .rotationChanged = [this] { RotationChanged(*this); },
             .folderRead = [this] { PreloadAssociatedDictionaries(*this); },
-            .statesChanged = [this] { EngineStatesChanged(*this); },
+            .statesChanged = [this] { statesWatchers.Ring(); },
             .refreshed =
                 [this](const EngineRefresh &refresh) {
                     EngineRefreshed(*this, refresh);
@@ -351,12 +367,13 @@ struct BackendState {
     void WatchProcess(DWORD pid) {
         auto found = processes.find(pid);
         if (found != processes.end()) {
-            ++found->second.clients;
+            ++found->second.holds;
             return;
         }
         HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
         if (process == nullptr) {
-            // Elevated or protected: its contexts rely on the cap.
+            // Elevated or protected: its contexts rely on the cap, its
+            // lookups on its window.
             MACISHTYPE_INFO() << "cannot watch pid " << pid << ", error "
                               << GetLastError();
             return;
@@ -377,7 +394,7 @@ struct BackendState {
 
     void UnwatchProcess(DWORD pid) {
         auto found = processes.find(pid);
-        if (found == processes.end() || --found->second.clients > 0) {
+        if (found == processes.end() || --found->second.holds > 0) {
             return;
         }
         // Blocks until a callback in flight has returned, so the context
@@ -594,6 +611,8 @@ void ForgetAllClients(BackendState &state) {
 void ReapProcess(BackendState &state, DWORD pid) {
     int dropped = DropClientsIf(
         state, [pid](const Client &client) { return client.pid == pid; });
+    // After its sessions, one of which would keep an engine it looked up.
+    state.lookups.ProcessExited(pid);
     if (dropped > 0) {
         MACISHTYPE_INFO() << "pid " << pid << " exited, dropped " << dropped
                           << " context(s)";
@@ -761,6 +780,7 @@ void ApplySettings(BackendState &state, SettingsSnapshot settings) {
         state.reloads.AutomaticTurnedOn();
     }
     state.notices.SettingsApplied();
+    state.lookups.NotifyCallers();
 }
 
 void EngineLoadStatusChanged(BackendState &state, const InputEngine &engine) {
@@ -773,6 +793,8 @@ void EngineLoadStatusChanged(BackendState &state, const InputEngine &engine) {
 
 void EngineRefreshed(BackendState &state, const EngineRefresh &refresh) {
     using Change = EngineRefresh::Change;
+    state.lookups.EngineRefreshed(refresh.id);
+    state.lookups.NotifyCallers();
     switch (refresh.change) {
     case Change::Added:
         state.notices.Added(refresh.id, refresh.name);
@@ -823,6 +845,17 @@ bool InUse(const BackendState &state, const InputEngine &engine) {
     return state.active != nullptr && SessionReady(*state.active, engine);
 }
 
+// Whether a context of a process other than `besides` has a session on
+// `engine`, running or not.
+bool HasSession(const BackendState &state, const InputEngine &engine,
+                const std::set<DWORD> &besides) {
+    return std::ranges::any_of(state.clients, [&](const auto &entry) {
+        const Client &client = entry.second;
+        return client.session && client.session->Engine() == &engine &&
+               !besides.contains(client.pid);
+    });
+}
+
 void RefreshSettings(BackendState &state) {
     state.fullwidth.Reload();
     std::optional<SettingsSnapshot> settings = ReadSettingsSnapshot();
@@ -837,42 +870,6 @@ void RefreshSettings(BackendState &state) {
         PreloadAssociatedDictionaries(state);
     }
     state.reloads.ServeRequests();
-}
-
-// The process that owns `window`; 0 once the window is gone.
-DWORD WindowProcess(HWND window) {
-    DWORD pid = 0;
-    return GetWindowThreadProcessId(window, &pid) != 0 ? pid : 0;
-}
-
-// Drops the watchers whose window is gone, or now belongs to another
-// process that took its handle.
-void PruneStatesWatchers(BackendState &state) {
-    std::erase_if(state.statesWatchers, [](const auto &watcher) {
-        return WindowProcess(watcher.second) != watcher.first;
-    });
-}
-
-void WatchEngineStates(BackendState &state, DWORD pid, HWND window) {
-    PruneStatesWatchers(state);
-    if (state.statesWatchers.insert_or_assign(pid, window).second) {
-        MACISHTYPE_INFO() << "engine states watched by pid " << pid;
-    }
-}
-
-// Rings once the loop turn ends, so a burst of changes (every engine
-// rediscovered) reaches each watcher once. A post that fails (a hung
-// window's full queue) keeps the watcher.
-void EngineStatesChanged(BackendState &state) {
-    if (state.statesWatchers.empty()) {
-        return;
-    }
-    state.statesRing = state.loop->PostDeferred([&state] {
-        PruneStatesWatchers(state);
-        for (const auto &[pid, window] : state.statesWatchers) {
-            PostMessageW(window, EngineStatesMessage(), 0, 0);
-        }
-    });
 }
 
 // Keep the engineStates reply within one message; the log has each reason
@@ -1487,13 +1484,29 @@ std::string Dispatch(BackendState &state, const std::string &request,
     }
     if (method == "engineStates") {
         if (callback != nullptr) {
-            WatchEngineStates(state, clientPid, callback);
+            if (state.statesWatchers.Add(clientPid, callback)) {
+                MACISHTYPE_INFO()
+                    << "engine states watched by pid " << clientPid;
+            }
         }
         return EngineStatesReplyJson(state.engines, state.reloads);
+    }
+    if (method == "lookupEngines" || method == "lookup") {
+        // A caller is told through its window, and let go of with it.
+        if (callback == nullptr) {
+            return R"({"ok":false,"error":"no-callback"})";
+        }
+        if (method == "lookupEngines") {
+            return state.lookups.EnginesReply(clientPid, callback);
+        }
+        return state.lookups.LookupReply(
+            clientPid, callback, parsed.StringField("engine"),
+            parsed.StringField("text"), parsed.Uint32Field("from"));
     }
     if (method == "reload") {
         CloseMenu(state, true);
         DropSessionsIf(state, [](const InputEngine &) { return true; });
+        state.lookups.AllEnginesGo();
         state.reloads.Rediscover();
         PreloadAssociatedDictionaries(state);
         return R"({"ok":true})";

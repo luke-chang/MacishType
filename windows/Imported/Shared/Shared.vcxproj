@@ -115,6 +115,7 @@
     <ClCompile Include="..\..\..\shared\src\IntlCache.cpp" />
     <ClCompile Include="..\..\..\shared\src\LanguageTag.cpp" />
     <ClCompile Include="..\..\..\shared\src\Log.cpp" />
+    <ClCompile Include="..\..\..\shared\src\LookupCharacters.cpp" />
     <ClCompile Include="..\..\..\shared\src\RefCountedDictionary.cpp" />
     <ClCompile Include="..\..\..\shared\src\TableFile.cpp" />
     <ClCompile Include="..\..\..\shared\src\TraditionalToSimplified.cpp" />
@@ -130,6 +131,7 @@
     <ClInclude Include="..\..\..\shared\include\MacishType\LanguageTag.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\Log.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\Logger.h" />
+    <ClInclude Include="..\..\..\shared\include\MacishType\LookupCharacters.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\PageRange.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\RefCountedDictionary.h" />
     <ClInclude Include="..\..\..\shared\include\MacishType\TableFile.h" />

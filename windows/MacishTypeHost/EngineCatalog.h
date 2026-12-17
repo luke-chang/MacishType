@@ -131,9 +131,14 @@ public:
 
     // Every engine, in discovery order.
     const std::vector<InputEngine *> &All() const { return _engines; }
+    // Every engine, the ones turned off included, in the rotation's order.
+    const std::vector<InputEngine *> &Ordered() const { return _ordered; }
     // What the switcher lists, in order; empty when there is no engine or
     // every one is turned off.
     const std::vector<InputEngine *> &Rotation() const { return _rotation; }
+    // The engine `id` names, the ones turned off included; null when there is
+    // none.
+    InputEngine *Find(const std::string &id) const;
     InputEngine *FindInRotation(const std::string &id) const;
     bool InRotation(const InputEngine *engine) const;
 
@@ -180,6 +185,7 @@ private:
     // Listed from the start, so settings applied before the first discovery
     // reach the native engines.
     std::vector<InputEngine *> _engines = NativeEngines();
+    std::vector<InputEngine *> _ordered;
     std::vector<InputEngine *> _rotation;
     // Why the rotation was empty when last built; empty when it was not.
     std::string_view _emptyReason;

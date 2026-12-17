@@ -187,6 +187,8 @@
     <ClCompile Include="JavaScriptEngine\JavaScriptEngine.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostEventLoop.cpp" />
     <ClCompile Include="JavaScriptEngine\JsHostServices.cpp" />
+    <ClCompile Include="LookupRows.cpp" />
+    <ClCompile Include="LookupService.cpp" />
     <ClCompile Include="LoopWait.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="PipeServer.cpp" />
@@ -196,6 +198,7 @@
     <ClCompile Include="SettingsWatcher.cpp" />
     <ClCompile Include="SimplifiedOutput.cpp" />
     <ClCompile Include="StartupGate.cpp" />
+    <ClCompile Include="WindowWatchers.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AlertSound.h" />
@@ -236,6 +239,8 @@
     <ClInclude Include="JavaScriptEngine\JsEngineState.h" />
     <ClInclude Include="JavaScriptEngine\JsHostEventLoop.h" />
     <ClInclude Include="JavaScriptEngine\JsHostServices.h" />
+    <ClInclude Include="LookupRows.h" />
+    <ClInclude Include="LookupService.h" />
     <ClInclude Include="LoopWait.h" />
     <ClInclude Include="PipeServer.h" />
     <ClInclude Include="RegistryWatcher.h" />
@@ -245,6 +250,7 @@
     <ClInclude Include="SettingsWatcher.h" />
     <ClInclude Include="SimplifiedOutput.h" />
     <ClInclude Include="StartupGate.h" />
+    <ClInclude Include="WindowWatchers.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="$(IntDir)MacishTypeEtw.rc" />

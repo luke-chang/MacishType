@@ -1,6 +1,8 @@
 #pragma once
 
 #include <any>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -275,6 +277,13 @@ struct EngineMenuItem {
     bool enabled = true;
 };
 
+// An input code that types a looked-up character, with an optional short
+// label shown dimmed beside it (the contract's ReverseCode).
+struct ReverseCode {
+    std::string code;
+    std::string annotation;
+};
+
 // The native engine interface: single-layer HandleKey returning a
 // declarative action list. Engines are singletons and per-session state
 // lives in the EngineState they create; the session serializes
@@ -414,6 +423,36 @@ public:
         (void)key;
         (void)on;
     }
+
+    // Whether Find Input Code can look characters up in the engine (the
+    // contract's reverseLookup capability). The rest of the lookup functions
+    // are called only where it can, on a loaded engine;
+    // CancelReverseLookupWait on one that is not, too.
+    virtual bool ReverseLookup() const { return false; }
+    // Readies the engine's codes by character and answers through `onReady`,
+    // possibly before it returns, whether lookups can run; the token names
+    // the wait for CancelReverseLookupWait, and 0 none.
+    virtual uint64_t
+    PrepareReverseLookup(std::function<void(bool ready)> onReady) {
+        onReady(true);
+        return 0;
+    }
+    // Drops the wait without its answer.
+    virtual void CancelReverseLookupWait(uint64_t token) { (void)token; }
+    // Every code that types `character`, one grapheme cluster, matched code
+    // point for code point.
+    virtual std::vector<ReverseCode>
+    ReverseLookupCodes(const std::string &character) {
+        (void)character;
+        return {};
+    }
+    // Keeps what a prepare readied, as a running session does, until the
+    // matching release; it goes a while after nothing keeps it any more.
+    virtual void HoldReverseLookup() {}
+    virtual void ReleaseReverseLookup() {}
+    // Takes an engine loaded for a lookup alone back to never tried. Every
+    // session on the engine must be gone first.
+    virtual void UnloadAfterLookup() {}
 
     // The user's settings for this engine, given whenever they change.
     // They reach a session as it activates, never one already running.

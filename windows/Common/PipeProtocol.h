@@ -227,14 +227,40 @@
 //     as stored. Once one reads what the app last wrote, that reload is
 //     done: the engine's folder was read again (one no engine had is taken
 //     in), and an engine tried before was loaded again, engines showing
-//     how; one never tried stays out of engines until a session loads it,
+//     how; one never tried stays out of engines until it first loads,
 //     and a constructor that throws shows once a session constructs. The
 //     counters already there when the host started count as served by that
 //     start. callback, optional, is a window the host posts
 //     EngineStatesMessage() to whenever the answer may have changed, until
 //     the window goes; one per process, a later one replacing it. The
 //     host's process, to tell when it exits, is the pipe's server process.
-//   These two, like any method the TIP does not send, are refused to a
+//   {"method":"lookupEngines","callback":123456}
+//     -> {"ok":true,"lastUsed":"js:array30","engines":[{"id":"js:array30",
+//         "name":"...","label":"..."}]}
+//     For the Find Input Code window: the engines that declare
+//     reverseLookup, in the user's order, the ones turned off included.
+//     lastUsed is the engine last used (see activate), which need not be one
+//     of them; empty when no engine is turned on. callback is the window the
+//     host posts LookupChangedMessage() to whenever this or a lookup may
+//     answer differently; one per process, a later one replacing it, and
+//     without one neither method answers (no-callback).
+//   {"method":"lookup","callback":123456,"engine":"js:array30",
+//    "text":"...","from":0}
+//     -> {"ok":true,"state":"ready","rows":[{"text":"...",
+//         "codes":[{"code":"...","annotation":"..."}]}],"next":37}
+//     The codes that type each distinct character of text, its first 200,
+//     without whitespace; annotation only where the engine gives one. from
+//     (0 when omitted) counts those characters: next, present only when the
+//     reply stopped short of the rest, for its size or the time it took, is
+//     where the next call goes on.
+//     state is "preparing", without rows, while the engine is loaded or
+//     readies its codes, which it gets to do before every lookup, and
+//     "failed" when they cannot be had, until the engine reloads or every
+//     process that looked it up has exited. Until then the host keeps the
+//     engine loaded.
+//     {"ok":false,"error":"unavailable"} for an engine lookupEngines does
+//     not list.
+//   These, like any method the TIP does not send, are refused to a
 //   sandboxed client, one whose token is an AppContainer's, a restricted
 //   one, or below medium integrity, or that connected without allowing
 //   identification (SECURITY_IDENTIFICATION, as the TIP passes, is
@@ -313,6 +339,17 @@ inline constexpr wchar_t c_EngineStatesChangedMessage[] =
 inline UINT EngineStatesMessage() {
     static const UINT message =
         RegisterWindowMessageW(c_EngineStatesChangedMessage);
+    return message;
+}
+
+// Posted to the callback of a lookupEngines or lookup; let through as
+// EngineStatesMessage() is.
+inline constexpr wchar_t c_LookupChangedMessage[] =
+    L"MacishTypeLookupChanged";
+
+inline UINT LookupChangedMessage() {
+    static const UINT message =
+        RegisterWindowMessageW(c_LookupChangedMessage);
     return message;
 }
 

@@ -136,6 +136,7 @@
   <ItemGroup>
     <ClCompile Include="..\MacishTypeHost\EngineNoticePolicy.cpp" />
     <ClCompile Include="..\MacishTypeHost\FontCoverageScan.cpp" />
+    <ClCompile Include="..\MacishTypeHost\LookupRows.cpp" />
     <ClCompile Include="..\MacishTypeHost\ReloadPolicy.cpp" />
     <ClCompile Include="..\MacishTypeSettings\HostStates.cpp" />
     <ClCompile Include="..\MacishTypeSettings\SettingsEdits.cpp" />
@@ -149,6 +150,7 @@
     <ClCompile Include="HostStatesTests.cpp" />
     <ClCompile Include="JsonReaderTests.cpp" />
     <ClCompile Include="KeyTapTests.cpp" />
+    <ClCompile Include="LookupRowsTests.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="ReloadPolicyTests.cpp" />
     <ClCompile Include="SettingsEditsTests.cpp" />

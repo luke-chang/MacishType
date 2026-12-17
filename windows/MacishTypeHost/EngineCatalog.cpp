@@ -29,6 +29,16 @@ auto FindInFolder(Engines &engines, EngineLayer layer,
         });
 }
 
+InputEngine *FindById(const std::vector<InputEngine *> &engines,
+                      const std::string &id) {
+    for (InputEngine *engine : engines) {
+        if (engine->Id() == id) {
+            return engine;
+        }
+    }
+    return nullptr;
+}
+
 // The folders of the engines of `layer` `predicate` holds for, in
 // discovery order.
 template <typename Predicate>
@@ -207,13 +217,12 @@ bool EngineCatalog::ApplySettings(const SettingsSnapshot &settings) {
     return _rotation != previous;
 }
 
+InputEngine *EngineCatalog::Find(const std::string &id) const {
+    return FindById(_engines, id);
+}
+
 InputEngine *EngineCatalog::FindInRotation(const std::string &id) const {
-    for (InputEngine *engine : _rotation) {
-        if (engine->Id() == id) {
-            return engine;
-        }
-    }
-    return nullptr;
+    return FindById(_rotation, id);
 }
 
 bool EngineCatalog::InRotation(const InputEngine *engine) const {
@@ -340,16 +349,17 @@ void EngineCatalog::Relist(const SettingsSnapshot &settings) {
 }
 
 void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
+    _ordered = _engines;
+    ArrangeByEngineOrder(_ordered, settings.engineOrder,
+                         [](const InputEngine *engine) {
+                             return Widen(engine->Id());
+                         });
     _rotation.clear();
-    for (InputEngine *engine : _engines) {
+    for (InputEngine *engine : _ordered) {
         if (settings.EngineEnabled(Widen(engine->Id()))) {
             _rotation.push_back(engine);
         }
     }
-    ArrangeByEngineOrder(_rotation, settings.engineOrder,
-                         [](const InputEngine *engine) {
-                             return Widen(engine->Id());
-                         });
     // The id read back from the registry names its engine as the registry
     // keys ids name do, whatever the case; spelled the engine's way, it
     // matches exactly from here on.

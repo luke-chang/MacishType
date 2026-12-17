@@ -18,6 +18,7 @@ int main() {
     MacishType::Windows::TestHostStates(checks);
     MacishType::Windows::TestJsonReader(checks);
     MacishType::Windows::TestKeyTap(checks);
+    MacishType::Windows::TestLookupRows(checks);
     MacishType::Windows::TestReloadPolicy(checks);
     MacishType::Windows::TestSettingsEdits(checks);
     MacishType::Windows::TestTextServiceSettings(checks);

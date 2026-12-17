@@ -27,8 +27,9 @@ public:
     struct Hooks {
         // Whether a session is typing on the engine.
         std::function<bool(const InputEngine &)> inUse;
-        // Ends every session on the engine, which is about to go; their
-        // TIPs activate again onto what replaces it.
+        // Ends every session on the engine, which is about to go, and drops
+        // what a lookup prepared; their TIPs activate again onto what
+        // replaces it.
         std::function<void(const InputEngine &)> endSessions;
         std::function<void()> rotationChanged;
         // An engine folder was read again: its manifest may have turned
@@ -74,8 +75,9 @@ public:
     // folder there is read as if everything in it changed. So is the folder
     // of an engine a failed listing leaves out, which may still be there.
     void Rescan();
-    // The active session ended. A stale engine it used may reload, on a
-    // later turn: the caller may still hold the engine.
+    // The active session ended, or a lookup let go of its engine. A stale
+    // engine it used may reload, on a later turn: the caller may still hold
+    // the engine.
     void SessionLeft();
     // Reloads each stale engine whose reload no longer waits.
     void ReloadPending();

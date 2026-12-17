@@ -1221,11 +1221,17 @@ JSValue JsEngineHost::reverseLookupReaction(JSContext *ctx,
                                             JSValueConst *argv, int magic,
                                             JSValueConst *funcData) {
     (void)thisVal;
-    (void)argc;
-    (void)argv;
+    auto *host = hostOf(ctx);
+    const bool resolved = magic != 0;
+    if (!resolved) {
+        MACISHTYPE_ERROR() << host->engineId_
+                           << ".prepareReverseLookup rejected: "
+                           << Qjs::errorText(ctx, argc > 0 ? argv[0]
+                                                           : JS_UNDEFINED);
+    }
     int64_t cycle = 0;
     JS_ToInt64(ctx, &cycle, funcData[0]);
-    hostOf(ctx)->settleReverseLookup(static_cast<uint64_t>(cycle), magic != 0);
+    host->settleReverseLookup(static_cast<uint64_t>(cycle), resolved);
     return JS_UNDEFINED;
 }
 

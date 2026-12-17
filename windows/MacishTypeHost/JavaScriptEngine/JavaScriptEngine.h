@@ -23,8 +23,8 @@ class SimplifiedOutput;
 class JsEngineState;
 
 // The manifest was read at discovery, so identity and configuration never
-// wait for the runtime; that loads on the engine's first session or a
-// reload, and `statusChanged` hears whenever LoadStatus changes, and from
+// wait for the runtime; that loads on the engine's first session or lookup or
+// a reload, and `statusChanged` hears whenever LoadStatus changes, and from
 // every Unload.
 // `watchStorage`, given for an engine whose storage no folder watch covers,
 // hears the storage root once the runtime has storage listeners, and an
@@ -98,6 +98,15 @@ public:
     void ToggleChanged(const std::string &key) override;
     std::vector<EngineMenuItem> MenuItems() const override;
     void SetMenuItem(const std::string &key, bool on) override;
+    bool ReverseLookup() const override;
+    uint64_t
+    PrepareReverseLookup(std::function<void(bool ready)> onReady) override;
+    void CancelReverseLookupWait(uint64_t token) override;
+    std::vector<ReverseCode>
+    ReverseLookupCodes(const std::string &character) override;
+    void HoldReverseLookup() override;
+    void ReleaseReverseLookup() override;
+    void UnloadAfterLookup() override;
     void ApplyUserSettings(const EngineUserSettings &settings) override;
     void ApplySettingsWhileIdle() override;
     CandidateWindowConfiguration WindowConfiguration() const override;
