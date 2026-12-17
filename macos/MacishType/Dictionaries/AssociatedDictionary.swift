@@ -48,12 +48,17 @@ final class AssociatedDictionary {
     }
 }
 
-/// Reconcile a `Handle?` ivar against current toggle + locale. Engines call
-/// this from `load()` and `activate()`; idempotent.
 extension InputEngine {
+    /// Whether a dictionary is bundled for this engine's language.
+    var hasAssociatedDictionary: Bool {
+        guard let language = intendedLanguage else { return false }
+        return AssociatedDictionary.isAvailable(for: language)
+    }
+
+    /// Reconcile a `Handle?` ivar against current toggle + locale. Engines call
+    /// this from `load()` and `activate()`; idempotent.
     func reconcileAssociatedDictionary(handle: inout AssociatedDictionary.Handle?) {
-        guard enableAssociatedMode, let lang = intendedLanguage,
-              AssociatedDictionary.isAvailable(for: lang) else {
+        guard enableAssociatedMode, hasAssociatedDictionary, let lang = intendedLanguage else {
             handle = nil
             return
         }

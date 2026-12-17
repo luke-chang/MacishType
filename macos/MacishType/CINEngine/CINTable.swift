@@ -3,7 +3,8 @@ import OSLog
 
 /// Parsed CIN table: keyname (display roots), chardef (code → candidates),
 /// and the directives a generic table-based engine needs. Follows the de facto
-/// cin format; directives no real-world table depends on are ignored.
+/// cin format plus MacishType's own `%intended_language`; directives no
+/// real-world table depends on are ignored.
 ///
 /// Storage is a single immutable UTF-8 byte blob (the raw file) plus a sorted
 /// array of byte-range entries — codes and candidates become `String`s only on
@@ -19,6 +20,10 @@ nonisolated final class CINTable: Sendable {
     /// value (`Name:en;名:zh;…`) for the app's locale.
     let ename: String?
     let cname: String?
+
+    /// `%intended_language`: the table's language, in the form a manifest's
+    /// `intendedLanguage` takes.
+    let intendedLanguage: String?
 
     /// Keys that, once appended, immediately compose (act like Space).
     let endkey: Set<Character>
@@ -106,6 +111,7 @@ nonisolated final class CINTable: Sendable {
 
         var ename: String?
         var cname: String?
+        var intendedLanguage: String?
         var selkey = ""
         var endkeyChars = Set<Character>()
         var keepCase = false
@@ -155,6 +161,8 @@ nonisolated final class CINTable: Sendable {
                         ename = value.isEmpty ? nil : value
                     case "%cname" where section == .none:
                         cname = value.isEmpty ? nil : value
+                    case "%intended_language" where section == .none:
+                        intendedLanguage = value.isEmpty ? nil : value
                     case "%selkey" where section == .none:
                         selkey = value
                     case "%endkey" where section == .none:
@@ -247,6 +255,7 @@ nonisolated final class CINTable: Sendable {
 
         self.ename = Self.resolveName(ename)
         self.cname = cname
+        self.intendedLanguage = intendedLanguage
         self.endkey = endkeyChars
         self.keepKeyCase = keepCase
         self.keyToRoot = keyToRoot

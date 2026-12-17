@@ -12,10 +12,6 @@ final class CINExternalEngine: CINEngine {
 
     override var engineID: String { "CINExternal" }
 
-    /// The loaded table's display name (`%cname`/`%ename`), published to back
-    /// `externalDisplayNamePublisher`. nil when no table is loaded.
-    @Published private(set) var displayName: String?
-
     let fileBookmark = SecurityScopedBookmark(identifier: "CINExternal_tableFile")
 
     private var fileObserver: AnyCancellable?
@@ -35,11 +31,15 @@ final class CINExternalEngine: CINEngine {
     override var externalSourceKind: ExternalSourceKind { .table }
 
     override var externalDisplayName: String? {
-        Self.normalizedDisplayName(displayName)
+        Self.displayName(of: table)
     }
 
     override var externalDisplayNamePublisher: AnyPublisher<String?, Never> {
-        $displayName.map(Self.normalizedDisplayName).eraseToAnyPublisher()
+        $table.map(Self.displayName).eraseToAnyPublisher()
+    }
+
+    nonisolated private static func displayName(of table: CINTable?) -> String? {
+        normalizedDisplayName(table?.cname ?? table?.ename)
     }
 
     override init() {
@@ -120,14 +120,6 @@ final class CINExternalEngine: CINEngine {
         stopWatching()
         super.unload()
         fileBookmark.release()
-    }
-
-    override func replaceTable(_ newTable: CINTable?) {
-        // The Settings view reads `table` directly, so notify observers of the
-        // change explicitly rather than leaning on the displayName publisher.
-        objectWillChange.send()
-        super.replaceTable(newTable)
-        displayName = newTable.flatMap { $0.cname ?? $0.ename }
     }
 
     /// Watched file changed or its folder is gone: defer the reload to the next
@@ -217,8 +209,7 @@ final class CINExternalEngine: CINEngine {
 
 private struct CINExternalSettingsView: View {
     // Observe the engine so the sections re-derive whenever the table changes
-    // (replaceTable fires objectWillChange; the deferred fileObserver re-parses
-    // after a file swap).
+    // (the deferred fileObserver re-parses after a file swap).
     @ObservedObject var engine: CINExternalEngine
     @ObservedObject var bookmark: SecurityScopedBookmark
 
@@ -228,8 +219,6 @@ private struct CINExternalSettingsView: View {
     }
 
     var body: some View {
-        let table = engine.table
-        let availability = engine.scopeAvailability
         InputEngine.settingsForm {
             BookmarkPickerSection(
                 title: "CIN table",
@@ -255,17 +244,9 @@ private struct CINExternalSettingsView: View {
                 }
             }
             // Other options only make sense once a table is loaded.
-            if table != nil {
+            if engine.table != nil {
                 InputEngine.CandidateWindowSection(engine: engine)
-                Section("Typing") {
-                    InputEngine.EnableAssociatedModeToggle(engine: engine)
-                    if table?.isPreviewable == true {
-                        CINPreviewCandidatesToggle(engine: engine)
-                    }
-                    if availability.showsPicker {
-                        InputEngine.CharacterSetScopePicker(engine: engine, availability: availability)
-                    }
-                }
+                CINTypingSection(engine: engine)
             }
         }
         // Catch a stale engine up here; otherwise parse for display when opened

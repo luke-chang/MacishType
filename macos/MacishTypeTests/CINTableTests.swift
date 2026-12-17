@@ -151,6 +151,15 @@ struct CINTableTests {
         #expect(table.ename == name)
     }
 
+    @Test func intendedLanguageIsReadOutsideTheBlocks() throws {
+        let chardef = "%chardef begin\na 一\n%chardef end\n"
+        #expect(try makeTable("%intended_language zh-Hant\n" + chardef).intendedLanguage == "zh-Hant")
+        #expect(try makeTable(chardef + "%intended_language \u{3000}ja\u{3000}").intendedLanguage == "ja")
+        #expect(try makeTable(chardef + "%intended_language").intendedLanguage == nil)
+        #expect(try makeTable(chardef).intendedLanguage == nil)
+        #expect(try makeTable("%chardef begin\n%intended_language ja\na 一").intendedLanguage == nil)
+    }
+
     @Test func duplicateCodesKeepFileOrder() throws {
         let table = try makeTable("%chardef begin\naa 一\naa 二\nab 三\n%chardef end")
         #expect(table.lookup("aa") == ["一", "二"])

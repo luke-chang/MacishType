@@ -1,4 +1,5 @@
 import Cocoa
+import Combine
 import SwiftUI
 
 /// Per-session state. `code` is the normalized composing buffer; `selecting`
@@ -33,7 +34,7 @@ class CINEngine: InputEngine {
     static let previewCandidatesSubKey = "previewCandidates"
 
     var cinTableURL: URL? { nil }
-    private(set) var table: CINTable?
+    @Published private(set) var table: CINTable?
 
     private var previewCandidates = true
 
@@ -76,6 +77,10 @@ class CINEngine: InputEngine {
         return InputEngine.ScopeAvailability(displayable: hasSupplementary, full: hasUndisplayable)
     }
 
+    override var intendedLanguage: String? {
+        table?.intendedLanguage ?? super.intendedLanguage
+    }
+
     // MARK: - Lifecycle
 
     override func createContext() -> InputEngineContext { CINEngineContext() }
@@ -104,8 +109,7 @@ class CINEngine: InputEngine {
     }
 
     /// The single point through which `table` changes (load, unload, or
-    /// external hot-reload). Subclasses override to react — e.g. publishing
-    /// the loaded table's name — and must call `super`.
+    /// external hot-reload).
     func replaceTable(_ newTable: CINTable?) {
         table = newTable
         // Rebuilt from the new table by the lookup window's next prepare.
@@ -113,8 +117,8 @@ class CINEngine: InputEngine {
         invalidateScopeAvailability()
     }
 
-    /// Parse the table for settings display when inactive, so the preview
-    /// toggle's visibility is accurate. External overrides to hold scope.
+    /// Parse the table for settings display when inactive, so the options that
+    /// depend on it are accurate. External overrides to hold scope.
     func refreshTableForSettings() {
         loadTableIfNeeded()
     }
@@ -409,21 +413,35 @@ class CINEngine: InputEngine {
     // MARK: - Settings
 
     override var settingsView: AnyView {
-        let availability = scopeAvailability
-        return AnyView(
+        AnyView(
             InputEngine.settingsForm {
                 InputEngine.CandidateWindowSection(engine: self)
-                Section("Typing") {
-                    InputEngine.EnableAssociatedModeToggle(engine: self)
-                    if table?.isPreviewable == true {
-                        CINPreviewCandidatesToggle(engine: self)
-                    }
-                    if availability.showsPicker {
-                        InputEngine.CharacterSetScopePicker(engine: self, availability: availability)
-                    }
-                }
+                CINTypingSection(engine: self)
             }
         )
+    }
+}
+
+/// The typing options the engine's table offers; absent when it offers none.
+struct CINTypingSection: View {
+    @ObservedObject var engine: CINEngine
+
+    var body: some View {
+        let isPreviewable = engine.table?.isPreviewable == true
+        let availability = engine.scopeAvailability
+        if engine.hasAssociatedDictionary || isPreviewable || availability.showsPicker {
+            Section("Typing") {
+                if engine.hasAssociatedDictionary {
+                    InputEngine.EnableAssociatedModeToggle(engine: engine)
+                }
+                if isPreviewable {
+                    CINPreviewCandidatesToggle(engine: engine)
+                }
+                if availability.showsPicker {
+                    InputEngine.CharacterSetScopePicker(engine: engine, availability: availability)
+                }
+            }
+        }
     }
 }
 

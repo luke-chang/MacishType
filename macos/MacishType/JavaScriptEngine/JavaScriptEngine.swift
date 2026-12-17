@@ -170,8 +170,7 @@ class JavaScriptEngine: InputEngine {
     func systemFeatureAvailable(_ feature: String) -> Bool {
         switch feature {
         case "enableAssociatedMode":
-            guard let language = intendedLanguage else { return false }
-            return AssociatedDictionary.isAvailable(for: language)
+            return hasAssociatedDictionary
         case InputEngine.outputToSimplifiedSubKey:
             return supportsSimplifiedConversion
         case InputEngine.fullwidthInputSubKey:
