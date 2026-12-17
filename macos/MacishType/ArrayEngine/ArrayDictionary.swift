@@ -74,7 +74,7 @@ final class ArrayDictionary {
     /// `character → raw codes` for the lookup window, built on demand over
     /// the unfiltered main table — deliberately scope-independent, so lookup
     /// reports codes even for characters filtered out of typing.
-    private var reverseIndex: ArrayByteTable.ValueIndex?
+    private var reverseIndex: ByteRangeTable.ValueIndex?
     /// `character → (code, selection key)` inverted from `shortTable`; built
     /// and released together with `reverseIndex`.
     private var reverseShortIndex: [ExactString: [(code: String, label: Character)]]?
@@ -163,8 +163,8 @@ final class ArrayDictionary {
 
     // MARK: - Lookups
 
-    func main(_ code: String) -> [String] { mainTable.lookup(code) }
-    func phrase(_ code: String) -> [String] { phraseTable.lookup(code) }
+    func main(_ code: String) -> [String] { mainTable.rows.lookup(code) }
+    func phrase(_ code: String) -> [String] { phraseTable.rows.lookup(code) }
     func symbolGroup(_ code: String) -> [String] { symbolTable[code] ?? [] }
     func hasSymbolGroup(_ code: String) -> Bool { symbolTable[code] != nil }
     func symbolName(_ symbol: String) -> String? { symbolNames?.name(symbol) }
@@ -201,7 +201,7 @@ final class ArrayDictionary {
             guard let bytes = Self.bundledTableBytes("Array30") else { return false }
             fullTable = ArrayByteTable(bytes: bytes)
         }
-        reverseIndex = ArrayByteTable.ValueIndex(fullTable)
+        reverseIndex = ByteRangeTable.ValueIndex(fullTable.rows)
 
         var shortIndex: [ExactString: [(code: String, label: Character)]] = [:]
         for (code, entries) in shortTable.sorted(by: { $0.key < $1.key }) {
@@ -273,7 +273,7 @@ final class ArrayDictionary {
         // deterministically by code (where each char first appears).
         var seen = Set<ExactString>()
         var found: [(char: String, code: String, order: Int, freq: Int)] = []
-        mainTable.forEachMatchingCode(where: matches) { code, values in
+        mainTable.rows.forEachMatchingCode(where: matches) { code, values in
             for char in values where seen.insert(ExactString(char)).inserted {
                 found.append((char, code, found.count, frequency?.frequency(char) ?? 0))
             }

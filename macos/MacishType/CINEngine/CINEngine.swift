@@ -66,7 +66,7 @@ class CINEngine: InputEngine {
         guard let table else { return .standardOnly }
         var hasSupplementary = false
         var hasUndisplayable = false
-        table.forEachValue { value in
+        table.rows.forEachValue { value in
             guard !(hasSupplementary && hasUndisplayable) else { return }
             switch FontCoverage.shared.classify(value) {
             case .supplementary: hasSupplementary = true
@@ -128,7 +128,7 @@ class CINEngine: InputEngine {
     /// `character → raw codes` over the table, built on demand for the code
     /// lookup window; scope-unfiltered (the forward path filters at lookup
     /// time, not at table build).
-    private var reverseIndex: CINTable.ValueIndex?
+    private var reverseIndex: ByteRangeTable.ValueIndex?
 
     override var supportsReverseLookup: Bool { cinTableURL != nil }
 
@@ -145,7 +145,7 @@ class CINEngine: InputEngine {
             reverseLookupFailed = true
             return false
         }
-        if reverseIndex == nil { reverseIndex = CINTable.ValueIndex(table) }
+        if reverseIndex == nil { reverseIndex = ByteRangeTable.ValueIndex(table.rows) }
         return true
     }
 

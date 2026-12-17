@@ -160,9 +160,10 @@ struct CINTableTests {
         #expect(try makeTable("%chardef begin\n%intended_language ja\na 一").intendedLanguage == nil)
     }
 
-    @Test func duplicateCodesKeepFileOrder() throws {
-        let table = try makeTable("%chardef begin\naa 一\naa 二\nab 三\n%chardef end")
+    @Test func unsortedRowsKeepFileOrderWithinACode() throws {
+        let table = try makeTable("%chardef begin\nab 三\naa 一\nb 四\naa 二\n%chardef end")
         #expect(table.lookup("aa") == ["一", "二"])
+        #expect(table.lookup("ab") == ["三"])
         #expect(table.lookup("ac").isEmpty)
     }
 
@@ -273,46 +274,5 @@ struct CINTableTests {
         #expect(folded.isPreviewable)
         let kept = try makeTable("%keep_key_case\n%selkey ASD\n%chardef begin\nx 一\nxA 二\n%chardef end")
         #expect(!kept.isPreviewable)
-    }
-
-    // MARK: Value index
-
-    private func valueIndex(_ chardef: String) throws -> CINTable.ValueIndex {
-        CINTable.ValueIndex(try makeTable("%chardef begin\n\(chardef)\n%chardef end"))
-    }
-
-    @Test func valueIndexReturnsEveryCodeOfAValueInCodeOrder() throws {
-        let index = try valueIndex("d 一\na 二\nb 一\nc 三\nd 一")
-        #expect(index.codes(for: "一") == ["b", "d", "d"])
-        #expect(index.codes(for: "二") == ["a"])
-        #expect(index.codes(for: "四").isEmpty)
-    }
-
-    @Test func valueIndexMatchesWholeValuesOnly() throws {
-        let index = try valueIndex("a 一二\nb 一")
-        #expect(index.codes(for: "一") == ["b"])
-        #expect(index.codes(for: "一二") == ["a"])
-        #expect(index.codes(for: "二").isEmpty)
-    }
-
-    /// Values agreeing in their first eight bytes are ordered by the rest.
-    @Test func valueIndexOrdersPastTheEightBytePrefix() throws {
-        let index = try valueIndex("a 一二三五\nb 一二三四\nc 一二三五")
-        #expect(index.codes(for: "一二三四") == ["b"])
-        #expect(index.codes(for: "一二三五") == ["a", "c"])
-        #expect(index.codes(for: "一二三").isEmpty)
-    }
-
-    /// Canonically equivalent spellings are different values.
-    @Test func valueIndexMatchesExactCodePoints() throws {
-        let index = try valueIndex("a \u{5140}\nb \u{FA0C}")
-        #expect(index.codes(for: "\u{5140}") == ["a"])
-        #expect(index.codes(for: "\u{FA0C}") == ["b"])
-    }
-
-    /// Codes come back as the table stores them: case-folded, marker stripped.
-    @Test func valueIndexReturnsNormalizedCodes() throws {
-        let index = try valueIndex("AB *一")
-        #expect(index.codes(for: "一") == ["ab"])
     }
 }

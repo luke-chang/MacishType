@@ -6,11 +6,6 @@ import OSLog
 /// cin format plus MacishType's own `%intended_language`; directives no
 /// real-world table depends on are ignored.
 ///
-/// Storage is a single immutable UTF-8 byte blob (the raw file) plus a sorted
-/// array of byte-range entries — codes and candidates become `String`s only on
-/// demand at query time. A loaded table is one buffer and one entry array, with
-/// no per-line allocation even for hundreds of thousands of chardef lines.
-///
 /// `nonisolated` (the project defaults to main-actor isolation): this is
 /// immutable parsed data with no shared mutable state, so it can be built and
 /// queried from any context — e.g. the nonisolated file-picker validator.
@@ -62,30 +57,11 @@ nonisolated final class CINTable: Sendable {
     /// the keys that can start a new composition.
     let leadingCodeKeys: Set<Character>
 
-    /// One chardef line: code and candidate as byte ranges into `buf`.
-    /// `Int32` is ample under `maxFileSize` and halves the entry footprint
-    /// versus `Int`.
-    private struct Entry: Sendable {
-        var codeStart: Int32
-        var codeEnd: Int32
-        var valStart: Int32
-        var valEnd: Int32
-    }
-
-    /// The raw file bytes (UTF-8). Codes are lowercased in place after the
-    /// scan when `keepKeyCase` is false; everything else is untouched. All
-    /// entry ranges point into this buffer.
-    private let buf: [UInt8]
+    /// The chardef rows, over the raw file bytes. Codes are lowercased in place
+    /// when `keepKeyCase` is false; everything else is untouched.
+    let rows: ByteRangeTable
 
     private static let maxFileSize = 256 * 1024 * 1024
-
-    /// chardef entries sorted by code bytes (UTF-8 lexicographic), with
-    /// `codeStart` breaking ties so entries for the same code keep file order
-    /// (stable) — `codeStart` strictly increases with append order, so it
-    /// needs no extra field. Duplicate codes are therefore adjacent, and one
-    /// sorted structure answers both exact lookups (binary search to the first
-    /// match, then scan the equal run) and prefix queries (lower bound).
-    private let entries: [Entry]
 
     /// nil, with the reason logged, when the file is not a usable table.
     init?(contentsOf url: URL) {
@@ -118,7 +94,7 @@ nonisolated final class CINTable: Sendable {
         // Normalized once the scan has seen whether %keep_key_case is anywhere
         // in the file, as the codes are.
         var roots: [(key: Character, root: String)] = []
-        var entries: [Entry] = []
+        var entries: [ByteRangeTable.Entry] = []
         entries.reserveCapacity(buf.lineCount)
         var maxLength = 0
         var codeKeyBytes = Set<UInt8>()
@@ -201,8 +177,7 @@ nonisolated final class CINTable: Sendable {
                     // Defensive: strip a leading representative-code marker. An
                     // asterisk with nothing after it is the candidate.
                     if p[valStart] == star, valEnd - valStart > 1 { valStart += 1 }
-                    entries.append(Entry(codeStart: Int32(cs), codeEnd: Int32(tokEnd),
-                                         valStart: Int32(valStart), valEnd: Int32(valEnd)))
+                    entries.append(ByteRangeTable.Entry(code: cs ..< tokEnd, value: valStart ..< valEnd))
                     let len = tokEnd - cs
                     if len > maxLength { maxLength = len }
                 case .none:
@@ -211,29 +186,17 @@ nonisolated final class CINTable: Sendable {
             }
 
             for entry in entries {
-                var k = Int(entry.codeStart)
-                let codeEnd = Int(entry.codeEnd)
-                while k < codeEnd {
+                let code = entry.code
+                var k = code.lowerBound
+                while k < code.upperBound {
                     if !keepCase { p[k] = asciiLower(p[k]) }
                     codeKeyBytes.insert(p[k])
                     k += 1
                 }
-                leadingCodeKeyBytes.insert(p[Int(entry.codeStart)])
+                leadingCodeKeyBytes.insert(p[code.lowerBound])
             }
 
-            // Sort by code bytes; codeStart breaks ties to preserve file order.
-            entries.sort { lhs, rhs in
-                let lc = Int(lhs.codeEnd - lhs.codeStart), rc = Int(rhs.codeEnd - rhs.codeStart)
-                let m = min(lc, rc)
-                var k = 0
-                while k < m {
-                    let x = p[Int(lhs.codeStart) + k], y = p[Int(rhs.codeStart) + k]
-                    if x != y { return x < y }
-                    k += 1
-                }
-                if lc != rc { return lc < rc }
-                return lhs.codeStart < rhs.codeStart
-            }
+            ByteRangeTable.sortByCode(&entries, in: UnsafeBufferPointer(p))
         }
 
         guard !entries.isEmpty else {
@@ -261,12 +224,12 @@ nonisolated final class CINTable: Sendable {
         self.keyToRoot = keyToRoot
         self.codeKeys = codeKeys
         self.leadingCodeKeys = characters(leadingCodeKeyBytes)
-        self.buf = buf
-        self.entries = entries
+        self.rows = ByteRangeTable(buf: buf, entries: entries)
         self.maxCodeLength = max(maxLength, 1)
         self.indexLabels = labels
-        self.isPreviewable = Self.computePreviewable(
-            buf: buf, entries: entries, labels: labels.filter(codeKeys.contains))
+        // Labels count as typed: where case folds, an uppercase label leaves its
+        // key to the code.
+        self.isPreviewable = !rows.hasCode(extendedBy: Array(labels.filter(codeKeys.contains).utf8))
     }
 
     // MARK: - Queries
@@ -275,22 +238,7 @@ nonisolated final class CINTable: Sendable {
         keepKeyCase ? code : asciiLowered(code)
     }
 
-    func lookup(_ code: String) -> [String] {
-        let key = Array(normalize(code).utf8)
-        return buf.withUnsafeBufferPointer { p in
-            let lb = Self.lowerBound(p, entries, key)
-            guard lb < entries.count, Self.isExact(p, entries[lb], key) else { return [] }
-            var result = [String]()
-            var idx = lb
-            while idx < entries.count {
-                let entry = entries[idx]
-                guard Self.isExact(p, entry, key) else { break }
-                result.append(String(decoding: p[Int(entry.valStart) ..< Int(entry.valEnd)], as: UTF8.self))
-                idx += 1
-            }
-            return result
-        }
-    }
+    func lookup(_ code: String) -> [String] { rows.lookup(normalize(code)) }
 
     /// Concatenated display roots for the composing buffer; falls back to the
     /// raw character when a key has no keyname entry.
@@ -309,64 +257,6 @@ nonisolated final class CINTable: Sendable {
     /// Whether `char` is in the table's input alphabet (may compose, prefix or not).
     func isCodeKey(_ char: Character) -> Bool {
         codeKeys.contains(Character(normalize(String(char))))
-    }
-
-    /// Every chardef candidate, decoded one at a time as the closure consumes it.
-    func forEachValue(_ body: (String) -> Void) {
-        buf.withUnsafeBufferPointer { p in
-            for entry in entries {
-                body(String(decoding: p[Int(entry.valStart) ..< Int(entry.valEnd)], as: UTF8.self))
-            }
-        }
-    }
-
-    // MARK: - Byte-range search helpers
-    //
-    // Static so the query methods and the static `computePreviewable` (which
-    // runs before `self` exists) share one binary search and one comparison
-    // rather than each rolling its own.
-
-    /// First entry whose code is >= `key` (lower bound over the sorted codes).
-    private static func lowerBound(_ p: UnsafeBufferPointer<UInt8>, _ entries: [Entry], _ key: [UInt8]) -> Int {
-        var lo = 0, hi = entries.count
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if compareCode(p, entries[mid], key) < 0 { lo = mid + 1 } else { hi = mid }
-        }
-        return lo
-    }
-
-    /// Lexicographic comparison of an entry's code bytes against `key`.
-    private static func compareCode(_ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Int {
-        let codeLen = Int(entry.codeEnd - entry.codeStart), keyLen = key.count
-        let m = min(codeLen, keyLen)
-        let start = Int(entry.codeStart)
-        var k = 0
-        while k < m {
-            let x = p[start + k], y = key[k]
-            if x != y { return x < y ? -1 : 1 }
-            k += 1
-        }
-        return codeLen == keyLen ? 0 : (codeLen < keyLen ? -1 : 1)
-    }
-
-    private static func hasPrefix(_ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Bool {
-        guard Int(entry.codeEnd - entry.codeStart) >= key.count else { return false }
-        let start = Int(entry.codeStart)
-        for k in 0 ..< key.count where p[start + k] != key[k] { return false }
-        return true
-    }
-
-    private static func isExact(_ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ key: [UInt8]) -> Bool {
-        compareCode(p, entry, key) == 0
-    }
-
-    private static func sameCode(_ p: UnsafeBufferPointer<UInt8>, _ lhs: Entry, _ rhs: Entry) -> Bool {
-        let len = Int(lhs.codeEnd - lhs.codeStart)
-        guard Int(rhs.codeEnd - rhs.codeStart) == len else { return false }
-        let ls = Int(lhs.codeStart), rs = Int(rhs.codeStart)
-        for k in 0 ..< len where p[ls + k] != p[rs + k] { return false }
-        return true
     }
 
     // MARK: - Name resolution
@@ -391,124 +281,6 @@ nonisolated final class CINTable: Sendable {
             if let match = entries.first(where: { $0.lang == tag }) { return match.name }
         }
         return entries.first?.name
-    }
-
-    // MARK: - Preview safety
-
-    /// `labels` are the index labels that occur in some code, compared as
-    /// typed: where case folds, an uppercase label leaves its key to the code.
-    /// Pruned: only codes that are a proper prefix of the next distinct code
-    /// can possibly qualify.
-    private static func computePreviewable(buf: [UInt8], entries: [Entry], labels: String) -> Bool {
-        guard !labels.isEmpty else { return true }
-
-        return buf.withUnsafeBufferPointer { p in
-            // Does some code start with `probe`? Same binary search the queries use.
-            func prefixExists(_ probe: [UInt8]) -> Bool {
-                let lb = lowerBound(p, entries, probe)
-                return lb < entries.count && hasPrefix(p, entries[lb], probe)
-            }
-
-            var i = 0
-            while i < entries.count {
-                let cur = entries[i]
-                // Advance to the next distinct code.
-                var j = i + 1
-                while j < entries.count && sameCode(p, entries[j], cur) { j += 1 }
-                if j < entries.count {
-                    let code = Array(p[Int(cur.codeStart) ..< Int(cur.codeEnd)])
-                    if hasPrefix(p, entries[j], code) {
-                        for label in labels.utf8 where prefixExists(code + [label]) { return false }
-                    }
-                }
-                i = j
-            }
-            return true
-        }
-    }
-}
-
-// MARK: - Value lookup
-
-extension CINTable {
-    /// `value → codes` over a table: its rows ordered by value bytes, ties in
-    /// code order, searched by bisection. Four bytes a row on top of the table
-    /// it keeps. Values match by their exact bytes.
-    nonisolated struct ValueIndex: Sendable {
-        private let table: CINTable
-        private let rows: [Int32]
-
-        init(_ table: CINTable) {
-            self.table = table
-            let entries = table.entries
-            rows = table.buf.withUnsafeBufferPointer { p in
-                // Each value's first eight bytes as one integer, so most
-                // comparisons in the sort touch no buffer.
-                var prefixes = [UInt64](repeating: 0, count: entries.count)
-                var row = 0
-                while row < entries.count {
-                    let start = Int(entries[row].valStart), end = Int(entries[row].valEnd)
-                    var prefix: UInt64 = 0
-                    var offset = 0
-                    while offset < 8 {
-                        prefix <<= 8
-                        if start + offset < end { prefix |= UInt64(p[start + offset]) }
-                        offset += 1
-                    }
-                    prefixes[row] = prefix
-                    row += 1
-                }
-                var rows = Array(0 ..< Int32(entries.count))
-                rows.sort { lhs, rhs in
-                    let left = prefixes[Int(lhs)], right = prefixes[Int(rhs)]
-                    if left != right { return left < right }
-                    let other = entries[Int(rhs)]
-                    let order = Self.compareValue(
-                        p, entries[Int(lhs)], p.baseAddress! + Int(other.valStart), Int(other.valEnd - other.valStart))
-                    return order != 0 ? order < 0 : lhs < rhs
-                }
-                return rows
-            }
-        }
-
-        /// Codes whose value is exactly `value`, in code order.
-        func codes(for value: String) -> [String] {
-            let key = Array(value.utf8)
-            guard !key.isEmpty else { return [] }
-            let entries = table.entries
-            return table.buf.withUnsafeBufferPointer { p in
-                key.withUnsafeBufferPointer { key in
-                    let keyStart = key.baseAddress!
-                    var lo = 0, hi = rows.count
-                    while lo < hi {
-                        let mid = (lo + hi) / 2
-                        if Self.compareValue(p, entries[Int(rows[mid])], keyStart, key.count) < 0 {
-                            lo = mid + 1
-                        } else {
-                            hi = mid
-                        }
-                    }
-                    var codes = [String]()
-                    while lo < rows.count {
-                        let entry = entries[Int(rows[lo])]
-                        guard Self.compareValue(p, entry, keyStart, key.count) == 0 else { break }
-                        codes.append(String(decoding: p[Int(entry.codeStart) ..< Int(entry.codeEnd)], as: UTF8.self))
-                        lo += 1
-                    }
-                    return codes
-                }
-            }
-        }
-
-        /// Lexicographic comparison of an entry's value bytes against
-        /// `count` bytes at `other`.
-        private static func compareValue(
-            _ p: UnsafeBufferPointer<UInt8>, _ entry: Entry, _ other: UnsafePointer<UInt8>, _ count: Int
-        ) -> Int {
-            let length = Int(entry.valEnd - entry.valStart)
-            let order = memcmp(p.baseAddress! + Int(entry.valStart), other, min(length, count))
-            return order != 0 ? Int(order) : length - count
-        }
     }
 }
 
