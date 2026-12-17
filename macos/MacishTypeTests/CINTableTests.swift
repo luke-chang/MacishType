@@ -3,9 +3,13 @@ import Testing
 
 struct CINTableTests {
     private func write(_ content: String) throws -> URL {
+        try write(Data(content.utf8))
+    }
+
+    private func write(_ content: Data) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("cin-test-\(UUID().uuidString).cin")
-        try content.write(to: url, atomically: true, encoding: .utf8)
+        try content.write(to: url)
         return url
     }
 
@@ -35,7 +39,6 @@ struct CINTableTests {
             """)
         #expect(table.ename == "Alpha")
         #expect(table.cname == "甲表")
-        #expect(table.selkey == "asdf")
         #expect(table.indexLabels == "asdf")
         #expect(table.pageSize == 4)
         #expect(table.isEndKey(";") && table.isEndKey("'"))
@@ -47,9 +50,9 @@ struct CINTableTests {
         #expect(!table.isCodeKey("z"))
     }
 
-    @Test func selkeyDefaultsWhenAbsent() throws {
+    @Test func indexLabelsDefaultWithoutSelkey() throws {
         let table = try makeTable("%chardef begin\na 一\n%chardef end")
-        #expect(table.selkey == "123456789")
+        #expect(table.indexLabels == "123456789")
         #expect(table.pageSize == 9)
     }
 
@@ -68,6 +71,14 @@ struct CINTableTests {
         #expect(table.isCodeKey("1") && table.isCodeKey("2"))
     }
 
+    /// The bytes of a multi-byte code character are not characters of their own.
+    @Test func codeKeysAreASCII() throws {
+        let table = try makeTable("%chardef begin\na\u{E9} 一\n\u{E9} 二\n%chardef end")
+        #expect(table.isCodeKey("a"))
+        #expect(!table.isCodeKey("\u{C3}") && !table.isCodeKey("\u{A9}"))
+        #expect(table.leadingCodeKeys == ["a"])
+    }
+
     /// Directives are only honored between sections; the same tokens
     /// inside a chardef block are noise, not entries or settings.
     @Test func directivesInsideChardefAreIgnored() throws {
@@ -77,7 +88,7 @@ struct CINTableTests {
             a 一
             %chardef end
             """)
-        #expect(table.selkey == "123456789")
+        #expect(table.indexLabels == "123456789")
         #expect(table.lookup("%selkey").isEmpty)
     }
 
@@ -104,9 +115,40 @@ struct CINTableTests {
         #expect(kept.lookup("ab") == ["二"])
     }
 
+    /// Queries fold as the stored codes do, so a non-ASCII letter keeps its case.
+    @Test func caseFoldsInASCIIOnly() throws {
+        let table = try makeTable("%chardef begin\nA\u{C9} 一\n%chardef end")
+        #expect(table.lookup("A\u{C9}") == ["一"])
+        #expect(table.lookup("a\u{C9}") == ["一"])
+        #expect(table.rootDisplay("A\u{C9}") == "a\u{C9}")
+    }
+
+    @Test func keepKeyCaseCountsAfterTheBlocks() throws {
+        let table = try makeTable("""
+            %keyname begin
+            A 日
+            %keyname end
+            %chardef begin
+            A 一
+            %chardef end
+            %keep_key_case
+            """)
+        #expect(table.lookup("A") == ["一"])
+        #expect(table.lookup("a").isEmpty)
+        #expect(table.rootDisplay("A") == "日")
+        #expect(table.isCodeKey("A") && !table.isCodeKey("a"))
+    }
+
     @Test func multilingualEnameResolvesToTraditionalChinese() throws {
         let table = try makeTable("%ename Alpha:en;甲:zh;\n%chardef begin\na 一\n%chardef end")
         #expect(table.ename == "甲")
+    }
+
+    /// Only a ';' and language-shaped suffixes make a name multi-language.
+    @Test(arguments: ["Foo: Bar", "http://x", "Note: see this;"])
+    func plainEnameWithColonIsKeptWhole(_ name: String) throws {
+        let table = try makeTable("%ename \(name)\n%chardef begin\na 一\n%chardef end")
+        #expect(table.ename == name)
     }
 
     @Test func duplicateCodesKeepFileOrder() throws {
@@ -118,6 +160,13 @@ struct CINTableTests {
     @Test func representativeMarkerIsStripped() throws {
         let table = try makeTable("%chardef begin\naa *一\n%chardef end")
         #expect(table.lookup("aa") == ["一"])
+    }
+
+    /// With nothing after it, the asterisk is the candidate.
+    @Test func loneAsteriskIsACandidate() throws {
+        let table = try makeTable("%chardef begin\nx *\ny **\n%chardef end")
+        #expect(table.lookup("x") == ["*"])
+        #expect(table.lookup("y") == ["*"])
     }
 
     @Test func fullWidthSpaceSurvivesAsCandidate() throws {
@@ -136,6 +185,27 @@ struct CINTableTests {
         #expect(CINTable(contentsOf: url) == nil)
     }
 
+    @Test func leadingBOMLeavesTheFirstDirectiveReadable() throws {
+        let table = try makeTable("\u{FEFF}%ename Alpha\n%chardef begin\na 一\n%chardef end")
+        #expect(table.ename == "Alpha")
+    }
+
+    @Test func nonUTF8TableFailsInit() throws {
+        let url = try write(Data("%chardef begin\na ".utf8) + [0xB1, 0xE3] + Data("\n%chardef end".utf8))
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(CINTable(contentsOf: url) == nil)
+    }
+
+    @Test func oversizedTableFailsInit() throws {
+        let url = try write("%chardef begin\na 一\n%chardef end\n")
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Sparse, so the size costs no disk.
+        let file = try FileHandle(forWritingTo: url)
+        try file.truncate(atOffset: 256 * 1024 * 1024 + 1)
+        try file.close()
+        #expect(CINTable(contentsOf: url) == nil)
+    }
+
     // MARK: Line endings
 
     @Test func crlfParsesIdenticallyToLF() throws {
@@ -146,7 +216,7 @@ struct CINTableTests {
         let lf = try makeTable(lines.joined(separator: "\n"))
         let crlf = try makeTable(lines.joined(separator: "\r\n"))
         #expect(crlf.ename == lf.ename)
-        #expect(crlf.selkey == lf.selkey)
+        #expect(crlf.indexLabels == lf.indexLabels)
         #expect(crlf.lookup("a") == lf.lookup("a"))
         #expect(crlf.lookup("ab") == lf.lookup("ab"))
         #expect(crlf.maxCodeLength == lf.maxCodeLength)
@@ -178,6 +248,22 @@ struct CINTableTests {
         #expect(!ambiguous.isPreviewable)
         let safe = try makeTable("%selkey 123\n" + chardef)
         #expect(safe.isPreviewable)
+    }
+
+    /// Full-width digits are no labels, so the window selects with 1 to 9.
+    @Test func previewabilityFollowsTheFallbackLabels() throws {
+        let table = try makeTable("%selkey １２３\n%chardef begin\na 一\na1 二\n%chardef end")
+        #expect(table.indexLabels == "123456789")
+        #expect(!table.isPreviewable)
+    }
+
+    /// The window takes a label only as typed: Shift+A selects while a bare
+    /// "a" still extends the folded code.
+    @Test func uppercaseLabelBlocksOnlyCodesThatKeepCase() throws {
+        let folded = try makeTable("%selkey ASD\n%chardef begin\nx 一\nxa 二\n%chardef end")
+        #expect(folded.isPreviewable)
+        let kept = try makeTable("%keep_key_case\n%selkey ASD\n%chardef begin\nx 一\nxA 二\n%chardef end")
+        #expect(!kept.isPreviewable)
     }
 
     // MARK: Value index

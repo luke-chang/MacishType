@@ -2,15 +2,13 @@ import Foundation
 import OSLog
 
 /// Parsed CIN table: keyname (display roots), chardef (code → candidates),
-/// and the directives a generic table-based engine needs (selkey, endkey,
-/// keep_key_case). Follows the de facto cin format; only the directives
-/// actually used by real-world tables are honored, everything else is ignored.
+/// and the directives a generic table-based engine needs. Follows the de facto
+/// cin format; directives no real-world table depends on are ignored.
 ///
 /// Storage is a single immutable UTF-8 byte blob (the raw file) plus a sorted
-/// array of byte-range entries — codes and candidates are never materialized
-/// as `String` at load time, only on demand at query time. This keeps loading
-/// and memory flat even for very large tables (hundreds of thousands of
-/// chardef lines): one buffer, one entry array, no per-line allocation.
+/// array of byte-range entries — codes and candidates become `String`s only on
+/// demand at query time. A loaded table is one buffer and one entry array, with
+/// no per-line allocation even for hundreds of thousands of chardef lines.
 ///
 /// `nonisolated` (the project defaults to main-actor isolation): this is
 /// immutable parsed data with no shared mutable state, so it can be built and
@@ -21,10 +19,6 @@ nonisolated final class CINTable: Sendable {
     /// value (`Name:en;名:zh;…`) for the app's locale.
     let ename: String?
     let cname: String?
-
-    /// Selection keys. Defaults to "123456789" when %selkey is absent.
-    /// Not necessarily digits.
-    let selkey: String
 
     /// Keys that, once appended, immediately compose (act like Space).
     let endkey: Set<Character>
@@ -39,32 +33,33 @@ nonisolated final class CINTable: Sendable {
     let maxCodeLength: Int
 
     /// True when live preview is unambiguous: no complete code `c` exists
-    /// such that `c + selkeyChar` is a prefix of some code. When true, a
-    /// selkey press at a candidate-bearing code can only ever mean
+    /// such that `c` plus an index label is a prefix of some code. When true,
+    /// a label key pressed at a candidate-bearing code can only ever mean
     /// selection, never extension.
     let isPreviewable: Bool
 
-    /// Candidate-window selection labels (the selkey, ASCII-validated and
-    /// capped at the max page size) and the matching page size — derived once.
+    /// Candidate-window selection labels — the %selkey characters that are
+    /// valid labels, as many as a page takes, or "123456789" when there are
+    /// none.
     let indexLabels: String
-    let pageSize: Int
+    var pageSize: Int { indexLabels.count }
 
     /// keyname mapping — display only. May not enumerate every input key
     /// (some tables use code chars absent from keyname), so it is never used
     /// to decide what counts as an input key; `codeKeys` does that.
     private let keyToRoot: [Character: String]
 
-    /// Distinct (normalized) characters used in any chardef code — the table's
-    /// input alphabet.
+    /// Distinct (normalized) ASCII characters used in any chardef code — the
+    /// table's input alphabet.
     private let codeKeys: Set<Character>
 
-    /// Distinct (normalized) characters that begin any chardef code — the
-    /// keys that can start a new composition.
+    /// Distinct (normalized) ASCII characters that begin any chardef code —
+    /// the keys that can start a new composition.
     let leadingCodeKeys: Set<Character>
 
     /// One chardef line: code and candidate as byte ranges into `buf`.
-    /// `Int32` is ample — cin files never approach 2 GB — and halves the
-    /// entry footprint versus `Int`.
+    /// `Int32` is ample under `maxFileSize` and halves the entry footprint
+    /// versus `Int`.
     private struct Entry: Sendable {
         var codeStart: Int32
         var codeEnd: Int32
@@ -72,10 +67,12 @@ nonisolated final class CINTable: Sendable {
         var valEnd: Int32
     }
 
-    /// The raw file bytes (UTF-8). Codes are lowercased in place during the
+    /// The raw file bytes (UTF-8). Codes are lowercased in place after the
     /// scan when `keepKeyCase` is false; everything else is untouched. All
     /// entry ranges point into this buffer.
     private let buf: [UInt8]
+
+    private static let maxFileSize = 256 * 1024 * 1024
 
     /// chardef entries sorted by code bytes (UTF-8 lexicographic), with
     /// `codeStart` breaking ties so entries for the same code keep file order
@@ -85,13 +82,22 @@ nonisolated final class CINTable: Sendable {
     /// match, then scan the equal run) and prefix queries (lower bound).
     private let entries: [Entry]
 
+    /// nil, with the reason logged, when the file is not a usable table.
     init?(contentsOf url: URL) {
+        func logFailure(_ reason: String) {
+            Logger.inputEngine.error(
+                "CIN table \(url.lastPathComponent, privacy: .public) failed to load: \(reason, privacy: .public)")
+        }
+
         var buf: [UInt8]
         do {
-            buf = try [UInt8](contentsOf: url)
+            buf = try [UInt8](contentsOf: url, maxSize: Self.maxFileSize)
         } catch {
-            Logger.inputEngine.error(
-                "CIN table \(url.lastPathComponent, privacy: .public) could not be read: \(String(describing: error), privacy: .public)")
+            logFailure(String(describing: error))
+            return nil
+        }
+        guard String(bytes: buf, encoding: .utf8) != nil else {
+            logFailure("it is not UTF-8")
             return nil
         }
 
@@ -100,10 +106,12 @@ nonisolated final class CINTable: Sendable {
 
         var ename: String?
         var cname: String?
-        var selkeyValue: String?
+        var selkey = ""
         var endkeyChars = Set<Character>()
         var keepCase = false
-        var keyToRoot: [Character: String] = [:]
+        // Normalized once the scan has seen whether %keep_key_case is anywhere
+        // in the file, as the codes are.
+        var roots: [(key: Character, root: String)] = []
         var entries: [Entry] = []
         entries.reserveCapacity(buf.lineCount)
         var maxLength = 0
@@ -112,7 +120,7 @@ nonisolated final class CINTable: Sendable {
 
         buf.withUnsafeMutableBufferPointer { p in
             let n = p.count
-            var i = 0
+            var i = p.starts(with: byteOrderMark) ? byteOrderMark.count : 0
             while i < n {
                 // Line bounds [lineStart, lineEnd), CR stripped, LF consumed.
                 let lineStart = i
@@ -148,7 +156,7 @@ nonisolated final class CINTable: Sendable {
                     case "%cname" where section == .none:
                         cname = value.isEmpty ? nil : value
                     case "%selkey" where section == .none:
-                        selkeyValue = value.isEmpty ? nil : value
+                        selkey = value
                     case "%endkey" where section == .none:
                         endkeyChars.formUnion(value)
                     case "%keep_key_case" where section == .none:
@@ -168,8 +176,7 @@ nonisolated final class CINTable: Sendable {
                     let line = String(decoding: p[cs ..< lineEnd], as: UTF8.self)
                     let toks = line.split(whereSeparator: isWhitespaceChar)
                     guard toks.count >= 2, toks[0].count == 1, let keyChar = toks[0].first else { continue }
-                    let normalized = keepCase ? keyChar : Character(keyChar.lowercased())
-                    keyToRoot[normalized] = String(toks[1])
+                    roots.append((keyChar, String(toks[1])))
                 case .chardef:
                     // Code = first whitespace-delimited token.
                     var tokEnd = cs
@@ -183,21 +190,9 @@ nonisolated final class CINTable: Sendable {
                     var valEnd = lineEnd
                     while valEnd > valStart && isWhitespace(p[valEnd - 1]) { valEnd -= 1 }
                     guard valStart < valEnd else { continue }
-                    // Defensive: strip a leading representative-code marker.
-                    if p[valStart] == star { valStart += 1 }
-                    guard valStart < valEnd else { continue }
-                    // Lowercase ASCII code bytes in place (when not keepKeyCase).
-                    if !keepCase {
-                        var k = cs
-                        while k < tokEnd {
-                            let byte = p[k]
-                            if byte >= upperA && byte <= upperZ { p[k] = byte + 32 }
-                            k += 1
-                        }
-                    }
-                    var keyIndex = cs
-                    while keyIndex < tokEnd { codeKeyBytes.insert(p[keyIndex]); keyIndex += 1 }
-                    leadingCodeKeyBytes.insert(p[cs])
+                    // Defensive: strip a leading representative-code marker. An
+                    // asterisk with nothing after it is the candidate.
+                    if p[valStart] == star, valEnd - valStart > 1 { valStart += 1 }
                     entries.append(Entry(codeStart: Int32(cs), codeEnd: Int32(tokEnd),
                                          valStart: Int32(valStart), valEnd: Int32(valEnd)))
                     let len = tokEnd - cs
@@ -205,6 +200,17 @@ nonisolated final class CINTable: Sendable {
                 case .none:
                     break
                 }
+            }
+
+            for entry in entries {
+                var k = Int(entry.codeStart)
+                let codeEnd = Int(entry.codeEnd)
+                while k < codeEnd {
+                    if !keepCase { p[k] = asciiLower(p[k]) }
+                    codeKeyBytes.insert(p[k])
+                    k += 1
+                }
+                leadingCodeKeyBytes.insert(p[Int(entry.codeStart)])
             }
 
             // Sort by code bytes; codeStart breaks ties to preserve file order.
@@ -222,34 +228,42 @@ nonisolated final class CINTable: Sendable {
             }
         }
 
-        guard !entries.isEmpty else { return nil }
+        guard !entries.isEmpty else {
+            logFailure("it has no chardef rows")
+            return nil
+        }
 
-        let resolvedSelkey = selkeyValue?.isEmpty == false ? selkeyValue! : "123456789"
+        var keyToRoot: [Character: String] = [:]
+        for (key, root) in roots {
+            keyToRoot[keepCase ? key : Character(asciiLowered(String(key)))] = root
+        }
+        func characters(_ bytes: Set<UInt8>) -> Set<Character> {
+            Set(bytes.filter { $0 < 0x80 }.map { Character(Unicode.Scalar($0)) })
+        }
+        let codeKeys = characters(codeKeyBytes)
         let maxPage = CandidateWindowConfiguration.validPageSizeRange.upperBound
-        let labels = String(resolvedSelkey.filter(\.isValidIndexLabel).prefix(maxPage))
-        let validLabels = labels.isEmpty ? "123456789" : labels
+        var labels = String(selkey.filter(\.isValidIndexLabel).prefix(maxPage))
+        if labels.isEmpty { labels = "123456789" }
 
         self.ename = Self.resolveName(ename)
         self.cname = cname
-        self.selkey = resolvedSelkey
         self.endkey = endkeyChars
         self.keepKeyCase = keepCase
         self.keyToRoot = keyToRoot
-        self.codeKeys = Set(codeKeyBytes.map { Character(Unicode.Scalar($0)) })
-        self.leadingCodeKeys = Set(leadingCodeKeyBytes.map { Character(Unicode.Scalar($0)) })
+        self.codeKeys = codeKeys
+        self.leadingCodeKeys = characters(leadingCodeKeyBytes)
         self.buf = buf
         self.entries = entries
         self.maxCodeLength = max(maxLength, 1)
-        self.indexLabels = validLabels
-        self.pageSize = validLabels.count
+        self.indexLabels = labels
         self.isPreviewable = Self.computePreviewable(
-            buf: buf, entries: entries, selkey: resolvedSelkey, keepCase: keepCase)
+            buf: buf, entries: entries, labels: labels.filter(codeKeys.contains))
     }
 
     // MARK: - Queries
 
     func normalize(_ code: String) -> String {
-        keepKeyCase ? code : code.lowercased()
+        keepKeyCase ? code : asciiLowered(code)
     }
 
     func lookup(_ code: String) -> [String] {
@@ -285,7 +299,7 @@ nonisolated final class CINTable: Sendable {
 
     /// Whether `char` is in the table's input alphabet (may compose, prefix or not).
     func isCodeKey(_ char: Character) -> Bool {
-        codeKeys.contains(keepKeyCase ? char : Character(char.lowercased()))
+        codeKeys.contains(Character(normalize(String(char))))
     }
 
     /// Every chardef candidate, decoded one at a time as the closure consumes it.
@@ -350,15 +364,17 @@ nonisolated final class CINTable: Sendable {
 
     /// Resolve a name that may be the inline multi-language form
     /// `Name:en;名:zh_CN;名:zh;` to a single name for the app's locale
-    /// (Traditional Chinese first, then English, then whatever leads). A plain
-    /// name (no `name:lang` entries) is returned unchanged.
+    /// (Traditional Chinese first, then English, then whatever leads). Any
+    /// other value — no ';', or no language-shaped suffix — is the name itself.
     nonisolated private static func resolveName(_ raw: String?) -> String? {
-        guard let raw, !raw.isEmpty else { return nil }
+        guard let raw, raw.contains(";") else { return raw }
         let entries: [(lang: String, name: String)] = raw.split(separator: ";").compactMap { entry in
             guard let colon = entry.lastIndex(of: ":") else { return nil }
             let name = entry[..<colon].trimmingCharacters(in: .whitespaces)
             let lang = entry[entry.index(after: colon)...].trimmingCharacters(in: .whitespaces).lowercased()
-            return name.isEmpty || lang.isEmpty ? nil : (lang, name)
+            // zh, zh_TW, zh-Hant
+            let isLanguage = lang.range(of: "^[a-z][a-z0-9_-]{1,11}$", options: .regularExpression) != nil
+            return name.isEmpty || !isLanguage ? nil : (lang, name)
         }
         guard !entries.isEmpty else { return raw }
         let preferred = ["zh-hant", "zh_hant", "zh-tw", "zh_tw", "zh", "en"]
@@ -370,22 +386,16 @@ nonisolated final class CINTable: Sendable {
 
     // MARK: - Preview safety
 
-    /// A table is preview-safe unless some complete code `c` can be extended
-    /// by a selkey char into a prefix of another code — that's the only way a
-    /// selkey press could be ambiguous (extend vs select) while candidates
-    /// show. Pruned: only codes that are a proper prefix of the next distinct
-    /// code can possibly qualify.
-    private static func computePreviewable(
-        buf: [UInt8], entries: [Entry], selkey: String, keepCase: Bool
-    ) -> Bool {
-        guard !entries.isEmpty else { return true }
-        let selSeqs = (keepCase ? selkey : selkey.lowercased()).map { Array(String($0).utf8) }
-        guard !selSeqs.isEmpty else { return true }
+    /// `labels` are the index labels that occur in some code, compared as
+    /// typed: where case folds, an uppercase label leaves its key to the code.
+    /// Pruned: only codes that are a proper prefix of the next distinct code
+    /// can possibly qualify.
+    private static func computePreviewable(buf: [UInt8], entries: [Entry], labels: String) -> Bool {
+        guard !labels.isEmpty else { return true }
 
         return buf.withUnsafeBufferPointer { p in
             // Does some code start with `probe`? Same binary search the queries use.
             func prefixExists(_ probe: [UInt8]) -> Bool {
-                guard !probe.isEmpty else { return false }
                 let lb = lowerBound(p, entries, probe)
                 return lb < entries.count && hasPrefix(p, entries[lb], probe)
             }
@@ -393,28 +403,13 @@ nonisolated final class CINTable: Sendable {
             var i = 0
             while i < entries.count {
                 let cur = entries[i]
-                let curLen = Int(cur.codeEnd - cur.codeStart)
-                let curStart = Int(cur.codeStart)
                 // Advance to the next distinct code.
                 var j = i + 1
                 while j < entries.count && sameCode(p, entries[j], cur) { j += 1 }
                 if j < entries.count {
-                    let next = entries[j]
-                    // Cheap prune: `cur` matters only if the next distinct code
-                    // extends it (i.e. `cur` is a proper prefix of `next`).
-                    if Int(next.codeEnd - next.codeStart) >= curLen {
-                        let nextStart = Int(next.codeStart)
-                        var isPrefix = true
-                        for k in 0 ..< curLen where p[nextStart + k] != p[curStart + k] { isPrefix = false; break }
-                        if isPrefix {
-                            var probe = [UInt8](); probe.reserveCapacity(curLen + 4)
-                            for k in 0 ..< curLen { probe.append(p[curStart + k]) }
-                            let base = probe.count
-                            for sel in selSeqs {
-                                probe.replaceSubrange(base..., with: sel)
-                                if prefixExists(probe) { return false }
-                            }
-                        }
+                    let code = Array(p[Int(cur.codeStart) ..< Int(cur.codeEnd)])
+                    if hasPrefix(p, entries[j], code) {
+                        for label in labels.utf8 where prefixExists(code + [label]) { return false }
                     }
                 }
                 i = j
@@ -508,12 +503,21 @@ extension CINTable {
     }
 }
 
-// MARK: - ASCII byte predicates
+// MARK: - ASCII bytes
 
 nonisolated private let space = UInt8(ascii: " "), tab = UInt8(ascii: "\t")
 nonisolated private let newline = UInt8(ascii: "\n"), carriage = UInt8(ascii: "\r")
+nonisolated private let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
 nonisolated private let hash = UInt8(ascii: "#"), percent = UInt8(ascii: "%"), star = UInt8(ascii: "*")
 nonisolated private let upperA = UInt8(ascii: "A"), upperZ = UInt8(ascii: "Z")
 
 @inline(__always) nonisolated private func isWhitespace(_ byte: UInt8) -> Bool { byte == space || byte == tab }
 @inline(__always) nonisolated private func isWhitespaceChar(_ char: Character) -> Bool { char == " " || char == "\t" }
+@inline(__always) nonisolated private func asciiLower(_ byte: UInt8) -> UInt8 {
+    byte >= upperA && byte <= upperZ ? byte + 32 : byte
+}
+
+/// `text` with A to Z lowered and everything else kept, as codes are stored.
+nonisolated private func asciiLowered(_ text: String) -> String {
+    String(decoding: text.utf8.map(asciiLower), as: UTF8.self)
+}

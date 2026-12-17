@@ -26,6 +26,14 @@ struct ByteArrayTests {
         #expect(error?.description == String(cString: strerror(ENOENT)))
     }
 
+    @Test func aFileOverTheLimitThrows() throws {
+        let url = temporaryURL()
+        try Data("abc".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try [UInt8](contentsOf: url, maxSize: 3).count == 3)
+        #expect(throws: FileReadError.self) { try [UInt8](contentsOf: url, maxSize: 2) }
+    }
+
     @Test func lineCountIsOneMoreThanTheNewlines() {
         #expect([UInt8]().lineCount == 1)
         #expect(Array("a".utf8).lineCount == 1)

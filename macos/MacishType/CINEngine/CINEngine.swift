@@ -25,8 +25,8 @@ final class CINEngineContext: InputEngineContext {
 ///
 /// Two interaction models, chosen per table by `CINTable.isPreviewable`:
 /// - **Preview** (live candidates): used when no candidate-bearing code can be
-///   extended by a selkey, so a selkey press while candidates show is
-///   unambiguously a selection (handled by the host).
+///   extended by an index label, so a label key pressed while candidates show
+///   is unambiguously a selection (handled by the host).
 /// - **Normal** (two-phase compose → convert → select): used otherwise.
 ///   Candidates appear only after Space / an endkey.
 class CINEngine: InputEngine {
