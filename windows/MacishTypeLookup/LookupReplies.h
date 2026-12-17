@@ -26,6 +26,14 @@ struct LookupEngines {
     std::vector<LookupEngine> engines;
     // The engine last typed in, which need not be one of them.
     std::wstring lastUsed;
+    // What the input method's menu opened the window on: the engine, which
+    // may have left since, and the application's selection as one line
+    // without the space around it, empty for none.
+    struct Opening {
+        std::wstring engineId;
+        std::wstring text;
+    };
+    std::optional<Opening> open;
 };
 
 struct LookupCode {

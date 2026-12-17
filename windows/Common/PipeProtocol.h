@@ -143,7 +143,15 @@
 //     alphanumeric:true for the TIP's own entry; the TIP acts on it with
 //     menuSelect or its own mode switch. closed follows every pick and
 //     comes alone for a dismissal; the TIP takes its keys back on it.
-//     The menu's rows act in the host, so it only ever sends closed.
+//     The menu's rows act in the host and raise no picked; its Find Input
+//     Code row raises lookup, for the TIP to answer with openLookup.
+//   {"method":"openLookup","callback":123456,"text":"..."}  -> {"ok":true}
+//     Opens the Find Input Code window on the menu's engine and text, which
+//     is what the application has selected: at most c_MaxSelectedUnits, empty
+//     for nothing or where it cannot be read. Taken once, and only from the
+//     TIP lookup went to; without it the window opens all the same, after a
+//     moment, with no text. The TIP lets the host take the foreground as for
+//     an enter (menuKey).
 //   {"method":"dismissMenu","callback":123456}  -> {"ok":true}
 //     Takes the flyout down at its owner's request: a click elsewhere
 //     during the HUD, a chord over the menu, a mode change, the TIP going
@@ -236,14 +244,17 @@
 //     host's process, to tell when it exits, is the pipe's server process.
 //   {"method":"lookupEngines","callback":123456}
 //     -> {"ok":true,"lastUsed":"js:array30","engines":[{"id":"js:array30",
-//         "name":"...","label":"..."}]}
+//         "name":"...","label":"..."}],
+//         "open":{"engine":"js:array30","text":"..."}}
 //     For the Find Input Code window: the engines that declare
 //     reverseLookup, in the user's order, the ones turned off included.
 //     lastUsed is the engine last used (see activate), which need not be one
 //     of them; empty when no engine is turned on. callback is the window the
 //     host posts LookupChangedMessage() to whenever this or a lookup may
 //     answer differently; one per process, a later one replacing it, and
-//     without one neither method answers (no-callback).
+//     without one neither method answers (no-callback). open is what the
+//     menu asked the window to show, handed out once: the engine, and the
+//     text openLookup brought, empty for none.
 //   {"method":"lookup","callback":123456,"engine":"js:array30",
 //    "text":"...","from":0}
 //     -> {"ok":true,"state":"ready","rows":[{"text":"...",
@@ -353,6 +364,10 @@ inline UINT LookupChangedMessage() {
         RegisterWindowMessageW(c_LookupChangedMessage);
     return message;
 }
+
+// The most of an application's selection openLookup carries, in UTF-16 code
+// units.
+inline constexpr size_t c_MaxSelectedUnits = 256;
 
 // Window handles are 32-bit significant: truncate on the wire, rebuild by
 // sign extension (LongToHandle semantics).

@@ -32,6 +32,7 @@
 #include "../MacishTypeUI/Platform/MonitorDpi.h"
 #include "../MacishTypeUI/Platform/ResourceStrings.h"
 #include "AlertSound.h"
+#include "AppLauncher.h"
 #include "CandidateWindow.h"
 #include "ContextMenuRows.h"
 #include "DataTablePath.h"
@@ -51,7 +52,6 @@
 #include "JavaScriptEngine/JsHostServices.h"
 #include "LookupService.h"
 #include "PipeServer.h"
-#include "SettingsApp.h"
 #include "SettingsStore.h"
 #include "SettingsWatcher.h"
 #include "SimplifiedOutput.h"
@@ -193,7 +193,8 @@ struct BackendState {
     std::optional<MenuOwner> menuOwner;
     // The engine the open context menu acts on: its settings row opens the
     // engine's page, its full-width and Simplified output rows turn the
-    // engine's choices over, and the engine's own rows turn its items over.
+    // engine's choices over, its Find Input Code row opens that window on
+    // the engine, and the engine's own rows turn its items over.
     // Empty when the caller was alphanumeric or no engine is turned on.
     std::string contextMenuEngine;
     bool contextMenuAlphanumeric = false;
@@ -1009,6 +1010,9 @@ bool SetToggleFromHost(Store &store, InputEngine &engine, const char *key,
     return true;
 }
 
+// The menu's Find Input Code row.
+constexpr char c_LookupRow[] = "lookup";
+
 void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                         const std::string &id) {
     switch (kind) {
@@ -1030,6 +1034,13 @@ void OnContextMenuEvent(BackendState &state, ContextMenuEvent kind,
                                   InputEngine::c_OutputToSimplifiedToggleKey,
                                   !state.contextMenuSimplified);
             }
+        } else if (id == c_LookupRow) {
+            // The text to look up is the application's, so its TIP reads it.
+            QueueMenuEvent(state, R"({"event":"lookup"})");
+            state.lookups.OpenWindow(state.contextMenuEngine,
+                                     state.menuOwner
+                                         ? state.menuOwner->callbackHwnd
+                                         : nullptr);
         } else if (id == "settings") {
             OpenSettingsApp(state.contextMenuEngine.empty()
                                 ? L"general"
@@ -1150,7 +1161,8 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
     // keyboard is off, and settings opens on the general page, as it does
     // when no engine is turned on. Otherwise both act on the caller's
     // engine, as an activate would pick it, the engine's own rows and the
-    // full-width and Simplified output rows only where that engine works.
+    // full-width, Simplified output and Find Input Code rows only where that
+    // engine works.
     bool alphanumeric = request.BoolField("alphanumeric");
     state.contextMenuAlphanumeric = alphanumeric;
     InputEngine *engine =
@@ -1198,6 +1210,10 @@ std::string ShowContextMenuReply(BackendState &state, Client *client,
                          .id = InputEngine::c_OutputToSimplifiedToggleKey,
                          .label = LoadResourceString(IDS_MENU_SIMPLIFIED),
                          .checked = state.contextMenuSimplified});
+    }
+    if (engineWorks && engine->ReverseLookup()) {
+        items.push_back({Kind::Action, c_LookupRow,
+                         LoadResourceString(IDS_MENU_FIND_INPUT_CODE)});
     }
     // Whatever rows the engine has stand apart from the host's.
     AppendMenuSeparator(items);
@@ -1370,6 +1386,12 @@ std::string Dispatch(BackendState &state, const std::string &request,
             CloseMenu(state, false);
         }
         return R"({"ok":true})";
+    }
+    if (method == "openLookup") {
+        return state.lookups.SelectionRead(callback,
+                                           parsed.StringField("text"))
+                   ? R"({"ok":true})"
+                   : R"({"ok":false,"error":"not-asked"})";
     }
     if (method == "menuSelect") {
         InputEngine *engine =

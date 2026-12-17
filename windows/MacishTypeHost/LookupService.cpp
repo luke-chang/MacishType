@@ -12,6 +12,7 @@
 #include "../Common/JsonWriter.h"
 #include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
+#include "AppLauncher.h"
 #include "EngineCatalog.h"
 #include "InputEngine.h"
 #include "LookupRows.h"
@@ -23,6 +24,14 @@ namespace {
 // How long an engine may take to ready its codes. The engine's own code is
 // cut off far sooner; this is for a promise it never settles.
 constexpr std::chrono::seconds c_PrepareTimeout{25};
+
+// How long the TIP may take to read the selection: one from before an
+// upgrade never answers.
+constexpr std::chrono::milliseconds c_SelectionTimeout{500};
+
+// How long what the window is to show waits for it, so that a window that
+// failed to start leaves nothing to one the user opens later.
+constexpr std::chrono::seconds c_OpeningLifetime{30};
 
 // Where the rows of a lookup reply stop, short of the message they share
 // with what follows them.
@@ -75,7 +84,16 @@ std::string LookupService::EnginesReply(DWORD pid, HWND callback) {
         AppendJsonString(json, engine->Label());
         json += '}';
     }
-    json += "]}";
+    json += ']';
+    if (_opening && _opening->asked == nullptr) {
+        json += R"(,"open":{"engine":)";
+        AppendJsonString(json, _opening->engineId);
+        json += R"(,"text":)";
+        AppendJsonString(json, _opening->text);
+        json += '}';
+        _opening.reset();
+    }
+    json += '}';
     return json;
 }
 
@@ -128,6 +146,41 @@ std::string LookupService::LookupReply(DWORD pid, HWND callback,
         [deadline] { return std::chrono::steady_clock::now() >= deadline; });
     json += '}';
     return json;
+}
+
+void LookupService::OpenWindow(const std::string &engineId, HWND asked) {
+    _opening.emplace();
+    _opening->engineId = engineId;
+    if (asked == nullptr) {
+        StartWindow({});
+        return;
+    }
+    _opening->asked = asked;
+    _opening->pending = _loop->PostDelayed(c_SelectionTimeout, [this] {
+        MACISHTYPE_INFO() << "no word of the selection, looking up nothing";
+        StartWindow({});
+    });
+}
+
+bool LookupService::SelectionRead(HWND callback, const std::string &text) {
+    if (!_opening || _opening->asked == nullptr ||
+        _opening->asked != callback) {
+        return false;
+    }
+    // A unit takes three bytes of UTF-8 at most. The text stays out of the
+    // log, whatever it is.
+    bool sound = text.size() <= c_MaxSelectedUnits * 3 &&
+                 MacishType::isStrictUtf8(text);
+    StartWindow(sound ? text : std::string());
+    return true;
+}
+
+void LookupService::StartWindow(const std::string &text) {
+    _opening->asked = nullptr;
+    _opening->text = text;
+    _opening->pending = _loop->PostDelayed(c_OpeningLifetime,
+                                           [this] { _opening.reset(); });
+    OpenLookupApp();
 }
 
 void LookupService::EngineGoes(const InputEngine &engine) {

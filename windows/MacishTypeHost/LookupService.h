@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -19,14 +20,14 @@ namespace MacishType::Windows {
 class EngineCatalog;
 class InputEngine;
 
-// Answers the Find Input Code window (lookupEngines and lookup in
-// PipeProtocol.h): which engines can look characters up, and the codes they
-// have for some text. An engine is loaded on its first lookup, on a later
-// turn of the loop, and readies its codes before each one; a call waits for
-// neither, as the window asks again once it is told. Every engine a caller
-// looked up is held until the caller's process exits, so going back to one is
-// instant, and one loaded for lookups alone is unloaded with the last hold.
-// Loop thread only.
+// Opens the Find Input Code window for the menu and answers it
+// (lookupEngines and lookup in PipeProtocol.h): which engines can look
+// characters up, and the codes they have for some text. An engine is loaded
+// on its first lookup, on a later turn of the loop, and readies its codes
+// before each one; a call waits for neither, as the window asks again once
+// it is told. Every engine a caller looked up is held until the caller's
+// process exits, so going back to one is instant, and one loaded for lookups
+// alone is unloaded with the last hold. Loop thread only.
 class LookupService {
 public:
     struct Hooks {
@@ -54,6 +55,14 @@ public:
     std::string LookupReply(DWORD pid, HWND callback,
                             const std::string &engineId,
                             const std::string &text, size_t from);
+
+    // Opens the window on an engine, for the menu. `asked` is the callback
+    // window of the TIP asked for the text selected in its application, which
+    // comes to SelectionRead; null opens the window without text at once, as
+    // does a TIP that does not answer in time.
+    void OpenWindow(const std::string &engineId, HWND asked);
+    // False when nobody asked the TIP behind `callback`, or not any more.
+    bool SelectionRead(HWND callback, const std::string &text);
 
     // Has every caller ask again, once the loop turn ends: which engines
     // there are, their names, order or switches may have changed.
@@ -106,6 +115,17 @@ private:
         EventLoop::Handle pending;
     };
 
+    // What the window opens on: while `asked` is set the text is still to
+    // come, after that the window's lookupEngines takes it.
+    struct Opening {
+        std::string engineId;
+        HWND asked = nullptr;
+        std::string text;
+        // Goes on without the text, then forgets what no window took.
+        EventLoop::Handle pending;
+    };
+
+    void StartWindow(const std::string &text);
     void AddCaller(DWORD pid, HWND callback);
     void CallerGone(DWORD pid);
     void Load(EngineLookup &lookup);
@@ -126,6 +146,7 @@ private:
     WindowWatchers _callers;
     // By engine id.
     Lookups _lookups;
+    std::optional<Opening> _opening;
 };
 
 } // namespace MacishType::Windows

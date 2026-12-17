@@ -93,11 +93,9 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
         box->ShowContextMenu(lParam);
         return 0;
     }
-    // Selecting through the end would include the final paragraph mark, which
-    // the selection highlight draws as an extra cell.
     if (message == WM_KEYDOWN && wParam == 'A' && GetKeyState(VK_CONTROL) < 0 &&
         GetKeyState(VK_MENU) >= 0) {
-        SendMessageW(edit, EM_SETSEL, 0, GetWindowTextLengthW(edit));
+        box->SelectAll();
         return 0;
     }
     if (message == WM_GETOBJECT) {
@@ -587,6 +585,14 @@ double TextBox::Number() const { return Parse(Text()).value_or(_value); }
 void TextBox::SetText(const std::wstring &text) {
     SetEditText(text);
     Commit();
+}
+
+void TextBox::SelectAll() {
+    if (_edit != nullptr) {
+        // Selecting through the end would include the final paragraph mark,
+        // which the selection highlight draws as an extra cell.
+        SendMessageW(_edit, EM_SETSEL, 0, GetWindowTextLengthW(_edit));
+    }
 }
 
 void TextBox::SetEditText(const std::wstring &text) {

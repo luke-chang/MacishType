@@ -163,6 +163,45 @@ bool DocumentKeyboardOff(ITfDocumentMgr *document,
     return off;
 }
 
+// A control that is no text store of its own, such as an Edit, is given a
+// context that holds only the composition; its text is in another one, behind
+// the document's transitory extension. For the caller to release; null where
+// there is none, as in Edge, whose transitory context has the text itself.
+ITfContext *ContextBehind(ITfContext *context) {
+    ITfDocumentMgr *document = nullptr;
+    if (!IsTransitoryContext(context) ||
+        FAILED(context->GetDocumentMgr(&document)) || document == nullptr) {
+        return nullptr;
+    }
+    ITfContext *behind = nullptr;
+    ITfCompartmentMgr *compartments = nullptr;
+    ITfCompartment *compartment = nullptr;
+    if (SUCCEEDED(document->QueryInterface(
+            IID_ITfCompartmentMgr,
+            reinterpret_cast<void **>(&compartments)))) {
+        compartments->GetCompartment(
+            GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &compartment);
+        compartments->Release();
+    }
+    document->Release();
+    if (compartment == nullptr) {
+        return nullptr;
+    }
+    VARIANT value;
+    VariantInit(&value);
+    ITfDocumentMgr *parent = nullptr;
+    if (SUCCEEDED(compartment->GetValue(&value)) && value.vt == VT_UNKNOWN &&
+        value.punkVal != nullptr &&
+        SUCCEEDED(value.punkVal->QueryInterface(
+            IID_ITfDocumentMgr, reinterpret_cast<void **>(&parent)))) {
+        parent->GetTop(&behind);
+        parent->Release();
+    }
+    VariantClear(&value);
+    compartment->Release();
+    return behind;
+}
+
 // What a key types: a character key's character, unless it is a control
 // character.
 std::string PassthroughText(const WebKeyEvent &event) {
@@ -374,6 +413,14 @@ std::string MenuKeyRequest(HWND callback, const char *key) {
 // callback window.
 std::string MenuOwnerRequest(const char *method, HWND callback) {
     return CallbackRequest(method, callback) + '}';
+}
+
+std::string OpenLookupRequest(HWND callback, const std::wstring &text) {
+    std::string json = CallbackRequest("openLookup", callback);
+    json += R"(,"text":)";
+    AppendJsonString(json, Narrow(text));
+    json += '}';
+    return json;
 }
 
 std::string DescribeButton(const RECT *area) {
@@ -1891,21 +1938,60 @@ void TextService::ApplyPulledToBestContext() {
         RequestApplyPulled(_currentContext);
         return;
     }
-    if (_threadMgr == nullptr) {
-        return;
-    }
-    ITfDocumentMgr *focusDocMgr = nullptr;
-    if (FAILED(_threadMgr->GetFocus(&focusDocMgr)) ||
-        focusDocMgr == nullptr) {
-        return;
-    }
-    ITfContext *context = nullptr;
-    focusDocMgr->GetTop(&context);
-    focusDocMgr->Release();
-    if (context != nullptr) {
+    if (ITfContext *context = FocusedContext()) {
         RequestApplyPulled(context);
         context->Release();
     }
+}
+
+ITfContext *TextService::FocusedContext() const {
+    ITfDocumentMgr *document = nullptr;
+    if (_threadMgr == nullptr || FAILED(_threadMgr->GetFocus(&document)) ||
+        document == nullptr) {
+        return nullptr;
+    }
+    ITfContext *context = nullptr;
+    document->GetTop(&context);
+    document->Release();
+    return context;
+}
+
+std::wstring TextService::SelectedText() {
+    ITfContext *context = FocusedContext();
+    if (context == nullptr) {
+        return {};
+    }
+    auto text = std::make_shared<std::wstring>();
+    if (!KeyboardOff(context)) {
+        if (ITfContext *behind = ContextBehind(context)) {
+            context->Release();
+            context = behind;
+        }
+        RunEditSession(
+            context, TF_ES_SYNC | TF_ES_READ,
+            [context, text](TfEditCookie cookie) {
+                TF_SELECTION selection = {};
+                ULONG fetched = 0;
+                if (FAILED(context->GetSelection(cookie, TF_DEFAULT_SELECTION,
+                                                 1, &selection, &fetched)) ||
+                    fetched == 0 || selection.range == nullptr) {
+                    return;
+                }
+                wchar_t units[c_MaxSelectedUnits];
+                ULONG count = 0;
+                if (SUCCEEDED(selection.range->GetText(
+                        cookie, 0, units, ARRAYSIZE(units), &count))) {
+                    text->assign(units, count);
+                }
+                selection.range->Release();
+            });
+    }
+    context->Release();
+    // The cut may leave half a surrogate pair.
+    if (!text->empty() && IS_HIGH_SURROGATE(text->back())) {
+        text->pop_back();
+    }
+    return *text;
 }
 
 void TextService::UpdateModeButton() {
@@ -2241,6 +2327,13 @@ void TextService::OnMenuEvent() {
         const std::string &kind = event.StringField("event");
         if (kind == "closed") {
             MenuClosed();
+            continue;
+        }
+        if (kind == "lookup") {
+            std::wstring text = SelectedText();
+            MACISHTYPE_DEBUG() << "looking up " << text.size()
+                               << " selected unit(s)";
+            CallBackend(OpenLookupRequest(_messageWindow, text), true);
             continue;
         }
         if (kind != "picked") {
@@ -3452,8 +3545,12 @@ bool TextService::RunEditSession(ITfContext *context, DWORD flags,
     _inOwnEdit = wasInOwnEdit;
     session->Release();
     if (FAILED(hr) || FAILED(sessionResult)) {
-        MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
-                           << " session=" << LogHex(sessionResult);
+        if (SUCCEEDED(hr) && sessionResult == TF_E_SYNCHRONOUS) {
+            MACISHTYPE_INFO() << "no synchronous edit session right now";
+        } else {
+            MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
+                               << " session=" << LogHex(sessionResult);
+        }
         if (!*ran) {
             // The body releases what it holds; one that never runs
             // leaves that here.

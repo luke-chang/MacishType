@@ -164,6 +164,7 @@
     <Manifest Include="App.manifest" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="AppLauncher.cpp" />
     <ClCompile Include="EngineCatalog.cpp" />
     <ClCompile Include="EngineNoticePolicy.cpp" />
     <ClCompile Include="EngineNotices.cpp" />
@@ -194,7 +195,6 @@
     <ClCompile Include="PipeServer.cpp" />
     <ClCompile Include="RegistryWatcher.cpp" />
     <ClCompile Include="ReloadPolicy.cpp" />
-    <ClCompile Include="SettingsApp.cpp" />
     <ClCompile Include="SettingsWatcher.cpp" />
     <ClCompile Include="SimplifiedOutput.cpp" />
     <ClCompile Include="StartupGate.cpp" />
@@ -202,6 +202,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AlertSound.h" />
+    <ClInclude Include="AppLauncher.h" />
     <ClInclude Include="ContextMenuRows.h" />
     <ClInclude Include="EngineCatalog.h" />
     <ClInclude Include="EngineFolderChange.h" />
@@ -246,7 +247,6 @@
     <ClInclude Include="RegistryWatcher.h" />
     <ClInclude Include="ReloadPolicy.h" />
     <ClInclude Include="Resource.h" />
-    <ClInclude Include="SettingsApp.h" />
     <ClInclude Include="SettingsWatcher.h" />
     <ClInclude Include="SimplifiedOutput.h" />
     <ClInclude Include="StartupGate.h" />

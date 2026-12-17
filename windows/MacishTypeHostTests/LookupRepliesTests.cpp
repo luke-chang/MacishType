@@ -27,6 +27,30 @@ void TestEngines(Checks &checks) {
                   "a refusal is no engine list");
 }
 
+std::wstring OpenedOn(const std::string &text) {
+    std::optional<LookupEngines> list = ParseLookupEngines(
+        R"({"ok":true,"lastUsed":"","engines":[],"open":{"engine":"js:a",)"
+        R"("text":")" + text + R"("}})");
+    return list && list->open && list->open->engineId == L"js:a"
+               ? list->open->text
+               : L"(no opening)";
+}
+
+void TestOpening(Checks &checks) {
+    std::optional<LookupEngines> none =
+        ParseLookupEngines(R"({"ok":true,"lastUsed":"","engines":[]})");
+    checks.Expect(none && !none->open,
+                  "a window opened by hand has no opening");
+    checks.Expect(OpenedOn("").empty(), "an opening may have no text");
+    checks.Expect(OpenedOn("𠮷a👨\u200d👩") == L"𠮷a👨\x200D👩",
+                  "characters outside the BMP and joined ones stay whole");
+    checks.Expect(OpenedOn("甲\r\n乙\t丙") == L"甲  乙 丙",
+                  "line breaks and tabs become spaces");
+    checks.Expect(OpenedOn("\n 　甲　乙\ufffc \u2029") == L"甲　乙",
+                  "what is blank at either end goes, an inner one stays");
+    checks.Expect(OpenedOn(" \r\n　").empty(), "blank text is no text");
+}
+
 void TestAnswers(Checks &checks) {
     std::optional<LookupAnswer> ready = ParseLookupAnswer(
         R"({"ok":true,"state":"ready","rows":[{"text":"字","codes":[)"
@@ -85,6 +109,7 @@ void TestRequest(Checks &checks) {
 
 void TestLookupReplies(Checks &checks) {
     TestEngines(checks);
+    TestOpening(checks);
     TestAnswers(checks);
     TestRequest(checks);
 }

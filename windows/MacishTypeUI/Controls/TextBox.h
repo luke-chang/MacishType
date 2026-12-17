@@ -62,6 +62,7 @@ public:
     std::wstring Text() const;
     // Replaces the text and, in a number box, takes it as the value.
     void SetText(const std::wstring &text);
+    void SelectAll();
     // A value as the number box shows it.
     std::wstring Format(double value) const;
     const std::wstring &Placeholder() const { return _placeholder; }

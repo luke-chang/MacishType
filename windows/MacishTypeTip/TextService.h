@@ -404,6 +404,13 @@ private:
     // has passed through yet (without TrackContext: a non-key stack must
     // not move the layout sink).
     void ApplyPulledToBestContext();
+    // The top context of the document in focus, for the caller to release;
+    // null without one.
+    ITfContext *FocusedContext() const;
+    // What the application has selected, its first c_MaxSelectedUnits; empty
+    // where the keyboard is off, as in a password field, or when the
+    // application does not let it be read right now.
+    std::wstring SelectedText();
     void QueueRenderOps(const JsonValue &reply);
     // A flyout opened: the host ended this thread's session on the way in,
     // and the reply carries the ops that finalize the composition.

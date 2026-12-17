@@ -60,7 +60,9 @@ private:
     void OnBadReply(const char *method);
     void AskAgainLater();
 
-    const LookupEngine *Selected() const;
+    // Null when the host lists no such engine.
+    const LookupEngine *Find(const std::wstring &engineId) const;
+    const LookupEngine *Selected() const { return Find(_engineId); }
     void Select(const std::wstring &engineId);
     void RebuildPane();
     // Looks the text up once typing, or moving through the engines, pauses.

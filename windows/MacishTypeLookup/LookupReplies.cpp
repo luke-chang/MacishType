@@ -1,5 +1,8 @@
 #include "LookupReplies.h"
 
+#include <algorithm>
+#include <cwctype>
+
 #include "../Common/JsonReader.h"
 #include "../Common/JsonWriter.h"
 #include "../Common/PipeProtocol.h"
@@ -18,6 +21,23 @@ const std::vector<JsonValue> &Items(const JsonValue &object,
     static const std::vector<JsonValue> c_None;
     const JsonValue *field = object.Field(name);
     return field != nullptr && field->IsArray() ? field->items : c_None;
+}
+
+// Spaces and controls, and what stands for an object, such as a picture, amid
+// selected text.
+bool IsBlank(wchar_t unit) {
+    return std::iswspace(unit) != 0 || unit < 0x20 ||
+           (unit >= 0x7F && unit < 0xA0) || unit == 0xFFFC;
+}
+
+std::wstring OneLine(std::wstring text) {
+    std::ranges::replace_if(
+        text, [](wchar_t unit) { return unit != 0x3000 && IsBlank(unit); },
+        L' ');
+    constexpr wchar_t c_Blank[] = L" \x3000";
+    text.erase(text.find_last_not_of(c_Blank) + 1);
+    text.erase(0, text.find_first_not_of(c_Blank));
+    return text;
 }
 
 } // namespace
@@ -56,6 +76,11 @@ std::optional<LookupEngines> ParseLookupEngines(const std::string &json) {
         list.engines.push_back({Widen(engine.StringField("id")),
                                 Widen(engine.StringField("name")),
                                 Widen(engine.StringField("label"))});
+    }
+    if (const JsonValue *open = reply.Field("open");
+        open != nullptr && open->IsObject()) {
+        list.open = {Widen(open->StringField("engine")),
+                     OneLine(Widen(open->StringField("text")))};
     }
     return list;
 }

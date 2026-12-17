@@ -118,6 +118,8 @@ bool LookupWindow::OnMessage(UINT message, WPARAM wParam, LPARAM,
     }
     if (message == c_Present) {
         Present(SW_SHOW);
+        // What the menu wants shown comes with the engines.
+        AskEngines();
         result = 0;
         return true;
     }
@@ -184,15 +186,24 @@ void LookupWindow::OnEngines(const std::string &json, bool superseded) {
     }
     bool changed = list->engines != _engines;
     _engines = std::move(list->engines);
-    if (Selected() == nullptr) {
-        auto lastUsed =
-            std::ranges::find(_engines, list->lastUsed, &LookupEngine::id);
-        _engineId = lastUsed != _engines.end() ? lastUsed->id
-                    : !_engines.empty()        ? _engines.front().id
-                                               : std::wstring();
+    const std::wstring shown = _engineId;
+    if (list->open && Find(list->open->engineId) != nullptr) {
+        _engineId = list->open->engineId;
+    } else if (Selected() == nullptr) {
+        _engineId = Find(list->lastUsed) != nullptr ? list->lastUsed
+                    : !_engines.empty()             ? _engines.front().id
+                                                    : std::wstring();
     }
     if (changed) {
         RebuildPane();
+    } else if (_engineId != shown) {
+        _navigation->Pane()->Select(_engineId);
+    }
+    // Opened without a selection, the window keeps what it last looked up.
+    if (list->open && !list->open->text.empty()) {
+        _search->SetText(list->open->text);
+        _search->SelectAll();
+        _query = _search->Text();
     }
     if (_engines.empty()) {
         ShowStatus(Status::NoEngines);
@@ -234,8 +245,8 @@ void LookupWindow::OnLookup(const std::string &json) {
     }
 }
 
-const LookupEngine *LookupWindow::Selected() const {
-    auto found = std::ranges::find(_engines, _engineId, &LookupEngine::id);
+const LookupEngine *LookupWindow::Find(const std::wstring &engineId) const {
+    auto found = std::ranges::find(_engines, engineId, &LookupEngine::id);
     return found != _engines.end() ? &*found : nullptr;
 }
 

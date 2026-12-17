@@ -249,10 +249,12 @@ Host notes for this platform:
   tooltip; `label` is the taskbar badge (one CJK glyph or two Latin
   letters). Windows has no place for `icon`.
 - `reverseLookup` lists the engine in **Find Input Code**, a window of its
-  own (`MacishTypeLookup.exe`, on the Start menu where the package installed
-  it), the engines turned off included. An engine is loaded when the window
-  first looks something up in it, `prepareReverseLookup` runs before every
-  lookup, and `endReverseLookup` some time after the window closes.
+  own (`MacishTypeLookup.exe`), the engines turned off included. The menu
+  opens it on the engine in use, looking up the text selected in the app; the
+  package's Start menu shortcut opens it with no text. An engine is loaded
+  when the window first looks something up in it, `prepareReverseLookup` runs
+  before every lookup, and `endReverseLookup` some time after the window
+  closes.
 - With `outputToSimplified` available, the menu's **Convert to Simplified
   Chinese** turns the conversion on for the engine, kept across apps. Only
   what the engine commits converts; the composition and the candidate list
