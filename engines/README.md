@@ -270,11 +270,12 @@ parsing the data yourself. Each field is a boolean; `true` requests that module.
 | `wordFrequency` | boolean | Character → frequency count (e.g. `"的"` → `615175`), higher is more common. | count, or `0` |
 
 `symbolNames` / `wordFrequency` are static tables picked by the engine's
-*resolved* [`intendedLanguage`](#intendedlanguage-optional) — the manifest field if
-declared, otherwise the host's default (see that section). `fontCoverage` is
-computed live from installed fonts (locale-independent) and stays current: when
-fonts are installed/removed `query` reflects the new coverage with no reload,
-and a [`fontcoveragechange`](#event-fontcoveragechange) event fires.
+*resolved* [`intendedLanguage`](#intendedlanguage-optional) — the manifest
+field if declared, otherwise the host's default (see that section).
+`fontCoverage` is computed live from installed fonts (locale-independent) and
+stays current: when fonts are installed/removed `query` reflects the new
+coverage with no reload, and a
+[`fontcoveragechange`](#event-fontcoveragechange) event fires.
 
 On Windows, coverage is the union of every installed font, and the candidate
 window draws all of it. The system's own font fallback is a fixed list,
@@ -956,28 +957,59 @@ position, and keeps its own rule: negative stages the whole text.
 
 Replace the composing (marked) text shown in the active text field.
 
-- `text` *(string, required)* — new composing text. An empty string clears the composition.
-- `options.cursor` *(integer)* — caret position within `text`. Omit to default to end-of-text; `0` explicitly places the caret at the start. **`0` is distinct from omission.**
-- `options.staged` *(integer)* — number of leading characters that will be committed when the composition ends. Negative stages the whole text. Use with `flushStaged()` to write the prefix out.
-- `options.emphasis` *(`{ start, end }`)* — sub-range to render with emphasis (e.g. thicker underline). `start` inclusive, `end` exclusive.
+- `text` *(string, required)* — new composing text. An empty string clears the
+  composition.
+- `options.cursor` *(integer)* — caret position within `text`. Omit to default
+  to end-of-text; `0` explicitly places the caret at the start. **`0` is
+  distinct from omission.**
+- `options.staged` *(integer)* — number of leading characters that will be
+  committed when the composition ends. Negative stages the whole text. Use
+  with `flushStaged()` to write the prefix out.
+- `options.emphasis` *(`{ start, end }`)* — sub-range to render with emphasis
+  (e.g. thicker underline). `start` inclusive, `end` exclusive.
 
 #### `updateCandidates(items, options?)`
 
 Replace the candidate list shown in the candidate window.
 
-- `items` *(array, required)* — each entry is either a plain string or `{ candidate, annotation?, payload? }`:
+- `items` *(array, required)* — each entry is either a plain string or
+  `{ candidate, annotation?, payload? }`:
   - `candidate` *(string)* — display text shown in the window.
-  - `annotation` *(string)* — optional disambiguator shown beside the candidate (e.g. description of a symbol).
-  - `payload` *(any)* — opaque value round-tripped back via `candidateConfirmed` / `candidateSelectionChanged`, so engines can attach IDs without parsing display text.
+  - `annotation` *(string)* — optional disambiguator shown beside the
+    candidate (e.g. description of a symbol).
+  - `payload` *(any)* — opaque value round-tripped back via
+    `candidateConfirmed` / `candidateSelectionChanged`, so engines can attach
+    IDs without parsing display text.
 - Pass an **empty array** to hide the window.
-- `options.anchorAt` *(integer, default `0`)* — cursor position in `markedText` where the window's left edge anchors. Clamped into `0...markedText.length`: `0` = before the first character, `length` = after the last. The index resolves against the marked text as the host applies this update, which includes an `updateMarkedText` queued ahead of it in the same batch; marked-text rewrites that land later — from `candidateSelectionChanged`, for instance — leave the anchor where this update put it. Not supported under fcitx5, where window placement is frontend-driven.
-- `options.initialHighlight` *(integer, default `0`)* — initial selection. `0` highlights the first candidate; a positive `n` highlights absolute index `n` (clamped to the displayed range, independent of `pageSize`); `-1` suspends the initial highlight — the first navigation action reveals it and normal behavior resumes.
-- `options.layoutDirection` *(`"horizontal"` \| `"vertical"`)* — override the candidate window's layout direction for this update only.
-- `options.indexLabels` *(string)* — override the index-label characters for this update only. Same `""`-collapses-vs-`" "`-blank-slot semantics as the manifest field.
-- `options.pageSize` *(integer)* — override the per-page candidate count for this update only.
-- `options.handleNavigationKeys` *(boolean)* — override host nav-key handling for this update only.
-- `options.handleIndexLabelKeys` *(boolean)* — override host index-label key handling for this update only.
-- `options.indexLabelDigitsRequireShift` *(boolean)* — override the digit-label Shift requirement for this update only. Same matching as the manifest field — see [Associated-mode selection keys](#associated-mode-selection-keys).
+- `options.anchorAt` *(integer, default `0`)* — cursor position in
+  `markedText` where the window's left edge anchors. Clamped into
+  `0...markedText.length`: `0` = before the first character, `length` = after
+  the last. The index resolves against the marked text as the host applies
+  this update, which includes an `updateMarkedText` queued ahead of it in the
+  same batch; marked-text rewrites that land later — from
+  `candidateSelectionChanged`, for instance — leave the anchor where this
+  update put it. Not supported under fcitx5, where window placement is
+  frontend-driven.
+- `options.initialHighlight` *(integer, default `0`)* — initial selection. `0`
+  highlights the first candidate; a positive `n` highlights absolute index `n`
+  (clamped to the displayed range, independent of `pageSize`); `-1` suspends
+  the initial highlight — the first navigation action reveals it and normal
+  behavior resumes.
+- `options.layoutDirection` *(`"horizontal"` \| `"vertical"`)* — override the
+  candidate window's layout direction for this update only.
+- `options.indexLabels` *(string)* — override the index-label characters for
+  this update only. Same `""`-collapses-vs-`" "`-blank-slot semantics as the
+  manifest field.
+- `options.pageSize` *(integer)* — override the per-page candidate count for
+  this update only.
+- `options.handleNavigationKeys` *(boolean)* — override host nav-key handling
+  for this update only.
+- `options.handleIndexLabelKeys` *(boolean)* — override host index-label key
+  handling for this update only.
+- `options.indexLabelDigitsRequireShift` *(boolean)* — override the
+  digit-label Shift requirement for this update only. Same matching as the
+  manifest field — see
+  [Associated-mode selection keys](#associated-mode-selection-keys).
 
 **Recommended convention: keep a short composition alive under the window.**
 `enterAssociatedMode` works this way, carrying the held text as staged marked
@@ -1086,7 +1118,8 @@ the host applies it.
 Engine-driven commit; triggers the `candidateConfirmed` callback so the
 engine can run its post-commit pipeline (associated mode, etc.).
 
-- `candidate` *(string or `{ candidate, annotation?, payload? }`)* — what to commit. Same shape as items in `updateCandidates`.
+- `candidate` *(string or `{ candidate, annotation?, payload? }`)* — what to
+  commit. Same shape as items in `updateCandidates`.
 
 #### `commitSelectedCandidate()`
 
@@ -1113,13 +1146,27 @@ Commit the candidate at a page-relative position.
 
 Move the candidate-window selection.
 
-- `direction` *(string, required)* — physical-key directions are grouped first; the layout-independent ones below are typically used for engine logic rather than direct key binding.
+- `direction` *(string, required)* — physical-key directions are grouped
+  first; the layout-independent ones below are typically used for engine logic
+  rather than direct key binding.
   - `"up"` / `"down"` / `"left"` / `"right"` — single-step in that direction.
-  - `"home"` / `"end"` — first / last candidate in the current scope. Scope varies by panel style: current page in horizontal paging mode, current row in horizontal expandable mode, entire list in vertical mode.
-  - `"pageUp"` / `"pageDown"` — keyboard PageUp / PageDown semantics. Identical to `pageBackward` / `pageForward` in horizontal paging and vertical modes. In horizontal expandable mode they page by a full `horizontalMaxVisibleRows` rows, keeping the highlight's relative position in the viewport and clamping to the first / last row (pageUp on the first row collapses the window) — unlike `pageForward` / `pageBackward`, which step a single row.
-  - `"itemForward"` / `"itemBackward"` — next / previous candidate regardless of layout direction.
-  - `"pageForward"` / `"pageBackward"` — advance / retreat one candidate page regardless of layout direction. In horizontal expandable mode, "one page" is one row.
-- `options.wrapping` *(boolean, default `false`)* — wrap around when navigating past the first / last candidate.
+  - `"home"` / `"end"` — first / last candidate in the current scope. Scope
+    varies by panel style: current page in horizontal paging mode, current row
+    in horizontal expandable mode, entire list in vertical mode.
+  - `"pageUp"` / `"pageDown"` — keyboard PageUp / PageDown semantics.
+    Identical to `pageBackward` / `pageForward` in horizontal paging and
+    vertical modes. In horizontal expandable mode they page by a full
+    `horizontalMaxVisibleRows` rows, keeping the highlight's relative position
+    in the viewport and clamping to the first / last row (pageUp on the first
+    row collapses the window) — unlike `pageForward` / `pageBackward`, which
+    step a single row.
+  - `"itemForward"` / `"itemBackward"` — next / previous candidate regardless
+    of layout direction.
+  - `"pageForward"` / `"pageBackward"` — advance / retreat one candidate page
+    regardless of layout direction. In horizontal expandable mode, "one page"
+    is one row.
+- `options.wrapping` *(boolean, default `false`)* — wrap around when
+  navigating past the first / last candidate.
 
 #### `resetContext()`
 
@@ -1131,7 +1178,8 @@ one call. Use for Esc-like flows that abandon the in-progress composition.
 Commit the staged prefix (set via `updateMarkedText({ staged: … })`) and
 optionally append more text.
 
-- `append` *(string, optional)* — text appended after the staged prefix in the same commit. Call with no argument to flush whatever was staged.
+- `append` *(string, optional)* — text appended after the staged prefix in the
+  same commit. Call with no argument to flush whatever was staged.
 
 #### `enterAssociatedMode(heldChar, candidates?)`
 
@@ -1421,9 +1469,16 @@ Uncaught exceptions also appear in the log with a stack trace.
 
 View engine logs on each platform:
 
-- **macOS**: `make log-js` in `macos/`, or directly with the Console.app filter `subsystem:net.lukechang.inputmethod.MacishType category:JavaScript`, or `log stream --predicate 'subsystem == "net.lukechang.inputmethod.MacishType" AND category == "JavaScript"' --level debug --style compact`
-- **Windows**: `.\make.ps1 log` in `windows\` shows every level live; `warn` and `error` also go to the `MacishType/Operational` event log, which `.\make.ps1 log-history` reads. Each line starts with `[js:<folder>]`, or `[js:builtin:<folder>]` for a built-in engine. Release builds drop `debug`.
-- **fcitx5**: `make log-js` in `fcitx5/`, or directly the user journal, `macishtype` log category, each line prefixed with `[<engineId>]`
+- **macOS**: `make log-js` in `macos/`, or directly with the Console.app
+  filter `subsystem:net.lukechang.inputmethod.MacishType category:JavaScript`,
+  or
+  `log stream --predicate 'subsystem == "net.lukechang.inputmethod.MacishType" AND category == "JavaScript"' --level debug --style compact`
+- **Windows**: `.\make.ps1 log` in `windows\` shows every level live; `warn`
+  and `error` also go to the `MacishType/Operational` event log, which
+  `.\make.ps1 log-history` reads. Each line starts with `[js:<folder>]`, or
+  `[js:builtin:<folder>]` for a built-in engine. Release builds drop `debug`.
+- **fcitx5**: `make log-js` in `fcitx5/`, or directly the user journal,
+  `macishtype` log category, each line prefixed with `[<engineId>]`
 
 #### `manifest`
 
@@ -1762,7 +1817,8 @@ export default class MyEngine {
 }
 ```
 
-Top-level `await` is not supported — module load faults. Use `.then(...)` as shown.
+Top-level `await` is not supported — module load faults. Use `.then(...)` as
+shown.
 
 ##### Module-relative paths
 
