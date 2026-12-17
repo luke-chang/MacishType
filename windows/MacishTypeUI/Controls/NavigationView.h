@@ -10,8 +10,9 @@ namespace MacishType::Windows {
 
 // NavigationView's shell: a pane of items, docked at the left or, in a
 // narrow window, overlaying the page from the title bar's pane button; to
-// its right the selected page's title over a ScrollViewer holding the page.
-// Its children, in Tab order, are the pane button, the pane and the viewer.
+// its right the selected page's title, or a header of the app's own, over a
+// ScrollViewer holding the page. Its children, in Tab order, are the pane
+// button, the pane, the header if there is one, and the viewer.
 class NavigationView : public Widget {
 public:
     explicit NavigationView(std::unique_ptr<Widget> pane);
@@ -39,10 +40,17 @@ public:
 
     Widget *PaneToggle() const { return children[0].get(); }
     Widget *Pane() const { return children[1].get(); }
+    // Null where the page's title shows.
+    Widget *Header() const {
+        return children.size() > 3 ? children[2].get() : nullptr;
+    }
     ScrollViewer &Scroller() const {
-        return *static_cast<ScrollViewer *>(children[2].get());
+        return *static_cast<ScrollViewer *>(children.back().get());
     }
     void SetPane(std::unique_ptr<Widget> pane);
+    // Shows the header in place of the page's title, as wide as the page; the
+    // page starts right under it and scrolls without it. Set once.
+    void SetHeader(std::unique_ptr<Widget> header);
     // The title is in `titleLanguage`, the UI's when empty.
     void SetPage(std::unique_ptr<Widget> page, std::wstring title,
                  std::wstring titleLanguage, bool keepScroll);
@@ -65,6 +73,8 @@ public:
     bool OverToggle(D2D1_POINT_2F point) const;
 
 private:
+    // Lays out and announces a pane or a page just put in.
+    void Replaced();
     // Slides the overlaid pane open or shut.
     void SlidePane(bool open);
     D2D1_RECT_F ContentColumn() const;

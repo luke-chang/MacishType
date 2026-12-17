@@ -293,6 +293,13 @@ void DrawTextBox(Canvas &canvas, D2D1_RECT_F rect,
                                  middle + 8),
                      glyph);
     }
+    if (visual.search) {
+        // In the middle of AutoSuggestBox's query button.
+        canvas.Glyph(L'\xE721', Font().glyph12.Get(),
+                     D2D1::RectF(rect.right - 36, middle - 8, rect.right - 4,
+                                 middle + 8),
+                     glyph);
+    }
     if (!visual.clearShown) {
         return;
     }

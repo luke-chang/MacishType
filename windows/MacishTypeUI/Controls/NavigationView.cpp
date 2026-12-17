@@ -13,6 +13,8 @@ namespace MacishType::Windows {
 namespace {
 
 constexpr float c_ViewportTop = 72;
+// Where a header stands in for the title.
+constexpr float c_HeaderTop = 20;
 // NavigationView keeps its pane docked from this window width up.
 constexpr float c_NarrowWidth = 800;
 // The TitleBar control's pane button, and how far it pushes the title.
@@ -50,9 +52,13 @@ void NavigationView::Arrange(float width, float height) {
     PaneToggle()->bounds = c_ToggleRect;
     Pane()->Layout(0, Look::c_TitleBarHeight, Look::c_PaneWidth);
     D2D1_RECT_F column = ContentColumn();
-    Scroller().Arrange(D2D1::RectF(_narrow ? 0 : Look::c_PaneWidth,
-                                   Look::c_TitleBarHeight + c_ViewportTop,
-                                   width, height),
+    float top = Look::c_TitleBarHeight + c_ViewportTop;
+    if (Widget *header = Header()) {
+        top = Look::c_TitleBarHeight + c_HeaderTop;
+        top += header->Layout(column.left, top, column.right - column.left);
+    }
+    Scroller().Arrange(D2D1::RectF(_narrow ? 0 : Look::c_PaneWidth, top, width,
+                                   height),
                        column.left, column.right - column.left);
 }
 
@@ -61,12 +67,18 @@ void NavigationView::Draw(Canvas &canvas) {
         DrawChild(canvas, Pane());
         Look::DrawPaneEdge(canvas, bounds.bottom);
     }
-    D2D1_RECT_F column = ContentColumn();
-    // WinUI's title sits 2 lower than its 20 margin and the font metrics give.
-    float titleTop = Look::c_TitleBarHeight + 22;
-    canvas.Text(_title, Look::Font(_titleLanguage).title.Get(),
-                D2D1::RectF(column.left, titleTop, column.right, titleTop + 40),
-                Look::Colors().textPrimary);
+    if (Widget *header = Header()) {
+        header->Draw(canvas);
+    } else {
+        D2D1_RECT_F column = ContentColumn();
+        // WinUI's title sits 2 lower than its 20 margin and the font metrics
+        // give.
+        float titleTop = Look::c_TitleBarHeight + 22;
+        canvas.Text(_title, Look::Font(_titleLanguage).title.Get(),
+                    D2D1::RectF(column.left, titleTop, column.right,
+                                titleTop + 40),
+                    Look::Colors().textPrimary);
+    }
     // Drawn unclipped, as the overlay paints over the page with its rounded
     // corners; the page's square clip is for its child windows, its focus
     // ring and UI Automation.
@@ -107,7 +119,7 @@ D2D1_POINT_2F NavigationView::ChildOffset(const Widget *child) const {
 std::optional<D2D1_RECT_F>
 NavigationView::ChildClip(const Widget *child) const {
     float right = OverlayRight();
-    if (child != &Scroller() || right <= 0) {
+    if ((child != &Scroller() && child != Header()) || right <= 0) {
         return std::nullopt;
     }
     return D2D1::RectF(right, -1e6f, 1e6f, 1e6f);
@@ -123,6 +135,11 @@ Widget *NavigationView::HitChildren(D2D1_POINT_2F point) {
     }
     if (!_narrow && point.x < Look::c_PaneWidth) {
         return HitChild(Pane(), point);
+    }
+    if (Widget *header = Header()) {
+        if (Widget *hit = HitChild(header, point)) {
+            return hit;
+        }
     }
     return HitChild(&Scroller(), point);
 }
@@ -198,6 +215,12 @@ void NavigationView::TogglePane() {
 void NavigationView::SetPane(std::unique_ptr<Widget> pane) {
     pane->parent = this;
     children[1] = std::move(pane);
+    Replaced();
+}
+
+void NavigationView::SetHeader(std::unique_ptr<Widget> header) {
+    header->parent = this;
+    children.insert(children.begin() + 2, std::move(header));
 }
 
 void NavigationView::SetPage(std::unique_ptr<Widget> page, std::wstring title,
@@ -205,6 +228,14 @@ void NavigationView::SetPage(std::unique_ptr<Widget> page, std::wstring title,
     _title = std::move(title);
     _titleLanguage = std::move(titleLanguage);
     Scroller().SetContent(std::move(page), keepScroll);
+    Replaced();
+}
+
+void NavigationView::Replaced() {
+    if (Window *window = OwnerWindow()) {
+        window->Relayout();
+        RaiseStructureChanged(window);
+    }
 }
 
 void NavigationView::SlidePane(bool open) {

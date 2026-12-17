@@ -166,6 +166,7 @@ bool TextBox::MakeEdit() {
     _pendingText.clear();
     // What the edit kept of the text, which a single line can cut short.
     _committedText = Text();
+    _reportedText = _committedText;
     SetLayeredWindowAttributes(_edit, 0, 255, LWA_ALPHA);
     SendMessageW(_edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
                  MAKELPARAM(0, 0));
@@ -294,8 +295,9 @@ void TextBox::PlaceWindow() {
     float scale = window->Scale();
     D2D1_RECT_F rect = window->ToWindow(this, bounds);
     // The text stops 6 short of the buttons drawn at the right end.
-    float textRight = DeleteVisible() ? IndicatorWidth() + 46
+    float textRight = DeleteVisible() ? bounds.right - DeleteRect().left + 6
                       : _number       ? IndicatorWidth() + 6
+                      : search        ? IndicatorWidth() + 10
                                       : 8;
     int left = static_cast<int>(std::lround((rect.left + 11) * scale));
     int right = static_cast<int>(std::lround((rect.right - textRight) * scale));
@@ -346,6 +348,7 @@ void TextBox::Draw(Canvas &canvas) {
     visual.hovered = Hovered();
     visual.enabled = IsEnabled();
     visual.number = _number;
+    visual.search = search;
     visual.clearShown = DeleteVisible();
     visual.clearHovered = _deleteHovered;
     visual.clearPressed = _deletePressed;
@@ -360,8 +363,9 @@ bool TextBox::DeleteVisible() const {
 }
 
 D2D1_RECT_F TextBox::DeleteRect() const {
-    float right = bounds.right - IndicatorWidth();
-    return D2D1::RectF(right - 40, bounds.top + 4, right - 4,
+    float right = bounds.right - IndicatorWidth() - 4;
+    // AutoSuggestBox's is narrower than TextBox's.
+    return D2D1::RectF(right - (search ? 32.0f : 36.0f), bounds.top + 4, right,
                        bounds.bottom - 4);
 }
 
@@ -436,15 +440,23 @@ void TextBox::FocusChanged(bool focused) {
     }
 }
 
-// The placeholder and the clear button turn on whether the box is empty.
 void TextBox::TextChanged() {
+    // The placeholder and the clear button turn on whether the box is empty.
     bool empty = GetWindowTextLengthW(_edit) == 0;
-    if (empty == _empty) {
+    if (empty != _empty) {
+        _empty = empty;
+        InvalidateRect(_edit, nullptr, TRUE);
+        Invalidate();
+    }
+    if (!onChange) {
         return;
     }
-    _empty = empty;
-    InvalidateRect(_edit, nullptr, TRUE);
-    Invalidate();
+    // The edit also notifies of a change of its colors.
+    std::wstring text = Text();
+    if (text != _reportedText) {
+        _reportedText = std::move(text);
+        onChange(_reportedText);
+    }
 }
 
 bool TextBox::OnChildKey(UINT key) {

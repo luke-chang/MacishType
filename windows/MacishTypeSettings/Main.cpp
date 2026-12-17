@@ -359,9 +359,7 @@ void ShowPage(const std::wstring &pageId) {
     PageContent page = BuildPage(pageId);
     app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
                               std::move(page.titleLanguage), false);
-    window.Relayout();
     window.StartAnimation();
-    RaiseStructureChanged(&window);
 }
 
 void RebuildPane() {
@@ -384,8 +382,6 @@ void RebuildPane() {
         window.SetFocusWidget(item != nullptr ? item : showing(app.pageId),
                               keyboard);
     }
-    window.Relayout();
-    RaiseStructureChanged(&window);
 }
 
 void SettingsWritten(bool written) {
@@ -403,8 +399,6 @@ void RefreshPage() {
     PageContent page = BuildPage(app.pageId);
     app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
                               std::move(page.titleLanguage), true);
-    window.Relayout();
-    RaiseStructureChanged(&window);
 }
 
 } // namespace MacishType::Windows

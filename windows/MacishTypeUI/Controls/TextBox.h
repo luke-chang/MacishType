@@ -66,6 +66,15 @@ public:
     std::wstring Format(double value) const;
     const std::wstring &Placeholder() const { return _placeholder; }
 
+    // Shows a magnifier at the right end, as a search box has; set before the
+    // box is shown.
+    bool search = false;
+
+    // Runs with the new text each time it changes once the box has been
+    // shown, SetText included; what an input method composes counts once it
+    // is committed. The box must outlast the call.
+    std::function<void(const std::wstring &text)> onChange;
+
     // Runs when the box commits a text other than the last it committed:
     // on losing the focus or on Enter, and in a number box on each step.
     std::function<void()> onCommit;
@@ -84,12 +93,17 @@ private:
     static std::optional<double> Parse(const std::wstring &text);
     bool DeleteVisible() const;
     D2D1_RECT_F DeleteRect() const;
-    // A number box keeps its spin indicator at the right end.
-    float IndicatorWidth() const { return _number ? 20.0f : 0.0f; }
+    // A number box keeps its spin indicator at the right end, a search box
+    // its magnifier.
+    float IndicatorWidth() const {
+        return _number ? 20.0f : search ? 34.0f : 0.0f;
+    }
     HWND _edit = nullptr;
     // The text until the edit is made.
     std::wstring _pendingText;
     std::wstring _committedText;
+    // The text last given to onChange.
+    std::wstring _reportedText;
     bool _editFailed = false;
     // Names the edit window and marks it unavailable for accessibility.
     ComPtr<IAccPropServices> _accessibility;

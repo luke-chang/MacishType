@@ -35,6 +35,8 @@ struct TextBoxVisual {
     bool enabled = true;
     // A number box's spin indicator at the right end.
     bool number = false;
+    // A search box's magnifier at the right end.
+    bool search = false;
     // The clear button, while there is text to clear.
     bool clearShown = false;
     bool clearHovered = false;
