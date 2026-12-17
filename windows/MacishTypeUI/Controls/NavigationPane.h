@@ -9,6 +9,8 @@
 
 namespace MacishType::Windows {
 
+class NavItem;
+
 // NavigationView's pane of items: its menu items stacked from the top and a
 // footer item at the bottom. It holds which page's item is selected and
 // moves the selection indicator from item to item.
@@ -23,6 +25,8 @@ public:
     // selected before.
     void Select(const std::wstring &pageId);
     const std::wstring &Selected() const { return _selected; }
+    // The item of the page; null when there is none.
+    NavItem *ItemOf(const std::wstring &pageId);
     // Where the indicator reaches in the item of the page, centered at
     // `middle`; none when that item shows none.
     std::optional<Look::IndicatorSpan> IndicatorFor(const std::wstring &pageId,

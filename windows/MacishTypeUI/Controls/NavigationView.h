@@ -3,7 +3,9 @@
 #include <chrono>
 #include <string>
 
+#include "../Look/Metrics.h"
 #include "ControlLook.h"
+#include "NavigationPane.h"
 #include "ScrollViewer.h"
 
 namespace MacishType::Windows {
@@ -15,7 +17,8 @@ namespace MacishType::Windows {
 // button, the pane, the header if there is one, and the viewer.
 class NavigationView : public Widget {
 public:
-    explicit NavigationView(std::unique_ptr<Widget> pane);
+    explicit NavigationView(std::unique_ptr<NavigationPane> pane,
+                            float paneWidth = Look::c_PaneWidth);
 
     void Arrange(float width, float height) override;
     void Draw(Canvas &canvas) override;
@@ -30,7 +33,12 @@ public:
     // The page keys scroll the page while the pane is shut.
     bool OnDescendantKey(UINT key) override;
     // An open pane keeps the focus within it, as SplitView does.
-    Widget *FocusScope() override { return _paneOpen ? Pane() : this; }
+    Widget *FocusScope() override {
+        if (_paneOpen) {
+            return Pane();
+        }
+        return this;
+    }
     // While the pane is open, a press anywhere off it only closes it; on the
     // pane button too, which then shows no press, unless the press is
     // another button's.
@@ -39,7 +47,9 @@ public:
     bool DismissOverlay() override { return ClosePane(); }
 
     Widget *PaneToggle() const { return children[0].get(); }
-    Widget *Pane() const { return children[1].get(); }
+    NavigationPane *Pane() const {
+        return static_cast<NavigationPane *>(children[1].get());
+    }
     // Null where the page's title shows.
     Widget *Header() const {
         return children.size() > 3 ? children[2].get() : nullptr;
@@ -47,7 +57,9 @@ public:
     ScrollViewer &Scroller() const {
         return *static_cast<ScrollViewer *>(children.back().get());
     }
-    void SetPane(std::unique_ptr<Widget> pane);
+    // The focus goes from an item of the pane before to the same page's, or
+    // to the selected one when that page is gone.
+    void SetPane(std::unique_ptr<NavigationPane> pane);
     // Shows the header in place of the page's title, as wide as the page; the
     // page starts right under it and scrolls without it. Set once.
     void SetHeader(std::unique_ptr<Widget> header);
@@ -79,6 +91,7 @@ private:
     void SlidePane(bool open);
     D2D1_RECT_F ContentColumn() const;
 
+    const float _paneWidth;
     std::wstring _title;
     std::wstring _titleLanguage;
     bool _narrow = false;

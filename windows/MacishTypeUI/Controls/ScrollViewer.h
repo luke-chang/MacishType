@@ -16,6 +16,8 @@ public:
     void SetContent(std::unique_ptr<Widget> content, bool keepScroll);
     // Lays the content out across the column within the viewport.
     void Arrange(D2D1_RECT_F viewport, float columnLeft, float columnWidth);
+    // The tallest content that needs no scrolling.
+    float Room() const;
 
     void Draw(Canvas &canvas) override;
     D2D1_POINT_2F ChildOffset(const Widget *) const override {

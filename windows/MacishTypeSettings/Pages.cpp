@@ -123,7 +123,7 @@ void MoveEngine(const std::wstring &engineId, int to) {
     RefreshPage();
 }
 
-std::unique_ptr<Widget> BuildPane() {
+std::unique_ptr<NavigationPane> BuildPane() {
     auto pane = std::make_unique<NavigationPane>();
     pane->name = LoadResourceString(IDS_CATEGORIES);
     pane->Add(std::make_unique<NavHeader>());

@@ -51,8 +51,13 @@ bool ScrollViewer::Animate(float milliseconds) {
     return _scroll != _target;
 }
 
+float ScrollViewer::Room() const {
+    // The page ends 28 over the viewport's bottom.
+    return bounds.bottom - bounds.top - 28;
+}
+
 float ScrollViewer::MaxScroll() const {
-    return std::max(0.0f, _contentHeight + 28 - (bounds.bottom - bounds.top));
+    return std::max(0.0f, _contentHeight - Room());
 }
 
 void ScrollViewer::SetScroll(float value, bool animate) {

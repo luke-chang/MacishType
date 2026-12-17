@@ -129,12 +129,16 @@ std::optional<Fonts> MakeFonts(const std::wstring &language) {
          fonts.textStrong);
     make(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 28,
          fonts.title);
+    make(L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD, 20,
+         fonts.subtitle);
+    make(L"Consolas", DWRITE_FONT_WEIGHT_NORMAL, 14, fonts.code);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 8, fonts.glyph8);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 10, fonts.glyph10);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 12, fonts.glyph12);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 14, fonts.glyph14);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 16, fonts.glyph16);
     make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 20, fonts.glyph20);
+    make(L"Segoe Fluent Icons", DWRITE_FONT_WEIGHT_NORMAL, 32, fonts.glyph32);
     make(L"Microsoft JhengHei UI", DWRITE_FONT_WEIGHT_NORMAL, 17, fonts.badge);
     if (!made) {
         return std::nullopt;
@@ -142,20 +146,23 @@ std::optional<Fonts> MakeFonts(const std::wstring &language) {
     for (auto *format :
          {fonts.glyph8.Get(), fonts.glyph10.Get(), fonts.glyph12.Get(),
           fonts.glyph14.Get(), fonts.glyph16.Get(), fonts.glyph20.Get(),
-          fonts.badge.Get()}) {
+          fonts.glyph32.Get(), fonts.badge.Get()}) {
         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
     for (auto *format :
          {fonts.body.Get(), fonts.bodyStrong.Get(), fonts.caption.Get(),
-          fonts.title.Get(), fonts.text.Get(), fonts.textStrong.Get()}) {
+          fonts.title.Get(), fonts.subtitle.Get(), fonts.code.Get(),
+          fonts.text.Get(), fonts.textStrong.Get()}) {
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     }
     StackLikeXaml(fonts.body.Get(), 20);
     StackLikeXaml(fonts.bodyStrong.Get(), 20);
     StackLikeXaml(fonts.caption.Get(), 16);
     StackLikeXaml(fonts.title.Get(), 36);
+    StackLikeXaml(fonts.subtitle.Get(), 28);
+    StackLikeXaml(fonts.code.Get(), 20);
     StackLikeXaml(fonts.text.Get(), 0);
     StackLikeXaml(fonts.textStrong.Get(), 0);
     return fonts;

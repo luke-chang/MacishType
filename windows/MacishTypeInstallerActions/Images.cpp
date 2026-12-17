@@ -26,6 +26,7 @@ constexpr const wchar_t *c_Images[] = {
     c_TipImage,
     c_TipX86Image,
     L"MacishTypeSettings.exe",
+    L"MacishTypeLookup.exe",
 };
 constexpr wchar_t c_PayloadFolder[] = L"payload\\";
 constexpr wchar_t c_AsideMarker[] = L".locked-";

@@ -20,6 +20,15 @@ inline std::wstring LoadResourceString(unsigned int id) {
     return std::wstring(text, static_cast<size_t>(length));
 }
 
+// Has the thread read its strings from `locale`'s tables rather than the
+// user's, before it loads any.
+inline void UseStringsOf(std::wstring locale) {
+    // A list of one, ending in an empty name.
+    locale += L'\0';
+    ULONG set = 0;
+    SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, locale.c_str(), &set);
+}
+
 // `format` with its "%1" replaced by `argument`. `at`, when given, receives
 // where the argument starts, or npos when the format has no "%1".
 inline std::wstring FormatString(std::wstring_view format,

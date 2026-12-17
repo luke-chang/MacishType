@@ -66,8 +66,8 @@ public:
     std::wstring Format(double value) const;
     const std::wstring &Placeholder() const { return _placeholder; }
 
-    // Shows a magnifier at the right end, as a search box has; set before the
-    // box is shown.
+    // Shows a magnifier at the right end, as a search box has, and leaves
+    // the page keys to what it searches; set before the box is shown.
     bool search = false;
 
     // Runs with the new text each time it changes once the box has been

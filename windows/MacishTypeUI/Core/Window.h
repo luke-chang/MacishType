@@ -31,9 +31,9 @@ public:
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
 
-    // Creates the window, hidden.
-    bool Create(const wchar_t *className, const wchar_t *title, HICON icon,
-                HICON smallIcon);
+    // Creates the window, hidden, with the executable's icon resource
+    // `iconId`.
+    bool Create(const wchar_t *className, const wchar_t *title, int iconId);
     // Sizes the window in epx at its DPI.
     void SetSize(SIZE size);
     // Shows the window with a frame drawn.
@@ -120,6 +120,9 @@ protected:
     // contrast; it then hit-tests them over its title bar's right end.
     virtual bool DrawsCaptionButtons() const { return false; }
     virtual void OnDpiChanged() {}
+    // The user came back to the window from another; not its first
+    // activation, as it shows.
+    virtual void OnReturn() {}
     // The system colors or the app mode changed.
     virtual void OnThemeChanged() {}
     virtual void OnDestroyed() {}

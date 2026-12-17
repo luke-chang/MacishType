@@ -46,12 +46,8 @@ void NavigationPane::Select(const std::wstring &pageId) {
     if (from == pageId) {
         return;
     }
-    auto itemOf = [&](const std::wstring &page) {
-        return FindFirst<NavItem>(
-            this, [&](NavItem *item) { return item->pageId == page; });
-    };
-    NavItem *fromItem = itemOf(from);
-    NavItem *toItem = itemOf(pageId);
+    NavItem *fromItem = ItemOf(from);
+    NavItem *toItem = ItemOf(pageId);
     if (fromItem == nullptr || toItem == nullptr) {
         return;
     }
@@ -60,6 +56,12 @@ void NavigationPane::Select(const std::wstring &pageId) {
     _move.toCenter = Center(toItem->bounds);
     _move.elapsed = 0;
     _move.active = true;
+    StartAnimation();
+}
+
+NavItem *NavigationPane::ItemOf(const std::wstring &pageId) {
+    return FindFirst<NavItem>(
+        this, [&pageId](NavItem *item) { return item->pageId == pageId; });
 }
 
 std::optional<Look::IndicatorSpan>

@@ -465,6 +465,14 @@ bool TextBox::OnChildKey(UINT key) {
             Commit();
             return true;
         }
+        if (search && (key == VK_PRIOR || key == VK_NEXT)) {
+            for (Widget *widget = parent; widget != nullptr;
+                 widget = widget->parent) {
+                if (widget->OnDescendantKey(key)) {
+                    return true;
+                }
+            }
+        }
         return false;
     }
     switch (key) {

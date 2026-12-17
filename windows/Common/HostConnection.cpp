@@ -112,6 +112,8 @@ HostConnection::Reply HostConnection::TakeReply() {
     Answer answer = std::exchange(_answer, Answer());
     ReleaseSRWLockExclusive(&_lock);
     const int kind = std::exchange(_out, std::nullopt).value_or(Question()).kind;
+    const bool superseded =
+        std::ranges::find(_waiting, kind, &Question::kind) != _waiting.end();
     if (answer.hostPid != 0 && answer.hostPid != GetProcessId(_process)) {
         Watch(answer.hostPid);
     }
@@ -124,7 +126,8 @@ HostConnection::Reply HostConnection::TakeReply() {
     // has said nothing yet.
     bool busy = answer.busy && _process != nullptr &&
                 WaitForSingleObject(_process, 0) == WAIT_TIMEOUT;
-    return {kind, answer.hostPid != 0 || busy, std::move(answer.reply)};
+    return {kind, superseded, answer.hostPid != 0 || busy,
+            std::move(answer.reply)};
 }
 
 void HostConnection::Watch(DWORD pid) {

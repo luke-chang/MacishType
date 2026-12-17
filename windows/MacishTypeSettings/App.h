@@ -90,7 +90,7 @@ void SettingsWritten(bool written);
 // Pages.cpp
 void MoveEngine(const std::wstring &engineId, int to);
 void RefreshPage();
-std::unique_ptr<Widget> BuildPane();
+std::unique_ptr<NavigationPane> BuildPane();
 struct PageContent {
     std::unique_ptr<Widget> root;
     std::wstring title;

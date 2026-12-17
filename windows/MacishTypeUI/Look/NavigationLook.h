@@ -35,9 +35,9 @@ struct NavItemVisual {
 void DrawNavItem(Canvas &canvas, D2D1_RECT_F rect, const NavItemVisual &visual);
 
 // High contrast's border down the docked pane's right edge.
-void DrawPaneEdge(Canvas &canvas, float bottom);
+void DrawPaneEdge(Canvas &canvas, float width, float bottom);
 // The pane overlaid on the page: its surface and its edge.
-void DrawOverlayPane(Canvas &canvas, float bottom);
+void DrawOverlayPane(Canvas &canvas, float width, float bottom);
 
 // A ScrollViewer's scrollbar along the viewport's right edge; `wide` while
 // it is hovered or dragged.

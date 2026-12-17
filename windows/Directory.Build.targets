@@ -68,7 +68,7 @@
     <MacishTypeMessageCompiler>$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x86\mc.exe</MacishTypeMessageCompiler>
   </PropertyGroup>
   <Target Name="MacishTypeCompileEventManifest"
-          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings'"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeLookup' or '$(MSBuildProjectName)'=='MacishTypeSettings'"
           BeforeTargets="ClCompile;ResourceCompile"
           Inputs="$(SolutionDir)MacishType.man"
           Outputs="$(IntDir)MacishTypeEtw.h;$(IntDir)MacishTypeEtw.rc;$(IntDir)MacishTypeEtwTEMP.BIN">
@@ -87,7 +87,7 @@
        is dropped because ConsoleOutput would otherwise fold it into the
        hash. -->
   <Target Name="MacishTypeWriteBuildInfo"
-          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeSettings' or '$(MSBuildProjectName)'=='MacishTypeInstallerActions'"
+          Condition="'$(MSBuildProjectName)'=='MacishTypeHost' or '$(MSBuildProjectName)'=='MacishTypeTip' or '$(MSBuildProjectName)'=='MacishTypeLookup' or '$(MSBuildProjectName)'=='MacishTypeSettings' or '$(MSBuildProjectName)'=='MacishTypeInstallerActions'"
           BeforeTargets="ClCompile;ResourceCompile">
     <Exec Condition="'$(MacishTypeVersionStamp)'==''"
           Command="git -C &quot;$(MacishTypeRepoRoot)&quot; rev-parse --short=7 HEAD 2&gt;nul"

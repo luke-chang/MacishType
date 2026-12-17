@@ -405,6 +405,7 @@ function Get-InstalledPayload {
         @{ Name = "MacishTypeTip.dll";      From = $tipOutDir },
         @{ Name = "MacishTypeTip.x86.dll";  From = $x86TipOutDir },
         @{ Name = "MacishTypeSettings.exe"; From = $outDir },
+        @{ Name = "MacishTypeLookup.exe";   From = $outDir },
         @{ Name = "MacishType.man";         From = $windowsRoot }
     )
 }
@@ -1943,8 +1944,10 @@ function Uninstall-ProgramFiles {
     Unregister-HostTask
     Unregister-LogonStart
     Stop-HostProcess
-    # Left running, it could write its settings back once they are deleted.
+    # Left running, the settings app could write its settings back once they
+    # are deleted, and either would keep its image until the next boot.
     Stop-HostProcess "MacishTypeSettings"
+    Stop-HostProcess "MacishTypeLookup"
     $registrations = Get-TipRegistrations "'/s','/u'"
     if ($registrations) { Invoke-Elevated @($registrations) }
     Remove-EventChannel

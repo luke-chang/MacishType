@@ -2,11 +2,10 @@
 
 #include <windows.h>
 
-#include <atomic>
+#include <string>
 
 #include "../Common/AccessControl.h"
 #include "../Common/HostRequest.h"
-#include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/VersionStamp.h"
 
@@ -14,8 +13,7 @@ namespace MacishType::Windows {
 
 namespace {
 
-// Every request starts a host of its own, and the task takes over a second
-// to answer, so the threads of one process ask once between them.
+// The threads of one process ask once between them.
 constexpr ULONGLONG c_RequestIntervalMs = 5000;
 
 // An administrator with UAC off, or the built-in Administrator, runs
@@ -49,18 +47,9 @@ bool SpawnsHostDirectly() {
 }
 
 void RequestHostFromTask() {
-    static std::atomic<ULONGLONG> lastRequest{0};
-    ULONGLONG now = GetTickCount64();
-    ULONGLONG last = lastRequest.load();
-    if ((last != 0 && now - last < c_RequestIntervalMs) ||
-        !lastRequest.compare_exchange_strong(last, now)) {
-        return;
-    }
-    // The task matches the request line exactly, so which text service asks
-    // goes on a line of its own.
-    MACISHTYPE_NOTICE() << "text service " << VersionFull() << ", protocol "
-                        << c_ProtocolVersion << " asks the task for a host";
-    MACISHTYPE_NOTICE() << c_HostRequestMessage;
+    RequestHost(std::string("text service ") + VersionFull() + ", protocol " +
+                    std::to_string(c_ProtocolVersion),
+                c_RequestIntervalMs);
 }
 
 } // namespace MacishType::Windows

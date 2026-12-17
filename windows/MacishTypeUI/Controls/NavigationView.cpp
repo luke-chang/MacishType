@@ -6,6 +6,7 @@
 #include "../Look/Motion.h"
 #include "../Look/NavigationLook.h"
 #include "../UIStrings.h"
+#include "NavItem.h"
 #include "PaneToggle.h"
 
 namespace MacishType::Windows {
@@ -23,7 +24,9 @@ constexpr float c_ToggleTitleShift = 32;
 
 } // namespace
 
-NavigationView::NavigationView(std::unique_ptr<Widget> pane) {
+NavigationView::NavigationView(std::unique_ptr<NavigationPane> pane,
+                               float paneWidth)
+    : _paneWidth(paneWidth) {
     // Qualified, as PaneToggle() is the member that hands the button out.
     std::wstring toggleName = LoadResourceString(IDS_UI_TOGGLE_NAVIGATION);
     Add(std::make_unique<Windows::PaneToggle>(
@@ -38,7 +41,7 @@ void NavigationView::Arrange(float width, float height) {
         _narrow = narrow;
         _paneOpen = false;
         _paneDuration = 0;
-        _paneShift = narrow ? -Look::c_PaneWidth : 0;
+        _paneShift = narrow ? -_paneWidth : 0;
         // The pane folds into its button, which takes its focus, as on
         // ClosePane.
         Window *window = OwnerWindow();
@@ -50,14 +53,14 @@ void NavigationView::Arrange(float width, float height) {
     }
     bounds = D2D1::RectF(0, 0, width, height);
     PaneToggle()->bounds = c_ToggleRect;
-    Pane()->Layout(0, Look::c_TitleBarHeight, Look::c_PaneWidth);
+    Pane()->Layout(0, Look::c_TitleBarHeight, _paneWidth);
     D2D1_RECT_F column = ContentColumn();
     float top = Look::c_TitleBarHeight + c_ViewportTop;
     if (Widget *header = Header()) {
         top = Look::c_TitleBarHeight + c_HeaderTop;
         top += header->Layout(column.left, top, column.right - column.left);
     }
-    Scroller().Arrange(D2D1::RectF(_narrow ? 0 : Look::c_PaneWidth, top, width,
+    Scroller().Arrange(D2D1::RectF(_narrow ? 0 : _paneWidth, top, width,
                                    height),
                        column.left, column.right - column.left);
 }
@@ -65,7 +68,7 @@ void NavigationView::Arrange(float width, float height) {
 void NavigationView::Draw(Canvas &canvas) {
     if (!_narrow) {
         DrawChild(canvas, Pane());
-        Look::DrawPaneEdge(canvas, bounds.bottom);
+        Look::DrawPaneEdge(canvas, _paneWidth, bounds.bottom);
     }
     if (Widget *header = Header()) {
         header->Draw(canvas);
@@ -87,7 +90,7 @@ void NavigationView::Draw(Canvas &canvas) {
     if (OverlayRight() > 0) {
         D2D1_POINT_2F shift = ChildOffset(Pane());
         canvas.PushOffset(shift.x, shift.y);
-        Look::DrawOverlayPane(canvas, bounds.bottom);
+        Look::DrawOverlayPane(canvas, _paneWidth, bounds.bottom);
         canvas.PopOffset();
         DrawChild(canvas, Pane());
     }
@@ -95,7 +98,7 @@ void NavigationView::Draw(Canvas &canvas) {
     // under the pane button, the title moved past the button while it shows.
     if (Window *window = OwnerWindow()) {
         float shift = _narrow ? c_ToggleTitleShift : 0;
-        window->DrawTitleBar(canvas, 14 + shift, Look::c_PaneWidth + shift);
+        window->DrawTitleBar(canvas, 14 + shift, _paneWidth + shift);
     }
     if (_narrow) {
         DrawChild(canvas, PaneToggle());
@@ -133,7 +136,7 @@ Widget *NavigationView::HitChildren(D2D1_POINT_2F point) {
         // SplitView's light dismiss layer takes the pointer off the page.
         return OverOverlay(point) ? HitChild(Pane(), point) : nullptr;
     }
-    if (!_narrow && point.x < Look::c_PaneWidth) {
+    if (!_narrow && point.x < _paneWidth) {
         return HitChild(Pane(), point);
     }
     if (Widget *header = Header()) {
@@ -212,10 +215,25 @@ void NavigationView::TogglePane() {
     }
 }
 
-void NavigationView::SetPane(std::unique_ptr<Widget> pane) {
+void NavigationView::SetPane(std::unique_ptr<NavigationPane> pane) {
+    Window *window = OwnerWindow();
+    const auto *focused = window != nullptr
+                              ? dynamic_cast<NavItem *>(window->FocusedWidget())
+                              : nullptr;
+    std::optional<std::wstring> focusedPage;
+    if (focused != nullptr) {
+        focusedPage = focused->pageId;
+    }
+    const bool keyboard = window != nullptr && window->FocusVisible();
     pane->parent = this;
     children[1] = std::move(pane);
     Replaced();
+    if (focusedPage) {
+        NavItem *item = Pane()->ItemOf(*focusedPage);
+        window->SetFocusWidget(
+            item != nullptr ? item : Pane()->ItemOf(Pane()->Selected()),
+            keyboard);
+    }
 }
 
 void NavigationView::SetHeader(std::unique_ptr<Widget> header) {
@@ -241,7 +259,7 @@ void NavigationView::Replaced() {
 void NavigationView::SlidePane(bool open) {
     _paneOpen = open;
     _paneFrom = _paneShift;
-    _paneTo = open ? 0 : -Look::c_PaneWidth;
+    _paneTo = open ? 0 : -_paneWidth;
     _paneStart = std::chrono::steady_clock::now();
     _paneDuration =
         open ? Look::c_PaneOpenMilliseconds : Look::c_PaneCloseMilliseconds;
@@ -250,14 +268,14 @@ void NavigationView::SlidePane(bool open) {
 }
 
 float NavigationView::OverlayRight() const {
-    return _narrow && _paneShift > -Look::c_PaneWidth
-               ? Look::c_PaneWidth + _paneShift
+    return _narrow && _paneShift > -_paneWidth
+               ? _paneWidth + _paneShift
                : 0;
 }
 
 bool NavigationView::OverOverlay(D2D1_POINT_2F point) const {
     return _paneOpen && point.y >= Look::c_TitleBarHeight &&
-           point.x < Look::c_PaneWidth + _paneShift;
+           point.x < _paneWidth + _paneShift;
 }
 
 bool NavigationView::OverToggle(D2D1_POINT_2F point) const {
@@ -265,7 +283,7 @@ bool NavigationView::OverToggle(D2D1_POINT_2F point) const {
 }
 
 D2D1_RECT_F NavigationView::ContentColumn() const {
-    float left = (_narrow ? 0 : Look::c_PaneWidth) + 24;
+    float left = (_narrow ? 0 : _paneWidth) + 24;
     float right = bounds.right - 24;
     float width = std::min(1000.0f, right - left);
     left += (right - left - width) / 2;

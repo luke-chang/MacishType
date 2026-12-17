@@ -7,7 +7,7 @@ namespace MacishType::Windows::Look {
 // The title bar, as tall as the caption buttons DWM draws.
 inline constexpr float c_TitleBarHeight = 29;
 inline constexpr float c_CaptionButtonWidth = 46;
-// NavigationView's pane.
+// NavigationView's pane, unless an app gives it a width of its own.
 inline constexpr float c_PaneWidth = 300;
 
 // A settings card's padding, and the room its icon takes before the text.

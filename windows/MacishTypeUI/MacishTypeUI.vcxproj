@@ -155,6 +155,7 @@
     <ClCompile Include="Look\InputLook.cpp" />
     <ClCompile Include="Look\NavigationLook.cpp" />
     <ClCompile Include="Look\Primitives.cpp" />
+    <ClCompile Include="Look\TableLook.cpp" />
     <ClCompile Include="Look\Theme.cpp" />
     <ClCompile Include="Look\WindowLook.cpp" />
     <ClCompile Include="Platform\Canvas.cpp" />
@@ -212,6 +213,7 @@
     <ClInclude Include="Look\Motion.h" />
     <ClInclude Include="Look\NavigationLook.h" />
     <ClInclude Include="Look\Primitives.h" />
+    <ClInclude Include="Look\TableLook.h" />
     <ClInclude Include="Look\Theme.h" />
     <ClInclude Include="Look\WindowLook.h" />
     <ClInclude Include="Platform\Canvas.h" />

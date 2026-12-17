@@ -294,6 +294,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "JsonReader.h"
@@ -362,6 +363,16 @@ inline uint32_t HwndToWire(HWND window) {
 inline HWND HwndFromWire(uint32_t value) {
     return reinterpret_cast<HWND>(
         static_cast<intptr_t>(static_cast<int32_t>(value)));
+}
+
+// A request that names its caller by a window, the object still open for the
+// fields that follow.
+inline std::string CallbackRequest(std::string_view method, HWND callback) {
+    std::string json = R"({"method":")";
+    json += method;
+    json += R"(","callback":)";
+    json += std::to_string(HwndToWire(callback));
+    return json;
 }
 
 inline void AppendWebKeyEventJson(std::string &json,

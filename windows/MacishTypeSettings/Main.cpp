@@ -15,7 +15,6 @@
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
 #include "../MacishTypeUI/Controls/FluentWindow.h"
-#include "../MacishTypeUI/Controls/NavItem.h"
 #include "../MacishTypeUI/Controls/NavigationPane.h"
 #include "../MacishTypeUI/Controls/NavigationView.h"
 #include "../MacishTypeUI/Controls/TextBox.h"
@@ -72,12 +71,7 @@ void ParseOptions() {
         if (argument == L"--multi") {
             options.multi = true;
         } else if (TakeOption(argument, L"--uilang=", language)) {
-            // The string tables' language instead of the user's: a list of
-            // one, ending in an empty name.
-            language += L'\0';
-            ULONG set = 0;
-            SetThreadPreferredUILanguages(MUI_LANGUAGE_NAME, language.c_str(),
-                                          &set);
+            UseStringsOf(language);
         } else {
             TakeOption(argument, L"--host-states=", options.hostStates);
         }
@@ -183,21 +177,12 @@ public:
 
     // For the engines' states, and to hear when they change.
     void AskHost() {
-        host.Ask(0, R"({"method":"engineStates","callback":)" +
-                        std::to_string(HwndToWire(Hwnd())) + "}");
+        host.Ask(0, CallbackRequest("engineStates", Hwnd()) + '}');
     }
 
 protected:
     bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam,
                    LRESULT &result) override {
-        // Back from another app, where the Windows settings may have
-        // turned the notifications off or on. Active() still reads as before
-        // this message, and starts true: the first activation, as the window
-        // shows, follows the check at the start.
-        if (message == WM_ACTIVATE && LOWORD(wParam) != WA_INACTIVE &&
-            !Active()) {
-            notifications.Ask();
-        }
         if (message == c_NotificationsChecked) {
             ApplyNotificationsAllowed(wParam != 0);
             result = 0;
@@ -282,36 +267,21 @@ protected:
         }
         return false;
     }
+    // The Windows settings may have turned the notifications off or on.
+    void OnReturn() override { notifications.Ask(); }
     void OnDestroyed() override { PostQuitMessage(0); }
 };
 
-bool ForwardToRunningInstance() {
-    for (int attempt = 0; attempt < 50; attempt++) {
-        HWND existing = FindWindowW(c_WindowClass, nullptr);
-        if (existing == nullptr) {
-            Sleep(100);
-            continue;
-        }
-        DWORD processId = 0;
-        GetWindowThreadProcessId(existing, &processId);
-        AllowSetForegroundWindow(processId);
-        const std::wstring &page = TheApp().options.page;
-        COPYDATASTRUCT data{c_CopyDataShowPage,
-                            static_cast<DWORD>(page.size() * sizeof(wchar_t)),
-                            const_cast<wchar_t *>(page.data())};
-        SendMessageW(existing, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data));
-        return true;
+void ForwardToRunningInstance() {
+    HWND running = FindRunningWindow(c_WindowClass);
+    if (running == nullptr) {
+        return;
     }
-    return false;
-}
-
-// Both sizes are set: without them the taskbar falls back to the
-// executable's resource through LoadIcon, which only ever yields the small
-// icon and centers it in the larger button instead of scaling.
-HICON LoadAppIcon(HINSTANCE instance, int widthMetric, int heightMetric) {
-    return static_cast<HICON>(LoadImageW(
-        instance, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
-        GetSystemMetrics(widthMetric), GetSystemMetrics(heightMetric), 0));
+    const std::wstring &page = TheApp().options.page;
+    COPYDATASTRUCT data{c_CopyDataShowPage,
+                        static_cast<DWORD>(page.size() * sizeof(wchar_t)),
+                        const_cast<wchar_t *>(page.data())};
+    SendMessageW(running, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data));
 }
 
 } // namespace
@@ -327,9 +297,7 @@ NavigationView *App::Navigation() const {
 }
 
 NavigationPane *App::Pane() const {
-    return Navigation() != nullptr
-               ? static_cast<NavigationPane *>(Navigation()->Pane())
-               : nullptr;
+    return Navigation() != nullptr ? Navigation()->Pane() : nullptr;
 }
 
 Widget *App::Page() const {
@@ -354,35 +322,15 @@ void ShowPage(const std::wstring &pageId) {
     LeavePage(window);
     // NavigationView's minimal pane closes on a selection.
     app.Navigation()->ClosePane();
-    app.Pane()->Select(pageId);
     app.pageId = pageId;
     PageContent page = BuildPage(pageId);
     app.Navigation()->SetPage(std::move(page.root), std::move(page.title),
                               std::move(page.titleLanguage), false);
-    window.StartAnimation();
+    // Once the page is built, so the indicator's move is seen whole.
+    app.Pane()->Select(pageId);
 }
 
-void RebuildPane() {
-    App &app = TheApp();
-    Window &window = *app.window;
-    std::wstring focusedPage;
-    if (auto *item = dynamic_cast<NavItem *>(window.FocusedWidget())) {
-        focusedPage = item->pageId;
-    }
-    bool keyboard = window.FocusVisible();
-    app.Navigation()->SetPane(BuildPane());
-    if (!focusedPage.empty()) {
-        auto showing = [&app](const std::wstring &pageId) {
-            return FindFirst<NavItem>(app.Pane(), [&](NavItem *item) {
-                return item->pageId == pageId;
-            });
-        };
-        // An item gone with its engine hands the focus to the page's.
-        NavItem *item = showing(focusedPage);
-        window.SetFocusWidget(item != nullptr ? item : showing(app.pageId),
-                              keyboard);
-    }
-}
+void RebuildPane() { TheApp().Navigation()->SetPane(BuildPane()); }
 
 void SettingsWritten(bool written) {
     if (written) {
@@ -403,7 +351,7 @@ void RefreshPage() {
 
 } // namespace MacishType::Windows
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int showCommand) {
     using namespace MacishType::Windows;
     InstallEtwLogSink();
     RouteCrtReportsToLog();
@@ -429,9 +377,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     SettingsWindow window;
     app.window = &window;
-    if (!window.Create(c_WindowClass, AppTitle().c_str(),
-                       LoadAppIcon(instance, SM_CXICON, SM_CYICON),
-                       LoadAppIcon(instance, SM_CXSMICON, SM_CYSMICON))) {
+    if (!window.Create(c_WindowClass, AppTitle().c_str(), IDI_APPICON)) {
         MessageBoxW(nullptr, L"window setup failed", AppTitle().c_str(),
                     MB_ICONERROR);
         return 1;

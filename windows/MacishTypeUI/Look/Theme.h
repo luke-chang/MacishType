@@ -83,6 +83,9 @@ struct Fonts {
     Microsoft::WRL::ComPtr<IDWriteTextFormat> bodyStrong;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> caption;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> title;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> subtitle;
+    // 14 in a fixed width, on body's lines.
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> code;
     // 14 with no line height of their own, as a TextBlock with no style
     // stacks its lines.
     Microsoft::WRL::ComPtr<IDWriteTextFormat> text;
@@ -93,6 +96,7 @@ struct Fonts {
     Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph14;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph16;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph20;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> glyph32;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> badge;
 };
 

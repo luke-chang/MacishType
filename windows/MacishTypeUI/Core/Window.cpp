@@ -72,15 +72,24 @@ Window::~Window() {
     std::erase(g_windows, this);
 }
 
-bool Window::Create(const wchar_t *className, const wchar_t *title, HICON icon,
-                    HICON smallIcon) {
+bool Window::Create(const wchar_t *className, const wchar_t *title,
+                    int iconId) {
     HINSTANCE instance = GetModuleHandleW(nullptr);
+    auto iconOf = [&](int widthMetric, int heightMetric) {
+        return static_cast<HICON>(
+            LoadImageW(instance, MAKEINTRESOURCEW(iconId), IMAGE_ICON,
+                       GetSystemMetrics(widthMetric),
+                       GetSystemMetrics(heightMetric), 0));
+    };
     WNDCLASSEXW windowClass{sizeof(windowClass)};
     windowClass.lpfnWndProc = Proc;
     windowClass.hInstance = instance;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    windowClass.hIcon = icon;
-    windowClass.hIconSm = smallIcon;
+    // Both sizes are set: without them the taskbar falls back to the
+    // executable's resource through LoadIcon, which only ever yields the
+    // small icon and centers it in the larger button instead of scaling.
+    windowClass.hIcon = iconOf(SM_CXICON, SM_CYICON);
+    windowClass.hIconSm = iconOf(SM_CXSMICON, SM_CYSMICON);
     windowClass.lpszClassName = className;
     RegisterClassExW(&windowClass);
     _title = title != nullptr ? title : L"";
@@ -477,14 +486,19 @@ LRESULT Window::Handle(UINT message, WPARAM wParam, LPARAM lParam) {
         Relayout();
         return 0;
     }
-    case WM_ACTIVATE:
+    case WM_ACTIVATE: {
+        // It starts true.
+        const bool wasActive = _active;
         _active = LOWORD(wParam) != WA_INACTIVE;
         if (!_active) {
             ClosePopup();
             CancelTooltip();
+        } else if (!wasActive) {
+            OnReturn();
         }
         Invalidate();
         break;
+    }
     case WM_SETFOCUS:
         // As a dialog does: however the frame came by the focus, such as on
         // activation or a restore, a focused widget's own window takes it

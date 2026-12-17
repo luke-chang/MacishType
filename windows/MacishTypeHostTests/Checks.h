@@ -25,6 +25,7 @@ void TestFullwidthToggle(Checks &checks);
 void TestHostStates(Checks &checks);
 void TestJsonReader(Checks &checks);
 void TestKeyTap(Checks &checks);
+void TestLookupReplies(Checks &checks);
 void TestLookupRows(Checks &checks);
 void TestReloadPolicy(Checks &checks);
 void TestSettingsEdits(Checks &checks);

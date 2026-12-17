@@ -11,6 +11,19 @@ thread_local Application *t_application = nullptr;
 
 } // namespace
 
+HWND FindRunningWindow(const wchar_t *className) {
+    for (int attempt = 0; attempt < 50; attempt++) {
+        if (HWND window = FindWindowW(className, nullptr)) {
+            DWORD processId = 0;
+            GetWindowThreadProcessId(window, &processId);
+            AllowSetForegroundWindow(processId);
+            return window;
+        }
+        Sleep(100);
+    }
+    return nullptr;
+}
+
 Application::Application() { t_application = this; }
 
 Application::~Application() { t_application = nullptr; }

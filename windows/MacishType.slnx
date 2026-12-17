@@ -22,6 +22,7 @@
     <Platform Solution="*|ARM64" Project="x64" />
     <Build Project="false" />
   </Project>
+  <Project Path="MacishTypeLookup/MacishTypeLookup.vcxproj" Id="491571bb-8451-4dc0-a862-3d41ce92edae" />
   <Project Path="MacishTypeSettings/MacishTypeSettings.vcxproj" Id="ccc8baf3-22b3-400a-a199-a04d667a6130" />
   <Project Path="MacishTypeTip/MacishTypeTip.vcxproj" Id="e39ea068-07e8-4673-a682-89a89eed9d78">
     <Platform Solution="*|ARM64" Project="ARM64EC" />

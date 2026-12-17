@@ -363,8 +363,7 @@ std::string ContextMenuRequest(uint32_t context, HWND callback,
 }
 
 std::string MenuKeyRequest(HWND callback, const char *key) {
-    std::string json = R"({"method":"menuKey","callback":)";
-    json += std::to_string(HwndToWire(callback));
+    std::string json = CallbackRequest("menuKey", callback);
     json += R"(,"key":")";
     json += key;
     json += R"("})";
@@ -374,8 +373,7 @@ std::string MenuKeyRequest(HWND callback, const char *key) {
 // The flyout calls that only its owner may make name the owner by its
 // callback window.
 std::string MenuOwnerRequest(const char *method, HWND callback) {
-    return std::string(R"({"method":")") + method + R"(","callback":)" +
-           std::to_string(HwndToWire(callback)) + '}';
+    return CallbackRequest(method, callback) + '}';
 }
 
 std::string DescribeButton(const RECT *area) {

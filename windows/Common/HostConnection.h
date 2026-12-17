@@ -27,8 +27,10 @@ public:
     HostConnection &operator=(const HostConnection &) = delete;
 
     struct Reply {
-        // As the question it answers was asked.
+        // As the question it answers was asked, and whether a newer one of
+        // that kind already waited.
         int kind = 0;
+        bool superseded = false;
         // Whether a host was there to ask; a busy one only if it answered
         // before.
         bool reached = false;

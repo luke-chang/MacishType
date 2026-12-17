@@ -9,6 +9,11 @@ namespace MacishType::Windows {
 
 class Popup;
 
+// The window of class `className` of an instance already running, which may
+// still be starting, with the right to take the foreground handed to it;
+// null when none shows up.
+HWND FindRunningWindow(const wchar_t *className);
+
 // The UI thread's graphics and its message loop, which shows each message
 // to the windows before dispatch, for their keys and light dismiss.
 class Application {

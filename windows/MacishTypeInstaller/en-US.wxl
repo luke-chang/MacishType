@@ -3,6 +3,7 @@
   <String Id="ProductLanguage" Value="1033" />
   <String Id="PackageDescription" Value="MacishType input method" />
   <String Id="SettingsShortcutName" Value="MacishType Settings" />
+  <String Id="LookupShortcutName" Value="Find Input Code" />
   <String Id="RequiresWindows11" Value="MacishType requires Windows 11 or later." />
   <String Id="UnsupportedProcessor" Value="MacishType runs on x64 and Arm64 processors only." />
   <String Id="NewerVersionInstalled" Value="A newer version of MacishType is already installed." />

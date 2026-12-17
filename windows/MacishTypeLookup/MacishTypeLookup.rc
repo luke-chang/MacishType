@@ -1,0 +1,59 @@
+// Hand-written: the resource editor rewrites this file and drops the
+// include below. Keep the pragma on line 3 -- VS preserves UTF-8 only there.
+#pragma code_page(65001)
+
+#include "Resource.h"
+
+IDI_APPICON ICON "..\\Resources\\AppIcon.ico"
+
+#ifndef APSTUDIO_INVOKED
+#include "..\Common\Version.h"
+#define MACISHTYPE_FILE_DESCRIPTION "MacishType Find Input Code"
+#define MACISHTYPE_FILETYPE VFT_APP
+#include "..\Common\VersionInfo.rc2"
+
+// The string tables come last: their LANGUAGE statements carry over to
+// whatever follows. One block per shipped language; zh-Hant (0x7C04) covers
+// every Traditional Chinese locale on the user's fallback chain, and
+// everything else lands on en-US.
+
+// 0x7C04 = zh-Hant (primary 0x04, sublang 0x1F; no symbolic name).
+LANGUAGE 0x04, 0x1F
+STRINGTABLE
+BEGIN
+    IDS_TITLE "尋找輸入碼"
+    IDS_ENGINES "輸入法"
+    IDS_PROMPT "輸入要查碼的文字"
+    IDS_CHARACTER "字"
+    IDS_CODES "%1碼"
+    IDS_EMPTY "輸入文字以查詢拆碼"
+    IDS_LOADING "載入中…"
+    IDS_LOAD_FAILED "無法載入此輸入法"
+    IDS_UNREACHABLE "無法連線到 MacishType"
+    IDS_NO_ENGINES "沒有輸入法支援尋找輸入碼"
+    IDS_LIST_SEPARATOR "、"
+    IDS_ANNOTATION "（%1）"
+    IDS_NO_CODES "沒有輸入碼"
+END
+
+// 0x0409 = en-US.
+LANGUAGE 0x09, 0x01
+STRINGTABLE
+BEGIN
+    IDS_TITLE "Find Input Code"
+    IDS_ENGINES "Input methods"
+    IDS_PROMPT "Enter characters to look up"
+    IDS_CHARACTER "Character"
+    IDS_CODES "%1 Code"
+    IDS_EMPTY "Enter text to look up input codes"
+    IDS_LOADING "Loading…"
+    IDS_LOAD_FAILED "Failed to load this input method"
+    IDS_UNREACHABLE "Cannot connect to MacishType"
+    IDS_NO_ENGINES "No input method supports Find Input Code"
+    IDS_LIST_SEPARATOR ", "
+    IDS_ANNOTATION " (%1)"
+    IDS_NO_CODES "no codes"
+END
+
+#include "..\MacishTypeUI\UIStrings.rc2"
+#endif

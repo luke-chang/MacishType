@@ -362,6 +362,16 @@
         <File Id="SettingsArm64" Name="MacishTypeSettings.exe" ShortName="mtset.exe" KeyPath="yes"
               Source="$(var.BuildRoot)ARM64\$(var.Configuration)\MacishTypeSettings.exe" />
       </Component>
+      <Component Id="LookupX64" Guid="{1AD26376-B66D-4FB6-BE13-F49CE277C384}"
+                 Condition="NATIVEARCHITECTURE = &quot;AMD64&quot;">
+        <File Id="LookupX64" Name="MacishTypeLookup.exe" ShortName="mtlookup.exe" KeyPath="yes"
+              Source="$(var.BuildRoot)x64\$(var.Configuration)\MacishTypeLookup.exe" />
+      </Component>
+      <Component Id="LookupArm64" Guid="{DF4481D6-FF55-4D05-823A-B3B63667B33B}"
+                 Condition="NATIVEARCHITECTURE = &quot;ARM64&quot;">
+        <File Id="LookupArm64" Name="MacishTypeLookup.exe" ShortName="mtlookup.exe" KeyPath="yes"
+              Source="$(var.BuildRoot)ARM64\$(var.Configuration)\MacishTypeLookup.exe" />
+      </Component>
       <!-- What 32-bit applications load, on either architecture. -->
       <Component Id="TipX86">
         <File Id="TipX86" Name="MacishTypeTip.x86.dll" KeyPath="yes"
@@ -397,6 +407,14 @@
                   Target="[INSTALLDIR]MacishTypeSettings.exe"
                   WorkingDirectory="INSTALLDIR" />
         <RemoveFolder Id="RemoveProgramMenuDir" Directory="ProgramMenuDir" On="uninstall" />
+      </Component>
+      <Component Id="LookupShortcut">
+        <RegistryValue Root="HKLM" Key="Software\MacishType" Name="LookupShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="LookupShortcut" Directory="ProgramMenuDir"
+                  Name="!(loc.LookupShortcutName)"
+                  Target="[INSTALLDIR]MacishTypeLookup.exe"
+                  WorkingDirectory="INSTALLDIR" />
       </Component>
       <Component Id="GlobalsScript" Directory="ScriptsDir">
         <File Id="GlobalsScript" Name="globals.js" KeyPath="yes"

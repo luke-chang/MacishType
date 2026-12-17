@@ -3,6 +3,7 @@
   <String Id="ProductLanguage" Value="1028" />
   <String Id="PackageDescription" Value="MacishType 輸入法" />
   <String Id="SettingsShortcutName" Value="MacishType 設定" />
+  <String Id="LookupShortcutName" Value="尋找輸入碼" />
   <String Id="RequiresWindows11" Value="MacishType 需要 Windows 11 或更新的版本。" />
   <String Id="UnsupportedProcessor" Value="MacishType 只支援 x64 與 Arm64 處理器。" />
   <String Id="NewerVersionInstalled" Value="這台電腦已經安裝了較新版本的 MacishType。" />

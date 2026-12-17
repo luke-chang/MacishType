@@ -1,7 +1,5 @@
 #include "NavigationLook.h"
 
-#include "Metrics.h"
-
 namespace MacishType::Windows::Look {
 
 namespace {
@@ -62,25 +60,25 @@ void DrawNavItem(Canvas &canvas, D2D1_RECT_F rect,
 
 // SplitView's high contrast pane border: the button text color down the
 // pane's right edge, from just under the frame's top edge as on Settings.
-void DrawPaneEdge(Canvas &canvas, float bottom) {
+void DrawPaneEdge(Canvas &canvas, float width, float bottom) {
     if (HighContrast()) {
-        canvas.Fill(D2D1::RectF(c_PaneWidth - 1, 4, c_PaneWidth, bottom),
+        canvas.Fill(D2D1::RectF(width - 1, 4, width, bottom),
                     Colors().system.buttonText);
     }
 }
 
 // As on Settings the overlay takes the window's whole height under the title
 // bar's content and casts no shadow.
-void DrawOverlayPane(Canvas &canvas, float bottom) {
+void DrawOverlayPane(Canvas &canvas, float width, float bottom) {
     if (HighContrast()) {
-        canvas.Fill(D2D1::RectF(0, 0, c_PaneWidth, bottom),
+        canvas.Fill(D2D1::RectF(0, 0, width, bottom),
                     Colors().system.window);
-        DrawPaneEdge(canvas, bottom);
+        DrawPaneEdge(canvas, width, bottom);
         return;
     }
     // SolidBackgroundFillColorBase, its right corners rounded; the left ones
     // sit off the window, the top just under the frame's edge.
-    canvas.FillRounded(D2D1::RectF(-c_OverlayRadius, 1, c_PaneWidth, bottom),
+    canvas.FillRounded(D2D1::RectF(-c_OverlayRadius, 1, width, bottom),
                        c_OverlayRadius, Colors().solidBackground);
 }
 
