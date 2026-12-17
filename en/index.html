@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MacishType — Build your own input method. Native on all three desktops.</title>
-<meta name="description" content="MacishType is an open-source input method platform: the same JavaScript engine runs unmodified on macOS, Windows, and Linux, hot-reloads on save, and appears in each platform’s native style.">
+<title>MacishType — Open-Source Input Method for macOS, Windows &amp; Linux</title>
+<meta name="description" content="An open-source input method (IME) platform for macOS, Windows, and Linux, with the Array input method for Traditional Chinese built in. Write your own engine in JavaScript and run it unmodified on all three.">
 <link rel="canonical" href="https://luke-chang.github.io/MacishType/en/">
 <link rel="alternate" hreflang="zh-Hant" href="https://luke-chang.github.io/MacishType/">
 <link rel="alternate" hreflang="en" href="https://luke-chang.github.io/MacishType/en/">
@@ -257,7 +257,7 @@ kbd {
 .site-head .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 700; font-size: 17px; }
 .brand img { width: 28px; height: 28px; display: block; }
-.nav { display: flex; gap: 22px; font-size: 14.5px; }
+.nav { display: flex; gap: 22px; font-size: 14.5px; white-space: nowrap; }
 .nav a { color: var(--fg-2); text-decoration: none; }
 .nav a:hover { color: var(--fg); }
 .head-actions { display: flex; gap: 10px; }
@@ -551,7 +551,12 @@ kbd {
 .kpw-item.sel .i { color: var(--kp-sel-fg); opacity: 0.85; }
 
 /* ---------- sections ---------- */
-.section { padding-block: 104px 0; }
+/* anchors stop with the section's text 32px below the 61px header, net of html's 72px scroll-padding */
+.section {
+  --section-top: 104px;
+  padding-block: var(--section-top) 0;
+  scroll-margin-top: calc(61px + 32px - 72px - var(--section-top));
+}
 .section-head { display: grid; gap: 14px; max-width: 46em; margin-bottom: 40px; }
 .kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
 .kicker code { font-size: 12.5px; letter-spacing: 0; font-weight: 600; }
@@ -630,6 +635,15 @@ table.hosts { min-width: 760px; }
 .paths dd { margin: 0; font-size: 14px; color: var(--fg-2); overflow-wrap: anywhere; }
 .paths dd code { font-size: 13px; color: var(--fg); }
 
+/* ---------- built-in input methods ---------- */
+.built-in-head { display: grid; gap: 4px; margin-bottom: 20px; }
+.built-in-head h3 { font-size: 20px; line-height: 1.45; font-weight: 700; }
+.built-in-head p { font-size: 15px; color: var(--fg-2); }
+.features { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 40px; }
+.features div { display: grid; gap: 4px; align-content: start; padding: 16px 0 20px; border-top: 1px solid var(--line); }
+.features dt { font-weight: 700; font-size: 15.5px; }
+.features dd { margin: 0; font-size: 15px; color: var(--fg-2); }
+
 /* ---------- download ---------- */
 .dl { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 40px; align-items: start; }
 .dl-side { display: grid; gap: 18px; position: sticky; top: 84px; }
@@ -679,6 +693,8 @@ table.hosts { min-width: 760px; }
 @media (max-width: 980px) {
   .hero-top, .engine-grid, .dl, .g-row { grid-template-columns: minmax(0, 1fr); }
   .hero-top { gap: 28px; }
+  .site-head .wrap { gap: 20px; }
+  .nav { gap: 16px; }
   .dl-side { position: static; }
 }
 @media (max-width: 899px) {
@@ -695,7 +711,7 @@ table.hosts { min-width: 760px; }
 @media (max-width: 640px) {
   .wrap { padding-inline: 16px; }
   .hero { padding-block: 44px 24px; }
-  .section { padding-block: 80px 0; }
+  .section { --section-top: 80px; }
   .lead { font-size: 16.5px; }
   .source-head .note { margin-left: 0; width: 100%; }
   .picker label { padding: 7px 12px; }
@@ -777,6 +793,7 @@ table.hosts { min-width: 760px; }
       <a href="#hosts">Platforms</a>
       <a href="#window">Candidate window</a>
       <a href="#engine">Write an engine</a>
+      <a href="#built-in">Built-in</a>
       <a href="#download">Download</a>
     </nav>
     <span class="sp"></span>
@@ -1171,13 +1188,36 @@ table.hosts { min-width: 760px; }
     </div>
   </section>
 
+  <!-- ============ built-in input methods ============ -->
+  <section class="section" id="built-in">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">No code needed</span>
+        <h2>Built-in input methods, ready to use.</h2>
+        <p>The macOS, Windows, and Linux versions all come with the same input methods, currently Array.</p>
+      </div>
+      <div class="built-in-head">
+        <h3>Array (<span lang="zh-Hant">行列</span>)</h3>
+        <p>A shape-based input method for Traditional Chinese.</p>
+      </div>
+      <dl class="features">
+        <div><dt>Short codes</dt><dd>One- and two-key short codes, picked with fixed number keys.</dd></div>
+        <div><dt>Phrases</dt><dd>Press <kbd>'</kbd> after a code to look up phrases.</dd></div>
+        <div><dt>Wildcards</dt><dd>When you forget a radical, <kbd>?</kbd> stands for one and <kbd>*</kbd> for one or more.</dd></div>
+        <div><dt>Symbols</dt><dd>Type <kbd>W</kbd> or <kbd>H</kbd> <kbd>G</kbd> plus a number to pick symbols from a group.</dd></div>
+        <div><dt>Predictive completions</dt><dd>Lists characters that often follow the one you typed.</dd></div>
+        <div><dt>Character set</dt><dd>List standard characters only, everything your fonts can display, or the full table.</dd></div>
+      </dl>
+    </div>
+  </section>
+
   <!-- ============ download ============ -->
   <section class="section" id="download">
     <div class="wrap">
       <div class="section-head">
         <span class="kicker">GitHub Releases</span>
         <h2>Download the latest version</h2>
-        <p>Installers for all three platforms are on GitHub Releases. The Windows and Linux packages include the Array (<span lang="zh-Hant">行列</span>) engine.</p>
+        <p>Installers for all three platforms are on GitHub Releases, each with the Array input method built in.</p>
       </div>
 
       <div class="dl">
@@ -1260,7 +1300,7 @@ document.querySelector(".lang-toggle").addEventListener("click", ({ currentTarge
     // storage is blocked; the link still works
   }
   const section = [...document.querySelectorAll("section[id]")]
-    .findLast((candidate) => candidate.getBoundingClientRect().top < innerHeight / 2);
+    .findLast((candidate) => candidate.getBoundingClientRect().top < innerHeight / 3);
   link.hash = section?.id ?? "";
 });
 </script>
