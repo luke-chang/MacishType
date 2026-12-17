@@ -21,8 +21,13 @@ JS engine API end to end.
 2. **Load the engine.** How the host finds an engine folder differs per
    platform:
 
-   - **macOS** — open MacishType's **Settings → JS → Engine folder → Choose
-     Folder…** and pick this folder.
+   - **macOS** — `make install-engine` in `macos/` runs step 1 for you and
+     opens MacishType's folder picker inside this folder; click **Open**. By
+     hand, after step 1, open MacishType's **Settings → JS → Engine folder →
+     Choose Folder…** and pick this folder.
+
+     Either way, then add **JS** from the MacishType section in **System
+     Settings → Keyboard → Input Sources → +** if it is not in your list yet.
    - **Windows** — `.\make.ps1 install-engines` in `windows\` installs it as a
      copy or a junction and runs step 1 for you. By hand, run step 1 with
      `python` instead of `python3`, then copy or link this folder into the

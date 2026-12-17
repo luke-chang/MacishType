@@ -38,8 +38,10 @@ Requires Xcode (used by `make install` to build the Release binary). All `make` 
 1. `git pull` (or however you pull latest).
 2. `make install`
    - The Makefile removes the old version, kills the running process, and installs the new one. External resources are refreshed automatically as part of the build (only re-downloaded if the lock changed).
-3. **Log out and back in** *(only if needed).*
-   - Updates usually take effect immediately. But if a change doesn't seem to apply — or a newly added input source doesn't show up in the picker — logging out and back in is worth trying.
+3. **Log out and back in** *(only if `make install` asks).*
+   - It asks when the new version changes the set of input sources, which System Settings may not list until you log back in. If just one app stops taking input after an upgrade, reopen that app instead.
+4. `make install-engine` *(only if you loaded a JavaScript engine from [`engines/`](../engines/)).*
+   - Pick the same engine to refresh its data tables; its code is already current, since MacishType loads it from that folder.
 
 ### Uninstall
 
@@ -69,6 +71,7 @@ After a code change:
 
 - `make build` — build Debug without installing.
 - `make release` / `make release-universal` — build Release (current architecture or universal binary).
+- `make install-engine` — load one of the repo's JavaScript engines (see [External JavaScript engine](#external-javascript-engine)).
 - `make package` — build a distributable universal `.pkg` installer.
 - `make prepare` — sync external resources to the lock state (incremental; auto-run by builds).
 - `make update-resources` — bump pinned upstream SHAs to their current default-branch HEAD and re-prepare.
@@ -80,7 +83,11 @@ After a code change:
 
 ### External JavaScript engine
 
-A MacishType JavaScript engine is a folder with `manifest.json` and an entry module (e.g. `index.js`). Load it from MacishType's own **Settings → JS → Engine folder → Choose Folder…**; the host watches the folder with FSEvents and reloads on edit, so iterating doesn't require restarting the input method. An install script can open that picker already inside the engine folder with `open "macishtype://settings/JSExternal?folder=<percent-encoded absolute path>"`.
+A MacishType JavaScript engine is a folder with `manifest.json` and an entry module (e.g. `index.js`). Load it from MacishType's own **Settings → JS → Engine folder → Choose Folder…**; the host watches the folder with FSEvents and reloads on edit, so iterating doesn't require restarting the input method.
+
+For the engines in [`engines/`](../engines/), `make install-engine` asks which one, runs its `setup.py` if it has one, and opens that picker already inside its folder; click **Open** to load it. MacishType loads one JavaScript engine at a time, so this replaces the current one and resets its settings. To type with it, add **JS** from the MacishType section in **System Settings → Keyboard → Input Sources → +** if it is not in your list yet.
+
+An install script can open that picker already inside the engine folder with `open "macishtype://settings/JSExternal?folder=<percent-encoded absolute path>"`.
 
 Start here:
 

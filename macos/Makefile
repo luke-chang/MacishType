@@ -1,6 +1,6 @@
 .PHONY: help prepare update-resources build test debug reload release \
-	release-universal install uninstall package clean clean-resources log log-js \
-	log-history preview
+	release-universal install-engine install uninstall package clean \
+	clean-resources log log-js log-history preview
 
 APP_NAME = MacishType
 BUNDLE_ID = net.lukechang.inputmethod.$(APP_NAME)
@@ -119,6 +119,7 @@ help:
 	@echo "  make reload             - Force restart input method by killing its process"
 	@echo "  make release            - Build Release version (current architecture)"
 	@echo "  make release-universal  - Build Release version (universal binary)"
+	@echo "  make install-engine     - Pick an engine from ../engines/ and open Settings to load it"
 	@echo "  make install            - Build Release, deploy, and reload"
 	@echo "  make uninstall          - Remove installed input method"
 	@echo "  make package            - Build universal installer"
@@ -171,6 +172,11 @@ release-universal: prepare
 	@echo "Building Release universal version..."
 	xcodebuild -target $(APP_NAME) -configuration Release ARCHS="arm64 x86_64" CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
 	@$(call UNREGISTER_BUILD_APP,Release)
+
+# Interactive: asks which engine folder in ../engines/ to load, then leaves the
+# last click to the user in MacishType's own folder picker.
+install-engine:
+	@Scripts/InstallEngine.py
 
 install: release
 	@$(call INSTALL_APP,Release)
