@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacishType — Build your own input method. Native on all three desktops.</title>
+<meta name="description" content="MacishType is an open-source input method platform: the same JavaScript engine runs unmodified on macOS, Windows, and Linux, hot-reloads on save, and appears in each platform’s native style.">
+<link rel="canonical" href="https://luke-chang.github.io/MacishType/en/">
+<link rel="alternate" hreflang="zh-Hant" href="https://luke-chang.github.io/MacishType/">
+<link rel="alternate" hreflang="en" href="https://luke-chang.github.io/MacishType/en/">
+<link rel="alternate" hreflang="x-default" href="https://luke-chang.github.io/MacishType/en/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/webp" href="../img/favicon.webp">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MacishType">
+<meta property="og:title" content="MacishType — Build your own input method. Native on all three desktops.">
+<meta property="og:description" content="An open-source input method platform: the same JavaScript engine runs unmodified on macOS, Windows, and Linux, in each platform’s native style.">
+<meta property="og:url" content="https://luke-chang.github.io/MacishType/en/">
+<meta property="og:image" content="https://luke-chang.github.io/MacishType/img/og-en.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="MacishType: the open-source input method platform for macOS, Windows, and Linux">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_TW">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MacishType — Build your own input method. Native on all three desktops.">
+<meta name="twitter:description" content="An open-source input method platform: the same JavaScript engine runs unmodified on macOS, Windows, and Linux, in each platform’s native style.">
+<meta name="twitter:image" content="https://luke-chang.github.io/MacishType/img/og-en.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "MacishType",
+  "description": "An open-source input method platform: the same JavaScript engine runs unmodified on macOS, Windows, and Linux, in each platform’s native style.",
+  "url": "https://luke-chang.github.io/MacishType/en/",
+  "image": "https://luke-chang.github.io/MacishType/img/og-en.png",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS 14+, Windows 11, Linux (fcitx5 5.1.13+)",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "license": "https://github.com/luke-chang/MacishType/blob/master/LICENSE",
+  "downloadUrl": "https://github.com/luke-chang/MacishType/releases",
+  "codeRepository": "https://github.com/luke-chang/MacishType",
+  "author": { "@type": "Person", "name": "Luke Chang" }
+}
+</script>
+<style>
+/* Layout: a calm system-settings column. One engine folder fans out to three
+   static desktops; one platform choice highlights table columns, engine paths
+   and the download steps further down. */
+:root {
+  --bg: #eef1f5;
+  --bg-raised: #f6f8fa;
+  --surface: #ffffff;
+  --surface-sunk: #e3e8ee;
+  --line: #d3dae3;
+  --line-strong: #b6c0cc;
+  --fg: #16202c;
+  --fg-2: #445162;
+  --fg-3: #5a6677;
+  --accent: #1f5fc4;
+  --accent-fg: #ffffff;
+  --accent-soft: #dce7f8;
+  --accent-line: #a7c3ee;
+  /* From the icon's glyph gradient (#91D2F1 → #2766CB): the sky end deepened
+     to keep 3:1 on the light ground, the cobalt end deepened to widen the ramp */
+  --brand-from: #3b8fd4;
+  --brand-to: #1a4796;
+  --tagline: #1f55b0;
+  --code-bg: #f4f6f9;
+  --code-fg: #253141;
+  --tok-key: #8a3fb0;
+  --tok-str: #1d7a46;
+  --tok-com: #6b7685;
+  --tok-prop: #1f5fc4;
+  --tok-lit: #b0520f;
+  --note-bg: #fbf4e2;
+  --note-line: #ead7a4;
+  --note-fg: #5b4510;
+
+  /* desktop depictions */
+  --mac-wall: linear-gradient(155deg, #b8cbe8 0%, #dbe4f2 52%, #e8dde9 100%);
+  --mac-menubar: rgba(255, 255, 255, 0.5);
+  --mac-menubar-fg: #1d1d1f;
+  --mac-win: #ffffff;
+  --mac-title: #f0f0f2;
+  --mac-title-line: rgba(0, 0, 0, 0.09);
+  --mac-title-fg: rgba(0, 0, 0, 0.45);
+  --mac-doc-fg: #1d1d1f;
+  --w11-wall: radial-gradient(120% 90% at 50% 115%, #8fb4e6 0%, #c9daf1 55%, #e6eef8 100%);
+  --w11-win: #f9f9f9;
+  --w11-title-fg: #1a1a1a;
+  --w11-doc-bg: #ffffff;
+  --w11-doc-fg: #1a1a1a;
+  --w11-win-line: rgba(0, 0, 0, 0.1);
+  --w11-taskbar: rgba(243, 243, 243, 0.88);
+  --w11-taskbar-fg: #1a1a1a;
+  --w11-taskbar-icon: #c3ccd8;
+  --gn-wall: linear-gradient(160deg, #c2cbdd 0%, #e6e9f0 100%);
+  --gn-topbar: #0b0b0d;
+  --gn-topbar-fg: #f5f5f7;
+  --gn-win: #ffffff;
+  --gn-head: #ebebed;
+  --gn-head-fg: #2e2e32;
+  --gn-win-line: rgba(0, 0, 0, 0.1);
+  --gn-doc-fg: #1e1e22;
+
+  /* candidate windows */
+  --mcw-bg: rgba(244, 244, 246, 0.94);
+  --mcw-glass: rgba(253, 253, 255, 0.62);
+  --mcw-shadow: 0 10px 28px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+
+  --font-ui: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-mac: -apple-system, "PingFang TC", system-ui, sans-serif;
+  --font-win: "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+  --font-gnome: "Cantarell", "Noto Sans CJK TC", system-ui, sans-serif;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --desk-zoom: 1;
+}
+/* candidate-window palettes: the page theme follows :root, specimens pin .light or .dark */
+:root, .light {
+  --mcw-label: rgba(0, 0, 0, 0.85); --mcw-secondary: rgba(0, 0, 0, 0.5); --mcw-sep: rgba(0, 0, 0, 0.1); --mcw-hl: #0064e1;
+  --wcw-bg: #f9f9f9; --wcw-border: rgba(0, 0, 0, 0.06); --wcw-hl: #f0f0f0; --wcw-text: #1a1a1a;
+  --wcw-idx: #5f5f5f; --wcw-accent: #0067c0; --wcw-shadow: 0 8px 16px rgba(0, 0, 0, 0.14);
+  --kp-bg: #fafafb; --kp-border: rgba(0, 0, 0, 0.12); --kp-text: #1e1e22; --kp-idx: rgba(30, 30, 34, 0.55);
+  --kp-sel: #3584e4; --kp-sel-fg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151b;
+    --bg-raised: #151a21;
+    --surface: #1a2029;
+    --surface-sunk: #0c1015;
+    --line: #29313c;
+    --line-strong: #3b4553;
+    --fg: #e6ebf1;
+    --fg-2: #aab5c3;
+    --fg-3: #8e9aaa;
+    --accent: #7eabf3;
+    --accent-fg: #0c1524;
+    --accent-soft: #1b2940;
+    --accent-line: #385a8e;
+    --brand-from: #91d2f1;
+    --brand-to: #3b8fd4;
+    --tagline: #a8cdf3;
+    --code-bg: #141920;
+    --code-fg: #d5dde7;
+    --tok-key: #d3a2f0;
+    --tok-str: #93d6a8;
+    --tok-com: #7d8999;
+    --tok-prop: #8db6f6;
+    --tok-lit: #f0ac72;
+    --note-bg: #272215;
+    --note-line: #4d4224;
+    --note-fg: #ecd7a0;
+
+    --mac-wall: linear-gradient(155deg, #1a2843 0%, #263250 52%, #362c44 100%);
+    --mac-menubar: rgba(18, 20, 26, 0.5);
+    --mac-menubar-fg: #f2f2f5;
+    --mac-win: #1e1f24;
+    --mac-title: #2a2b30;
+    --mac-title-line: rgba(255, 255, 255, 0.08);
+    --mac-title-fg: rgba(255, 255, 255, 0.45);
+    --mac-doc-fg: #ececef;
+    --w11-wall: radial-gradient(120% 90% at 50% 115%, #1d3c6e 0%, #142540 55%, #0f1a2c 100%);
+    --w11-win: #202020;
+    --w11-title-fg: #ffffff;
+    --w11-doc-bg: #272727;
+    --w11-doc-fg: #ffffff;
+    --w11-win-line: rgba(255, 255, 255, 0.08);
+    --w11-taskbar: rgba(28, 28, 28, 0.9);
+    --w11-taskbar-fg: #ffffff;
+    --w11-taskbar-icon: #4a5361;
+    --gn-wall: linear-gradient(160deg, #1b2130 0%, #2a2e3a 100%);
+    --gn-win: #242428;
+    --gn-head: #303035;
+    --gn-head-fg: #f2f2f4;
+    --gn-win-line: rgba(255, 255, 255, 0.08);
+    --gn-doc-fg: #ececef;
+
+    --mcw-bg: rgba(42, 43, 48, 0.95);
+    --mcw-glass: rgba(66, 66, 72, 0.5);
+    --mcw-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+    --mcw-label: rgba(255, 255, 255, 0.86); --mcw-secondary: rgba(255, 255, 255, 0.55); --mcw-sep: rgba(255, 255, 255, 0.12); --mcw-hl: #0058d0;
+    --wcw-bg: #2c2c2c; --wcw-border: rgba(255, 255, 255, 0.07); --wcw-hl: #383838; --wcw-text: #ffffff;
+    --wcw-idx: #d2d2d2; --wcw-accent: #4cc2ff; --wcw-shadow: 0 8px 16px rgba(0, 0, 0, 0.4);
+    --kp-bg: #2f2f34; --kp-border: rgba(255, 255, 255, 0.1); --kp-text: #f2f2f4; --kp-idx: rgba(242, 242, 244, 0.55);
+    color-scheme: dark;
+  }
+}
+.dark {
+  --mcw-label: rgba(255, 255, 255, 0.86); --mcw-secondary: rgba(255, 255, 255, 0.55); --mcw-sep: rgba(255, 255, 255, 0.12); --mcw-hl: #0058d0;
+  --wcw-bg: #2c2c2c; --wcw-border: rgba(255, 255, 255, 0.07); --wcw-hl: #383838; --wcw-text: #ffffff;
+  --wcw-idx: #d2d2d2; --wcw-accent: #4cc2ff; --wcw-shadow: 0 8px 16px rgba(0, 0, 0, 0.4);
+  --kp-bg: #2f2f34; --kp-border: rgba(255, 255, 255, 0.1); --kp-text: #f2f2f4; --kp-idx: rgba(242, 242, 244, 0.55);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; overflow-x: clip; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+code, kbd, pre { font-family: var(--font-mono); font-variant-ligatures: none; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+/* break Chinese headings at punctuation, not mid-word */
+h2, h3, .kicker { word-break: keep-all; overflow-wrap: break-word; }
+p { margin: 0; }
+img { max-width: 100%; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.sp { flex: 1; }
+/* GitHub mark: a flex child of .btn or .gh-link, spaced by their gap */
+.gh { width: 1em; height: 1em; flex: none; fill: currentColor; }
+.gh-link > .gh { width: 16px; height: 16px; }
+
+.wrap {
+  max-width: 1200px; margin-inline: auto;
+  padding-inline: 24px;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+kbd {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px;
+  font-size: 12.5px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--bg-raised);
+  box-shadow: 0 1px 0 var(--line-strong); color: var(--fg); line-height: 1; vertical-align: 1px;
+}
+
+/* ---------- language ---------- */
+:root:lang(en) body, :root:lang(en) .lead { line-height: 1.65; }
+:root:lang(en) :is(.tagline, h2, h3) { letter-spacing: -0.01em; }
+:root:lang(en) .kicker { letter-spacing: 0.02em; }
+:root:lang(en) p:not(.tagline) { text-wrap: pretty; }
+
+/* ---------- header ---------- */
+.site-head {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.site-head .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 700; font-size: 17px; }
+.brand img { width: 28px; height: 28px; display: block; }
+.nav { display: flex; gap: 22px; font-size: 14.5px; }
+.nav a { color: var(--fg-2); text-decoration: none; }
+.nav a:hover { color: var(--fg); }
+.head-actions { display: flex; gap: 10px; }
+.gh-link, .lang-toggle {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none;
+  font-size: 14px; font-weight: 600; padding: 7px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong); background: var(--surface);
+}
+.gh-link:hover, .lang-toggle:hover { border-color: var(--fg-3); }
+
+/* ---------- platform picker (shared state via radios) ---------- */
+/* fixed so focusing a radio from a far-down label never scrolls the page */
+.os-radios { position: fixed; top: 0; left: 0; }
+.picker {
+  display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 3px;
+  background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px;
+}
+.picker label {
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 16px; border-radius: 8px; cursor: pointer;
+  font-size: 14.5px; font-weight: 600; color: var(--fg-2); white-space: nowrap;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.picker label:hover { color: var(--fg); }
+.picker svg { width: 15px; height: 15px; flex: none; }
+:root:has(#os-mac:checked) .picker label[for="os-mac"],
+:root:has(#os-win:checked) .picker label[for="os-win"],
+:root:has(#os-linux:checked) .picker label[for="os-linux"],
+:root:has(#mac-tahoe:checked) .picker label[for="mac-tahoe"],
+:root:has(#mac-sequoia:checked) .picker label[for="mac-sequoia"] {
+  background: var(--surface); color: var(--fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line);
+  /* invisible normally; forced-colors mode paints it, keeping the choice visible */
+  outline: 2px solid transparent; outline-offset: -2px;
+}
+:root:has(#os-mac:focus-visible) .picker label[for="os-mac"],
+:root:has(#os-win:focus-visible) .picker label[for="os-win"],
+:root:has(#os-linux:focus-visible) .picker label[for="os-linux"],
+:root:has(#mac-tahoe:focus-visible) .picker label[for="mac-tahoe"],
+:root:has(#mac-sequoia:focus-visible) .picker label[for="mac-sequoia"] {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+/* content tied to one platform */
+:root:has(#os-mac:checked) [data-os]:not([data-os~="mac"]),
+:root:has(#os-win:checked) [data-os]:not([data-os~="win"]),
+:root:has(#os-linux:checked) [data-os]:not([data-os~="linux"]) { display: none; }
+/* a column or row tied to one platform */
+:root:has(#os-mac:checked) [data-col~="mac"],
+:root:has(#os-win:checked) [data-col~="win"],
+:root:has(#os-linux:checked) [data-col~="linux"] { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
+:root:has(#os-mac:checked) thead [data-col~="mac"],
+:root:has(#os-win:checked) thead [data-col~="win"],
+:root:has(#os-linux:checked) thead [data-col~="linux"] { color: var(--accent); }
+
+/* ---------- hero ---------- */
+.hero { padding-block: 72px 40px; }
+.hero-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 48px; align-items: end; }
+.hero-title .lead { margin-top: 20px; }
+.hero h1 {
+  width: fit-content;
+  /* room below the baseline so clipped-text descenders keep their fill */
+  padding-bottom: 0.08em; margin-bottom: -0.08em;
+  font-weight: 700;
+  font-size: clamp(48px, 9vw, 96px); line-height: 1.05; letter-spacing: -0.03em;
+  color: var(--brand-to);
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .hero h1 {
+    background-image: linear-gradient(115deg, var(--brand-from) 8%, var(--brand-to) 92%);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+}
+.hero .tagline {
+  margin-top: 14px;
+  font-size: clamp(20px, 3vw, 30px); font-weight: 600; line-height: 1.4; letter-spacing: 0.02em;
+  color: var(--tagline); text-wrap: balance; word-break: keep-all;
+}
+.lead { font-size: 18px; line-height: 1.8; color: var(--fg-2); max-width: 36em; }
+.hero-actions { display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+.hero-actions .label { font-size: 13px; font-weight: 600; color: var(--fg-3); letter-spacing: 0.04em; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px; text-decoration: none;
+  padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: 15px;
+  border: 1px solid transparent; transition: background 0.15s, border-color 0.15s;
+}
+.btn-primary { background: var(--accent); color: var(--accent-fg); }
+.btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+.btn-primary small { font-weight: 500; opacity: 0.82; font-size: 13px; font-family: var(--font-mono); }
+.btn-quiet { color: var(--fg); background: var(--surface); border-color: var(--line-strong); }
+.btn-quiet:hover { border-color: var(--fg-3); }
+.fine { font-size: 13px; color: var(--fg-3); line-height: 1.6; }
+
+/* ---------- engine folder → three desktops ---------- */
+.stage { margin-top: 56px; }
+.source {
+  max-width: 760px; margin-inline: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px 20px; display: grid; gap: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.source-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.source-head svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
+.source-head code { font-size: 15px; font-weight: 500; color: var(--fg); }
+.source-head .note { margin-left: auto; font-size: 13px; color: var(--fg-3); }
+.files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.files li {
+  font-family: var(--font-mono); font-size: 12.5px; padding: 3px 9px; border-radius: 6px;
+  background: var(--bg-raised); border: 1px solid var(--line); color: var(--fg-2);
+}
+.files li.main { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 500; }
+
+.fanout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; height: 44px; }
+.fanout span { position: relative; }
+.fanout span::before {
+  content: ""; position: absolute; left: 50%; top: 50%; bottom: 0; width: 1.5px;
+  background: var(--line-strong); transform: translateX(-50%);
+}
+.fanout span::after { content: ""; position: absolute; top: 50%; height: 1.5px; background: var(--line-strong); }
+.fanout span:nth-child(1)::after { left: 50%; right: -12px; }
+.fanout span:nth-child(2)::after { left: -12px; right: -12px; }
+.fanout span:nth-child(3)::after { left: -12px; right: 50%; }
+.fanout span:nth-child(2)::before { top: 0; }
+
+.desks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.desk { margin: 0; display: grid; justify-items: center; gap: 12px; }
+.desk-label { display: grid; justify-items: center; gap: 1px; text-align: center; }
+.desk-os { font-weight: 700; font-size: 15px; }
+.desk-stack { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); }
+:root:has(#os-mac:checked) .desk[data-desk="mac"] .desk-os,
+:root:has(#os-win:checked) .desk[data-desk="win"] .desk-os,
+:root:has(#os-linux:checked) .desk[data-desk="linux"] .desk-os { color: var(--accent); }
+@media (min-width: 900px) {
+  :root:has(#os-mac:checked) .desk[data-desk="mac"] .screen,
+  :root:has(#os-win:checked) .desk[data-desk="win"] .screen,
+  :root:has(#os-linux:checked) .desk[data-desk="linux"] .screen { outline: 2px solid var(--accent); outline-offset: 5px; }
+}
+.stage-caption { margin-top: 22px; text-align: center; font-size: 13px; color: var(--fg-3); }
+
+/* screens: fixed internal size, scaled per breakpoint */
+.screen {
+  zoom: var(--desk-zoom);
+  position: relative; width: 352px; height: 336px; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 18px 40px rgba(10, 20, 40, 0.16), 0 0 0 1px var(--line);
+  transition: outline-color 0.2s;
+  font-size: 15px; line-height: 1.5;
+}
+.doc { position: relative; padding: 16px 14px 0; font-size: 17px; white-space: nowrap; }
+.comp { position: relative; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.caret { display: inline-block; width: 1.5px; height: 1.1em; vertical-align: -0.16em; background: currentColor; margin-left: 1px; }
+.cand { position: absolute; left: -2px; top: calc(100% + 6px); z-index: 2; }
+
+/* macOS */
+.scr-mac { background: var(--mac-wall); font-family: var(--font-mac); }
+.mac-menubar {
+  height: 24px; display: flex; align-items: center; gap: 16px; padding-inline: 14px;
+  background: var(--mac-menubar); color: var(--mac-menubar-fg); font-size: 12px;
+}
+.mac-menubar b { font-weight: 700; }
+.mac-win {
+  position: absolute; left: 16px; right: 16px; top: 46px; height: 250px;
+  background: var(--mac-win); border-radius: 10px; color: var(--mac-doc-fg);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+}
+.mac-title {
+  height: 30px; display: flex; align-items: center; gap: 7px; padding-inline: 11px;
+  background: var(--mac-title); border-bottom: 1px solid var(--mac-title-line);
+  border-radius: 10px 10px 0 0; font-size: 12px; color: var(--mac-title-fg);
+}
+.mac-title i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+.mac-title i:nth-child(1) { background: #ff5f57; }
+.mac-title i:nth-child(2) { background: #febc2e; }
+.mac-title i:nth-child(3) { background: #28c840; }
+.mac-title span { flex: 1; text-align: center; margin-right: 47px; }
+
+/* Windows 11 */
+.scr-win { background: var(--w11-wall); font-family: var(--font-win); }
+.w11-win {
+  position: absolute; left: 16px; right: 16px; top: 16px; height: 262px;
+  background: var(--w11-win); border-radius: 8px; color: var(--w11-doc-fg);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--w11-win-line);
+}
+.w11-title { height: 32px; display: flex; align-items: center; padding-left: 12px; font-size: 12px; color: var(--w11-title-fg); }
+.w11-title svg { width: 46px; height: 32px; display: block; }
+.w11-doc { background: var(--w11-doc-bg); height: calc(100% - 32px); border-top: 1px solid var(--w11-win-line); border-radius: 0 0 8px 8px; }
+.w11-taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+  display: flex; align-items: center; padding-inline: 10px; gap: 6px;
+  background: var(--w11-taskbar); color: var(--w11-taskbar-fg); font-size: 11px;
+  border-top: 1px solid var(--w11-win-line);
+}
+.w11-taskbar .apps { flex: 1; display: flex; justify-content: center; gap: 8px; }
+.w11-taskbar .apps i { width: 20px; height: 20px; border-radius: 5px; background: var(--w11-taskbar-icon); display: block; }
+.w11-taskbar .apps i:first-child { background: var(--wcw-accent); opacity: 0.85; }
+.tray { display: flex; align-items: center; gap: 10px; }
+.tray .ime { font-size: 13px; font-weight: 600; }
+.tray .clock { text-align: right; line-height: 1.25; }
+
+/* GNOME */
+.scr-linux { background: var(--gn-wall); font-family: var(--font-gnome); }
+.gn-topbar {
+  height: 26px; display: flex; align-items: center; justify-content: space-between; padding-inline: 10px;
+  background: var(--gn-topbar); color: var(--gn-topbar-fg); font-size: 12px; font-weight: 600;
+}
+.gn-ws { display: flex; gap: 4px; align-items: center; }
+.gn-ws i { width: 6px; height: 6px; border-radius: 3px; background: currentColor; opacity: 0.45; display: block; }
+.gn-ws i.on { width: 22px; opacity: 1; }
+.gn-tray { display: flex; align-items: center; gap: 9px; }
+.gn-tray .ime { font-size: 12.5px; }
+.gn-tray i { width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid currentColor; opacity: 0.8; display: block; }
+.gn-win {
+  position: absolute; left: 16px; right: 16px; top: 46px; height: 266px;
+  background: var(--gn-win); border-radius: 12px; color: var(--gn-doc-fg);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.26), 0 0 0 1px var(--gn-win-line);
+}
+.gn-head {
+  height: 40px; display: flex; align-items: center; justify-content: center; position: relative;
+  background: var(--gn-head); color: var(--gn-head-fg); border-radius: 12px 12px 0 0;
+  font-size: 12.5px; font-weight: 700; border-bottom: 1px solid var(--gn-win-line);
+}
+.gn-head .close {
+  position: absolute; right: 9px; top: 9px; width: 22px; height: 22px; border-radius: 50%;
+  background: color-mix(in srgb, var(--gn-head-fg) 12%, transparent);
+  display: grid; place-items: center;
+}
+.gn-head .close svg { width: 9px; height: 9px; }
+
+/* ---------- candidate windows ---------- */
+/* macOS Sequoia: 28pt rows, 8pt index slot, 6pt corners */
+.mcw {
+  display: inline-flex; align-items: stretch; height: 28px; font-size: 16px; line-height: 1;
+  border-radius: 6px; overflow: hidden; background: var(--mcw-bg); box-shadow: var(--mcw-shadow);
+  font-family: var(--font-mac); white-space: nowrap;
+}
+.mcw-item { display: inline-flex; align-items: center; padding: 0 9px 0 4px; }
+.mcw-item .i { width: 10px; margin-right: 2px; text-align: center; font-size: 8px; color: var(--mcw-secondary); position: relative; top: 2px; }
+.mcw-item .c { color: var(--mcw-label); }
+.mcw-item.sel { background: var(--hl, var(--mcw-hl)); }
+.mcw-item.sel .i, .mcw-item.sel .c { color: #ffffff; }
+.mcw.vert { flex-direction: column; height: auto; }
+.mcw.vert .mcw-item { height: 28px; padding-right: 18px; }
+.mcw.vert .mcw-item + .mcw-item { border-top: 1px solid var(--mcw-sep); height: 29px; }
+/* macOS Tahoe (the default theme choice): capsule window, 2pt-inset capsule highlight */
+:root:has(#mac-tahoe:checked) .mcw { border-radius: 14px; background: var(--mcw-glass); }
+:root:has(#mac-tahoe:checked) .mcw-item.sel { background: none; position: relative; z-index: 0; }
+:root:has(#mac-tahoe:checked) .mcw-item.sel::before {
+  content: ""; position: absolute; inset: 2px; border-radius: 999px;
+  background: var(--hl, var(--mcw-hl)); z-index: -1;
+}
+/* fixed appearances for side-by-side specimens, independent of the page theme;
+   glass is denser than the page-theme values so each reads on either wallpaper */
+.mcw.light {
+  --mcw-bg: rgba(244, 244, 246, 0.96); --mcw-glass: rgba(250, 250, 252, 0.86);
+  --mcw-shadow: 0 10px 28px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+}
+.mcw.dark {
+  --mcw-bg: rgba(42, 43, 48, 0.96); --mcw-glass: rgba(44, 44, 50, 0.84);
+  --mcw-shadow: 0 10px 28px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.25), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+/* Windows 11 Fluent panel (WinishMetrics): 32px rows at 14px, 8px corners */
+.fcw {
+  display: flex; flex-direction: column; padding: 2px; min-width: 164px;
+  background: var(--wcw-bg); border: 1px solid var(--wcw-border); border-radius: 8px;
+  box-shadow: var(--wcw-shadow); font-size: 14px; line-height: 1; color: var(--wcw-text);
+  font-family: var(--font-win);
+}
+.fcw-row { position: relative; display: flex; align-items: center; height: 32px; padding: 0 37px 0 0; border-radius: 4px; margin: 0 2px; }
+.fcw-row .i { width: 24px; margin-left: 3px; text-align: center; font-size: 15px; color: var(--wcw-idx); }
+.fcw-row.sel { background: var(--wcw-hl); }
+.fcw-row.sel::before {
+  content: ""; position: absolute; left: 0; top: 8px; width: 3px; height: 16px;
+  border-radius: 2px; background: var(--wcw-accent);
+}
+.fcw-foot { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 5px; color: var(--wcw-idx); }
+.fcw-foot span { display: inline-grid; place-items: center; width: 20px; height: 20px; font-size: 8px; }
+.fcw-foot .pair { display: flex; gap: 4px; }
+.fcw-foot .off { opacity: 0.4; }
+.fcw.hc { --wcw-bg: #202020; --wcw-border: #ffffff; --wcw-hl: #8ee3f0; --wcw-text: #ffffff; --wcw-idx: #ffffff; --wcw-accent: #263b50; --wcw-shadow: 0 8px 16px rgba(0, 0, 0, 0.4); }
+.fcw.hc .fcw-row.sel .i, .fcw.hc .fcw-row.sel .c { color: #263b50; }
+/* fcitx5 panel on GNOME (kimpanel) */
+.kpw {
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+  background: var(--kp-bg); border: 1px solid var(--kp-border); border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); font-size: 15px; line-height: 1; color: var(--kp-text);
+  font-family: var(--font-gnome); white-space: nowrap;
+}
+.kpw-item { display: inline-flex; align-items: baseline; gap: 3px; padding: 6px; border-radius: 6px; }
+.kpw-item .i { font-size: 11px; color: var(--kp-idx); }
+.kpw-item.sel { background: var(--kp-sel); color: var(--kp-sel-fg); }
+.kpw-item.sel .i { color: var(--kp-sel-fg); opacity: 0.85; }
+
+/* ---------- sections ---------- */
+.section { padding-block: 104px 0; }
+.section-head { display: grid; gap: 14px; max-width: 46em; margin-bottom: 40px; }
+.kicker { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
+.kicker code { font-size: 12.5px; letter-spacing: 0; font-weight: 600; }
+.section h2 { font-size: clamp(26px, 3.2vw, 36px); line-height: 1.35; font-weight: 700; letter-spacing: 0.02em; }
+.section-head p { color: var(--fg-2); font-size: 17px; }
+
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  min-width: 0; overflow: hidden;
+}
+.panel-head {
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--line); font-size: 13px; color: var(--fg-3);
+}
+.panel-head code { color: var(--fg); font-size: 13px; }
+pre.code {
+  margin: 0; padding: 16px 18px; overflow-x: auto; background: var(--code-bg);
+  font-size: 13px; line-height: 1.75; color: var(--code-fg); tab-size: 2;
+}
+.k { color: var(--tok-key); } .s { color: var(--tok-str); } .cm { color: var(--tok-com); }
+.p { color: var(--tok-prop); } .n { color: var(--tok-lit); }
+
+.table-scroll { overflow-x: auto; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+.grid th, .grid td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.grid thead th { font-weight: 700; background: var(--bg-raised); white-space: nowrap; vertical-align: top; }
+.grid thead th small { display: block; font-size: 12.5px; font-weight: 500; color: var(--fg-3); }
+.grid tbody th { font-weight: 600; color: var(--fg-2); font-size: 13.5px; width: 9.5em; }
+.grid td code { font-size: 12.5px; }
+.grid tr:last-child th, .grid tr:last-child td { border-bottom: 0; }
+.grid td.span { color: var(--accent); font-weight: 600; text-align: center; }
+.grid td.pair { text-align: center; }
+
+/* ---------- hosts ---------- */
+table.hosts { min-width: 760px; }
+.hosts-picker { display: none; }
+.hosts .runtime td { font-family: var(--font-mono); font-size: 13px; }
+
+/* ---------- candidate window gallery ---------- */
+.gallery { display: grid; gap: 16px; }
+.g-row {
+  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 2.1fr);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+}
+.g-copy { padding: 24px 24px 28px; display: grid; gap: 8px; align-content: start; }
+.g-copy .os-title { color: var(--accent); }
+.g-copy h3 { font-size: 20px; line-height: 1.45; font-weight: 700; letter-spacing: 0.01em; }
+.g-copy p { font-size: 15px; color: var(--fg-2); }
+.g-copy .theme-picker { justify-self: start; margin-top: 8px; }
+.g-stage { display: flex; flex-wrap: wrap; gap: 28px 36px; align-items: flex-start; align-content: center; padding: 28px; min-height: 190px; }
+.g-stage.mac { background: var(--mac-wall); }
+.g-stage.win { background: var(--w11-wall); }
+.g-stage.linux { background: var(--gn-wall); }
+.spec { display: grid; gap: 10px; justify-items: start; }
+.spec-label {
+  font-size: 12px; font-weight: 600; line-height: 1.6; color: var(--fg-2);
+  padding: 1px 8px; border-radius: 6px; background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+.swatch-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.gallery-caption { margin-top: 14px; font-size: 13px; color: var(--fg-3); }
+
+/* ---------- engine ---------- */
+.engine-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: start; }
+.engine-side, .engine-code { display: grid; gap: 24px; min-width: 0; }
+.engine-code { gap: 16px; }
+.contract { margin: 0; display: grid; border-top: 1px solid var(--line); }
+.contract div { display: grid; gap: 4px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.contract dt { font-weight: 700; font-size: 14.5px; }
+.contract dt code { font-size: 13px; font-weight: 500; color: var(--accent); background: var(--accent-soft); padding: 1px 7px; border-radius: 5px; }
+.contract dd { margin: 0; font-size: 14.5px; color: var(--fg-2); }
+.contract dd code { font-size: 0.88em; color: var(--fg); }
+.paths { margin: 0; }
+.paths div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.paths div:last-child { border-bottom: 0; }
+.paths dt { font-weight: 700; font-size: 13.5px; }
+.paths dd { margin: 0; font-size: 14px; color: var(--fg-2); overflow-wrap: anywhere; }
+.paths dd code { font-size: 13px; color: var(--fg); }
+
+/* ---------- download ---------- */
+.dl { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 40px; align-items: start; }
+.dl-side { display: grid; gap: 18px; position: sticky; top: 84px; }
+.dl-side .picker { justify-self: start; }
+.callout {
+  background: var(--note-bg); border: 1px solid var(--note-line); color: var(--note-fg);
+  border-radius: var(--radius); padding: 14px 16px; font-size: 14px; line-height: 1.7;
+}
+.callout b { font-weight: 700; }
+.dl-os { display: grid; gap: 12px; }
+.os-title { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--fg-3); }
+.dl-file {
+  font-family: var(--font-mono); font-size: 12.5px; color: var(--code-fg); overflow-wrap: anywhere;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--code-bg);
+}
+.req { font-size: 15px; color: var(--fg-2); }
+.steps { margin: 6px 0 0; padding: 0; list-style: none; display: grid; counter-reset: step; }
+.steps li {
+  counter-increment: step; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 14px;
+  padding: 16px 0; border-bottom: 1px solid var(--line);
+}
+.steps li:first-child { border-top: 1px solid var(--line); }
+.steps li::before {
+  content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  border: 1.5px solid var(--line-strong); font-size: 13px; font-weight: 700; color: var(--fg-2);
+}
+.steps li > div { display: grid; gap: 8px; min-width: 0; padding-top: 2px; }
+.steps p { font-size: 15px; color: var(--fg-2); }
+.steps pre {
+  margin: 0; padding: 10px 12px; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); font-size: 12.5px; overflow-x: auto; color: var(--code-fg);
+}
+.steps code { font-size: 0.88em; color: var(--fg); }
+
+/* ---------- footer ---------- */
+.site-foot { margin-top: 120px; border-top: 1px solid var(--line); background: var(--bg-raised); }
+.site-foot .wrap { padding-block: 40px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 32px; align-items: center; }
+.foot-brand { display: grid; gap: 10px; align-content: start; }
+.foot-brand p { font-size: 13.5px; color: var(--fg-3); }
+.foot-right { display: grid; gap: 16px; align-content: start; }
+.credits { font-size: 13px; color: var(--fg-3); line-height: 1.75; }
+.credits a { color: var(--fg-2); }
+
+/* ---------- responsive ---------- */
+/* screens are 352px wide; three need 3 × 352 + 2 × 24 gap + 48 gutter, plus a classic scrollbar */
+@media (max-width: 1167px) { :root { --desk-zoom: 0.74; } }
+@media (max-width: 980px) {
+  .hero-top, .engine-grid, .dl, .g-row { grid-template-columns: minmax(0, 1fr); }
+  .hero-top { gap: 28px; }
+  .dl-side { position: static; }
+}
+@media (max-width: 899px) {
+  :root { --desk-zoom: 1; }
+  .fanout { display: block; width: 1.5px; height: 32px; margin-inline: auto; background: var(--line-strong); }
+  .fanout span { display: none; }
+  .desks { grid-template-columns: minmax(0, 1fr); }
+  /* one desktop at a time, chosen by the platform picker */
+  :root:has(#os-mac:checked) .desk:not([data-desk="mac"]),
+  :root:has(#os-win:checked) .desk:not([data-desk="win"]),
+  :root:has(#os-linux:checked) .desk:not([data-desk="linux"]) { display: none; }
+  .nav { display: none; }
+}
+@media (max-width: 640px) {
+  .wrap { padding-inline: 16px; }
+  .hero { padding-block: 44px 24px; }
+  .section { padding-block: 80px 0; }
+  .lead { font-size: 16.5px; }
+  .source-head .note { margin-left: 0; width: 100%; }
+  .picker label { padding: 7px 12px; }
+  .g-stage { padding: 20px; gap: 22px 24px; }
+  .paths div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .site-foot .wrap { grid-template-columns: minmax(0, 1fr); }
+  .gh-link span { display: none; }
+  .site-head .wrap { gap: 12px; }
+  /* hosts table: one platform column at a time, chosen by the picker above it */
+  .hosts-picker { display: inline-grid; margin-bottom: 16px; }
+  table.hosts { min-width: 0; }
+  .hosts, .hosts thead, .hosts tbody { display: block; }
+  .hosts tr { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); }
+  .hosts tbody th { width: auto; }
+  .hosts td.span, .hosts td.pair { text-align: left; }
+  :root:has(#os-mac:checked) .hosts [data-col]:not([data-col~="mac"]),
+  :root:has(#os-win:checked) .hosts [data-col]:not([data-col~="win"]),
+  :root:has(#os-linux:checked) .hosts [data-col]:not([data-col~="linux"]) { display: none; }
+  /* :has() here only matches the tint rule's specificity */
+  :root:has(#os-mac:checked, #os-win:checked, #os-linux:checked) .hosts [data-col] { background: none; }
+}
+/* one 352px screen needs 352 + 32 gutter, plus a classic scrollbar */
+@media (max-width: 399px) { :root { --desk-zoom: 0.8; } .picker label svg { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" focusable="false"><symbol id="gh-mark" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></symbol></svg>
+
+<div class="os-radios">
+  <div role="radiogroup" aria-label="Platform">
+    <input class="sr-only" type="radio" name="os" id="os-mac" value="mac" aria-label="macOS" checked>
+    <input class="sr-only" type="radio" name="os" id="os-win" value="win" aria-label="Windows">
+    <input class="sr-only" type="radio" name="os" id="os-linux" value="linux" aria-label="Linux">
+  </div>
+  <div role="radiogroup" aria-label="macOS candidate window theme">
+    <input class="sr-only" type="radio" name="mac-theme" id="mac-tahoe" value="tahoe" aria-label="Tahoe" checked>
+    <input class="sr-only" type="radio" name="mac-theme" id="mac-sequoia" value="sequoia" aria-label="Sequoia">
+  </div>
+</div>
+<script>
+// Preselect the visitor's platform before the content renders; the radios drive everything else in CSS.
+(function () {
+  const probe = ((navigator.userAgentData?.platform ?? navigator.platform) + " " + navigator.userAgent).toLowerCase();
+  const os = /android|iphone|ipad|\bcros\b/.test(probe) ? null
+    : /\bwin(dows|32|64)?\b/.test(probe) ? "win"
+    : /\bmac/.test(probe) ? "mac"
+    : /linux|x11/.test(probe) ? "linux"
+    : null;
+  if (os) document.getElementById("os-" + os).checked = true;
+})();
+
+// Tahoe is the default macOS candidate window theme; switch to Sequoia only
+// when the visitor's macOS is positively identified as 15 or older. macOS 26
+// reports 16 to binaries built against an older SDK, and no 16–25 exists.
+// Chromium exposes the real version via userAgentData; UA strings elsewhere
+// are frozen at 10_15_7.
+(async function () {
+  const ua = navigator.userAgentData;
+  if (ua?.platform !== "macOS" || !ua.getHighEntropyValues) return;
+  try {
+    const { platformVersion } = await ua.getHighEntropyValues(["platformVersion"]);
+    const major = parseInt(platformVersion, 10);
+    if (major > 0 && major < 16) document.getElementById("mac-sequoia").checked = true;
+  } catch {
+    // keep the Tahoe default
+  }
+})();
+</script>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="../img/app-icon.webp" alt="" width="28" height="28">MacishType</a>
+    <nav class="nav" aria-label="Page sections">
+      <a href="#hosts">Platforms</a>
+      <a href="#window">Candidate window</a>
+      <a href="#engine">Write an engine</a>
+      <a href="#download">Download</a>
+    </nav>
+    <span class="sp"></span>
+    <div class="head-actions">
+      <a class="lang-toggle" href="../" hreflang="zh-Hant" lang="zh-Hant" aria-label="中文">中文</a>
+      <a class="gh-link" href="https://github.com/luke-chang/MacishType" target="_blank" rel="noopener" aria-label="GitHub">
+        <svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- ============ hero ============ -->
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-top">
+        <div class="hero-title">
+          <h1>MacishType</h1>
+          <p class="tagline">Build your own input method. Native on all three desktops.</p>
+          <p class="lead">MacishType is an open-source input method platform for macOS, Windows, and Linux. Write an engine once in JavaScript and run it unmodified on all three. Changes hot-reload on save, and each platform presents it in its own native style.</p>
+        </div>
+        <div class="hero-actions">
+          <span class="label" id="picker-hero-label">Your platform</span>
+          <div class="picker" role="group" aria-labelledby="picker-hero-label">
+            <label for="os-mac"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 11.5V14"/></svg>macOS</label>
+            <label for="os-win"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2" width="5.2" height="5.2" rx="0.8"/><rect x="8.8" y="2" width="5.2" height="5.2" rx="0.8"/><rect x="2" y="8.8" width="5.2" height="5.2" rx="0.8"/><rect x="8.8" y="8.8" width="5.2" height="5.2" rx="0.8"/></svg>Windows</label>
+            <label for="os-linux"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5"/></svg>Linux</label>
+          </div>
+          <div class="cta-row">
+            <a class="btn btn-primary" data-os="mac" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download for macOS <small>.pkg</small></a>
+            <a class="btn btn-primary" data-os="win" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download for Windows <small>.msi</small></a>
+            <a class="btn btn-primary" data-os="linux" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download for Linux <small>.deb/.rpm</small></a>
+            <a class="btn btn-quiet" href="#engine">Write an engine</a>
+          </div>
+          <p class="fine" data-os="mac">macOS 14 or later · Universal (Apple silicon and Intel)</p>
+          <p class="fine" data-os="win">Windows 11 · One installer for x64 and Arm64</p>
+          <p class="fine" data-os="linux">fcitx5 5.1.13 or later · x86_64</p>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div class="source">
+          <div class="source-head">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 2h6.6a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5z"/></svg>
+            <code>array30/</code>
+            <span class="note">The same folder on all three, not a line changed</span>
+          </div>
+          <ul class="files" aria-label="Engine folder contents">
+            <li class="main">manifest.json</li>
+            <li class="main">index.js</li>
+            <li>Array30.txt</li>
+            <li>ArrayPhrase.txt</li>
+            <li>ArrayShortCode.txt</li>
+            <li>ArraySymbol.txt</li>
+          </ul>
+        </div>
+        <div class="fanout" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="desks">
+          <figure class="desk" data-desk="mac">
+            <div class="screen scr-mac" role="img" aria-label="The array30 engine on macOS: the composition shows 9-7- and a horizontal candidate window lists 自 筧 算 邊 奧 鼻, with 自 highlighted">
+              <div class="mac-menubar" aria-hidden="true"><b>TextEdit</b><span>File</span><span>Edit</span><span>Format</span><span class="sp"></span><span>Mon 10:24 AM</span></div>
+              <div class="mac-win" aria-hidden="true">
+                <div class="mac-title"><i></i><i></i><i></i><span>Untitled</span></div>
+                <div class="doc">讓打字更<span class="comp">9-7-<span class="cand"><span class="mcw">
+                  <span class="mcw-item sel"><span class="i">1</span><span class="c">自</span></span>
+                  <span class="mcw-item"><span class="i">2</span><span class="c">筧</span></span>
+                  <span class="mcw-item"><span class="i">4</span><span class="c">算</span></span>
+                  <span class="mcw-item"><span class="i">6</span><span class="c">邊</span></span>
+                  <span class="mcw-item"><span class="i">9</span><span class="c">奧</span></span>
+                  <span class="mcw-item"><span class="i">0</span><span class="c">鼻</span></span>
+                </span></span></span><i class="caret"></i></div>
+              </div>
+            </div>
+            <figcaption class="desk-label"><span class="desk-os">macOS</span><span class="desk-stack">InputMethodKit · JavaScriptCore</span></figcaption>
+          </figure>
+
+          <figure class="desk" data-desk="win">
+            <div class="screen scr-win" role="img" aria-label="The array30 engine on Windows 11: the composition shows 9-7-, a vertical Fluent candidate window lists 自 筧 算 邊 奧 鼻, and the taskbar input indicator shows the engine label 行">
+              <div class="w11-win" aria-hidden="true">
+                <div class="w11-title"><span>Notepad</span><span class="sp"></span>
+                  <svg viewBox="0 0 46 32"><path d="M18 16h10" stroke="currentColor" stroke-width="1"/></svg>
+                  <svg viewBox="0 0 46 32"><rect x="18.5" y="11.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+                  <svg viewBox="0 0 46 32"><path d="M18.5 11.5l9 9M27.5 11.5l-9 9" stroke="currentColor" stroke-width="1"/></svg>
+                </div>
+                <div class="w11-doc"><div class="doc">讓打字更<span class="comp">9-7-<span class="cand"><span class="fcw">
+                  <span class="fcw-row sel"><span class="i">1</span><span class="c">自</span></span>
+                  <span class="fcw-row"><span class="i">2</span><span class="c">筧</span></span>
+                  <span class="fcw-row"><span class="i">4</span><span class="c">算</span></span>
+                  <span class="fcw-row"><span class="i">6</span><span class="c">邊</span></span>
+                  <span class="fcw-row"><span class="i">9</span><span class="c">奧</span></span>
+                  <span class="fcw-row"><span class="i">0</span><span class="c">鼻</span></span>
+                </span></span></span><i class="caret"></i></div></div>
+              </div>
+              <div class="w11-taskbar" aria-hidden="true">
+                <span class="apps"><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="tray"><span class="ime">行</span><span class="clock">10:24 AM<br>11/30/2026</span></span>
+              </div>
+            </div>
+            <figcaption class="desk-label"><span class="desk-os">Windows 11</span><span class="desk-stack">TSF · quickjs-ng</span></figcaption>
+          </figure>
+
+          <figure class="desk" data-desk="linux">
+            <div class="screen scr-linux" role="img" aria-label="The array30 engine on Linux with GNOME: the composition shows 9-7-, the fcitx5 panel lists 自 筧 算 邊 奧 鼻, and the top bar shows the engine label 行">
+              <div class="gn-topbar" aria-hidden="true">
+                <span class="gn-ws"><i class="on"></i><i></i><i></i></span>
+                <span>Nov 30 10:24</span>
+                <span class="gn-tray"><span class="ime">行</span><i></i><i></i></span>
+              </div>
+              <div class="gn-win" aria-hidden="true">
+                <div class="gn-head">Text Editor<span class="close"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
+                <div class="doc">讓打字更<span class="comp">9-7-<span class="cand"><span class="kpw">
+                  <span class="kpw-item sel"><span class="i">1</span>自</span>
+                  <span class="kpw-item"><span class="i">2</span>筧</span>
+                  <span class="kpw-item"><span class="i">4</span>算</span>
+                  <span class="kpw-item"><span class="i">6</span>邊</span>
+                  <span class="kpw-item"><span class="i">9</span>奧</span>
+                  <span class="kpw-item"><span class="i">0</span>鼻</span>
+                </span></span></span><i class="caret"></i></div>
+              </div>
+            </div>
+            <figcaption class="desk-label"><span class="desk-os">Linux</span><span class="desk-stack">fcitx5 · quickjs-ng</span></figcaption>
+          </figure>
+        </div>
+        <p class="stage-caption">All three show the same moment. One engine received the same keys and sent the same composition and candidate list, and each platform drew them in its own style.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ hosts ============ -->
+  <section class="section" id="hosts">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">One folder × 3 platforms</span>
+        <h2>Write the engine once. Each platform does the rest.</h2>
+        <p>How text fields behave, what the candidate window looks like, where settings live, and how you switch input methods all follow each platform’s own conventions. The engine only turns keys into text.</p>
+      </div>
+      <div class="picker hosts-picker" role="group" aria-label="Choose a platform">
+        <label for="os-mac">macOS</label>
+        <label for="os-win">Windows</label>
+        <label for="os-linux">Linux</label>
+      </div>
+      <div class="panel">
+        <div class="table-scroll">
+          <table class="grid hosts">
+            <thead>
+              <tr>
+                <th scope="col"><span class="sr-only">Item</span></th>
+                <th scope="col" data-col="mac">macOS<small>macOS 14 or later</small></th>
+                <th scope="col" data-col="win">Windows<small>Windows 11</small></th>
+                <th scope="col" data-col="linux">Linux<small>fcitx5 5.1.13 or later</small></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Engine folder</th><td class="span" colspan="3">manifest.json + index.js, the same files, not a line changed</td></tr>
+              <tr><th scope="row">Editing the source</th><td class="span" colspan="3">Hot-reloads on save, no need to restart the input method</td></tr>
+              <tr class="runtime"><th scope="row">JavaScript runtime</th><td data-col="mac">JavaScriptCore</td><td data-col="win">quickjs-ng (embedded)</td><td data-col="linux">quickjs-ng (embedded)</td></tr>
+              <tr><th scope="row">Input method framework</th><td data-col="mac">InputMethodKit, written in Swift</td><td data-col="win">TSF text service with a separate background process</td><td data-col="linux">fcitx5 addon</td></tr>
+              <tr><th scope="row">Look and feel</th><td data-col="mac">Modeled on the system candidate window, following the app’s accent color and light or dark appearance</td><td data-col="win">Fluent Design, in light, dark, and high contrast</td><td data-col="linux">The fcitx5 panel, following the desktop theme</td></tr>
+              <tr><th scope="row">Where engines appear</th><td data-col="mac">As the “JS” input source, which runs the engine folder you choose in Settings</td><td data-col="win">Windows lists a single MacishType, and you switch engines in its own switcher</td><td data-col="linux">Each engine is its own fcitx5 input method, with its label and icon in the panel and switcher</td></tr>
+              <tr><th scope="row">settings in the manifest</th><td class="pair" data-col="mac win" colspan="2">Become native pages in the MacishType settings window</td><td data-col="linux">Become a page in <code>fcitx5-configtool</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ candidate windows ============ -->
+  <section class="section" id="window">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker"><code>event.updateCandidates(candidates)</code> → 3 candidate windows</span>
+        <h2>Each platform draws its own candidate window.</h2>
+        <p>The engine only sends candidates. The macOS version recreates the system candidate window, the Windows version follows Fluent Design, and the Linux version uses the fcitx5 panel, each matching the system around it.</p>
+      </div>
+
+      <div class="gallery">
+        <article class="g-row" aria-labelledby="w-mac">
+          <div class="g-copy">
+            <p class="os-title">macOS</p>
+            <h3 id="w-mac">Looks like it came with the system.</h3>
+            <p>Three layouts: horizontal, vertical, and an expandable grid. The highlight follows the frontmost app’s accent color, and light or dark follows the appearance that app sets for itself. Sequoia and Tahoe themes match the macOS you are running.</p>
+            <div class="picker theme-picker" role="group" aria-label="macOS candidate window theme">
+              <label for="mac-tahoe">Tahoe</label>
+              <label for="mac-sequoia">Sequoia</label>
+            </div>
+          </div>
+          <div class="g-stage mac">
+            <div class="spec">
+              <span class="mcw light" aria-hidden="true">
+                <span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="mcw-item"><span class="i">2</span><span class="c">通</span></span>
+                <span class="mcw-item"><span class="i">3</span><span class="c">童</span></span>
+                <span class="mcw-item"><span class="i">4</span><span class="c">銅</span></span>
+                <span class="mcw-item"><span class="i">5</span><span class="c">統</span></span>
+                <span class="mcw-item"><span class="i">6</span><span class="c">痛</span></span>
+              </span>
+              <span class="spec-label">Horizontal · Light</span>
+            </div>
+            <div class="spec">
+              <span class="mcw dark" aria-hidden="true">
+                <span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="mcw-item"><span class="i">2</span><span class="c">通</span></span>
+                <span class="mcw-item"><span class="i">3</span><span class="c">童</span></span>
+                <span class="mcw-item"><span class="i">4</span><span class="c">銅</span></span>
+                <span class="mcw-item"><span class="i">5</span><span class="c">統</span></span>
+                <span class="mcw-item"><span class="i">6</span><span class="c">痛</span></span>
+              </span>
+              <span class="spec-label">Horizontal · Dark</span>
+            </div>
+            <div class="spec">
+              <span class="mcw vert light" aria-hidden="true">
+                <span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="mcw-item"><span class="i">2</span><span class="c">通</span></span>
+                <span class="mcw-item"><span class="i">3</span><span class="c">童</span></span>
+                <span class="mcw-item"><span class="i">4</span><span class="c">銅</span></span>
+              </span>
+              <span class="spec-label">Vertical · Light</span>
+            </div>
+            <div class="spec">
+              <span class="mcw vert dark" aria-hidden="true">
+                <span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="mcw-item"><span class="i">2</span><span class="c">通</span></span>
+                <span class="mcw-item"><span class="i">3</span><span class="c">童</span></span>
+                <span class="mcw-item"><span class="i">4</span><span class="c">銅</span></span>
+              </span>
+              <span class="spec-label">Vertical · Dark</span>
+            </div>
+            <div class="spec">
+              <div class="swatch-row" aria-hidden="true">
+                <span class="mcw" style="--hl: #7d2d86"><span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span><span class="mcw-item"><span class="i">2</span><span class="c">通</span></span></span>
+                <span class="mcw" style="--hl: #c8501d"><span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span><span class="mcw-item"><span class="i">2</span><span class="c">通</span></span></span>
+                <span class="mcw" style="--hl: #3f8a2c"><span class="mcw-item sel"><span class="i">1</span><span class="c">同</span></span><span class="mcw-item"><span class="i">2</span><span class="c">通</span></span></span>
+              </div>
+              <span class="spec-label">Highlight follows the app’s accent color</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="g-row" aria-labelledby="w-win">
+          <div class="g-copy">
+            <p class="os-title">Windows</p>
+            <h3 id="w-win">Fluent Design from end to end.</h3>
+            <p>The candidate window, engine switcher, input method menu, and settings app all follow the Windows 11 look, in light, dark, and high contrast.</p>
+          </div>
+          <div class="g-stage win">
+            <div class="spec">
+              <span class="fcw light" aria-hidden="true">
+                <span class="fcw-row sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="fcw-row"><span class="i">2</span><span class="c">通</span></span>
+                <span class="fcw-row"><span class="i">3</span><span class="c">童</span></span>
+                <span class="fcw-foot"><span class="pair"><span class="off">▲</span><span class="off">▼</span></span><span>⌄</span></span>
+              </span>
+              <span class="spec-label">Light</span>
+            </div>
+            <div class="spec">
+              <span class="fcw dark" aria-hidden="true">
+                <span class="fcw-row sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="fcw-row"><span class="i">2</span><span class="c">通</span></span>
+                <span class="fcw-row"><span class="i">3</span><span class="c">童</span></span>
+                <span class="fcw-foot"><span class="pair"><span class="off">▲</span><span class="off">▼</span></span><span>⌄</span></span>
+              </span>
+              <span class="spec-label">Dark</span>
+            </div>
+            <div class="spec">
+              <span class="fcw hc" aria-hidden="true">
+                <span class="fcw-row sel"><span class="i">1</span><span class="c">同</span></span>
+                <span class="fcw-row"><span class="i">2</span><span class="c">通</span></span>
+                <span class="fcw-row"><span class="i">3</span><span class="c">童</span></span>
+                <span class="fcw-foot"><span class="pair"><span class="off">▲</span><span class="off">▼</span></span><span>⌄</span></span>
+              </span>
+              <span class="spec-label">High contrast</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="g-row" aria-labelledby="w-linux">
+          <div class="g-copy">
+            <p class="os-title">Linux</p>
+            <h3 id="w-linux">The fcitx5 already on your desktop.</h3>
+            <p>It uses fcitx5’s own candidate panel, styled by your desktop theme. On GNOME, the Input Method Panel (kimpanel) extension displays it.</p>
+          </div>
+          <div class="g-stage linux">
+            <div class="spec">
+              <span class="kpw light" aria-hidden="true">
+                <span class="kpw-item sel"><span class="i">1</span>同</span>
+                <span class="kpw-item"><span class="i">2</span>通</span>
+                <span class="kpw-item"><span class="i">3</span>童</span>
+                <span class="kpw-item"><span class="i">4</span>銅</span>
+              </span>
+              <span class="spec-label">Light theme</span>
+            </div>
+            <div class="spec">
+              <span class="kpw dark" aria-hidden="true">
+                <span class="kpw-item sel"><span class="i">1</span>同</span>
+                <span class="kpw-item"><span class="i">2</span>通</span>
+                <span class="kpw-item"><span class="i">3</span>童</span>
+                <span class="kpw-item"><span class="i">4</span>銅</span>
+              </span>
+              <span class="spec-label">Dark theme</span>
+            </div>
+          </div>
+        </article>
+      </div>
+      <p class="gallery-caption">The candidate windows on this page are HTML recreations. The real ones vary with your system and desktop settings.</p>
+    </div>
+  </section>
+
+  <!-- ============ engine ============ -->
+  <section class="section" id="engine">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker"><code>export default class</code></span>
+        <h2>One class is an input method.</h2>
+        <p>Implement only the methods you need. All three platforms call it through the same contract, so the same folder runs on any of them.</p>
+      </div>
+
+      <div class="engine-grid">
+        <div class="engine-side">
+          <div class="panel">
+            <div class="panel-head"><code>my-engine/</code><span class="sp"></span><span>Engine folder</span></div>
+<pre class="code" aria-label="Engine folder structure">my-engine/
+├── manifest.json   <span class="cm"># name, candidate window, settings</span>
+├── index.js        <span class="cm"># export default class</span>
+└── dict.json       <span class="cm"># read with fetch('./dict.json')</span></pre>
+          </div>
+
+          <dl class="contract">
+            <div><dt><code>manifest.settings</code></dt><dd>Declares settings fields. Every platform turns them into its own native settings UI.</dd></div>
+            <div><dt><code>manifest.modules</code></dt><dd>Asks the platform for data: character frequencies (<code>wordFrequency</code>), symbol names (<code>symbolNames</code>), and which characters the fonts can show (<code>fontCoverage</code>).</dd></div>
+            <div><dt><code>fetch()</code> · <code>localStorage</code></dt><dd>Read files in the engine folder, and store the engine’s own data.</dd></div>
+            <div><dt><code>console.*</code></dt><dd>Writes to each platform’s system log.</dd></div>
+            <div><dt><code>MacishType.d.ts</code></dt><dd>Full type definitions, for autocompletion in your editor.</dd></div>
+          </dl>
+
+          <div class="panel">
+            <div class="panel-head"><span>Where engines go</span></div>
+            <dl class="paths">
+              <div data-col="mac"><dt>macOS</dt><dd>Add “JS” to your input sources, then go to Settings → JS → Engine folder and click “Choose Folder…”</dd></div>
+              <div data-col="win"><dt>Windows</dt><dd><code>%LOCALAPPDATA%\MacishType\engines\</code></dd></div>
+              <div data-col="linux"><dt>Linux</dt><dd><code>~/.local/share/fcitx5/macishtype/engines/</code></dd></div>
+            </dl>
+          </div>
+
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/luke-chang/MacishType/blob/master/engines/README.md" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Engine contract README</a>
+            <a class="btn btn-quiet" href="https://github.com/luke-chang/MacishType/blob/master/engines/utils/MacishType.d.ts" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>MacishType.d.ts</a>
+          </div>
+        </div>
+
+        <div class="engine-code">
+          <div class="panel">
+            <div class="panel-head"><code>my-engine/index.js</code></div>
+<pre class="code"><span class="k">export default class</span> <span class="p">MyEngine</span> {
+  <span class="p">handleKey</span>(event) {
+    <span class="cm">// Space commits the highlighted candidate when the setting allows it.</span>
+    <span class="k">if</span> (manifest.settings.spaceCommits &amp;&amp; event.key === <span class="s">" "</span>
+        &amp;&amp; event.candidateWindow.isVisible) {
+      event.<span class="p">commitSelectedCandidate</span>();
+      <span class="k">return</span> <span class="n">true</span>;
+    }
+    <span class="cm">// Keys that are not part of a code go to the app.</span>
+    <span class="k">if</span> (!<span class="p">isCodeKey</span>(event.key)) <span class="k">return</span> <span class="n">false</span>;
+
+    <span class="k">const</span> code = event.markedText + event.key;
+    event.<span class="p">updateMarkedText</span>(code);
+    event.<span class="p">updateCandidates</span>(<span class="p">lookup</span>(code));  <span class="cm">// [] hides the window</span>
+    <span class="k">return</span> <span class="n">true</span>;
+  }
+}</pre>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><code>my-engine/manifest.json</code><span class="sp"></span><span>settings fields</span></div>
+<pre class="code">{
+  <span class="p">"entry"</span>: <span class="s">"index.js"</span>,
+  <span class="p">"name"</span>: { <span class="p">"en"</span>: <span class="s">"My Engine"</span>, <span class="p">"zh-Hant"</span>: <span class="s">"我的引擎"</span> },
+  <span class="p">"settings"</span>: [{
+    <span class="p">"title"</span>: { <span class="p">"en"</span>: <span class="s">"Typing"</span>, <span class="p">"zh-Hant"</span>: <span class="s">"輸入行為"</span> },
+    <span class="p">"fields"</span>: [{
+      <span class="p">"key"</span>: <span class="s">"spaceCommits"</span>,
+      <span class="p">"type"</span>: <span class="s">"toggle"</span>,
+      <span class="p">"label"</span>: { <span class="p">"en"</span>: <span class="s">"Space commits"</span>, <span class="p">"zh-Hant"</span>: <span class="s">"空白鍵送出候選字"</span> },
+      <span class="p">"default"</span>: <span class="n">true</span>
+    }]
+  }]
+}</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ download ============ -->
+  <section class="section" id="download">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="kicker">GitHub Releases</span>
+        <h2>Download the latest version</h2>
+        <p>Installers for all three platforms are on GitHub Releases. The Windows and Linux packages include the Array (<span lang="zh-Hant">行列</span>) engine.</p>
+      </div>
+
+      <div class="dl">
+        <div class="dl-side">
+          <div class="picker" role="group" aria-label="Choose a platform">
+            <label for="os-mac">macOS</label>
+            <label for="os-win">Windows</label>
+            <label for="os-linux">Linux</label>
+          </div>
+          <div class="cta-row">
+            <a class="btn btn-primary" data-os="mac" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download from Releases <small>.pkg</small></a>
+            <a class="btn btn-primary" data-os="win" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download from Releases <small>.msi</small></a>
+            <a class="btn btn-primary" data-os="linux" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download from Releases <small>.deb/.rpm</small></a>
+          </div>
+          <div class="callout" role="note"><b>Alpha release.</b> This version is still in development. The macOS installer is not signed or notarized by Apple, the Windows installer is not code-signed, and the Linux packages are not in any distribution’s repositories. Your system will warn you the first time you open one, and Windows blocks it outright while Smart App Control is on. The Releases page has the steps to allow it on each platform.</div>
+        </div>
+
+        <div>
+          <div class="dl-os" data-os="mac">
+            <p class="os-title">macOS</p>
+            <p class="dl-file">MacishType-*-Universal.pkg</p>
+            <p class="req">macOS 14 or later, Apple silicon and Intel</p>
+            <ol class="steps">
+              <li><div><p>Download and open the pkg. It is not notarized by Apple, so macOS blocks it at first. Just close the warning.</p></div></li>
+              <li><div><p>Go to System Settings → Privacy &amp; Security and click “Open Anyway” at the bottom to start the installer. See the Releases page for details.</p></div></li>
+              <li><div><p>On a first install, log out and back in when prompted.</p></div></li>
+              <li><div><p>Go to System Settings → Keyboard → Input Sources and add MacishType’s input methods.</p></div></li>
+            </ol>
+          </div>
+          <div class="dl-os" data-os="win">
+            <p class="os-title">Windows</p>
+            <p class="dl-file">MacishType-*.with-engines.msi</p>
+            <p class="req">Windows 11, one installer for x64 and Arm64</p>
+            <ol class="steps">
+              <li><div><p>If Smart App Control is on, it blocks the installer outright. Turn it off first in Windows Security → App &amp; browser control. See the Releases page for details.</p></div></li>
+              <li><div><p>Run the msi. Its Options page can add MacishType to your keyboard list and make it your default input method.</p></div></li>
+              <li><div><p>Press <kbd>Win</kbd> + <kbd>Space</kbd> and choose MacishType.</p></div></li>
+              <li><div><p>The settings app is “MacishType Settings” in the Start menu.</p></div></li>
+            </ol>
+          </div>
+          <div class="dl-os" data-os="linux">
+            <p class="os-title">Linux</p>
+            <p class="dl-file">fcitx5-macishtype · .deb/.rpm</p>
+            <p class="req">x86_64, fcitx5 5.1.13 or later. The deb is built on Ubuntu 26.04, the rpm on Fedora 44.</p>
+            <ol class="steps">
+              <li><div><p>Install the package:</p>
+<pre>sudo apt install ./fcitx5-macishtype_*.deb
+sudo dnf install ./fcitx5-macishtype-*.rpm</pre></div></li>
+              <li><div><p>Wayland sessions on Ubuntu 26.04 do not start fcitx5 at login. Run this once, then log in again:</p>
+<pre>mkdir -p ~/.config/autostart
+cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart</pre></div></li>
+              <li><div><p>Open <code>fcitx5-configtool</code>, click “Update”, then add the engines you want.</p></div></li>
+              <li><div><p>On GNOME, also install the Input Method Panel extension.</p></div></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="foot-brand">
+      <a class="brand" href="#top"><img src="../img/app-icon.webp" alt="" width="28" height="28">MacishType</a>
+      <p>© 2026 Luke Chang</p>
+    </div>
+    <div class="foot-right">
+      <p class="credits">MacishType is released under the <a href="https://github.com/luke-chang/MacishType/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a>. Associated-phrase and character-frequency data come from the <a href="https://github.com/openvanilla/McBopomofo" target="_blank" rel="noopener">McBopomofo</a> phrase corpus (MIT License), symbol names from <a href="https://github.com/unicode-org/cldr-json" target="_blank" rel="noopener">Unicode CLDR</a> (Unicode License), and the Array code tables from <a href="https://github.com/gontera/array30" target="_blank" rel="noopener">gontera/array30</a>.</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Remember the language picked by hand, and open the other page at the section being read.
+document.querySelector(".lang-toggle").addEventListener("click", ({ currentTarget: link }) => {
+  try {
+    localStorage.setItem("macishtype-lang", link.hreflang);
+  } catch {
+    // storage is blocked; the link still works
+  }
+  const section = [...document.querySelectorAll("section[id]")]
+    .findLast((candidate) => candidate.getBoundingClientRect().top < innerHeight / 2);
+  link.hash = section?.id ?? "";
+});
+</script>
+
+</body>
+</html>
