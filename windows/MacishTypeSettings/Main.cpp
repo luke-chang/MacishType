@@ -8,6 +8,7 @@
 
 #include "../Common/CrtReports.h"
 #include "../Common/EtwLogSink.h"
+#include "../Common/HostConnection.h"
 #include "../Common/Log.h"
 #include "../Common/PipeProtocol.h"
 #include "../Common/SettingsWatch.h"
@@ -21,7 +22,6 @@
 #include "../MacishTypeUI/Core/Application.h"
 #include "../MacishTypeUI/Platform/ResourceBitmap.h"
 #include "CtrlShiftOption.h"
-#include "HostConnection.h"
 #include "NotificationCheck.h"
 #include "SettingsMonitor.h"
 #include "Resource.h"
@@ -181,6 +181,12 @@ public:
     NotificationCheck notifications;
     HostConnection host;
 
+    // For the engines' states, and to hear when they change.
+    void AskHost() {
+        host.Ask(0, R"({"method":"engineStates","callback":)" +
+                        std::to_string(HwndToWire(Hwnd())) + "}");
+    }
+
 protected:
     bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam,
                    LRESULT &result) override {
@@ -213,7 +219,7 @@ protected:
             return true;
         }
         if (message == EngineStatesMessage() || message == c_HostGone) {
-            host.Query();
+            AskHost();
             result = 0;
             return true;
         }
@@ -248,7 +254,7 @@ protected:
         }
         if (message == WM_TIMER && wParam == c_HostRetryTimer) {
             KillTimer(Hwnd(), c_HostRetryTimer);
-            host.Query();
+            AskHost();
             result = 0;
             return true;
         }
@@ -453,8 +459,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     LoadEngines();
     if (!app.options.hostStates.empty()) {
         ApplyHostReply(MacishType::readFileBytes(app.options.hostStates));
-    } else if (window.host.Start(window.Hwnd(), c_HostAnswered, c_HostGone)) {
-        window.host.Query();
+    } else if (window.host.Start(window.Hwnd(), EngineStatesMessage(),
+                                 c_HostAnswered, c_HostGone)) {
+        window.AskHost();
     }
 
     app.pageId = PageIdOf(app.options.page);

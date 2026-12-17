@@ -1,13 +1,13 @@
 #include "HostConnection.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
-#include "../Common/Log.h"
-#include "../Common/ModulePath.h"
-#include "../Common/PipePeer.h"
-#include "../Common/PipeProtocol.h"
-#include "../Common/StringConvert.h"
+#include "Log.h"
+#include "ModulePath.h"
+#include "PipePeer.h"
+#include "StringConvert.h"
 
 namespace MacishType::Windows {
 
@@ -46,48 +46,12 @@ HANDLE OpenHostPipe(bool &busy) {
     return pipe;
 }
 
-// One engineStates call on `pipe`, naming `window` for the host's notices;
-// nullopt with `error` set when it fails.
-std::optional<std::string> Transact(HANDLE pipe, HWND window, DWORD &error) {
-    DWORD mode = PIPE_READMODE_MESSAGE;
-    if (!SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) {
-        error = GetLastError();
-        return std::nullopt;
-    }
-    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (done == nullptr) {
-        error = GetLastError();
-        return std::nullopt;
-    }
-    std::string request = R"({"method":"engineStates","callback":)" +
-                          std::to_string(HwndToWire(window)) + "}";
-    std::string reply(c_MaxMessageBytes, '\0');
-    OVERLAPPED overlapped{};
-    overlapped.hEvent = done;
-    DWORD bytes = 0;
-    BOOL ok = TransactNamedPipe(pipe, request.data(),
-                                static_cast<DWORD>(request.size()),
-                                reply.data(), c_MaxMessageBytes, &bytes,
-                                &overlapped);
-    if (!ok && GetLastError() == ERROR_IO_PENDING) {
-        if (WaitForSingleObject(done, c_CallTimeoutMs) != WAIT_OBJECT_0) {
-            CancelIoEx(pipe, &overlapped);
-        }
-        // Waits out a canceled call, which still writes into `reply`.
-        ok = GetOverlappedResult(pipe, &overlapped, &bytes, TRUE);
-    }
-    error = ok ? ERROR_SUCCESS : GetLastError();
-    CloseHandle(done);
-    if (!ok) {
-        return std::nullopt;
-    }
-    reply.resize(bytes);
-    return reply;
-}
-
 } // namespace
 
 HostConnection::~HostConnection() {
+    if (_stop != nullptr) {
+        SetEvent(_stop);
+    }
     if (_work != nullptr) {
         WaitForThreadpoolWorkCallbacks(_work, FALSE);
         CloseThreadpoolWork(_work);
@@ -96,18 +60,22 @@ HostConnection::~HostConnection() {
         StopWatching();
         CloseThreadpoolWait(_exit);
     }
+    if (_stop != nullptr) {
+        CloseHandle(_stop);
+    }
 }
 
-bool HostConnection::Start(HWND window, UINT answered, UINT gone) {
+bool HostConnection::Start(HWND window, UINT notice, UINT answered,
+                           UINT gone) {
     _window = window;
     _answered = answered;
     _gone = gone;
     _work = CreateThreadpoolWork(OnWork, this, nullptr);
     _exit = CreateThreadpoolWait(OnExited, this, nullptr);
-    if (_work == nullptr || _exit == nullptr) {
-        MACISHTYPE_ERROR() << "settings: cannot ask the host, error "
-                           << GetLastError();
-        // Query then asks nothing.
+    _stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (_work == nullptr || _exit == nullptr || _stop == nullptr) {
+        MACISHTYPE_ERROR() << "cannot ask the host, error " << GetLastError();
+        // Ask then asks nothing.
         if (_work != nullptr) {
             CloseThreadpoolWork(std::exchange(_work, nullptr));
         }
@@ -118,20 +86,24 @@ bool HostConnection::Start(HWND window, UINT answered, UINT gone) {
     }
     // An elevated app lets the host's notices through, as the TIP does its
     // doorbell.
-    ChangeWindowMessageFilterEx(window, EngineStatesMessage(), MSGFLT_ALLOW,
-                                nullptr);
+    ChangeWindowMessageFilterEx(window, notice, MSGFLT_ALLOW, nullptr);
     return true;
 }
 
-void HostConnection::Query() {
+void HostConnection::Ask(int kind, std::string request) {
     if (_work == nullptr) {
         return;
     }
-    if (_asking) {
-        _askAgain = true;
+    if (_out) {
+        auto same = std::ranges::find(_waiting, kind, &Question::kind);
+        if (same != _waiting.end()) {
+            same->request = std::move(request);
+        } else {
+            _waiting.push_back({kind, std::move(request)});
+        }
         return;
     }
-    _asking = true;
+    _out = {kind, std::move(request)};
     SubmitThreadpoolWork(_work);
 }
 
@@ -139,19 +111,20 @@ HostConnection::Reply HostConnection::TakeReply() {
     AcquireSRWLockExclusive(&_lock);
     Answer answer = std::exchange(_answer, Answer());
     ReleaseSRWLockExclusive(&_lock);
-    _asking = false;
+    const int kind = std::exchange(_out, std::nullopt).value_or(Question()).kind;
     if (answer.hostPid != 0 && answer.hostPid != GetProcessId(_process)) {
         Watch(answer.hostPid);
     }
-    if (_askAgain) {
-        _askAgain = false;
-        Query();
+    if (!_waiting.empty()) {
+        Question next = std::move(_waiting.front());
+        _waiting.erase(_waiting.begin());
+        Ask(next.kind, std::move(next.request));
     }
     // A busy pipe is the host watched only while that one runs; another
     // has said nothing yet.
     bool busy = answer.busy && _process != nullptr &&
                 WaitForSingleObject(_process, 0) == WAIT_TIMEOUT;
-    return {answer.hostPid != 0 || busy, std::move(answer.reply)};
+    return {kind, answer.hostPid != 0 || busy, std::move(answer.reply)};
 }
 
 void HostConnection::Watch(DWORD pid) {
@@ -165,8 +138,7 @@ void HostConnection::Watch(DWORD pid) {
             PostMessageW(_window, _gone, 0, 0);
             return;
         }
-        MACISHTYPE_ERROR() << "settings: cannot watch the host's process, "
-                              "error "
+        MACISHTYPE_ERROR() << "cannot watch the host's process, error "
                            << error;
         return;
     }
@@ -182,6 +154,44 @@ void HostConnection::StopWatching() {
     }
 }
 
+std::optional<std::string> HostConnection::Transact(HANDLE pipe,
+                                                    DWORD &error) {
+    DWORD mode = PIPE_READMODE_MESSAGE;
+    if (!SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) {
+        error = GetLastError();
+        return std::nullopt;
+    }
+    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (done == nullptr) {
+        error = GetLastError();
+        return std::nullopt;
+    }
+    std::string reply(c_MaxMessageBytes, '\0');
+    OVERLAPPED overlapped{};
+    overlapped.hEvent = done;
+    DWORD bytes = 0;
+    BOOL ok = TransactNamedPipe(pipe, _out->request.data(),
+                                static_cast<DWORD>(_out->request.size()),
+                                reply.data(), c_MaxMessageBytes, &bytes,
+                                &overlapped);
+    if (!ok && GetLastError() == ERROR_IO_PENDING) {
+        const HANDLE ends[] = {done, _stop};
+        if (WaitForMultipleObjects(ARRAYSIZE(ends), ends, FALSE, _timeoutMs) !=
+            WAIT_OBJECT_0) {
+            CancelIoEx(pipe, &overlapped);
+        }
+        // Waits out a canceled call, which still writes into `reply`.
+        ok = GetOverlappedResult(pipe, &overlapped, &bytes, TRUE);
+    }
+    error = ok ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(done);
+    if (!ok) {
+        return std::nullopt;
+    }
+    reply.resize(bytes);
+    return reply;
+}
+
 bool HostConnection::IsInstalledHost(const PipeServerIdentity &server) {
     std::filesystem::path directory = ModuleDirectory();
     std::wstring installed = directory.empty()
@@ -193,7 +203,7 @@ bool HostConnection::IsInstalledHost(const PipeServerIdentity &server) {
     // Once for each: a stranger is asked again every few seconds.
     if (server.pid != _failingPid) {
         _failingPid = server.pid;
-        MACISHTYPE_ERROR() << "settings: unexpected pipe server: pid "
+        MACISHTYPE_ERROR() << "unexpected pipe server: pid "
                            << server.pid << ", image "
                            << Narrow(server.imagePath) << ", expected "
                            << Narrow(installed);
@@ -208,15 +218,16 @@ void CALLBACK HostConnection::OnWork(PTP_CALLBACK_INSTANCE, void *context,
     HANDLE pipe = OpenHostPipe(answer.busy);
     if (pipe != INVALID_HANDLE_VALUE) {
         // The connection names the server, as long as it stays open. Only
-        // the installed host is told this window's handle.
+        // the installed host is asked, as a question may carry this window's
+        // handle.
         PipeServerIdentity server = PipeServerOf(pipe);
         if (connection->IsInstalledHost(server)) {
             answer.hostPid = server.pid;
             DWORD error = ERROR_SUCCESS;
-            answer.reply = Transact(pipe, connection->_window, error);
+            answer.reply = connection->Transact(pipe, error);
             // Logged once for each host that keeps failing.
             if (!answer.reply && connection->_failingPid != answer.hostPid) {
-                MACISHTYPE_ERROR() << "settings: engineStates failed, error "
+                MACISHTYPE_ERROR() << "the host did not answer, error "
                                    << error;
             }
             connection->_failingPid = answer.reply ? 0 : answer.hostPid;

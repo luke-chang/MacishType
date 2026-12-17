@@ -163,7 +163,6 @@
     <ClCompile Include="EngineModel.cpp" />
     <ClCompile Include="EngineOrderRow.cpp" />
     <ClCompile Include="EnginePage.cpp" />
-    <ClCompile Include="HostConnection.cpp" />
     <ClCompile Include="HostStates.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="NavHeader.cpp" />
@@ -172,6 +171,7 @@
     <ClCompile Include="SettingsEdits.cpp" />
     <ClCompile Include="SettingsMonitor.cpp" />
     <ClCompile Include="SettingsWriter.cpp" />
+    <ClCompile Include="..\Common\HostConnection.cpp" />
     <ClCompile Include="..\Common\InstallerRecord.cpp" />
     <ClCompile Include="..\Common\ToggleHotkeys.cpp" />
   </ItemGroup>
@@ -180,7 +180,6 @@
     <ClInclude Include="CtrlShiftOption.h" />
     <ClInclude Include="EngineModel.h" />
     <ClInclude Include="EngineOrderRow.h" />
-    <ClInclude Include="HostConnection.h" />
     <ClInclude Include="HostStates.h" />
     <ClInclude Include="NavHeader.h" />
     <ClInclude Include="NotificationCheck.h" />

@@ -4,25 +4,31 @@
 
 #include <optional>
 #include <string>
+#include <vector>
+
+#include "PipeProtocol.h"
 
 namespace MacishType::Windows {
 
 struct PipeServerIdentity;
 
-// Asks the host for its engines' states off the UI thread, over a pipe
-// connection of its own each time, which also has the host post
-// EngineStatesMessage() to `window` when they change. The reply comes as
-// `answered` posted to `window`, and the exit of the host that last
-// answered as `gone`. A server other than the host installed beside this
-// app counts as no host.
+// An app's questions to the host, asked off the UI thread one at a time,
+// each over a pipe connection of its own. A reply comes as `answered` posted
+// to the app's window, and the exit of the host that last answered as
+// `gone`. A server other than the host installed beside this app counts as
+// no host.
 class HostConnection {
 public:
-    HostConnection() = default;
+    // `timeoutMs` is how long the host may take to answer.
+    explicit HostConnection(DWORD timeoutMs = c_CallTimeoutMs)
+        : _timeoutMs(timeoutMs) {}
     ~HostConnection();
     HostConnection(const HostConnection &) = delete;
     HostConnection &operator=(const HostConnection &) = delete;
 
     struct Reply {
+        // As the question it answers was asked.
+        int kind = 0;
         // Whether a host was there to ask; a busy one only if it answered
         // before.
         bool reached = false;
@@ -30,9 +36,13 @@ public:
         std::optional<std::string> json;
     };
 
-    bool Start(HWND window, UINT answered, UINT gone);
-    // Asks again; while a question is out, once it is answered.
-    void Query();
+    // `notice` is the message the host posts to `window` when one of the
+    // questions may be answered differently.
+    bool Start(HWND window, UINT notice, UINT answered, UINT gone);
+    // Asks `request`, a method of PipeProtocol.h as JSON; while a question is
+    // out, once it is answered, in place of one of the same `kind` still
+    // waiting.
+    void Ask(int kind, std::string request);
     // On `answered`.
     Reply TakeReply();
 
@@ -49,21 +59,34 @@ private:
                                 PTP_WORK);
     static void CALLBACK OnExited(PTP_CALLBACK_INSTANCE, void *context,
                                   PTP_WAIT, TP_WAIT_RESULT);
+    // The reply to the question out on `pipe`; nullopt with `error` set when the
+    // call fails.
+    std::optional<std::string> Transact(HANDLE pipe, DWORD &error);
     // Watches the host's process for its exit.
     void Watch(DWORD pid);
     void StopWatching();
     bool IsInstalledHost(const PipeServerIdentity &server);
 
+    struct Question {
+        int kind = 0;
+        std::string request;
+    };
+
+    const DWORD _timeoutMs;
     HWND _window = nullptr;
     UINT _answered = 0;
     UINT _gone = 0;
     PTP_WORK _work = nullptr;
     PTP_WAIT _exit = nullptr;
+    // Set as this goes, so a call under way is not waited out.
+    HANDLE _stop = nullptr;
     // The host watched, whose pid no other process takes while it is open.
     HANDLE _process = nullptr;
     // UI thread only.
-    bool _asking = false;
-    bool _askAgain = false;
+    std::vector<Question> _waiting;
+    // Written on the UI thread while the work, which reads it, is not
+    // running.
+    std::optional<Question> _out;
     // Written by the work, taken on the UI thread once it posts.
     SRWLOCK _lock = SRWLOCK_INIT;
     Answer _answer;
