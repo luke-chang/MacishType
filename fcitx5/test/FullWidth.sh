@@ -245,14 +245,19 @@ check "half-width, it goes to the client" \
     "$(key_result "$out" 7)" '"keyval": 32, "handled": false'
 
 # The notice retires on its own after a second. The activation frame is the
-# first empty aux line; the expiry draws the second.
+# first empty aux line; the expiry draws the second. With nothing up after
+# it, a full-width letter only commits and draws no third.
 out="$("$root/test/Isolated.sh" fullwidthfixture \
-    32:65:1 'waitevent:2:"auxUp": ""')"
+    32:65:1 'waitevent:2:"auxUp": ""' 97:38 97:38 97:38)"
 check_re "the notice shows" "$out" "$full_notice"
 check_absent "the notice retires within the wait" "$out" 'waitevent-timeout'
 check "the notice retires on its own" \
     "$(last_cand "$out")" \
     '"auxUp": ""'
+check_count "with nothing up, each declined letter commits full-width" \
+    "$out" "$(commit 'ａ')" 3
+check_count "and none redraws a panel with nothing on it" "$out" \
+    '"auxUp": ""' 2
 
 # Typing on ends the notice at once, even a key that changes nothing on the
 # panel: toggled on and back off, a half-width Shift+A goes to the client.

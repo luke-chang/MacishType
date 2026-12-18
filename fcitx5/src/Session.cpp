@@ -121,12 +121,15 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
     if (!markedText_.empty()) {
         endCompositionAndNotify(stagedText_ +
                                 fullwidthText.value_or(std::string()));
-    } else if (fullwidthText) {
-        endComposition(*fullwidthText);
-    } else if (candidatesVisible()) {
-        hideCandidates();
-    } else if (panel_ == PanelContent::Message) {
-        retireMessage();
+    } else {
+        if (fullwidthText) {
+            inputContext_->commitString(*fullwidthText);
+        }
+        if (candidatesVisible()) {
+            hideCandidates();
+        } else if (panel_ == PanelContent::Message) {
+            retireMessage();
+        }
     }
     if (fullwidthText) {
         keyEvent.filterAndAccept();
