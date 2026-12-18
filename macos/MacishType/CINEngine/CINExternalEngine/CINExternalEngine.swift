@@ -90,11 +90,20 @@ final class CINExternalEngine: CINEngine {
     /// A stale table (watched file edited) is swapped here rather than on the
     /// FSEvent itself, so an in-progress composition is never disrupted.
     override func activate(context: InputEngineContext, clientIdentifier: String?) {
-        // load() clears the flag, and super.activate always loads once unloaded.
-        if isStale, isLoaded, InputEngine.autoReloadOnModified {
+        // unload() clears the flag, and super.activate always loads once unloaded.
+        if isStale, InputEngine.autoReloadOnModified {
             unload()
         }
         super.activate(context: context, clientIdentifier: clientIdentifier)
+    }
+
+    /// The stale swap `activate()` makes, for an engine only a lookup loaded:
+    /// ending the lookup unloads it, so this prepare loads the new table.
+    override func prepareReverseLookup() async -> Bool {
+        if isStale, lookupOwnsLoad, InputEngine.autoReloadOnModified {
+            endReverseLookup()
+        }
+        return await super.prepareReverseLookup()
     }
 
     /// Parse with the security scope held (acquired by the caller or here).
@@ -105,7 +114,6 @@ final class CINExternalEngine: CINEngine {
     }
 
     override func load() {
-        isStale = false
         guard fileBookmark.acquire() != nil else { return }
         loadTableIfNeeded()
         guard table != nil else {
@@ -118,6 +126,7 @@ final class CINExternalEngine: CINEngine {
 
     override func unload() {
         stopWatching()
+        isStale = false
         super.unload()
         fileBookmark.release()
     }

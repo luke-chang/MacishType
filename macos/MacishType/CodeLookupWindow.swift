@@ -20,6 +20,10 @@ final class CodeLookupWindow: NSWindow {
 
     private var searchItem: NSSearchToolbarItem?
     private var selected: (item: SettingsSidebarItem, engine: InputEngine)?
+    /// Engines this window has queried. Their lookups end together when it
+    /// closes or a source changes, so coming back to one needs no reload or
+    /// index rebuild.
+    private var heldEngines: [InputEngine] = []
     private var query: String
     private var pendingQuery: DispatchWorkItem?
     private var queryGeneration = 0
@@ -81,16 +85,19 @@ final class CodeLookupWindow: NSWindow {
 
         sidebar.onSelect = { [weak self] item in self?.select(item) }
         sidebar.select(id: initialEngineID)
+        runQuery()
     }
 
     required init?(coder: NSCoder) { fatalError("Not supported") }
 
-    /// Refreshes the engine list on every key regain, and focuses the search
+    /// Refreshes the engine list and looks up again on every key regain, since
+    /// engines and their sources change behind the window. Focuses the search
     /// field on first open so the user can type immediately (deferred one
     /// tick: toolbar items may materialize after ordering front).
     override func becomeKey() {
         super.becomeKey()
         refreshItems()
+        runQuery()
         guard !didFocusSearchOnOpen else { return }
         didFocusSearchOnOpen = true
         DispatchQueue.main.async { [weak self] in
@@ -118,9 +125,8 @@ final class CodeLookupWindow: NSWindow {
     }
 
     /// Re-derives the sidebar when the supported set or any external source
-    /// changed. Lookup state is released first so the re-query starts clean
-    /// (fresh index, failure latch cleared) against the new source; the
-    /// sidebar update then re-notifies the selection, which re-runs the query.
+    /// changed. Lookup state is released first so the caller's re-query starts
+    /// clean (fresh index, failure latch cleared) against the new source.
     private func refreshItems() {
         let fresh = Self.supportedItems()
         let freshFingerprint = Self.sourceFingerprint(for: fresh)
@@ -130,13 +136,14 @@ final class CodeLookupWindow: NSWindow {
         sidebar.update(items: fresh)
     }
 
-    /// Invalidates the scheduled and in-flight queries (the generation bump
-    /// discards any suspended prepare's results) and releases the engine's
-    /// lookup state, so whatever session follows starts clean.
+    /// Releases every held engine's lookup state after superseding the
+    /// queries, so whatever session follows starts clean.
     private func endLookupSession() {
-        pendingQuery?.cancel()
-        queryGeneration += 1
-        selected?.engine.endReverseLookup()
+        supersedeQueries()
+        for engine in heldEngines {
+            engine.endReverseLookup()
+        }
+        heldEngines = []
         selected = nil
     }
 
@@ -156,26 +163,37 @@ final class CodeLookupWindow: NSWindow {
             query = seed
             searchItem?.searchField.stringValue = seed
         }
-        let engineBefore = selected?.engine
         if let id = initialEngineID, sidebar.items.contains(where: { $0.id == id }) {
             sidebar.select(id: id)
         }
-        // An actual engine switch already re-queried with the new seed.
-        if seed != nil, selected?.engine === engineBefore {
-            runQuery()
-        }
+        // Not debounced like a sidebar move: the menu asked for this lookup.
+        runQuery()
         // Re-invoking the menu command expresses intent to search — refocus.
         searchItem?.beginSearchInteraction()
     }
 
     // MARK: Selection & query
 
+    /// Debounced like typing, so moving through the sidebar loads and holds
+    /// only the engine the user stops on. Selecting an engine whose prepare
+    /// failed lets it go first, so the lookup retries it: a source that
+    /// failed to load is not watched, and nothing else would.
     private func select(_ item: SettingsSidebarItem) {
         guard let engine = InputEngine.engine(forSuffix: item.id) else { return }
         guard selected?.engine !== engine else { return }
-        selected?.engine.endReverseLookup()
+        if engine.reverseLookupFailed {
+            engine.endReverseLookup()
+        }
         selected = (item, engine)
-        runQuery()
+        supersedeQueries()
+        scheduleQuery()
+    }
+
+    /// Cancels the scheduled query and drops the results of any in flight
+    /// (the generation bump discards a suspended prepare's results).
+    private func supersedeQueries() {
+        pendingQuery?.cancel()
+        queryGeneration += 1
     }
 
     /// Re-runs the whole query against the selected engine. Prepare is
@@ -186,13 +204,18 @@ final class CodeLookupWindow: NSWindow {
     /// and gates the delayed loading indicator, so engines that finish
     /// synchronously never flash it.
     private func runQuery() {
-        pendingQuery?.cancel()
-        queryGeneration += 1
+        supersedeQueries()
         guard let selected else { return }
         let generation = queryGeneration
         let engine = selected.engine
         let fallbackTitle = selected.item.title
+        if !heldEngines.contains(where: { $0 === engine }) {
+            heldEngines.append(engine)
+        }
         Task { [weak self] in
+            // Superseded before it started. The window's lookups may have
+            // ended meanwhile, and nothing would end what a prepare loads now.
+            guard self?.queryGeneration == generation else { return }
             let loadingFlip = Task { [weak self] in
                 do {
                     try await Task.sleep(for: .milliseconds(150))

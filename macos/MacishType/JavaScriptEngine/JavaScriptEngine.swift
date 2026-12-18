@@ -1625,10 +1625,10 @@ class JavaScriptEngine: InputEngine {
         return manifest?.capabilities?.reverseLookup == true
     }
 
-    /// Bumped by `endReverseLookup`. A teardown rejects the pending fetches
-    /// behind an in-flight static prepare, whose abandoned continuation
-    /// resumes only after the lookup state was already reset — the
-    /// generation check keeps that late resume from polluting it.
+    /// Bumped by `endReverseLookup` and by every context teardown. A teardown
+    /// rejects the pending fetches behind an in-flight static prepare, whose
+    /// abandoned continuation resumes only after the lookup state was already
+    /// reset — the generation check keeps that late resume from polluting it.
     private var reverseLookupGeneration = 0
 
     override func prepareReverseLookup() async -> Bool {
@@ -1767,6 +1767,7 @@ class JavaScriptEngine: InputEngine {
     }
 
     private func teardownContext() {
+        reverseLookupGeneration += 1
         // First, so whatever these hooks start is torn down with the rest.
         for context in activeSessions.allObjects {
             endSession(of: context)

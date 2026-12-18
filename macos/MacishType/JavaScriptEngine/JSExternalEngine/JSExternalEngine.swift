@@ -110,6 +110,15 @@ class JSExternalEngine: JavaScriptEngine {
         )
     }
 
+    /// The stale swap `activate()` makes, for an engine only a lookup loaded:
+    /// ending the lookup unloads it, so this prepare loads the new source.
+    override func prepareReverseLookup() async -> Bool {
+        if loadStatus == .stale, lookupOwnsLoad, InputEngine.autoReloadOnModified {
+            endReverseLookup()
+        }
+        return await super.prepareReverseLookup()
+    }
+
     override func activate(context: InputEngineContext, clientIdentifier: String?) {
         // .stale: folder changed; need fresh load on new folder. Must release
         //   OLD scope before super.activate calls load() with the NEW folder.

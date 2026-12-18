@@ -959,6 +959,12 @@ class InputEngine: ObservableObject {
     /// `endReverseLookup` — reselecting the engine retries.
     var reverseLookupFailed = false
 
+    /// Whether ending the lookup unloads the engine: the lookup loaded it and
+    /// it isn't enabled for typing, so it never activates either.
+    var lookupOwnsLoad: Bool {
+        loadedForLookup && !Self.enabledEngines.contains(engineID)
+    }
+
     /// Whether this engine can answer `reverseLookup`. The lookup window
     /// lists only engines returning true. Opt-in per subclass; must stay
     /// cheap — it runs during window setup and must not load the engine.
@@ -979,7 +985,7 @@ class InputEngine: ObservableObject {
     /// which unloads the dictionary only when the lookup itself loaded it
     /// and the engine isn't enabled for typing.
     func endReverseLookup() {
-        if loadedForLookup, !Self.enabledEngines.contains(engineID) {
+        if lookupOwnsLoad {
             unload()
         }
         loadedForLookup = false
