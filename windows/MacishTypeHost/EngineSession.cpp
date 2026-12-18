@@ -400,8 +400,7 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
             }
             // Tab and Shift+Tab toggle the expanded view, which a window
             // that does not expand ignores; the engine never sees them.
-            if (!event.ctrlKey && !event.altKey && !event.metaKey &&
-                keyName(event) == "Tab") {
+            if (!HasShortcutModifier(event) && keyName(event) == "Tab") {
                 _window->ToggleExpanded();
                 reply.handled = true;
                 return reply;
@@ -434,14 +433,14 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
 
     EngineContext context = MakeContext();
     CandidateWindowState windowState = MakeWindowState();
-    // As the engine saw the key: the fallback below goes by that, not by a
-    // composition the engine's own actions start.
-    bool wasComposing = Composing();
+    // As the engine saw the key: a composition the engine's own actions
+    // start is not one the key found.
+    bool foundComposition = Composing();
     EngineHandleResult result =
         _engine->HandleKey(context, *_state, event, windowState);
     reply.handled = result.handled;
     ApplyActions(std::move(result.actions));
-    if (reply.handled || wasComposing) {
+    if (reply.handled || (foundComposition && HasShortcutModifier(event))) {
         return reply;
     }
     std::string text;
@@ -452,7 +451,11 @@ EngineSession::KeyReply EngineSession::HandleKey(const WebKeyEvent &event,
     // The flush also takes down a list or message shown with nothing
     // composing.
     if (reply.handled || !Idle()) {
+        bool composing = Composing();
         ApplyActions({EngineAction::FlushStaged(std::move(text))});
+        if (composing) {
+            _engine->CompositionEnded(*_state);
+        }
     }
     return reply;
 }

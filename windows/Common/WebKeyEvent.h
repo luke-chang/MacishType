@@ -6,8 +6,13 @@
 
 namespace MacishType::Windows {
 
+// Ctrl, Alt or Win held: a shortcut rather than typing.
+inline bool HasShortcutModifier(const WebKeyEvent &event) {
+    return event.ctrlKey || event.altKey || event.metaKey;
+}
+
 inline bool HasAnyModifier(const WebKeyEvent &event) {
-    return event.ctrlKey || event.altKey || event.metaKey || event.shiftKey;
+    return HasShortcutModifier(event) || event.shiftKey;
 }
 
 // Whether the key types one character rather than naming a key (ArrowUp,
@@ -24,8 +29,7 @@ inline bool IsCharacterKey(const WebKeyEvent &event) {
 // The key that turns full-width characters on and off: Shift + Space, with
 // no other modifier held.
 inline bool IsFullwidthToggle(const WebKeyEvent &event) {
-    return event.shiftKey && !event.ctrlKey && !event.altKey &&
-           !event.metaKey && event.key == " ";
+    return event.shiftKey && !HasShortcutModifier(event) && event.key == " ";
 }
 
 } // namespace MacishType::Windows

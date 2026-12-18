@@ -73,14 +73,17 @@ public:
         bool toggle = false;
     };
 
-    // A key the engine declines while nothing composes ends whatever the
-    // engine has up once its actions apply, flushing the staged prefix, and
-    // goes on to the app. For an engine that declares fullwidthInput, the
-    // toggle is the host's: it ends any composition, candidates or message
-    // the way a focus loss does, and asks for the mode to turn over. With
-    // the mode on, such a declined key commits its full-width form after the
-    // flush instead of going on. An engine that failed to load gets neither
-    // the toggle nor the full-width form.
+    // A key the engine declines ends whatever the engine has up once its
+    // actions apply and goes on to the app: a composition commits its staged
+    // prefix, drops the rest and tells the engine it ended; a list or
+    // message goes. A key held with Ctrl, Alt or Win that found a
+    // composition goes on and leaves everything up. For an engine that
+    // declares fullwidthInput, the toggle is the host's: it ends any
+    // composition, candidates or message the way a focus loss does, and
+    // asks for the mode to turn over. With the mode on, a declined key
+    // commits its full-width form after the staged prefix instead of going
+    // on. An engine that failed to load gets neither the toggle nor the
+    // full-width form.
     KeyReply HandleKey(const WebKeyEvent &event, Fullwidth fullwidth);
     // The app is terminating the composition: returns the staged prefix
     // the TIP rewrites to and resets the session.
