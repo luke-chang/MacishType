@@ -432,20 +432,13 @@ class InputController: IMKInputController {
             }
         }
         // A preceding tier may have flushed (hiding the window and resetting the
-        // context), so re-query the window state for handleKey, and read
-        // idleness as handleKey sees it.
-        let wasIdle = !engineContext.isComposing
-        var result = engine.handleKey(
+        // context), so re-query the window state for handleKey, and read the
+        // composition as handleKey sees it.
+        let foundComposition = engineContext.isComposing
+        let result = engine.handleKey(
             context: engineContext,
             keyEvent: keyEvent,
             candidateWindow: currentCandidateWindowState())
-        // Full-width mode: a key the engine declines while idle commits its
-        // full-width form, after whatever the engine flushed for it.
-        if !result.isHandled, wasIdle,
-           engine.isFullwidthModeOn, engine.isRunning(in: engineContext),
-           let fullwidth = InputEngine.fullwidthModeAction(for: keyEvent) {
-            result = .handled(result.actions + [fullwidth])
-        }
         if Self.isLateCandidatePlacementEnabled, Self.startsMarkedText(result.actions) {
             placement.compositionWillStart {
                 var caret = NSRect.zero
@@ -454,11 +447,13 @@ class InputController: IMKInputController {
             }
         }
         executeActions(result.actions, client: client)
-        if !result.isHandled {
-            if wasIdle { endDeclinedIdleKey(client: client) }
+        if result.isHandled { return true }
+        // A shortcut that found a composition leaves everything up.
+        if foundComposition, keyEvent.hasShortcutModifier {
             placement.keyPassedToClient()
+            return false
         }
-        return result.isHandled
+        return endDeclinedKey(keyEvent, client: client)
     }
 
     /// The full-width mode's toggle key. Whatever the engine has up ends
@@ -468,7 +463,7 @@ class InputController: IMKInputController {
         if engineContext.isComposing {
             endCompositionFromOutside(client: client)
         } else if CandidateWindow.shared.showsEngineContent {
-            // Nothing composing: like a declined idle key, end only what the
+            // Nothing composing: like a declined key, end only what the
             // engine has up and leave the client alone.
             hideCandidateWindow()
             engine.compositionCommitted(context: engineContext)
@@ -536,15 +531,27 @@ class InputController: IMKInputController {
         }
     }
 
-    /// A key the engine declines with nothing composing ends whatever it has
-    /// up, including what its actions for that key raised: a composition they
-    /// started is flushed, and otherwise the list or message goes.
-    private func endDeclinedIdleKey(client: IMKTextInput) {
-        if engineContext.isComposing {
+    /// A key the engine declines ends whatever it has up, including what its
+    /// actions for that key raised: a composition ends as a commit in the
+    /// client ends it, and otherwise the list or message goes. In full-width
+    /// mode the key then commits its full-width form, which consumes it.
+    private func endDeclinedKey(_ keyEvent: KeyEventInput, client: IMKTextInput) -> Bool {
+        let wasComposing = engineContext.isComposing
+        var fullwidth: EngineAction?
+        if engine.isFullwidthModeOn, engine.isRunning(in: engineContext) {
+            fullwidth = InputEngine.fullwidthModeAction(for: keyEvent)
+        }
+        if let fullwidth {
+            // The staged prefix and the full-width character in one commit.
+            executeActions([fullwidth], client: client)
+        } else if wasComposing {
             executeActions([.flushStaged()], client: client)
         } else if CandidateWindow.shared.isVisible {
             hideCandidateWindow()
         }
+        if wasComposing { engine.compositionCommitted(context: engineContext) }
+        if fullwidth == nil { placement.keyPassedToClient() }
+        return fullwidth != nil
     }
 
     // MARK: - Action Executor

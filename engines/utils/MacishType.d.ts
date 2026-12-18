@@ -487,11 +487,11 @@ export interface InputEngine {
   /** Per-session teardown. Fires when focus leaves the text field. */
   deactivate?(): void;
   /**
-   * Fires when the composition ends from outside the engine's calls. Clear
-   * any composing state held on `this` here. An end that follows from a call
-   * (the engine's own mutators, or the host fallback for that call) is the
-   * engine's to track in that call. It can fire with nothing composing, so
-   * keep it idempotent.
+   * Fires when the composition ends without the engine asking for it, a key
+   * it declines included. Clear any composing state held on `this` here. An
+   * end the engine asks for (its own mutators, or falling back from
+   * `candidateConfirmed` or `handleAssociatedKey`) is the engine's to track
+   * in that call. It can fire with nothing composing, so keep it idempotent.
    */
   compositionEnded?(): void;
   /**
@@ -501,12 +501,14 @@ export interface InputEngine {
    * (including omitting the method) lets the host pass the key through to
    * the OS. Queued event mutators apply regardless of the return value.
    * A modifier, lock, level-shift or layout-group key pressed on its own
-   * never reaches it. A key declined while nothing is composing also ends
-   * whatever the engine has up, on top of the queued mutators: a
-   * composition they started is flushed as `flushStaged()` would, and a
-   * candidate list or message is taken down, even one raised for that key.
-   * The next event's `candidateWindow.isVisible` and `message` show what is
-   * still up.
+   * never reaches it. A declined key also ends whatever the engine has up,
+   * on top of the queued mutators: a composition still up once they apply
+   * ends as an in-app commit ends it (the staged prefix commits, the rest is
+   * dropped, `compositionEnded` fires), and a candidate list or message is
+   * taken down, even one raised for that key. The key then goes on after the
+   * committed text. A key held with Ctrl, Alt or Meta that finds a
+   * composition goes on as a shortcut and leaves everything up. The next
+   * event's `candidateWindow.isVisible` and `message` show what is still up.
    */
   handleKey?(event: KeyEvent): boolean | void;
   /**
@@ -656,7 +658,7 @@ export interface Menu {
 export interface Toggle {
   /** Traditional→Simplified commit transform. */
   outputToSimplified?: boolean;
-  /** Full-width mode for keys the engine declines while idle. */
+  /** Full-width mode for keys the engine declines. */
   fullwidthInput?: boolean;
 }
 

@@ -404,17 +404,17 @@ an Option-modified key — `Option`+`a` → `ａ`, `Option`+`Shift`+`a` → `Ａ
 `false`/`undefined` from `handleKey`. There is **no method to implement**.
 
 - Default is `false`; omitting the flag changes nothing.
-- Composing is untouched by the conversion — the host converts only while
-  the engine is idle, so an engine that consumes or ignores Option keys
-  during composition keeps doing so. An engine that hand-handles
-  `Option`+key itself and returns `true` never reaches the host fallback.
+- The `Option`+key trigger converts only while the engine is idle, so an
+  engine that consumes or ignores Option keys during composition keeps doing
+  so. An engine that hand-handles `Option`+key itself and returns `true`
+  never reaches the host fallback.
 - The one-shot `Option`+key trigger is macOS's, alongside the full-width
   mode below; a host may offer the mode alone.
 - A host whose trigger is a full-width mode commits the full-width form of
-  any printable key the engine declines while idle, unmodified or with Shift
-  (`a` → `ａ`, space → U+3000); keys held with Ctrl, Alt, or Meta stay
-  shortcuts. The full-width character follows whatever the declined key
-  flushes (see `handleKey` under [Lifecycle](#lifecycle)). The mode's toggle
+  any printable key the engine declines, unmodified or with Shift (`a` → `ａ`,
+  space → U+3000); keys held with Ctrl, Alt, or Meta stay shortcuts. A declined
+  key ends the composition first, so the full-width character follows whatever
+  it commits (see `handleKey` under [Lifecycle](#lifecycle)). The mode's toggle
   key (Shift+Space, user-configurable; a host may ship it turned off) is the
   host's and never reaches the engine, except Shift+Space pressed while
   Shift is still held from typing other keys, which is an ordinary key.
@@ -776,13 +776,16 @@ source of truth. Highlights:
   return value. A modifier, lock, level-shift or layout-group key pressed
   on its own never reaches it.
 
-  A key declined while nothing is composing (`event.isComposing` is
-  `false`) also ends whatever the engine has up, on top of the mutators
-  queued for that key: a composition they started is flushed as
-  `flushStaged()` would, and a candidate list or message is taken down,
-  whether it was up before the key or raised for it. The key then goes on
-  as usual. The next key's `event.candidateWindow.isVisible` and
-  `event.message` tell the engine whether its list or message is still up.
+  A key the engine declines also ends whatever the engine has up, on top of
+  the mutators queued for that key: a composition still up once they apply,
+  whether the key found it or they started it, ends as an in-app commit ends
+  it (the staged prefix commits, the rest is dropped, `compositionEnded()`
+  fires), and a candidate list or message is taken down, whether it was up
+  before the key or raised for it. The key then goes on as usual, after the
+  committed text. A key held with Ctrl, Alt or Meta that finds a composition
+  goes on as a shortcut and leaves everything up. The next key's
+  `event.candidateWindow.isVisible` and `event.message` tell the engine
+  whether its list or message is still up.
 
   Recommended convention: a list meant to stay up until the user picks or
   cancels keeps a short composition under it (see
@@ -835,14 +838,15 @@ source of truth. Highlights:
   window verbs act on it); with `initialHighlight: -1` it waits for the
   first navigation to reveal the highlight. Same return-value contract as
   `candidateConfirmed`.
-- `compositionEnded()` — fires when the composition ends from outside the
-  engine's calls: an in-app commit (mouse click elsewhere, Cmd+A), session
-  `deactivate()` (app switch, focus loss), or a key the host keeps for
-  itself (a full-width mode's toggle key). Clear any composing state held on
-  `this` here. An end that follows from a call, through the engine's own
-  mutators or the host fallback described for that call, is the engine's to
-  track in that call. It can fire with nothing composing (switching apps, or
-  that key under a message), so keep it idempotent.
+- `compositionEnded()` — fires when the composition ends without the engine
+  asking for it: an in-app commit (mouse click elsewhere, Cmd+A), session
+  `deactivate()` (app switch, focus loss), a key the host keeps for itself (a
+  full-width mode's toggle key), or a key the engine declines (see `handleKey`
+  above). Clear any composing state held on `this` here. An end the engine
+  asks for, through its own mutators or by falling back from
+  `candidateConfirmed` or `handleAssociatedKey`, is the engine's to track in
+  that call. It can fire with nothing composing (switching apps, or the
+  full-width toggle key under a message), so keep it idempotent.
 
 #### Numeric keypad keys
 
@@ -1080,8 +1084,8 @@ Messages and candidates are mutually exclusive: `updateCandidates` replaces a
 message, and `updateMessage` replaces the candidate list. The host also clears
 the message when the composition ends (commit, `flushStaged`, `resetContext`,
 focus change), when its `duration` runs out, and when the engine declines a
-key that found no marked text (see `handleKey` under
-[Lifecycle](#lifecycle)).
+key, except a Ctrl, Alt or Meta key that finds a composition (see `handleKey`
+under [Lifecycle](#lifecycle)).
 Anything else leaves it up: a message outlives `updateMarkedText`, so an
 engine need not re-emit it as the composition changes. Whatever takes a
 message down also stops its countdown, and each `updateMessage` starts a

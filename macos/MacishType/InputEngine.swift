@@ -169,6 +169,9 @@ struct KeyEventInput {
     /// so a control key may perform its action. (CapsLock / Fn are ignored.)
     var isBareKey: Bool { pureModifiers.isDisjoint(with: [.command, .control, .option, .shift]) }
 
+    /// Cmd, Ctrl or Option held: the contract's shortcut modifiers.
+    var hasShortcutModifier: Bool { !pureModifiers.isDisjoint(with: [.command, .control, .option]) }
+
     /// True for keys that produce visible text — anything outside control
     /// chars, space, DEL, and AppKit's function-key private-use range
     /// (arrows, F-keys, PageUp/Down, Home/End, etc.).
@@ -727,8 +730,8 @@ class InputEngine: ObservableObject {
 
     /// Full-width commit kernel of the Option keys and the full-width mode.
     /// Reads charactersIgnoringModifiers — layout-aware and Shift-carrying,
-    /// so Shift yields full-width uppercase / symbols. Callers gate on
-    /// modifiers and composing state.
+    /// so Shift yields full-width uppercase / symbols. Callers decide which
+    /// keys and states it applies to.
     static func fullwidthFlushAction(for keyEvent: KeyEventInput) -> EngineAction? {
         guard let chars = keyEvent.charactersIgnoringModifiers,
               chars.count == 1, let char = chars.first,
@@ -736,13 +739,11 @@ class InputEngine: ObservableObject {
         return .flushStaged(String(fullwidth))
     }
 
-    /// Full-width mode's commit for a key the engine declined while idle:
-    /// unmodified or Shift keys only, so Cmd / Ctrl keys stay shortcuts and
-    /// Option keys keep their one-shot route.
+    /// Full-width mode's commit for a key the engine declined: unmodified or
+    /// Shift keys only, so Cmd / Ctrl keys stay shortcuts and Option keys keep
+    /// their one-shot route.
     static func fullwidthModeAction(for keyEvent: KeyEventInput) -> EngineAction? {
-        guard keyEvent.pureModifiers.isDisjoint(with: [.command, .control, .option]) else {
-            return nil
-        }
+        guard !keyEvent.hasShortcutModifier else { return nil }
         return fullwidthFlushAction(for: keyEvent)
     }
 
@@ -842,7 +843,7 @@ class InputEngine: ObservableObject {
     /// source failed to load takes no full-width characters.
     var offersFullwidthMode: Bool { isLoaded && supportsFullwidthInput }
 
-    /// Keys the engine declines while idle commit their full-width form.
+    /// Keys the engine declines commit their full-width form.
     var isFullwidthModeOn: Bool { offersFullwidthMode && fullwidthInput }
 
     /// False where the engine failed for one session only (a JS constructor
