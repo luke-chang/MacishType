@@ -220,14 +220,21 @@ final class CodeLookupWindow: NSWindow {
             self.state.status = .ready
             var seen = Set<ExactString>()
             var rows: [CodeLookupState.Row] = []
-            for char in self.query where !char.isWhitespace {
+            // The set the other hosts skip: White_Space plus U+200B.
+            for char in self.query
+            where !char.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains) {
                 let key = ExactString(char)
                 guard seen.insert(key).inserted else { continue }
                 rows.append(.init(id: key, codes: engine.reverseLookup(char)))
+                if rows.count == Self.maxCharacters { break }
             }
             self.state.rows = rows
         }
     }
+
+    /// Distinct characters given a row; the rest of a longer text is dropped,
+    /// as on the other hosts.
+    private static let maxCharacters = 200
 
     private func scheduleQuery() {
         pendingQuery?.cancel()
