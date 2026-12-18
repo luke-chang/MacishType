@@ -233,7 +233,8 @@ public:
     virtual void deactivate(EngineState &state) { FCITX_UNUSED(state); }
     // The host ended the composition from outside the engine's own actions:
     // the session deactivating (focus loss, an input method switch, an
-    // engine reload), a client reset, a key the host took for itself.
+    // engine reload), a client reset, a key the host took for itself, a key
+    // the engine declined.
     virtual void compositionEnded(EngineState &state) { FCITX_UNUSED(state); }
 
     virtual EngineHandleResult handleKey(const EngineContext &context,

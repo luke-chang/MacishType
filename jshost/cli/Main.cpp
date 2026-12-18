@@ -567,13 +567,16 @@ bool dispatchKey(JsEngineHost &host, uint64_t instanceId, CliStaging &staging,
     JsEngineHost::ScopedActionHandler scoped(
         host, dumpingActionHandler(host, staging));
 
-    const bool idle = staging.markedText.empty();
+    const bool shortcutOverComposition =
+        !staging.markedText.empty() &&
+        (keys.ctrlKey || keys.altKey || keys.metaKey);
     const bool consumed =
         host.invokeHook(instanceId, "handleKey", event).value_or(false);
-    // The session's rule: a key declined while idle ends whatever the engine
-    // has up, a composition its actions started included. Only the staging
-    // follows it; the commit such a flush makes is not emitted.
-    if (!consumed && idle) {
+    // The session's rule: a declined key ends whatever the engine has up, a
+    // composition its actions started included, unless it is a shortcut that
+    // found a composition. Only the staging follows it; the commit and the
+    // compositionEnded such an end brings are not emitted.
+    if (!consumed && !shortcutOverComposition) {
         staging.endComposition();
     }
     emitLine(std::string("{\"event\":\"key-result\",\"handled\":") +

@@ -40,12 +40,14 @@ public:
     const std::string &engineId() const { return engine_->id(); }
 
     // Full key pipeline: candidate-window interception, associated-mode
-    // tier, then the engine's handleKey. A key the engine declines while
-    // idle ends whatever the engine has up (flushing a composition its
-    // actions started, taking down its list or message), and while
-    // `fullwidthActive` holds commits its full-width form. It is asked once
-    // the engine has declined, so the engine's own write to the mode
-    // applies to that key. Calls filterAndAccept() when the key is consumed.
+    // tier, then the engine's handleKey. A key the engine declines ends
+    // whatever the engine has up (committing a composition's staged prefix
+    // and firing compositionEnded, taking down its list or message), and
+    // while `fullwidthActive` holds commits its full-width form; one held
+    // with Ctrl, Alt or Meta that found a composition leaves everything up
+    // and goes on as a shortcut. `fullwidthActive` is asked once the engine
+    // has declined, so the engine's own write to the mode applies to that
+    // key. Calls filterAndAccept() when the key is consumed.
     void handleKey(fcitx::KeyEvent &keyEvent,
                    const std::function<bool()> &fullwidthActive);
     // Ends whatever the engine has up the way a focus loss does, for a key

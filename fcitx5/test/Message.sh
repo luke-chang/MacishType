@@ -2,9 +2,9 @@
 # Engine messages (updateMessage): one line of text in place of the candidate
 # list. The host draws it as an aux-only panel, keeps the candidate window
 # invisible so every key still reaches the engine, and clears it when the
-# composition ends, its duration runs out, or, with nothing composing, the
-# engine declines a key. jshost/tests/RunContractTests.py does NOT parse this
-# file (its checks need key presses and candidate frames).
+# composition ends, its duration runs out, or the engine declines a key other
+# than a shortcut that finds a composition. jshost/tests/RunContractTests.py
+# does NOT parse this file (its checks need key presses and candidate frames).
 set -e
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,15 +49,16 @@ seen_line() {
 # retires it; KeyG (103:42) shows one with no marked text; KeyH (104:43)
 # shows one while declining its own key; KeyJ (106:44) enters associated mode
 # with 字 while declining its own key; KeyD (100:40), Control+D (100:40:4)
-# too, is unhandled and logged; Escape (65307:9) resets the context;
+# too, is declined and logged; Escape (65307:9) resets the context;
 # Control+semicolon (59:47:4) opens fcitx5's clipboard picker; Control_L is
-# 65507:37 and Caps Lock 65509:66. An unhandled key draws nothing while
-# composing, so the last candidate frame of such a run is the last panel
-# state the engine asked for.
+# 65507:37 and Caps Lock 65509:66. Over a composition, a declined KeyD ends
+# it, while Control+D goes on as a shortcut and draws nothing, so the last
+# candidate frame of a run ending on it is the last panel state the engine
+# asked for.
 log=/tmp/fcitx5-macishtype-message.log
 shown="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" \
-    messagefixture 100:40 97:38 100:40)"
-seen="$(cat "$log")"
+    messagefixture 97:38 100:40 100:40 97:38 100:40:4 100:40:4)"
+shown_seen="$(grep 'seen KeyD' "$log" || true)"
 retired="$("$root/test/Isolated.sh" messagefixture 97:38 99:54)"
 kept="$("$root/test/Isolated.sh" messagefixture 97:38 98:56 99:54)"
 reset="$("$root/test/Isolated.sh" messagefixture 97:38 65307:9)"
@@ -72,14 +73,14 @@ cleared='waitevent:2:"auxUp": ""'
 expired="$("$root/test/Isolated.sh" messagefixture 101:26 "$cleared")"
 # The clipboard picker draws on the same panel without the engine knowing.
 picker="$("$root/test/Isolated.sh" messagefixture 101:26 59:47:4 sleep:1500)"
-# Escape then clears the last case, so the run can end on KeyJ, whose
+# Each KeyD then ends the case it read, so the run can end on KeyJ, whose
 # associated mode a next key would flush on its own (checked further down).
 flushed="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" messagefixture \
     101:26 "$cleared" 100:40 \
     101:26 97:38 sleep:1500 100:40 \
     101:26 98:56 sleep:1500 100:40 \
     101:26 sleep:500 101:26 sleep:500 100:40 \
-    102:41 sleep:1500 100:40 65307:9 106:44)"
+    102:41 sleep:1500 100:40 106:44)"
 timed_seen="$(grep 'seen KeyD' "$log" || true)"
 # With no display there is no focus group, so destroying the context sends no
 # focus-out: a countdown left running would fire on a freed context and take
@@ -92,12 +93,8 @@ check "a message shows on the aux line" \
     "$(last_cand "$shown")" '"auxUp": "No match"'
 check "a message brings no candidate list" \
     "$(last_cand "$shown")" '"items": []'
-check "keys still reach the engine while a message is up" \
-    "$seen" 'seen KeyD message=No match visible=false'
 check "the host consumes nothing while a message is up" \
     "$shown" '"keyval": 100, "handled": false'
-check "the message field is null when none is showing" \
-    "$seen" 'seen KeyD message=null visible=false'
 check "candidates replace a message" \
     "$(last_cand "$kept")" '"text": "甲"'
 check "the aux line clears when candidates take over" \
@@ -131,11 +128,13 @@ check_re "the duration running out leaves another module's picker alone" \
 check "fcitx5 outlives a countdown whose context is gone" \
     "$destroyed" 'Unloading addon macishtype'
 
-# With nothing composing, a key the engine declines ends whatever the engine
-# has up, even what it raised for that key, then goes on to the client. Each
-# run reads the state through the logged KeyDs and ends on a takedown frame.
-# KeyH's message never reaches a frame, since its takedown lands in the same
-# panel update; the contract runner pins that KeyH does raise it.
+# A key the engine declines ends whatever the engine has up, even what it
+# raised for that key, then goes on to the client; over a composition, a key
+# held with Control goes on and leaves everything up (the shown run above).
+# Each run here reads the state through the logged KeyDs and ends on a
+# takedown frame. KeyH's message never reaches a frame, since its takedown
+# lands in the same panel update; the contract runner pins that KeyH does
+# raise it.
 idle_list="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" messagefixture \
     104:43 100:40 98:56 100:40 100:40)"
 idle_list_seen="$(grep 'seen KeyD' "$log" || true)"
@@ -161,6 +160,15 @@ check "a declined key takes the idle message down" \
     "$(seen_line "$idle_message_seen" 2)" 'message=null visible=false'
 check "so does a declined shortcut, off the panel too" \
     "$(last_cand "$idle_message")" '"auxUp": ""'
+check "keys still reach the engine over a composition and its message" \
+    "$(seen_line "$shown_seen" 1)" \
+    'message=No match visible=false composing=true'
+check "a declined one ends both, and the message field reads null" \
+    "$(seen_line "$shown_seen" 2)" \
+    'message=null visible=false composing=false'
+check "a Control key over a composition leaves it up" \
+    "$(seen_line "$shown_seen" 4)" \
+    'message=No match visible=false composing=true'
 check "a composition started while declining is flushed" \
     "$flushed" '{"event": "commit", "text": "字"}'
 check "leaving no preedit behind" \

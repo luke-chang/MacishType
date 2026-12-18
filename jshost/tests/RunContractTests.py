@@ -789,17 +789,24 @@ def main():
     failures.check("PageRange", "the snapshot reports the first page's range",
                    "cw-range start=0 end=3 visible=true" in out, out)
 
-    # The staging follows the session's rule for a key declined while idle:
-    # it ends whatever the engine has up, a composition it started for that
-    # key (KeyJ) and a message it raised for it (KeyH) included, as well as
-    # the list (KeyB) and the message (KeyG) the key found. KeyD is declined
-    # and logs what it saw, so the KeyD after a takedown shows it.
+    # The staging follows the session's rule for a declined key: it ends
+    # whatever the engine has up, a composition it started for that key
+    # (KeyJ) and a message it raised for it (KeyH) included, as well as the
+    # list (KeyB) and the message (KeyG) the key found. Over a composition
+    # (KeyA composes and shows a message) it ends that too, unless the key is
+    # held with Control, which goes on as a shortcut and leaves everything up
+    # for the next key to end. KeyD is declined and logs what it saw, so the
+    # KeyD after a takedown shows it.
     out = run_verbs(cli, FIXTURE_ENGINES / "messagefixture", [
         '{"do":"activate"}',
         *(key_verb(code) for code in ("KeyJ", "KeyD", "KeyH", "KeyD", "KeyB",
                                       "KeyD", "KeyD", "KeyG", "KeyD", "KeyD",
                                       "KeyG")),
         '{"do":"key","key":"CapsLock","code":"CapsLock"}',
+        key_verb("KeyD"),
+        key_verb("KeyA"),
+        '{"do":"key","key":"d","code":"KeyD","ctrl":true}',
+        key_verb("KeyD"),
         key_verb("KeyD"),
         '{"do":"quit"}',
     ])
@@ -809,6 +816,7 @@ def main():
     raised = [(event.get("name"), event.get("args")) for event in events
               if event.get("event") == "action"]
     idle = "message=null visible=false composing=false"
+    composing = "message=No match visible=false composing=true"
     failures.check(
         "Message", "a composition started while declining ends",
         ("enterAssociatedMode", ["字", ["典"]]) in raised
@@ -827,8 +835,14 @@ def main():
                       f"seen KeyD {idle}"], out)
     failures.check(
         "Message", "a lock key alone never reaches the engine",
-        seen[6:] == ["seen KeyD message=Idle visible=false composing=false"],
+        seen[6:7] == ["seen KeyD message=Idle visible=false composing=false"],
         out)
+    failures.check(
+        "Message", "a Control key over a composition leaves it up",
+        seen[7:9] == [f"seen KeyD {composing}", f"seen KeyD {composing}"], out)
+    failures.check(
+        "Message", "a declined key over a composition ends it",
+        seen[8:] == [f"seen KeyD {composing}", f"seen KeyD {idle}"], out)
 
     # navigationIntent reads its modifiers as booleans, like candidateIndex
     # beside it: a Shift of 1 does not reverse Tab and an Alt of "no" does not

@@ -2,8 +2,9 @@
 # The `fullwidthInput` capability: on fcitx5 the host owns a full-width mode,
 # per engine and persisted, toggled by FullwidthToggleKey (default
 # Shift+Space), which never reaches the engine, or from the status-area
-# action. While it is on, a key the engine declines while idle commits its
-# full-width form; text the engine commits itself is never converted.
+# action. While it is on, a key the engine declines commits its full-width
+# form, after the staged prefix of a composition it ends; text the engine
+# commits itself is never converted.
 # Shift+Space typed with Shift held through other keys is an ordinary key.
 # The engine reads and writes the mode as manifest.toggle.fullwidthInput, and
 # a flip from the host side reaches it as togglechange.
@@ -103,18 +104,28 @@ toggle_events() {
         head -"$2" | tr '\n' '|'
 }
 
+# The first n keys the engine saw, with whether it was composing, and its
+# compositionEnded lines, in log order, as KEY:true/KEY:false/ended tokens.
+key_events() {
+    printf '%s\n' "$1" |
+        grep -oE 'fullwidthfx key="[^"]*" composing=(true|false)|fullwidthfx compositionEnded' |
+        sed -e 's/.*compositionEnded/ended/' \
+            -e 's/.*key="\([^"]*\)" composing=/\1:/' |
+        head -"$2" | tr '\n' '|'
+}
+
 ideographic_space="$(printf '\343\200\200')"
 full_notice='"auxUp": "(全形英數符號|Full-width characters)"'
 half_notice='"auxUp": "(半形英數符號|Half-width characters)"'
 
 # Keys: a 97:38, Shift+A 65:38:1, Space 32:65, Shift+Space 32:65:1 (with
 # 1<<31, the same press as a key repeat), keypad 1 with NumLock 65457:87:16,
-# Control+a 97:38:4, z 122:52, 1 49:10, Escape 65307:9.
+# Control+a 97:38:4, z 122:52, 1 49:10.
 out="$(ISOLATED_LOG="$log" ISOLATED_CONFIG_HOME="$confhome" \
     "$root/test/Isolated.sh" fullwidthfixture \
     97:38 32:65:1 97:38 65:38:1 32:65 65457:87:16 97:38:4 \
     32:65:2147483649 97:38 \
-    122:52 49:10 65307:9 97:38)"
+    122:52 49:10 97:38)"
 logtext="$(cat "$log")"
 
 check "the toggle key's default is Shift+Space and starts off half-width" \
@@ -138,12 +149,31 @@ check_count "a repeating toggle key does not toggle" "$logtext" \
     'fullwidthfixture: full-width' 1
 check_absent_re "nor does it show the half-width notice" "$out" \
     "$half_notice"
-check "a key the engine declines while composing is not converted" \
+check "the engine declines the 1 while composing" \
     "$logtext" 'fullwidthfx key="1" composing=true'
-check_count "only the keypad digit committed a full-width 1" "$out" \
-    "$(commit '１')" 1
+check_count "which commits its full-width form, like the keypad digit" \
+    "$out" "$(commit '１')" 2
 check_count "full-width stays on across the composition" "$out" \
     "$(commit 'ａ')" 3
+
+# Half-width, a key the engine declines over a composition ends it as an
+# in-app commit does before it goes on to the client: the staged prefix
+# commits, the composing rest is dropped, and compositionEnded fires. Held
+# with Control, it goes on as a shortcut and leaves the composition up, for
+# the plain key after it to end. Keys: x 120:53 composes "xy" with "x"
+# staged, Control+1 49:10:4, 1 49:10, then 1 again with nothing composing.
+out="$(ISOLATED_LOG="$log" "$root/test/Isolated.sh" fullwidthfixture \
+    120:53 49:10:4 49:10 49:10)"
+logtext="$(cat "$log")"
+
+check_count "a declined key over a composition commits its staged prefix" \
+    "$out" "$(commit 'x')" 1
+check_absent_re "and drops its composing rest" "$out" \
+    '"event": "commit", "text": "x?y"'
+check_count "every 1, Control or not, goes on to the client" "$out" \
+    '"keyval": 49, "handled": false' 3
+check "only the plain key ends the composition and fires compositionEnded" \
+    "$(key_events "$logtext" 5)" 'x:false|1:true|1:true|ended|1:false|'
 
 # The toggle key is the host's whatever the engine has up, and each time it
 # ends that as a focus loss does before toggling: a composition (x 120:53

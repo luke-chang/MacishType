@@ -99,28 +99,30 @@ void EngineSession::handleKey(fcitx::KeyEvent &keyEvent,
         applyAction(EngineAction::flushStaged());
     }
 
-    // Idle as handleKey sees it, after any associated-mode flush and before
-    // the engine's actions apply.
-    const bool idle = markedText_.empty();
+    // A declined shortcut that finds a composition, as handleKey sees it
+    // after any associated-mode flush, goes on and leaves everything up.
+    const bool shortcutOverComposition =
+        !markedText_.empty() && (web.ctrlKey || web.altKey || web.metaKey);
     if (applyResult(engine_->handleKey(makeContext(), *state_, web,
                                        keyEvent.rawKey(),
                                        makeWindowState()))) {
         keyEvent.filterAndAccept();
         return;
     }
-    if (!idle) {
+    if (shortcutOverComposition) {
         return;
     }
-    // A declined key ends whatever the engine has up: a composition its
-    // actions just started is flushed, with the key's full-width form after
-    // it in full-width mode, and otherwise its list or message goes.
+    // Any other declined key ends whatever the engine has up, a composition
+    // its actions just started included.
     std::optional<std::string> fullwidthText;
     if (fullwidthActive()) {
         fullwidthText = fullwidthTextFor(web);
     }
-    if (fullwidthText || !markedText_.empty()) {
-        applyAction(
-            EngineAction::flushStaged(fullwidthText.value_or(std::string())));
+    if (!markedText_.empty()) {
+        endCompositionAndNotify(stagedText_ +
+                                fullwidthText.value_or(std::string()));
+    } else if (fullwidthText) {
+        endComposition(*fullwidthText);
     } else if (candidatesVisible()) {
         hideCandidates();
     } else if (panel_ == PanelContent::Message) {
