@@ -265,13 +265,12 @@ private:
     // nullopt = backend unreachable; the key passes through.
     std::optional<KeyVerdict> QueryBackend(ITfContext *context, WPARAM wparam,
                                            LPARAM lparam);
-    // A finished composition reaches a transitory document's real buffer
-    // on the application's own schedule, which a key left to the
-    // application beats. Take the key instead and let it act on the
-    // commit it rides with: type its character, or erase the one
-    // Backspace would have. A key without either spends itself landing
-    // the text. Shortcuts stay with the application rather than be
-    // swallowed.
+    // In an IMM32 application CUAS hands a finished composition over on
+    // the application's own schedule, which a key left to the application
+    // beats. Take the key instead and let it act on the commit it rides
+    // with: type its character, or erase the one Backspace would have. A
+    // key without either spends itself landing the text. Shortcuts stay
+    // with the application rather than be swallowed.
     void ClaimPassthrough(ITfContext *context, const WebKeyEvent &event,
                           KeyVerdict &verdict);
     void EnsureSessionActive();

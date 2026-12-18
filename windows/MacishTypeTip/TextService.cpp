@@ -78,8 +78,8 @@ private:
     std::function<void(TfEditCookie)> _body;
 };
 
-// A store that holds only the composition: where a finished one goes,
-// and when, is the application's own business.
+// A store kept for composing: CUAS's for an IMM32 window holds only the
+// composition, Edge's has the field's text too.
 bool IsTransitoryContext(ITfContext *context) {
     TF_STATUS status = {};
     if (context == nullptr || FAILED(context->GetStatus(&status))) {
@@ -100,6 +100,25 @@ std::optional<long> CompartmentValue(ITfCompartment *compartment) {
     return result;
 }
 
+// The VT_I4 value of `owner`'s compartment `guid`, if it holds one.
+std::optional<long> CompartmentValueOn(IUnknown *owner, REFGUID guid) {
+    ITfCompartmentMgr *compartments = nullptr;
+    if (FAILED(owner->QueryInterface(
+            IID_ITfCompartmentMgr,
+            reinterpret_cast<void **>(&compartments)))) {
+        return std::nullopt;
+    }
+    std::optional<long> value;
+    ITfCompartment *compartment = nullptr;
+    if (SUCCEEDED(compartments->GetCompartment(guid, &compartment)) &&
+        compartment != nullptr) {
+        value = CompartmentValue(compartment);
+        compartment->Release();
+    }
+    compartments->Release();
+    return value;
+}
+
 HRESULT SetCompartmentValue(ITfCompartment *compartment, TfClientId clientId,
                             long value) {
     VARIANT variant;
@@ -115,26 +134,13 @@ long ModeValue(bool alphanumeric) { return alphanumeric ? 0 : 1; }
 // The application turned the keyboard off here: a password field, or a
 // context it keeps only to hold the focus.
 bool KeyboardOff(ITfContext *context) {
-    ITfCompartmentMgr *compartments = nullptr;
-    if (context == nullptr ||
-        FAILED(context->QueryInterface(
-            IID_ITfCompartmentMgr,
-            reinterpret_cast<void **>(&compartments)))) {
+    if (context == nullptr) {
         return false;
     }
-    auto isSet = [compartments](REFGUID guid) {
-        ITfCompartment *compartment = nullptr;
-        if (FAILED(compartments->GetCompartment(guid, &compartment))) {
-            return false;
-        }
-        std::optional<long> value = CompartmentValue(compartment);
-        compartment->Release();
-        return value.value_or(0) != 0;
-    };
-    bool off = isSet(GUID_COMPARTMENT_KEYBOARD_DISABLED) ||
-               isSet(GUID_COMPARTMENT_EMPTYCONTEXT);
-    compartments->Release();
-    return off;
+    return CompartmentValueOn(context, GUID_COMPARTMENT_KEYBOARD_DISABLED)
+                   .value_or(0) != 0 ||
+           CompartmentValueOn(context, GUID_COMPARTMENT_EMPTYCONTEXT)
+                   .value_or(0) != 0;
 }
 
 // No document to type into, or its top context has the keyboard off.
@@ -200,6 +206,36 @@ ITfContext *ContextBehind(ITfContext *context) {
     VariantClear(&value);
     compartment->Release();
     return behind;
+}
+
+// {a94c5fd2-c471-4031-9546-709c17300cb9}, undocumented: the compartment
+// (VT_I4, bit 0x01) CUAS sets on the document manager it makes for an
+// IMM32 window. mozc reads it the same way.
+constexpr GUID c_CuasDocumentCompartment = {
+    0xa94c5fd2, 0xc471, 0x4031,
+    {0x95, 0x46, 0x70, 0x9c, 0x17, 0x30, 0x0c, 0xb9}};
+
+// A context CUAS made for an application that speaks IMM32: CUAS marks the
+// document manager, and puts an Edit's text behind a transitory extension.
+bool ImmBridgedContext(ITfContext *context) {
+    ITfDocumentMgr *document = nullptr;
+    if (context == nullptr || FAILED(context->GetDocumentMgr(&document)) ||
+        document == nullptr) {
+        return false;
+    }
+    bool marked =
+        (CompartmentValueOn(document, c_CuasDocumentCompartment).value_or(0) &
+         0x01) != 0;
+    document->Release();
+    if (marked) {
+        return true;
+    }
+    ITfContext *behind = ContextBehind(context);
+    if (behind == nullptr) {
+        return false;
+    }
+    behind->Release();
+    return true;
 }
 
 // What a key types: a character key's character, unless it is a control
@@ -1364,15 +1400,15 @@ TextService::QueryBackend(ITfContext *context, WPARAM wparam, LPARAM lparam) {
 void TextService::ClaimPassthrough(ITfContext *context,
                                    const WebKeyEvent &event,
                                    KeyVerdict &verdict) {
-    if (verdict.handled || !ReplyCommits(verdict.reply) || event.ctrlKey ||
-        event.altKey || event.metaKey || !IsTransitoryContext(context)) {
+    if (verdict.handled || HasShortcutModifier(event) ||
+        !ReplyCommits(verdict.reply) || !ImmBridgedContext(context)) {
         return;
     }
     verdict.commitEdit.append = PassthroughText(event);
     verdict.commitEdit.eraseTail = event.key == "Backspace";
     verdict.claimed = true;
     verdict.handled = true;
-    MACISHTYPE_DEBUG() << "transitory document: took " << event.code;
+    MACISHTYPE_DEBUG() << "IMM32 document: took " << event.code;
 }
 
 STDMETHODIMP TextService::OnSetFocus(BOOL foreground) {
