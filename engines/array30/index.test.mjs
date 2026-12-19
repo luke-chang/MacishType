@@ -6,9 +6,9 @@
 // engine module index.js as a test and crash on the missing host globals.)
 //
 // No npm dependencies. The engine expects host-injected globals (fetch,
-// manifest, addEventListener, console); we stub them, back fetch with the real
-// data files in this folder, then drive the engine with synthetic key events
-// whose mutator calls are recorded for assertions.
+// manifest, navigator, addEventListener, console); we stub them, back fetch
+// with the real data files in this folder, then drive the engine with
+// synthetic key events whose mutator calls are recorded for assertions.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -51,7 +51,21 @@ globalThis.manifest = {
     wordFrequency: makeModule({ "的": 100 }, 0),
   },
 };
-globalThis.addEventListener = () => {};
+const languageChangeListeners = [];
+globalThis.addEventListener = (type, listener) => {
+  if (type === "languagechange") languageChangeListeners.push(listener);
+};
+// Node defines navigator as a getter, so replace the property itself.
+const TRADITIONAL_CHINESE = ["zh-TW", "zh", "en-US", "en"];
+Object.defineProperty(globalThis, "navigator", {
+  value: { languages: TRADITIONAL_CHINESE },
+});
+function setLanguages(languages) {
+  navigator.languages = languages;
+  for (const listener of languageChangeListeners) {
+    listener({ type: "languagechange" });
+  }
+}
 // Silence the engine's load-progress logs; keep errors visible.
 globalThis.console = { ...console, info: () => {}, debug: () => {} };
 // fetch is backed by the real data files. Array30 additionally gets one
@@ -388,14 +402,10 @@ test("wildcard results match a plain scan of the table", () => {
   }
 });
 
-test("paging keys navigate only with the right modifiers", () => {
+test("Shift+arrows page; - = [ ] do not", () => {
   const engine = freshEngine();
   compose(engine, ["t"]);
   const visible = { candidateWindow: { isVisible: true }, isComposing: true };
-
-  const equal = makeEvent({ ...visible, code: "Equal" });
-  engine.handleKey(equal);
-  assert.equal(equal.last("navigateCandidates").args[0], "pageForward");
 
   const shiftRight = makeEvent({
     ...visible, code: "ArrowRight", key: "ArrowRight", shiftKey: true,
@@ -410,10 +420,112 @@ test("paging keys navigate only with the right modifiers", () => {
   engine.handleKey(keypadLeft);
   assert.equal(keypadLeft.last("navigateCandidates").args[0], "pageBackward");
 
-  // Shift+= is "+", not a page.
-  const shiftEqual = makeEvent({ ...visible, code: "Equal", shiftKey: true });
-  engine.handleKey(shiftEqual);
-  assert.equal(shiftEqual.last("navigateCandidates"), undefined);
+  for (const [code, key] of [
+    ["Minus", "-"], ["Equal", "="], ["BracketLeft", "["], ["BracketRight", "]"],
+  ]) {
+    const event = makeEvent({ ...visible, code, key });
+    engine.handleKey(event);
+    assert.equal(event.last("navigateCandidates"), undefined, key);
+  }
+});
+
+test("associated mode: Shift+arrows page, other keys go to the host", () => {
+  const engine = freshEngine();
+  const visible = { candidateWindow: { isVisible: true } };
+
+  const page = makeEvent({
+    ...visible, code: "ArrowRight", key: "ArrowRight", shiftKey: true,
+  });
+  assert.equal(engine.handleAssociatedKey(page), true);
+  assert.equal(page.last("navigateCandidates").args[0], "pageForward");
+
+  for (const [code, key] of [["Escape", "Escape"], ["KeyT", "t"]]) {
+    const event = makeEvent({ ...visible, code, key });
+    assert.equal(engine.handleAssociatedKey(event), false, key);
+    assert.equal(event.calls.length, 0, key);
+  }
+});
+
+// Space decides by whether the page on screen holds the whole list; the
+// window snapshot reports that page as [pageStart, pageEnd).
+const PAGE_SIZE = SELECTION_DIGITS.length;
+
+function spaceIn(engine, shown) {
+  const space = makeEvent({
+    isComposing: true, code: "Space", key: " ",
+    candidateWindow: { isVisible: shown > 0, pageStart: 0, pageEnd: shown },
+  });
+  engine.handleKey(space);
+  return space;
+}
+
+// A main-table code whose character count satisfies `wanted`, as keys.
+function codeHolding(wanted) {
+  const counts = new Map();
+  for (const [code] of mainRows) counts.set(code, (counts.get(code) ?? 0) + 1);
+  for (const [code, count] of counts) {
+    if (wanted(count)) return [...code];
+  }
+  throw new Error("no code holds the wanted count");
+}
+
+// Composes `keys`, presses Space to reach the list, and returns its length.
+function selectingOn(engine, keys) {
+  compose(engine, keys);
+  spaceIn(engine, 0);
+  assert.equal(engine.selecting, true);
+  return engine.listLength;
+}
+
+test("Space pages a candidate list longer than one page, wrapping", () => {
+  const engine = freshEngine();
+  selectingOn(engine, codeHolding((count) => count > PAGE_SIZE));
+  const space = spaceIn(engine, PAGE_SIZE);
+  assert.deepEqual(space.last("navigateCandidates").args,
+    ["pageForward", { wrapping: true }]);
+  assert.equal(space.last("commitSelectedCandidate"), undefined);
+});
+
+test("Space commits from a candidate list the page holds in full", () => {
+  const engine = freshEngine();
+  const length = selectingOn(
+    engine, codeHolding((count) => count > 1 && count <= PAGE_SIZE));
+  const space = spaceIn(engine, length);
+  assert.ok(space.last("commitSelectedCandidate"));
+  assert.equal(space.last("navigateCandidates"), undefined);
+});
+
+test("Space pages a short list whose page shows only part of it", () => {
+  const engine = freshEngine();
+  const length = selectingOn(
+    engine, codeHolding((count) => count > 1 && count <= PAGE_SIZE));
+  const space = spaceIn(engine, length - 1);
+  assert.ok(space.last("navigateCandidates"));
+  assert.equal(space.last("commitSelectedCandidate"), undefined);
+});
+
+test("Space in a wildcard query pages, commits, or beeps by how many matched", () => {
+  const many = freshEngine();
+  compose(many, ["a", "*"]);
+  assert.ok(spaceIn(many, PAGE_SIZE).last("navigateCandidates"));
+
+  const letters = [..."abcdefghijklmnopqrstuvwxyz"];
+  const pattern = letters.flatMap((first) =>
+    letters.map((second) => first + second + "?"))
+    .find((candidate) => {
+      const found = plainWildcard(candidate).length;
+      return found > 0 && found <= PAGE_SIZE;
+    });
+  const few = freshEngine();
+  compose(few, [...pattern]);
+  assert.ok(spaceIn(few, few.listLength).last("commitSelectedCandidate"));
+
+  // "*" alone matches nothing.
+  const none = freshEngine();
+  compose(none, ["*"]);
+  const space = spaceIn(none, 0);
+  assert.ok(space.last("beep"));
+  assert.ok(space.last("resetContext"));
 });
 
 test("displayable scope drops candidates no installed font can render", () => {
@@ -646,6 +758,24 @@ test("reverse lookup lists short codes last, annotated 簡碼", () => {
     "5^",
     { code: "9-+0", annotation: "簡碼" },
   ]);
+});
+
+test("the short-code annotation follows the preferred languages", (t) => {
+  t.after(() => setLanguages(TRADITIONAL_CHINESE));
+  const annotations = (languages) => {
+    setLanguages(languages);
+    return ArrayEngine.reverseLookup("火")
+      .filter((code) => typeof code === "object")
+      .map((code) => code.annotation);
+  };
+  assert.deepEqual(annotations(["en-US", "en", "zh-TW", "zh"]), ["Short code"]);
+  assert.deepEqual(annotations(["ja-JP", "ja", "zh-HK", "zh"]), ["簡碼"]);
+  assert.deepEqual(annotations(["zh-CN", "zh", "zh-TW", "zh"]), ["簡碼"]);
+  assert.deepEqual(annotations(["zh-Hans-TW", "zh"]), ["Short code"]);
+  assert.deepEqual(annotations(["zh-Hant", "zh"]), ["簡碼"]);
+  // Hosts send zh-Hant-AU as zh-AU.
+  assert.deepEqual(annotations(["zh-AU", "zh", "en-AU", "en"]), ["簡碼"]);
+  assert.deepEqual(annotations([]), ["Short code"]);
 });
 
 test("reverse lookup of an unknown character returns no codes", () => {

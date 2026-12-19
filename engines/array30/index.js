@@ -42,6 +42,23 @@ function arrayKeyForCode(code) {
   }
 }
 
+// Resolves like the manifest's locale maps. Tags drop the script their region
+// implies, so the regions CLDR makes Traditional count as Hant.
+function prefersTraditionalChinese() {
+  for (const tag of navigator.languages) {
+    if (/^en\b/i.test(tag)) return false;
+    if (/^zh-(hant|au|bn|gb|gf|hk|id|mo|pa|pf|ph|sr|th|tw|vn)\b/i.test(tag)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+let traditionalChinese = prefersTraditionalChinese();
+addEventListener("languagechange", () => {
+  traditionalChinese = prefersTraditionalChinese();
+});
+
 // Symbol-group names, shown in the group menu at a symbol prefix.
 const GROUP_NAMES = {
   w0: "注音符號組", w1: "標點符號組", w2: "括號符號組", w3: "一般符號組",
@@ -327,8 +344,10 @@ export default class ArrayEngine {
     this.code = "";
     // false = composing, true = candidate-selection (entered by Space).
     this.selecting = false;
-    // In a symbol group: Space pages instead of committing.
+    // In a symbol group: Backspace returns to the group menu.
     this.symbolGroup = false;
+    // How many candidates the selecting or wildcard list holds, for Space.
+    this.listLength = 0;
     // In the symbol-prefix group menu: picking a candidate opens a group.
     this.groupMenu = false;
   }
@@ -377,31 +396,38 @@ export default class ArrayEngine {
     return false;
   }
 
-  // Paging: = / ] / Shift+→ forward, - / [ / Shift+← back (no wrap), while the
-  // window is visible. Brackets / equal require no shift (Shift+= is "+").
+  // Paging: Shift+→ forward, Shift+← back (no wrap), while the window is
+  // visible. Arrows by key, so the keypad's count too with NumLock off.
   /** @param {KeyEvent} event */
   pageKey(event) {
-    if (!event.candidateWindow.isVisible) return false;
+    if (!event.candidateWindow.isVisible || !event.shiftKey) return false;
     if (event.metaKey || event.ctrlKey || event.altKey) return false;
-    const shift = event.shiftKey;
-    if ((event.code === "Equal" || event.code === "BracketRight") && !shift) {
+    if (event.key === "ArrowRight") {
       event.navigateCandidates("pageForward");
       return true;
     }
-    if ((event.code === "Minus" || event.code === "BracketLeft") && !shift) {
-      event.navigateCandidates("pageBackward");
-      return true;
-    }
-    // Arrows by key, so the keypad's count too with NumLock off.
-    if (event.key === "ArrowRight" && shift) {
-      event.navigateCandidates("pageForward");
-      return true;
-    }
-    if (event.key === "ArrowLeft" && shift) {
+    if (event.key === "ArrowLeft") {
       event.navigateCandidates("pageBackward");
       return true;
     }
     return false;
+  }
+
+  // Space pages a list the page on screen doesn't hold in full, wrapping at
+  // the end, commits from one it does, and beeps when there is nothing to
+  // pick. A page can hold fewer than pageSize, so it reads the page's range.
+  /** @param {KeyEvent} event */
+  spaceKey(event) {
+    const { pageStart, pageEnd } = event.candidateWindow;
+    if (this.listLength === 0) {
+      event.beep();
+      this.reset();
+      event.resetContext();
+    } else if (pageEnd - pageStart < this.listLength) {
+      event.navigateCandidates("pageForward", { wrapping: true });
+    } else {
+      event.commitSelectedCandidate();
+    }
   }
 
   // No Cmd/Ctrl/Option/Shift, so a control key may perform its action.
@@ -498,6 +524,7 @@ export default class ArrayEngine {
     this.selecting = true;
     this.symbolGroup = true;
     this.groupMenu = false;
+    this.listLength = symbols.length;
     event.updateMarkedText(symbols[0], { staged: -1 });
     event.updateCandidates(
       symbols.map((symbol) => ({
@@ -531,7 +558,7 @@ export default class ArrayEngine {
           }
           return true;
         case " ":
-          event.navigateCandidates("pageForward", { wrapping: true });
+          this.spaceKey(event);
           return true;
       }
     }
@@ -552,10 +579,10 @@ export default class ArrayEngine {
   /** @param {KeyEvent} event */
   renderWildcard(event) {
     event.updateMarkedText(radicalReadout(this.code));
+    const matches = wildcardMatches(this.code);
+    this.listLength = matches.length;
     // Vertical layout shows each candidate's code annotation more legibly.
-    event.updateCandidates(wildcardMatches(this.code), {
-      layoutDirection: "vertical",
-    });
+    event.updateCandidates(matches, { layoutDirection: "vertical" });
   }
 
   // Resolve candidates (main or phrase) and enter candidate-selection.
@@ -573,6 +600,7 @@ export default class ArrayEngine {
     } else {
       this.selecting = true;
       this.symbolGroup = false;
+      this.listLength = candidates.length;
       event.updateMarkedText(candidates[0], { staged: -1 });
       event.updateCandidates(candidates, { initialHighlight: 0 });
     }
@@ -602,11 +630,7 @@ export default class ArrayEngine {
           }
           return true;
         case " ":
-          if (this.symbolGroup) {
-            event.navigateCandidates("pageForward", { wrapping: true });
-          } else {
-            event.commitSelectedCandidate();
-          }
+          this.spaceKey(event);
           return true;
       }
     }
@@ -619,6 +643,11 @@ export default class ArrayEngine {
       this.render(event);
     }
     return true;
+  }
+
+  /** @param {KeyEvent} event */
+  handleAssociatedKey(event) {
+    return this.pageKey(event);
   }
 
   /** @param {ConfirmEvent} event */
@@ -759,7 +788,7 @@ export default class ArrayEngine {
   /**
    * All input codes producing `character`, rendered as radical readouts:
    * main codes first, then short codes as "readout+selectionKey" (type the
-   * code, press the fixed selection key) annotated 簡碼.
+   * code, press the fixed selection key) annotated Short code.
    * @param {string} character - one grapheme cluster; `.length` may exceed 1
    * @returns {(string | { code: string, annotation: string })[]}
    */
@@ -769,10 +798,11 @@ export default class ArrayEngine {
     if (!reverseIndex) return [];
     const main = (reverseIndex.get(character) ?? [])
       .map((code) => radicalReadout(code));
+    const annotation = traditionalChinese ? "簡碼" : "Short code";
     const short = (reverseShortIndex.get(character) ?? [])
       .map((entry) => ({
         code: radicalReadout(entry.code) + "+" + entry.label,
-        annotation: "簡碼",
+        annotation,
       }));
     return [...main, ...short];
   }

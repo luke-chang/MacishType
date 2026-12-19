@@ -59,8 +59,9 @@ JS engine API end to end.
 ## Features
 
 - **Short codes** for 1–2 key codes (一/二級簡碼), with fixed selection keys.
-- **Paging** through any candidate list with `=` / `]` / `Shift+→` (forward)
-  and `-` / `[` / `Shift+←` (back).
+- **Paging** through any candidate list with `Shift+→` (forward) and
+  `Shift+←` (back); Space pages a list longer than one page, wrapping at the
+  end, and commits from a shorter one.
 - **Phrases** — end the code with `'` (instead of Space) to look up phrases.
 - **Wildcards** with `?` (one radical) and `*` (one or more); a leading `*`
   matches any code containing the given radicals in any order.
@@ -77,9 +78,9 @@ JS engine API end to end.
   slots with `□`.
 - **Reverse lookup** (`capabilities.reverseLookup`) for the host's Find Input
   Code window: main codes as radical readouts, then short codes as
-  `readout+selectionKey` annotated 簡碼. macOS opens it from the IME menu;
-  fcitx5 from the input method's status area or the hotkey configured in
-  `fcitx5-configtool` (default `Ctrl+Alt+L`). Windows has no such window yet.
+  `readout+selectionKey` annotated Short code. macOS opens it from the IME
+  menu; fcitx5 from the input method's status area or the hotkey configured in
+  `fcitx5-configtool` (default `Ctrl+Alt+L`).
 
 ## Tests
 

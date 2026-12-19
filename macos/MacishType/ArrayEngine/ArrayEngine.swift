@@ -5,8 +5,9 @@ import SwiftUI
 final class ArrayEngineContext: InputEngineContext {
     var code = ""
     var selecting = false       // true = candidate-selection (Space-entered)
-    var symbolGroup = false     // a symbol group: Space pages instead of committing
+    var symbolGroup = false     // a symbol group: Backspace returns to the group menu
     var groupMenu = false       // a symbol prefix's group menu
+    var listLength = 0          // candidates in the selecting or wildcard list, for Space
 
     override func reset() {
         super.reset()
@@ -14,6 +15,7 @@ final class ArrayEngineContext: InputEngineContext {
         selecting = false
         symbolGroup = false
         groupMenu = false
+        listLength = 0
     }
 }
 
@@ -22,10 +24,12 @@ final class ArrayEngineContext: InputEngineContext {
 /// Composing shows the radical readout as marked text and previews short codes
 /// (≤2 keys) or main candidates (3+); Space resolves the code to
 /// candidate-selection. Also: `'` phrase lookup, `?`/`*` wildcard query, `w`/`hg`
-/// symbol groups, Option+key full-width, and `=`/`-`/`[`/`]` paging.
+/// symbol groups, Option+key full-width, and Shift+arrow paging.
 final class ArrayEngine: InputEngine {
     static let shared = ArrayEngine()
     override var engineID: String { "Array" }
+
+    override class var defaultEnableAssociatedMode: Bool { true }
 
     static let showShortCodePlaceholdersSubKey = "showShortCodePlaceholders"
     static let defaultShowShortCodePlaceholders = false
@@ -262,9 +266,7 @@ final class ArrayEngine: InputEngine {
                     ? .handled([.resetContext])
                     : .handled(renderActions(ctx, dictionary))
             case KeyCode.space:
-                return ctx.symbolGroup
-                    ? .handled([.navigateCandidates(.pageForward, wrapping: true)])
-                    : .handled([.commitSelectedCandidate])
+                return spaceResult(ctx, window)
             default:
                 break
             }
@@ -290,7 +292,7 @@ final class ArrayEngine: InputEngine {
                     ? .handled(renderWildcardActions(ctx, dictionary))
                     : .handled(renderActions(ctx, dictionary))
             case KeyCode.space:
-                return .handled([.navigateCandidates(.pageForward, wrapping: true)])
+                return spaceResult(ctx, window)
             default:
                 break
             }
@@ -386,9 +388,10 @@ final class ArrayEngine: InputEngine {
     }
 
     private func renderWildcardActions(_ ctx: ArrayEngineContext, _ dictionary: ArrayDictionary) -> [EngineAction] {
-        [.updateMarkedText(dictionary.radicalReadout(ctx.code)),
-         .updateCandidates(dictionary.wildcardMatches(ctx.code),
-                           configure: { $0.layoutDirection = .vertical })]
+        let matches = dictionary.wildcardMatches(ctx.code)
+        ctx.listLength = matches.count
+        return [.updateMarkedText(dictionary.radicalReadout(ctx.code)),
+                .updateCandidates(matches, configure: { $0.layoutDirection = .vertical })]
     }
 
     /// Vertical menu of a symbol prefix's groups, each labeled by its digit, no
@@ -417,6 +420,7 @@ final class ArrayEngine: InputEngine {
         ctx.selecting = true
         ctx.symbolGroup = true
         ctx.groupMenu = false
+        ctx.listLength = symbols.count
         return [.updateMarkedText(symbols[0], staged: -1),
                 .updateCandidates(
                     symbols.map { Candidate($0, annotation: dictionary?.symbolName($0)) },
@@ -436,6 +440,7 @@ final class ArrayEngine: InputEngine {
         } else {
             ctx.selecting = true
             ctx.symbolGroup = false
+            ctx.listLength = candidates.count
             return [.updateMarkedText(candidates[0], staged: -1),
                     .updateCandidates(candidates.map { Candidate($0) }, initialHighlight: 0)]
         }
@@ -443,20 +448,27 @@ final class ArrayEngine: InputEngine {
 
     // MARK: - Helpers
 
-    /// Paging keys, active whenever the candidate window is visible: `=`/`]` or
-    /// Shift+→ page forward, `-`/`[` or Shift+← page back (no wrap).
+    /// Paging keys, active whenever the candidate window is visible: Shift+→
+    /// pages forward, Shift+← back (no wrap).
     private func pageAction(_ event: KeyEventInput, _ window: CandidateWindowState) -> EngineAction? {
-        guard window.isVisible,
+        guard window.isVisible, event.pureModifiers.contains(.shift),
               event.pureModifiers.isDisjoint(with: [.command, .control, .option]) else { return nil }
-        let shift = event.pureModifiers.contains(.shift)
-        switch (event.keyCode, shift) {
-        case (KeyCode.equal, false), (KeyCode.rightBracket, false), (KeyCode.rightArrow, true):
-            return .navigateCandidates(.pageForward)
-        case (KeyCode.minus, false), (KeyCode.leftBracket, false), (KeyCode.leftArrow, true):
-            return .navigateCandidates(.pageBackward)
-        default:
-            return nil
+        switch event.keyCode {
+        case KeyCode.rightArrow: return .navigateCandidates(.pageForward)
+        case KeyCode.leftArrow: return .navigateCandidates(.pageBackward)
+        default: return nil
         }
+    }
+
+    /// Space pages a list the page on screen doesn't hold in full, wrapping at
+    /// the end, commits from one it does, and beeps when there is nothing to
+    /// pick. The horizontal paging panel fits each page to its candidates'
+    /// widths, so a page can hold fewer than `pageSize`.
+    private func spaceResult(_ ctx: ArrayEngineContext, _ window: CandidateWindowState) -> EngineHandleResult {
+        if ctx.listLength == 0 { return .handled([.beep, .resetContext]) }
+        return window.pageRange.count < ctx.listLength
+            ? .handled([.navigateCandidates(.pageForward, wrapping: true)])
+            : .handled([.commitSelectedCandidate])
     }
 
     /// A selection key from the number row or the keypad, matched by character

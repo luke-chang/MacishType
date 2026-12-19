@@ -1332,7 +1332,9 @@ overrides would use. The rest is live state:
 `pageStart` plus a page-relative index is the `absoluteIndex` that
 selecting it reports, and `pageEnd - pageStart` is how many of the page's
 slots actually hold a candidate — a short last page fills fewer than
-`pageSize`. "Page" means the set the index labels address, which is not
+`pageSize`, and a window that fits each page to its candidates' widths, as
+the Macish horizontal paging window does, can show fewer on any page.
+"Page" means the set the index labels address, which is not
 always everything on screen: in the Macish horizontal expandable window
 it is the current row.
 
