@@ -11,30 +11,15 @@
 
 namespace MacishType::Windows {
 
-namespace Detail {
-
-inline std::wstring ExecutableBaseName() {
-    return ModulePath().filename().wstring();
-}
-
-} // namespace Detail
-
 // "msedge.exe" -- what the handshake reports to the backend.
 inline const std::string &ProcessFileName() {
-    static const std::string name = Narrow(Detail::ExecutableBaseName());
+    static const std::string name = Narrow(ModulePath().filename().wstring());
     return name;
 }
 
 // "msedge" -- what a log line reads best as.
-inline const std::string &ProcessName() {
-    static const std::string name = [] {
-        std::wstring base = Detail::ExecutableBaseName();
-        size_t dot = base.find_last_of(L'.');
-        if (dot != std::wstring::npos) {
-            base.resize(dot);
-        }
-        return Narrow(base);
-    }();
+inline const std::wstring &ProcessName() {
+    static const std::wstring name = ModulePath().stem().wstring();
     return name;
 }
 

@@ -26,6 +26,7 @@ public static class EtwTail
     const int WnodeBufferSize = 0;
     const int WnodeClientContext = 40;
     const int WnodeFlags = 44;
+    const int PropertiesBufferKilobytes = 48;
     const int PropertiesLogFileMode = 64;
     const int PropertiesLoggerNameOffset = 116;
 
@@ -43,6 +44,9 @@ public static class EtwTail
     const int RecordUserDataLength = 86;
     const int RecordUserData = 96;
 
+    // An event that does not fit one buffer is lost, and
+    // Common\EtwLogSink.cpp sizes its events for 64 KB ones.
+    const int BufferKilobytes = 64;
     const int WnodeFlagTracedGuid = 0x00020000;
     const int ClientContextSystemTime = 2;
     const int RealTimeMode = 0x00000100;
@@ -273,6 +277,8 @@ public static class EtwTail
         Marshal.WriteInt32(properties, WnodeClientContext,
                            ClientContextSystemTime);
         Marshal.WriteInt32(properties, WnodeFlags, WnodeFlagTracedGuid);
+        Marshal.WriteInt32(properties, PropertiesBufferKilobytes,
+                           BufferKilobytes);
         Marshal.WriteInt32(properties, PropertiesLogFileMode, RealTimeMode);
         Marshal.WriteInt32(properties, PropertiesLoggerNameOffset,
                            PropertiesSize);
@@ -311,7 +317,7 @@ public static class EtwTail
                                                       RecordUserDataLength);
         IntPtr userData = Marshal.ReadIntPtr(record, RecordUserData);
 
-        // Three counted UTF-8 strings in a fixed order, which is why no TDH
+        // Three counted UTF-16 strings in a fixed order, which is why no TDH
         // decoding is needed here; layout in Common\EtwLogSink.cpp. The
         // process name travels in the payload so a line stays readable after
         // the process it came from is gone.
@@ -346,9 +352,9 @@ public static class EtwTail
         {
             return null;
         }
-        byte[] bytes = new byte[count];
-        Marshal.Copy(new IntPtr(data.ToInt64() + cursor), bytes, 0, count);
+        string text = Marshal.PtrToStringUni(
+            new IntPtr(data.ToInt64() + cursor), count / 2);
         cursor += count;
-        return Encoding.UTF8.GetString(bytes);
+        return text;
     }
 }

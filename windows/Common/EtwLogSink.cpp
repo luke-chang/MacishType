@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -66,6 +67,49 @@ std::string_view BaseName(const char *path) {
     return slash == std::string_view::npos ? full : full.substr(slash + 1);
 }
 
+// An event too big for a session's 64 KB buffer is dropped whole. Only the
+// message comes near this cap, which leaves the process and location names
+// and the metadata room.
+constexpr size_t c_MaxFieldUnits = 30 * 1024;
+
+// A UTF-8 string as a counted UTF-16 field, on the stack when it fits.
+template <size_t StackUnits> class Utf16Field {
+public:
+    explicit Utf16Field(std::string_view utf8) {
+        if (utf8.empty()) {
+            return;
+        }
+        // Each UTF-16 unit comes from at most three bytes, so this cut still
+        // yields c_MaxFieldUnits whole units ahead of the U+FFFD that a code
+        // point it splits decodes to.
+        const size_t size = std::min(utf8.size(), (c_MaxFieldUnits + 1) * 3);
+        // UTF-8 never takes fewer bytes than UTF-16 takes code units, so one
+        // unit per input byte always holds the result.
+        wchar_t *buffer = _stack;
+        if (size > StackUnits) {
+            _heap = std::make_unique_for_overwrite<wchar_t[]>(size);
+            buffer = _heap.get();
+        }
+        _size = static_cast<size_t>(
+            MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(size),
+                                buffer, static_cast<int>(size)));
+        if (_size > c_MaxFieldUnits) {
+            _size = c_MaxFieldUnits;
+            if (IS_HIGH_SURROGATE(buffer[_size - 1])) {
+                --_size;
+            }
+        }
+    }
+
+    const wchar_t *Data() const { return _heap ? _heap.get() : _stack; }
+    UINT16 Size() const { return static_cast<UINT16>(_size); }
+
+private:
+    wchar_t _stack[StackUnits];
+    std::unique_ptr<wchar_t[]> _heap;
+    size_t _size = 0;
+};
+
 class EtwLogSink final : public Logger {
 public:
     bool enabled(Level level) const override {
@@ -82,20 +126,24 @@ EtwLogSink g_sink;
 } // namespace
 
 // The payload every event carries, and the format both readers depend on:
-// three counted UTF-8 strings in this order, each a UINT16 length followed
-// by its bytes. Scripts\EtwTail.cs reads them straight out of the raw
-// record, which is why it needs no metadata decoding. A consumer that does
-// decode, such as the event log, splits each one into a <name>_Length
-// property and a <name>, putting the strings at index 1, 3 and 5. The
-// host's scheduled task is triggered by the property named message.
+// three counted UTF-16 strings in this order, each a UINT16 byte count
+// followed by its code units. UTF-16 because the event log decodes a UTF-8
+// field with the ANSI code page, in Get-WinEvent's Properties and the event
+// viewer's XML alike, and an XPath filter on one matches no non-ASCII text.
+// Scripts\EtwTail.cs reads the strings straight out of the raw record, which
+// is why it needs no metadata decoding. The event log stores each one as a
+// <name>_Length property and a <name>, putting the strings at index 1, 3 and
+// 5. The host's scheduled task is triggered by the property named message.
 #define MACISHTYPE_ETW_PAYLOAD                                                 \
-    TraceLoggingCountedUtf8String(process.data(), processSize, "process"),     \
-        TraceLoggingCountedUtf8String(location, locationSize, "location"),     \
-        TraceLoggingCountedUtf8String(message.data(), messageSize, "message")
+    TraceLoggingCountedWideString(process.data(), processSize, "process"),     \
+        TraceLoggingCountedWideString(wideLocation.Data(),                     \
+                                      wideLocation.Size(), "location"),        \
+        TraceLoggingCountedWideString(wideMessage.Data(), wideMessage.Size(),  \
+                                      "message")
 
 void EtwLogSink::write(Level level, std::string_view message,
                        const std::source_location &where) {
-    const std::string &process = ProcessName();
+    const std::wstring &process = ProcessName();
     const UINT16 processSize = static_cast<UINT16>(process.size());
 
     // basename:line, built without snprintf: this runs on every line that
@@ -109,12 +157,9 @@ void EtwLogSink::write(Level level, std::string_view message,
     const std::to_chars_result digits =
         std::to_chars(location + fileSize + 1, location + sizeof(location),
                       where.line());
-    const UINT16 locationSize =
-        static_cast<UINT16>(digits.ptr - location);
-    // A counted field is bounded by its length, and an event exceeding the
-    // 64 KB record limit would be dropped whole.
-    const UINT16 messageSize =
-        static_cast<UINT16>(std::min<size_t>(message.size(), 0xFFFF));
+    const Utf16Field<sizeof(location)> wideLocation(
+        std::string_view(location, static_cast<size_t>(digits.ptr - location)));
+    const Utf16Field<512> wideMessage(message);
 
     // TraceLoggingChannel and TraceLoggingLevel take compile-time constants,
     // so each level needs its own call site. The event name doubles as the
