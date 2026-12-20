@@ -73,12 +73,11 @@ globalThis.console = { ...console, info: () => {}, debug: () => {} };
 // skips such values (the real table has none). The code "zzzzz" is unused and
 // matches no wildcard pattern the tests query, so forward-path assertions are
 // unaffected.
-globalThis.fetch = async (path) => ({
-  text: async () => {
-    const text = await readFile(new URL(path, import.meta.url), "utf8");
-    return path === "./Array30.txt" ? text + "\nzzzzz\t火火\n" : text;
-  },
-});
+async function tableText(path) {
+  const text = await readFile(new URL(path, import.meta.url), "utf8");
+  return path === "./Array30.txt" ? text + "\nzzzzz\t火火\n" : text;
+}
+globalThis.fetch = async (path) => ({ text: () => tableText(path) });
 
 const { default: ArrayEngine } = await import("./index.js");
 
@@ -338,11 +337,14 @@ test("Backspace in a symbol group steps back to the group menu", () => {
 });
 
 // The main table's rows as fetched, in file order.
-const mainRows = [];
-for (const line of (await (await fetch("./Array30.txt")).text()).split("\n")) {
-  const [code, value] = line.replace(/\r$/, "").split("\t");
-  if (code && value && !code.startsWith("#")) mainRows.push([code, value]);
+// A table's data rows as [code, value], in file order, parsed the plain way.
+function tableRows(text) {
+  return text.split("\n")
+    .map((line) => line.replace(/\r$/, "").split("\t"))
+    .filter(([code, value]) => code && value && !code.startsWith("#"));
 }
+
+const mainRows = tableRows(await tableText("./Array30.txt"));
 
 // Wildcard matching spelled out without regexes: a leading "*" alone is
 // containment, anything else is positional.
@@ -399,6 +401,55 @@ test("wildcard results match a plain scan of the table", () => {
     }
   } finally {
     coverageOf = () => true;
+  }
+});
+
+// code -> values in file order, parsed the plain way.
+function plainTable(text) {
+  const table = new Map();
+  for (const [code, value] of tableRows(text)) {
+    const values = table.get(code);
+    if (values) values.push(value);
+    else table.set(code, [value]);
+  }
+  return table;
+}
+
+// What `engine` offers for `code` after Space (main table) or `'` (phrases).
+function lookUp(engine, code, key) {
+  compose(engine, [...code]);
+  const event = makeEvent({
+    isComposing: true, key, code: key === " " ? "Space" : "Quote",
+  });
+  engine.handleKey(event);
+  if (event.last("commit")) return [event.last("commit").args[0]];
+  return event.last("updateCandidates")?.args[0] ?? [];
+}
+
+// Every `stride`-th typeable code of `table`, and its last. A fifth key can
+// only be the disambiguation key, so the synthetic "zzzzz" row is left out.
+function sampleCodes(table, stride) {
+  const codes = [...table.keys()].filter((code) => code.length < 5 || code.endsWith("i"));
+  return codes.filter((_, index) => index % stride === 0).concat(codes.at(-1));
+}
+
+test("main and phrase lookups match a plain scan of the tables", async () => {
+  const main = plainTable(await tableText("./Array30.txt"));
+  for (const code of sampleCodes(main, 41)) {
+    assert.deepEqual(lookUp(freshEngine(), code, " "), main.get(code), code);
+  }
+  const phrases = plainTable(await tableText("./ArrayPhrase.txt"));
+  for (const code of sampleCodes(phrases, 29)) {
+    assert.deepEqual(lookUp(freshEngine(), code, "'"), phrases.get(code), code);
+  }
+});
+
+// The engine bisects the main and phrase tables, which relies on this.
+test("the main and phrase tables come sorted by code", async () => {
+  for (const path of ["./Array30.txt", "./ArrayPhrase.txt"]) {
+    const codes = tableRows(await tableText(path)).map(([code]) => code);
+    const outOfOrder = codes.findIndex((code, index) => index > 0 && codes[index - 1] > code);
+    assert.equal(outOfOrder, -1, `${path}: ${codes[outOfOrder - 1]} > ${codes[outOfOrder]}`);
   }
 });
 

@@ -68,25 +68,19 @@ const GROUP_NAMES = {
   hg8: "表意描述符組", hg9: "筆畫組",
 };
 
-// Main table: code -> [char, ...].
-let mainTable = new Map();
-// Its codes, one per line in table order, for wildcard queries.
-let mainCodes = "";
 // Symbol groups: group code -> [symbol, ...].
 let symbolTable = new Map();
 // Short codes: code -> [{ label, value }, ...]; label is the fixed selection key.
 let shortTable = new Map();
-// Phrases: code -> [phrase, ...], looked up by the "'" key.
-let phraseTable = new Map();
 
 const { fontCoverage, symbolNames, wordFrequency } = manifest.modules;
 
 // Iterate the data rows of a tab-separated table, skipping comment and blank
-// lines and rows without a non-empty code and value; fn receives the first
-// two fields. A manual cursor walk instead of split(): on an interpreter the
-// per-line allocations (the line array, per-line field arrays) dominate
-// table-load time, so only the code and value substrings are ever created.
-function forEachRow(text, fn) {
+// lines and rows without a non-empty code and value; fn receives the row's
+// start and the offsets of its tab and of its value's end. A manual cursor
+// walk instead of split(): on an interpreter the per-line allocations (the
+// line array, per-line field arrays) dominate table-load time.
+function forEachRowRange(text, fn) {
   const length = text.length;
   let i = 0;
   while (i < length) {
@@ -100,23 +94,134 @@ function forEachRow(text, fn) {
         // The value is the second field only, matching split("\t")[1].
         let valueEnd = text.indexOf("\t", tab + 1);
         if (valueEnd === -1 || valueEnd > end) valueEnd = end;
-        if (valueEnd > tab + 1) {
-          fn(text.slice(i, tab), text.slice(tab + 1, valueEnd));
-        }
+        if (valueEnd > tab + 1) fn(i, tab, valueEnd);
       }
     }
     i = lineEnd + 1;
   }
 }
 
-// Load code -> [value, ...] in file order.
-function loadTable(text, table) {
-  forEachRow(text, (code, value) => {
-    const list = table.get(code);
-    if (list) list.push(value);
-    else table.set(code, [value]);
+// forEachRowRange with the code and value as strings.
+function forEachRow(text, fn) {
+  forEachRowRange(text, (start, tab, valueEnd) => {
+    fn(text.slice(start, tab), text.slice(tab + 1, valueEnd));
   });
 }
+
+// Compares the code of the row starting at `start` with `code`. The tab
+// ending a code sorts before every key, so a prefix sorts first.
+function compareRowCode(text, start, code) {
+  for (let i = 0; i < code.length; i++) {
+    const difference = text.charCodeAt(start + i) - code.charCodeAt(i);
+    if (difference !== 0) return difference;
+  }
+  return text.charCodeAt(start + code.length) === 0x09 /* '\t' */ ? 0 : 1;
+}
+
+// A code -> values table kept as its own text, with each data row's start in
+// `rows`: lookups bisect the text, so the table costs about its size rather
+// than one JS object per row. The rows must be in code order, as
+// scripts/ExtractCodeTable.py emits them; values keep file order per code.
+class CodeTable {
+  constructor(text) {
+    this.text = text;
+    // A row takes at least four characters: a code, a tab, a value, "\n".
+    const rows = new Int32Array((text.length >> 2) + 1);
+    let count = 0;
+    forEachRowRange(text, (start) => {
+      rows[count++] = start;
+    });
+    this.rows = rows.slice(0, count);
+    // Laid out on the first forEachCodeMatch: one line per distinct code,
+    // padded to codeLineWidth, and each line's first row, the row count
+    // closing the list.
+    this.codeLines = null;
+    this.codeLineWidth = 0;
+    this.codeFirstRows = null;
+  }
+
+  get size() {
+    return this.rows.length;
+  }
+
+  // The values for `code`, in file order.
+  lookup(code) {
+    const { text, rows } = this;
+    let low = 0;
+    let high = rows.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (compareRowCode(text, rows[middle], code) < 0) low = middle + 1;
+      else high = middle;
+    }
+    const values = [];
+    for (let row = low; row < rows.length; row++) {
+      if (compareRowCode(text, rows[row], code) !== 0) break;
+      values.push(this.valueAt(rows[row] + code.length + 1));
+    }
+    return values;
+  }
+
+  // fn(code, value) for every row, in code order.
+  forEach(fn) {
+    for (const start of this.rows) {
+      const tab = this.text.indexOf("\t", start);
+      fn(this.text.slice(start, tab), this.valueAt(tab + 1));
+    }
+  }
+
+  // fn(code, value) for every row whose whole code `codePattern` (a regex
+  // source; a code key is `\S`) matches: one regex pass over the distinct
+  // codes, padded to a fixed width so a match's offset gives its line.
+  forEachCodeMatch(codePattern, fn) {
+    if (this.codeLines === null) this.layOutCodeLines();
+    const { rows, codeLines, codeFirstRows, codeLineWidth } = this;
+    for (const match of codeLines.matchAll(new RegExp(`^(${codePattern}) *$`, "gm"))) {
+      const code = match[1];
+      const line = match.index / codeLineWidth;
+      for (let row = codeFirstRows[line]; row < codeFirstRows[line + 1]; row++) {
+        fn(code, this.valueAt(rows[row] + code.length + 1));
+      }
+    }
+  }
+
+  layOutCodeLines() {
+    const { text, rows } = this;
+    const codes = [];
+    const firstRows = new Int32Array(rows.length + 1);
+    let longest = 0;
+    for (let row = 0; row < rows.length; row++) {
+      const previous = codes.at(-1);
+      if (previous !== undefined && compareRowCode(text, rows[row], previous) === 0) continue;
+      const code = text.slice(rows[row], text.indexOf("\t", rows[row]));
+      if (code.length > longest) longest = code.length;
+      firstRows[codes.length] = row;
+      codes.push(code);
+    }
+    firstRows[codes.length] = rows.length;
+    this.codeLines = codes.map((code) => code.padEnd(longest) + "\n").join("");
+    this.codeLineWidth = longest + 1;
+    this.codeFirstRows = firstRows.slice(0, codes.length + 1);
+  }
+
+  // The value starting at `start`: up to the next tab or the line's end.
+  valueAt(start) {
+    const { text } = this;
+    let end = start;
+    while (end < text.length) {
+      const char = text.charCodeAt(end);
+      if (char === 0x09 /* '\t' */ || char === 0x0a /* '\n' */) break;
+      end++;
+    }
+    if (text.charCodeAt(end - 1) === 0x0d /* '\r' */) end--;
+    return text.slice(start, end);
+  }
+}
+
+// Main table: code -> chars.
+let mainTable = new CodeTable("");
+// Phrases: code -> phrases, looked up by the "'" key.
+let phraseTable = new CodeTable("");
 
 // Fetch an engine-folder file and hand its text to `onText`. Returns the
 // chain so `tablesReady` can await it; a load failure is logged and rethrown.
@@ -132,15 +237,16 @@ function loadFile(filename, onText) {
 
 const tablesReady = Promise.all([
   loadFile("./Array30.txt", (text) => {
-    const next = new Map();
-    loadTable(text, next);
-    mainTable = next;
-    mainCodes = [...next.keys()].join("\n");
-    console.info("Array30.txt loaded:", mainTable.size, "codes");
+    mainTable = new CodeTable(text);
+    console.info("Array30.txt loaded:", mainTable.size, "rows");
   }),
   loadFile("./ArraySymbol.txt", (text) => {
     const next = new Map();
-    loadTable(text, next);
+    forEachRow(text, (code, value) => {
+      const list = next.get(code);
+      if (list) list.push(value);
+      else next.set(code, [value]);
+    });
     symbolTable = next;
     console.info("ArraySymbol.txt loaded:", symbolTable.size, "groups");
   }),
@@ -158,10 +264,8 @@ const tablesReady = Promise.all([
     console.info("ArrayShortCode.txt loaded:", shortTable.size, "codes");
   }),
   loadFile("./ArrayPhrase.txt", (text) => {
-    const next = new Map();
-    loadTable(text, next);
-    phraseTable = next;
-    console.info("ArrayPhrase.txt loaded:", phraseTable.size, "codes");
+    phraseTable = new CodeTable(text);
+    console.info("ArrayPhrase.txt loaded:", phraseTable.size, "rows");
   }),
 ]);
 // Mark load failures as handled so the host's unhandled-rejection logging
@@ -214,7 +318,7 @@ function coverageFilter(values) {
 // Main-table candidates for `code`, filtered to the active character set.
 // Short codes and phrases are intentionally left unfiltered.
 function mainCandidates(code) {
-  return coverageFilter(mainTable.get(code) ?? []);
+  return coverageFilter(mainTable.lookup(code));
 }
 
 // A digit from the number row or the keypad, matched by character the way the
@@ -263,31 +367,33 @@ function isSymbolPrefix(code) {
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// The lines of mainCodes a wildcard pattern selects. A leading "*" with no
-// other wildcard selects codes containing all the given radicals (any order,
-// extras allowed); otherwise ? = one key and * = one or more, by position.
-function wildcardRegex(pattern) {
-  let source = "^";
+// The regex source of the whole codes a wildcard pattern selects. A leading
+// "*" with no other wildcard selects codes containing all the given radicals
+// (any order, extras allowed); otherwise ? = one key and * = one or more, by
+// position.
+function wildcardCodePattern(pattern) {
+  const key = "\\S";
+  let source = "";
   if (pattern.startsWith("*") && !hasWildcard(pattern.slice(1))) {
     const requiredCounts = new Map();
     for (const radical of pattern.slice(1)) {
       requiredCounts.set(radical, (requiredCounts.get(radical) ?? 0) + 1);
     }
     for (const [radical, count] of requiredCounts) {
-      source += `(?=(?:.*?${escapeRegExp(radical)}){${count}})`;
+      source += `(?=(?:${key}*?${escapeRegExp(radical)}){${count}})`;
     }
-    source += ".+";
+    source += `${key}+`;
   } else {
     for (const char of pattern) {
-      if (char === "?") source += ".";
-      else if (char === "*") source += ".+";
+      if (char === "?") source += key;
+      else if (char === "*") source += `${key}+`;
       else source += escapeRegExp(char);
     }
   }
-  return new RegExp(source + "$", "gm");
+  return source;
 }
 
-// Wildcard query against the main table, in one regex pass over mainCodes.
+// Wildcard query against the main table, in one regex pass over its codes.
 // Deduped by char, ranked by frequency, filtered to the character-set scope,
 // capped, and annotated with the matched code's radical readout.
 function wildcardMatches(pattern) {
@@ -302,15 +408,13 @@ function wildcardMatches(pattern) {
   const ranked = [];
   const unranked = [];
   const seen = new Set();
-  for (const code of mainCodes.match(wildcardRegex(pattern)) ?? []) {
-    for (const char of mainTable.get(code)) {
-      if (seen.has(char)) continue;
-      seen.add(char);
-      const frequency = wordFrequency.query(char);
-      if (frequency > 0) ranked.push({ char, code, frequency });
-      else unranked.push({ char, code });
-    }
-  }
+  mainTable.forEachCodeMatch(wildcardCodePattern(pattern), (code, char) => {
+    if (seen.has(char)) return;
+    seen.add(char);
+    const frequency = wordFrequency.query(char);
+    if (frequency > 0) ranked.push({ char, code, frequency });
+    else unranked.push({ char, code });
+  });
   ranked.sort((left, right) => right.frequency - left.frequency);
   // Filtered after ranking, so only the chars that can reach the cap are
   // checked.
@@ -461,7 +565,7 @@ export default class ArrayEngine {
       }
       if (event.code === "Quote") {
         // The "'" key resolves against the phrase table instead.
-        this.enterSelecting(event, phraseTable.get(this.code) ?? []);
+        this.enterSelecting(event, phraseTable.lookup(this.code));
         return true;
       }
     }
@@ -757,14 +861,12 @@ export default class ArrayEngine {
     }
     if (reverseIndex) return;
     const index = new Map();
-    for (const [code, values] of mainTable) {
-      for (const value of values) {
-        if (!isSingleCharacter(value)) continue;
-        const codes = index.get(value);
-        if (codes) codes.push(code);
-        else index.set(value, [code]);
-      }
-    }
+    mainTable.forEach((code, value) => {
+      if (!isSingleCharacter(value)) return;
+      const codes = index.get(value);
+      if (codes) codes.push(code);
+      else index.set(value, [code]);
+    });
     const shortIndex = new Map();
     for (const [code, entries] of shortTable) {
       for (const entry of entries) {
