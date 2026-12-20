@@ -319,11 +319,10 @@ class JavaScriptEngine: InputEngine {
         // Apply defaults before sanitize so the standalone keys are populated
         // for the first read.
         if let m = manifest { applySystemFieldDefaults(m) }
-        // Pick up toggle keys cleared by a folder swap now, not at next
-        // activate.
-        reloadCapabilityToggles()
         seedMenuToggleCache()
-        sanitizeBlobAndRefreshCache()
+        // Re-read the settings now, not at next activate: the defaults just
+        // written, and the keys a folder swap cleared.
+        reloadConfig()
     }
 
     /// Per-activate hook: in addition to the base's UserDefaults-backed

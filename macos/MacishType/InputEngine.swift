@@ -433,7 +433,8 @@ class InputEngine: ObservableObject {
             Self.fontSizeSubKey, fallback: Self.defaultFontSize,
             where: CandidateWindowConfiguration.isValidFontSize)
         enableAssociatedMode = defaultsValue(Self.enableAssociatedModeSubKey, fallback: Self.defaultEnableAssociatedMode)
-        reloadCapabilityToggles()
+        outputToSimplified = defaultsValue(Self.outputToSimplifiedSubKey, fallback: Self.defaultOutputToSimplified)
+        fullwidthInput = defaultsValue(Self.fullwidthInputSubKey, fallback: Self.defaultFullwidthInput)
     }
 
     func defaultsValue<T>(_ subKey: String, fallback: T) -> T {
@@ -875,13 +876,6 @@ class InputEngine: ObservableObject {
         }
         self[keyPath: toggle] = value
         UserDefaults.standard.set(value, forKey: Self.composedKey(engineID: engineID, subKey: key))
-    }
-
-    /// Toggles act immediately, so a stored value cleared under them has to
-    /// reach the live one at once.
-    func reloadCapabilityToggles() {
-        outputToSimplified = defaultsValue(Self.outputToSimplifiedSubKey, fallback: Self.defaultOutputToSimplified)
-        fullwidthInput = defaultsValue(Self.fullwidthInputSubKey, fallback: Self.defaultFullwidthInput)
     }
 
     // MARK: - External Source
