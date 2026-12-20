@@ -12,8 +12,6 @@ enum KeyCode {
     static let keypadEnter = UInt16(kVK_ANSI_KeypadEnter)
     static let keypadClear = UInt16(kVK_ANSI_KeypadClear)
 
-    static let quote = UInt16(kVK_ANSI_Quote)
-
     static let home = UInt16(kVK_Home)
     static let pageUp = UInt16(kVK_PageUp)
     static let end = UInt16(kVK_End)

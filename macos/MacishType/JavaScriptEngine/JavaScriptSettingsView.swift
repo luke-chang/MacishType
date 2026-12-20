@@ -99,6 +99,31 @@ final class ManifestSettingsStore: NSObject, ObservableObject {
     }
 }
 
+// MARK: - ManifestSettingsSections
+
+extension JavaScriptEngine {
+    /// The candidate-window settings the manifest leaves to the user, then
+    /// the manifest's own sections. Caller wraps in `InputEngine.settingsForm`.
+    struct ManifestSettingsSections: View {
+        @ObservedObject var engine: JavaScriptEngine
+
+        var body: some View {
+            if let manifest = engine.manifest {
+                let showDirection = manifest.candidateWindow?.layoutDirection == nil
+                let showFontSize = manifest.candidateWindow?.fontSize == nil
+                if showDirection || showFontSize {
+                    InputEngine.CandidateWindowSection(
+                        engine: engine,
+                        includeDirection: showDirection,
+                        includeFontSize: showFontSize
+                    )
+                }
+            }
+            EngineSettingsRenderer(engine: engine, sections: engine.manifest?.settings)
+        }
+    }
+}
+
 // MARK: - EngineSettingsRenderer
 
 extension JavaScriptEngine {

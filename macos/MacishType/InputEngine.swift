@@ -327,7 +327,6 @@ class InputEngine: ObservableObject {
 
         var showsPicker: Bool { displayable || full }
 
-        static let all = ScopeAvailability(displayable: true, full: true)
         static let standardOnly = ScopeAvailability(displayable: false, full: false)
     }
 
@@ -1260,7 +1259,7 @@ extension InputEngine {
         @AppStorage private var scope: CharacterSetScope
         private let availability: ScopeAvailability
 
-        init(engine: InputEngine, availability: ScopeAvailability = .all) {
+        init(engine: InputEngine, availability: ScopeAvailability) {
             self._scope = AppStorage(
                 wrappedValue: type(of: engine).defaultCharacterSetScope,
                 InputEngine.composedKey(engineID: engine.engineID, subKey: InputEngine.characterSetScopeSubKey))

@@ -231,16 +231,15 @@ class JSExternalEngine: JavaScriptEngine {
         keyEvent: KeyEventInput,
         candidateWindow: CandidateWindowState
     ) -> EngineHandleResult {
-        // .stale still uses the OLD engine — passes through to super (the
-        // running JS) until next activate() triggers the swap.
-        if loadStatus == .loaded || loadStatus == .stale {
-            return super.handleKey(
-                context: context, keyEvent: keyEvent,
-                candidateWindow: candidateWindow
-            )
+        // .stale still runs the old engine until the next activate swaps it;
+        // a failed load gets the base's prompt.
+        guard loadStatus != .notConfigured else {
+            return statusPromptResult(
+                keyEvent: keyEvent, context: context,
+                message: String(localized: "Choose engine folder"))
         }
-
-        return statusPromptResult(keyEvent: keyEvent, context: context, message: statusMessage)
+        return super.handleKey(
+            context: context, keyEvent: keyEvent, candidateWindow: candidateWindow)
     }
 
     override var settingsView: AnyView {
@@ -293,23 +292,7 @@ class JSExternalEngine: JavaScriptEngine {
                     }
                 }
                 if engine.lastLoadError == nil {
-                    if let overrides = engine.manifest?.candidateWindow {
-                        let showDirection = overrides.layoutDirection == nil
-                        let showFontSize = overrides.fontSize == nil
-                        if showDirection || showFontSize {
-                            InputEngine.CandidateWindowSection(
-                                engine: engine,
-                                includeDirection: showDirection,
-                                includeFontSize: showFontSize
-                            )
-                        }
-                    } else if engine.manifest != nil {
-                        InputEngine.CandidateWindowSection(engine: engine)
-                    }
-                    JavaScriptEngine.EngineSettingsRenderer(
-                        engine: engine,
-                        sections: engine.manifest?.settings
-                    )
+                    JavaScriptEngine.ManifestSettingsSections(engine: engine)
                 }
             }
             .onAppear {
@@ -322,17 +305,6 @@ class JSExternalEngine: JavaScriptEngine {
                     engine.reloadExternalSource()
                 }
             }
-        }
-    }
-
-    private var statusMessage: String {
-        switch loadStatus {
-        case .notConfigured:
-            return String(localized: "Choose engine folder")
-        case .failed:
-            return Self.loadFailedMessage
-        case .loaded, .stale:
-            return ""
         }
     }
 

@@ -2,6 +2,7 @@ import Cocoa
 import Combine
 import JavaScriptCore
 import OSLog
+import SwiftUI
 
 /// Abstract base class for `InputEngine`s implemented in JavaScript.
 ///
@@ -1840,16 +1841,26 @@ class JavaScriptEngine: InputEngine {
     /// Declared via `capabilities.fullwidthInput`.
     override var supportsFullwidthInput: Bool { manifest?.capabilities?.fullwidthInput == true }
 
+    override var settingsView: AnyView {
+        AnyView(
+            InputEngine.settingsForm {
+                ManifestSettingsSections(engine: self)
+            }
+            .onAppear { [self] in
+                if manifest == nil { reloadManifest() }
+            }
+        )
+    }
+
     override func handleKey(
         context: InputEngineContext,
         keyEvent: KeyEventInput,
         candidateWindow: CandidateWindowState
     ) -> EngineHandleResult {
+        // No instance: the module failed to load or its constructor threw.
         guard let instance = jsInstance(for: context) else {
-            return constructionFailed(for: context)
-                ? statusPromptResult(keyEvent: keyEvent, context: context,
-                                     message: Self.loadFailedMessage)
-                : .notHandled()
+            return statusPromptResult(
+                keyEvent: keyEvent, context: context, message: Self.loadFailedMessage)
         }
 
         let sink = ActionSink()
