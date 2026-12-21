@@ -19,6 +19,12 @@ namespace MacishType::Windows {
 
 namespace {
 
+// Failures in a row that add up to this open the breaker: a call without a
+// reply plus any other. An unanswered handshake weighs less, as a host still
+// starting fails the two of a focus change and may fail the first key's.
+constexpr int c_BreakerThreshold = 4;
+constexpr int c_CallFailure = c_BreakerThreshold - 1;
+constexpr int c_HandshakeFailure = 1;
 constexpr auto c_BreakerCooldown = std::chrono::seconds(5);
 
 // The handshake never reaches an engine, so it must not eat the engine
@@ -55,7 +61,6 @@ void PipeClient::Disconnect() {
         CloseHandle(_pipe);
         _pipe = INVALID_HANDLE_VALUE;
     }
-    _hostPid = 0;
     _reply.reset();
 }
 
@@ -126,7 +131,7 @@ bool PipeClient::OpenPipe() {
         return false;
     }
     // A second attempt covers the brief window where every instance is taken
-    // while the backend evicts an idle one; wait rather than trip the breaker.
+    // while the backend evicts an idle one; wait rather than lose the key.
     for (int attempt = 0;; ++attempt) {
         // Identification-only: a server may otherwise impersonate its client
         // at the SecurityImpersonation level, and the backend never needs to.
@@ -242,11 +247,15 @@ bool PipeClient::ServerIsInstalledHost() {
     PipeServerIdentity server = PipeServerOf(_pipe);
     if (!_expectedHostPath.empty() && !server.imagePath.empty() &&
         SameIgnoringCase(server.imagePath, _expectedHostPath)) {
-        _hostPid = server.pid;
+        if (server.pid != _hostPid) {
+            // The failures so far were another host's.
+            _failureWeight = 0;
+            _hostPid = server.pid;
+        }
         return true;
     }
-    // One line per stranger: the breaker probes every few seconds, and a
-    // persistent squatter must not flood the event log.
+    // One line per stranger: every call tries again, and a persistent
+    // squatter must not flood the event log.
     if (server.pid != _rejectedServerPid) {
         _rejectedServerPid = server.pid;
         MACISHTYPE_ERROR() << "unexpected pipe server: pid " << server.pid
@@ -282,31 +291,36 @@ bool PipeClient::EnsureConnected() {
                         std::to_string(c_ProtocolVersion) +
                         R"(,"version":")" + VersionFull() + R"(","exe":")" +
                         ProcessFileName() + R"("})";
-    auto reply = Transact(hello, c_HandshakeTimeoutMs);
+    bool connectionLost = false;
+    auto reply = Transact(hello, c_HandshakeTimeoutMs, &connectionLost);
     JsonValue parsed;
     if (!reply || !ParseJson(*reply, &parsed) || !parsed.BoolField("ok")) {
         MACISHTYPE_ERROR() << "handshake failed";
         Disconnect();
+        if (!reply && !connectionLost) {
+            CountFailure(c_HandshakeFailure);
+        }
         return false;
     }
     _hostInstance = parsed.Uint32Field("instance");
-    // The cooldown guards against a backend that dies on startup; a
-    // completed handshake closes that spawn's case.
-    _spawnCooldownMs = 0;
     _rejectedServerPid = 0;
     MACISHTYPE_INFO() << "connected to backend "
                       << parsed.StringField("version");
     return true;
 }
 
+void PipeClient::CountFailure(int weight) {
+    _failureWeight += weight;
+    if (_failureWeight >= c_BreakerThreshold) {
+        _retryAfter = std::chrono::steady_clock::now() + c_BreakerCooldown;
+        MACISHTYPE_NOTICE() << "circuit breaker open";
+    }
+}
+
 std::optional<std::string> PipeClient::Call(const std::string &request,
                                             bool handForeground) {
-    auto now = std::chrono::steady_clock::now();
-    if (_consecutiveFailures >= c_CircuitBreakerThreshold) {
-        if (now < _retryAfter) {
-            return std::nullopt; // breaker open: fail fast
-        }
-        // Half-open: this call is the probe.
+    if (std::chrono::steady_clock::now() < _retryAfter) {
+        return std::nullopt; // breaker open: fail fast
     }
     if (!EnsureConnected()) {
         return std::nullopt;
@@ -325,22 +339,20 @@ std::optional<std::string> PipeClient::Call(const std::string &request,
         // the corpse still land. Only a lost connection may replay —
         // anything else risks double-processing on a live backend.
         Disconnect();
-        if (EnsureConnected()) {
-            reply = Transact(request, c_CallTimeoutMs);
+        if (!EnsureConnected()) {
+            return std::nullopt;
         }
+        reply = Transact(request, c_CallTimeoutMs);
     }
     if (!reply) {
         Disconnect();
-        _consecutiveFailures++;
-        if (_consecutiveFailures >= c_CircuitBreakerThreshold) {
-            _retryAfter = now + c_BreakerCooldown;
-            MACISHTYPE_NOTICE() << "circuit breaker open ("
-                                << _consecutiveFailures
-                                << " consecutive failures)";
-        }
+        CountFailure(c_CallFailure);
         return std::nullopt;
     }
-    _consecutiveFailures = 0;
+    _failureWeight = 0;
+    // Not at the handshake: a host can complete that and die on every
+    // request.
+    _spawnCooldownMs = 0;
     return reply;
 }
 

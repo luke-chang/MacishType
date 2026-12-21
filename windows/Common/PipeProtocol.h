@@ -323,10 +323,6 @@ inline constexpr DWORD c_MaxMessageBytes = 64 * 1024;
 // engine stalling up to its watchdog cannot also trip the pipe timeout.
 inline constexpr DWORD c_CallTimeoutMs = 3500;
 
-// Consecutive failures before the TIP stops calling and passes keys
-// through; a successful call resets the breaker.
-inline constexpr int c_CircuitBreakerThreshold = 2;
-
 // Doorbell for host-initiated work: the host posts this registered message
 // to the hwnd the TIP passed in. wparam 0 is a render queued for one of the
 // TIP's contexts, pulled via pullRender; c_MenuDoorbell is a switcher

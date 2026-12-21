@@ -41,6 +41,8 @@ public:
     void RequestIfAbsent();
 
 private:
+    // Of its failures, only a handshake left unanswered counts toward the
+    // breaker.
     bool EnsureConnected();
     bool OpenPipe();
     bool ServerIsInstalledHost();
@@ -52,6 +54,7 @@ private:
     std::optional<std::string> Transact(const std::string &request,
                                         DWORD timeoutMs,
                                         bool *connectionLost = nullptr);
+    void CountFailure(int weight);
 
     HANDLE _pipe = INVALID_HANDLE_VALUE;
     // Reused by every Transact; the pipe is strictly serial.
@@ -62,15 +65,16 @@ private:
     // NT path of the host beside this DLL, resolved on first use.
     std::wstring _expectedHostPath;
     DWORD _rejectedServerPid = 0;
-    // The host the connection was verified with; 0 while not connected.
+    // The host last connected to, which the breaker's failures count against;
+    // 0 before the first.
     DWORD _hostPid = 0;
     ULONGLONG _lastSpawnTick = 0;
     // The wait from the last revival to the next: the shortest again once a
-    // host is seen serving, 0 after a handshake.
+    // host is seen serving, 0 after a reply.
     ULONGLONG _spawnCooldownMs = 0;
-    int _consecutiveFailures = 0;
-    // Breaker-open window: calls fail fast until it elapses, then one
-    // half-open probe decides.
+    int _failureWeight = 0;
+    // Calls fail fast until then; the next failure counted after it opens
+    // the breaker again.
     std::chrono::steady_clock::time_point _retryAfter{};
 };
 
