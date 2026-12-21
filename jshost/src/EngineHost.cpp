@@ -692,11 +692,11 @@ void JsEngineHost::updateSettings(const std::string &valuesJson) {
 }
 
 namespace {
-// The data files backing each manifest `modules` entry, and whether its values
-// are numeric (which also picks the miss value the runtime answers with).
-// Listed rather than derived from the module name: fontCoverage is computed
-// from installed fonts and has no file at all, and a module may need more than
-// one. File base names match the macOS host's bundle resources.
+// The modules answered from tables copied into the runtime: the data files
+// backing each, and whether its values are numeric (which also picks the miss
+// value the runtime answers with). Listed rather than derived from the module
+// name, since a module may need more than one file. File base names match the
+// macOS host's bundle resources.
 struct ModuleSpec {
     std::string_view name;
     std::vector<std::string_view> tables;
@@ -705,7 +705,6 @@ struct ModuleSpec {
 
 const ModuleSpec *moduleSpecFor(const std::string &name) {
     static const std::vector<ModuleSpec> specs = {
-        {"fontCoverage", {}, false},
         {"symbolNames", {"SymbolNames"}, false},
         {"wordFrequency", {"WordFrequency"}, true},
     };
@@ -724,75 +723,74 @@ bool JsEngineHost::injectModules() {
     }
     Entry entry(*this);
     for (const auto &moduleName : manifest_.enabledModules) {
-        // A module the host does not back (unknown name, or no table installed)
-        // injects an empty view, so it answers with its miss value.
-        const ModuleSpec *spec = moduleSpecFor(moduleName);
-        const char *setterName = moduleName == "fontCoverage"
-                                     ? "__MacishType_setCoverageModule"
-                                     : "__MacishType_setModuleData";
-        JSValue setterHook = JS_UNDEFINED;
-        if (!takeRuntimeHook("globals.js", setterName, setterHook)) {
-            return false;
-        }
-        Qjs::Value setter(ctx_, setterHook);
-        Qjs::Value result;
+        // The globals.js hook that builds the view, and what the view answers
+        // from. Only setModuleData reads the miss value.
+        const char *hookName = "__MacishType_setModuleData";
+        Qjs::Value source;
+        Qjs::Value missValue;
         if (moduleName == "fontCoverage") {
+            hookName = "__MacishType_setCoverageModule";
             // Platform-provided coverage when installed; otherwise the
             // full-coverage bitmap, which disables candidate filtering.
             FontCoverageProvider *provider = hostServices().fontCoverage;
-            result = callCoverageHook(
-                setter.get(), provider != nullptr
-                                  ? provider->coverageBitmapBase64()
-                                  : fullCoverageBitmapBase64());
+            const std::string &coverage = provider != nullptr
+                                              ? provider->coverageBitmapBase64()
+                                              : fullCoverageBitmapBase64();
+            source = Qjs::Value(ctx_, JS_NewStringLen(ctx_, coverage.data(),
+                                                      coverage.size()));
+            if (provider != nullptr) {
+                if (!takeRuntimeHook("globals.js",
+                                     "__MacishType_updateCoverageModule",
+                                     updateCoverage_)) {
+                    return false;
+                }
+                coverageSubscribers().push_back(this);
+            }
+        } else if (moduleName == "associatedWords") {
+            hookName = "__MacishType_setLookupModule";
+            if (associatedTablePath_.empty() &&
+                !manifest_.intendedLanguage.empty()) {
+                MACISHTYPE_INFO() << "No AssociatedDictionary table for "
+                                  << manifest_.intendedLanguage
+                                  << "; those keys answer with the module's "
+                                     "miss value (install the prepared data "
+                                     "tables)";
+            }
+            associatedWords_ =
+                AssociatedDictionary::acquire(associatedTablePath_);
+            source = Qjs::Value(ctx_,
+                                JS_NewCFunction(ctx_, nativeAssociatedWords,
+                                                "associatedWords", 1));
         } else {
-            bool numericValues = spec != nullptr && spec->numericValues;
-            JSValue missValue =
-                numericValues ? JS_NewInt32(ctx_, 0) : JS_UNDEFINED;
-            JSValue table = JS_NewObject(ctx_);
-            if (spec != nullptr) {
+            // A module the host does not back (unknown name, or no table
+            // installed) injects an empty view, so it answers with its miss
+            // value.
+            source = Qjs::Value(ctx_, JS_NewObject(ctx_));
+            if (const ModuleSpec *spec = moduleSpecFor(moduleName)) {
                 for (std::string_view fileBase : spec->tables) {
-                    loadModuleTable(table, std::string(fileBase),
-                                    numericValues);
+                    loadModuleTable(source.get(), std::string(fileBase),
+                                    spec->numericValues);
+                }
+                if (spec->numericValues) {
+                    missValue = Qjs::Value(ctx_, JS_NewInt32(ctx_, 0));
                 }
             }
-            JSValue arguments[3] = {
-                JS_NewString(ctx_, moduleName.c_str()),
-                table,
-                missValue,
-            };
-            result = Qjs::Value(
-                ctx_, JS_Call(ctx_, setter.get(), JS_UNDEFINED, 3, arguments));
-            JS_FreeValue(ctx_, arguments[0]);
-            JS_FreeValue(ctx_, arguments[1]);
-            JS_FreeValue(ctx_, arguments[2]);
         }
+        JSValue hookValue = JS_UNDEFINED;
+        if (!takeRuntimeHook("globals.js", hookName, hookValue)) {
+            return false;
+        }
+        Qjs::Value hook(ctx_, hookValue);
+        Qjs::Value name(ctx_, JS_NewString(ctx_, moduleName.c_str()));
+        JSValue arguments[3] = {name.get(), source.get(), missValue.get()};
+        Qjs::Value result(
+            ctx_, JS_Call(ctx_, hook.get(), JS_UNDEFINED, 3, arguments));
         if (result.isException()) {
             return fail("Module injection failed for " + moduleName + ": " +
                         Qjs::exceptionText(ctx_));
         }
-        if (moduleName == "fontCoverage" &&
-            hostServices().fontCoverage != nullptr) {
-            if (!takeRuntimeHook("globals.js",
-                                 "__MacishType_updateCoverageModule",
-                                 updateCoverage_)) {
-                return false;
-            }
-            coverageSubscribers().push_back(this);
-        }
     }
     return true;
-}
-
-Qjs::Value JsEngineHost::callCoverageHook(JSValueConst hook,
-                                          const std::string &coverage) {
-    JSValue arguments[2] = {
-        JS_NewString(ctx_, "fontCoverage"),
-        JS_NewStringLen(ctx_, coverage.data(), coverage.size()),
-    };
-    Qjs::Value result(ctx_, JS_Call(ctx_, hook, JS_UNDEFINED, 2, arguments));
-    JS_FreeValue(ctx_, arguments[0]);
-    JS_FreeValue(ctx_, arguments[1]);
-    return result;
 }
 
 void JsEngineHost::notifyFontCoverageChanged() {
@@ -813,7 +811,12 @@ void JsEngineHost::notifyFontCoverageChanged() {
 void JsEngineHost::pushFontCoverage(const std::string &coverage) {
     // A fontcoveragechange listener is arbitrary engine code.
     Entry entry(*this);
-    Qjs::Value result = callCoverageHook(updateCoverage_, coverage);
+    Qjs::Value name(ctx_, JS_NewString(ctx_, "fontCoverage"));
+    Qjs::Value bitmap(
+        ctx_, JS_NewStringLen(ctx_, coverage.data(), coverage.size()));
+    JSValue arguments[2] = {name.get(), bitmap.get()};
+    Qjs::Value result(
+        ctx_, JS_Call(ctx_, updateCoverage_, JS_UNDEFINED, 2, arguments));
     if (result.isException()) {
         MACISHTYPE_ERROR() << "[" << engineId_
                            << "] fontcoveragechange dispatch failed: "
@@ -2512,9 +2515,8 @@ JSValue JsEngineHost::nativeStorageKeys(JSContext *ctx, JSValueConst thisVal,
     (void)argc;
     (void)argv;
     auto *host = hostOf(ctx);
-    JSValue array = JS_NewArray(ctx);
     if (!host->storageRootUsable()) {
-        return array;
+        return JS_NewArray(ctx);
     }
     // key(index) reports keys sorted alphabetically; the directory iterator
     // order is filesystem-defined, so collect and sort.
@@ -2532,13 +2534,7 @@ JSValue JsEngineHost::nativeStorageKeys(JSContext *ctx, JSValueConst thisVal,
         }
     }
     std::sort(keys.begin(), keys.end());
-    uint32_t index = 0;
-    for (const auto &key : keys) {
-        JS_SetPropertyUint32(
-            ctx, array, index++,
-            JS_NewStringLen(ctx, key.c_str(), key.size()));
-    }
-    return array;
+    return Qjs::stringArray(ctx, keys);
 }
 
 JSValue JsEngineHost::nativeSetStorageListening(JSContext *ctx,
@@ -2557,13 +2553,21 @@ JSValue JsEngineHost::nativeSetStorageListening(JSContext *ctx,
     return JS_UNDEFINED;
 }
 
+JSValue JsEngineHost::nativeAssociatedWords(JSContext *ctx,
+                                            JSValueConst thisVal, int argc,
+                                            JSValueConst *argv) {
+    (void)thisVal;
+    (void)argc;
+    return Qjs::stringArray(ctx, hostOf(ctx)->associatedWords_.lookup(
+                                     Qjs::toString(ctx, argv[0])));
+}
+
 JSValue JsEngineHost::nativeGetLanguages(JSContext *ctx, JSValueConst thisVal,
                                          int argc, JSValueConst *argv) {
     (void)thisVal;
     (void)argc;
     (void)argv;
     auto *host = hostOf(ctx);
-    JSValue array = JS_NewArray(ctx);
     // Each region-tagged entry is followed by its base form so first-match
     // lookups get a natural fallback chain (e.g. [zh-TW, zh, en-US, en]).
     std::vector<std::string> expanded;
@@ -2581,12 +2585,7 @@ JSValue JsEngineHost::nativeGetLanguages(JSContext *ctx, JSValueConst thisVal,
             push(language.substr(0, dash));
         }
     }
-    uint32_t index = 0;
-    for (const auto &language : expanded) {
-        JS_SetPropertyUint32(ctx, array, index++,
-                             JS_NewString(ctx, language.c_str()));
-    }
-    return array;
+    return Qjs::stringArray(ctx, expanded);
 }
 
 JSValue JsEngineHost::nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,

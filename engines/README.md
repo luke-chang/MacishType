@@ -113,8 +113,8 @@ language-and-script form described below (`zh-TW` becomes `zh-Hant`); on
 fcitx5 the addon's **Default engine language** setting, `zh-Hant` unless the
 user changes it. Empty, it leaves the language empty — the engine still types
 fine, but the language-keyed features (the `symbolNames` / `wordFrequency`
-module tables, the host's associated-words dictionary, the
-`outputToSimplified` gate) stay off.
+module tables, the associated-words dictionary behind associated mode and the
+`associatedWords` module, the `outputToSimplified` gate) stay off.
 
 Use the **in-bundle localization** convention — the same tags as your
 `Localizable` map keys (language + script, e.g. `zh-Hant`, `en`, `ja`). This
@@ -268,10 +268,11 @@ parsing the data yourself. Each field is a boolean; `true` requests that module.
 | `fontCoverage` | boolean | Whether a value is renderable by an installed font (e.g. `"的"` → `true`). | `true` / `false` |
 | `symbolNames` | boolean | Symbol → human-readable name (e.g. `"！"` → `"驚嘆號"`). | name, or `undefined` |
 | `wordFrequency` | boolean | Character → frequency count (e.g. `"的"` → `615175`), higher is more common. | count, or `0` |
+| `associatedWords` | boolean | Character → the words that can follow it (e.g. `"人"` → `["員", "類", …]`), in the order the host lists them. | array of strings, or `[]` |
 
-`symbolNames` / `wordFrequency` are static tables picked by the engine's
-*resolved* [`intendedLanguage`](#intendedlanguage-optional) — the manifest
-field if declared, otherwise the host's default (see that section).
+`symbolNames` / `wordFrequency` / `associatedWords` are static tables picked by
+the engine's *resolved* [`intendedLanguage`](#intendedlanguage-optional) — the
+manifest field if declared, otherwise the host's default (see that section).
 `fontCoverage` is computed live from installed fonts (locale-independent) and
 stays current: when fonts are installed/removed `query` reflects the new
 coverage with no reload, and a
@@ -286,7 +287,8 @@ box once committed to an app relying on that fallback (Notepad, for one).
 "modules": {
   "fontCoverage": true,
   "symbolNames": true,
-  "wordFrequency": true
+  "wordFrequency": true,
+  "associatedWords": true
 }
 ```
 
@@ -294,10 +296,12 @@ At runtime each enabled module is exposed on `manifest.modules.<name>` as a
 **frozen, read-only view exposing `query(key)`**:
 
 ```js
-const { fontCoverage, symbolNames, wordFrequency } = manifest.modules;
+const { fontCoverage, symbolNames, wordFrequency, associatedWords } =
+  manifest.modules;
 fontCoverage.query("的");    // true       (absent → false)
 symbolNames.query("！");     // "驚嘆號"   (absent → undefined)
 wordFrequency.query("的");   // 615175     (absent → 0)
+associatedWords.query("人"); // ["員", "類", …]   (absent → [])
 ```
 
 The absent-key result is per module (see the table above). The lookup tables
@@ -311,6 +315,12 @@ absence. The view *references* are stable — injected once and never replaced �
 so reading or destructuring them at module top level is safe; note that
 `fontCoverage`'s `query` *results* still change as fonts change (the object is
 the same, its backing data updates).
+
+`associatedWords` reads the dictionary behind
+[associated mode](#enterassociatedmodeheldchar-candidates), and answers
+whether or not the user has associated words turned on. Follow-ups may be
+longer than one character (`"台"` → `"積電"`), and each call returns a new
+array.
 
 ### `capabilities` (optional)
 

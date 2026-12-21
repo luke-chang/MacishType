@@ -229,6 +229,17 @@ inline uint32_t arrayLength(JSContext *ctx, JSValueConst value) {
     return count;
 }
 
+inline JSValue stringArray(JSContext *ctx,
+                           const std::vector<std::string> &values) {
+    JSValue array = JS_NewArray(ctx);
+    uint32_t index = 0;
+    for (const auto &value : values) {
+        JS_SetPropertyUint32(ctx, array, index++,
+                             JS_NewStringLen(ctx, value.data(), value.size()));
+    }
+    return array;
+}
+
 // JSON text of a JS value; empty for undefined or stringify failure.
 inline std::string jsonStringify(JSContext *ctx, JSValueConst value) {
     if (JS_IsUndefined(value)) {

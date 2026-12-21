@@ -32,6 +32,10 @@ public:
         explicit operator bool() const { return static_cast<bool>(inner_); }
         void reset() { inner_.reset(); }
 
+        // Follow-ups of `leading` itself, matched code point for code point.
+        // Empty when this handle is unset or the table has no entry for it.
+        std::vector<std::string> lookup(const std::string &leading) const;
+
         // Follow-ups for the last grapheme cluster of `heldText`. Empty when
         // this handle is unset, when the text is not valid UTF-8 or has no
         // clusters, or when the table has no entry for that cluster.

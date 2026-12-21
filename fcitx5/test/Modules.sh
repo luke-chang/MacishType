@@ -19,7 +19,7 @@ check() {
         echo "PASS: $1"
     else
         echo "FAIL: $1" >&2
-        grep -nE 'modulesfix|entries|No .* table' "$log" >&2
+        grep -nE 'modulesfix|entries|prefixes|No .* table' "$log" >&2
         exit 1
     fi
 }
@@ -62,6 +62,21 @@ check "a number followed by other text is not a number" \
     "modulesfix wordFrequency-partial=0"
 check "a leading plus sign is part of the number" \
     "modulesfix wordFrequency-plus=5"
+
+# modulesfixture never declares enableAssociatedMode, so these also hold that
+# the module does not depend on the user's associated-words toggle.
+check "associatedWords answers a hit with the follow-ups in table order" \
+    'modulesfix associatedWords-hit=["文","國","心"]'
+check "associatedWords answers each call with a new array" \
+    "modulesfix associatedWords-fresh=true"
+check "associatedWords answers a miss with an empty array" \
+    "modulesfix associatedWords-miss=[]"
+check "associatedWords matches the whole key, not its last character" \
+    "modulesfix associatedWords-text=[]"
+check "associatedWords takes a key of several code points" \
+    "modulesfix associatedWords-cluster=2"
+check "associatedWords answers a key that is not a string as a miss" \
+    "modulesfix associatedWords-nonstring=[]"
 
 # fontCoverage is computed from installed fonts and has no data file at all,
 # so only its shape is stable across machines.

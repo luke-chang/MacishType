@@ -5,6 +5,7 @@
   "modules": {
     "fontCoverage": true,
     "symbolNames": true,
-    "wordFrequency": true
+    "wordFrequency": true,
+    "associatedWords": true
   }
 }

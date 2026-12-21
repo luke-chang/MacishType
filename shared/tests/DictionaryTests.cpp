@@ -178,6 +178,12 @@ void testAssociatedDictionary(Checks &checks, const std::filesystem::path &dir,
         checks.expect(held2.followups(cache, "no tab here").empty(),
                       "a line with no TAB never becomes an entry");
 
+        checks.expect(held1.lookup(kCluster) == followups,
+                      "an exact lookup answers the entry's own key");
+        checks.expect(held1.lookup(held).empty(),
+                      "an exact lookup does not fall back to the trailing "
+                      "cluster");
+
         auto crlf = held1.followups(cache, "B");
         checks.expect(crlf.size() == 2 && crlf[0] == "three" &&
                           crlf[1] == "four",
@@ -205,7 +211,8 @@ void testAssociatedDictionary(Checks &checks, const std::filesystem::path &dir,
 
     AssociatedDictionary::Handle empty;
     checks.expect(!empty, "a default-constructed handle is empty");
-    checks.expect(empty.followups(cache, held).empty(),
+    checks.expect(empty.followups(cache, held).empty() &&
+                      empty.lookup(kCluster).empty(),
                   "an empty handle answers with no follow-ups");
     checks.expect(!AssociatedDictionary::acquire({}),
                   "an empty path yields an empty handle");

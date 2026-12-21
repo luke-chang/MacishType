@@ -58,6 +58,16 @@ AssociatedDictionary::acquire(const std::filesystem::path &path) {
 }
 
 std::vector<std::string>
+AssociatedDictionary::Handle::lookup(const std::string &leading) const {
+    if (!inner_) {
+        return {};
+    }
+    const Entries &entries = inner_.value();
+    auto found = entries.find(leading);
+    return found != entries.end() ? found->second : std::vector<std::string>{};
+}
+
+std::vector<std::string>
 AssociatedDictionary::Handle::followups(IntlCache &cache,
                                         const std::string &heldText) const {
     if (!inner_ || heldText.empty() || !isStrictUtf8(heldText)) {
@@ -70,10 +80,7 @@ AssociatedDictionary::Handle::followups(IntlCache &cache,
     if (boundaries.size() < 2) {
         return {};
     }
-    const Entries &entries = inner_.value();
-    auto found =
-        entries.find(heldText.substr(boundaries[boundaries.size() - 2]));
-    return found != entries.end() ? found->second : std::vector<std::string>{};
+    return lookup(heldText.substr(boundaries[boundaries.size() - 2]));
 }
 
 } // namespace MacishType

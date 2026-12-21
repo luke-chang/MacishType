@@ -336,6 +336,15 @@ function __MacishType_dispatchGlobal(event) {
     }));
   };
 
+  // Private updater — host bridge entrypoint for a table the host keeps on
+  // its own side. `lookup(key)` answers with a new array, empty for an absent
+  // key.
+  globalThis.__MacishType_setLookupModule = function (name, lookup) {
+    defineEntry(modules, name, Object.freeze({
+      query: (key) => (typeof key === "string" ? lookup(key) : []),
+    }));
+  };
+
   // Base64 → Uint8Array. Pure JSC has no atob, so decode by hand. Skips any
   // non-alphabet byte (whitespace/newlines) and ignores '=' padding.
   const B64_CHARS =

@@ -1137,14 +1137,7 @@ JSValue JsEngineHost::nativeIntlPluralCategories(JSContext *ctx,
     }
     uenum_close(keywords);
 
-    JSValue array = JS_NewArray(ctx);
-    uint32_t index = 0;
-    for (const auto &category : categories) {
-        JS_SetPropertyUint32(ctx, array, index++,
-                             JS_NewStringLen(ctx, category.c_str(),
-                                             category.size()));
-    }
-    return array;
+    return Qjs::stringArray(ctx, categories);
 }
 
 JSValue JsEngineHost::nativeIntlCollatorCompare(JSContext *ctx,

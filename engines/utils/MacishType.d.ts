@@ -745,6 +745,10 @@ export interface Modules {
   readonly symbolNames: LookupModule<string | undefined>;
   /** Character → frequency count, e.g. "的" → 615175; higher is more common. Absent → 0. */
   readonly wordFrequency: LookupModule<number>;
+  /** Character → the words that can follow it, in the host's associated-words
+   *  order, e.g. "人" → ["員", "類", …]. Absent → an empty array. Each call
+   *  returns a new array. */
+  readonly associatedWords: LookupModule<string[]>;
 }
 
 /**

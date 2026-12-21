@@ -466,9 +466,6 @@ private:
     bool evaluateEntryModule();
     bool pushSettings(const std::string &valuesJson);
     bool injectModules();
-    // Calls a globals.js coverage hook (set or update) with the module name
-    // and `coverage`.
-    Qjs::Value callCoverageHook(JSValueConst hook, const std::string &coverage);
     void pushFontCoverage(const std::string &coverage);
     // Seeds each declared item with its stored value, else the manifest
     // default.
@@ -547,6 +544,8 @@ private:
     static JSValue nativeSetStorageListening(JSContext *ctx,
                                              JSValueConst thisVal, int argc,
                                              JSValueConst *argv);
+    static JSValue nativeAssociatedWords(JSContext *ctx, JSValueConst thisVal,
+                                         int argc, JSValueConst *argv);
     static JSValue nativeGetLanguages(JSContext *ctx, JSValueConst thisVal,
                                       int argc, JSValueConst *argv);
     static JSValue nativeBeginFetch(JSContext *ctx, JSValueConst thisVal,
@@ -697,6 +696,9 @@ private:
     // on every keystroke of the sessionless path.
     std::filesystem::path associatedTablePath_;
     AssociatedDictionary::Handle associatedDictionary_;
+    // The same dictionary for the associatedWords module, held for as long as
+    // the engine is loaded whether associated mode is on or not.
+    AssociatedDictionary::Handle associatedWords_;
     bool associatedModeEnabled_ = false;
     bool layoutVertical_ = false;
     ManifestData manifest_;
