@@ -55,8 +55,9 @@ with `.` (such as `.git/`), so hot reload covers them on every host.
 
 ### `entry` (required)
 
-Path (relative to the manifest) to the engine's JavaScript module. The
-module's `export default` must be a class — see [The JS module](#the-js-module).
+Path (relative to the manifest) to the engine's JavaScript module. Separate
+folders with `/`; a backslash or a colon is rejected. The module's
+`export default` must be a class — see [The JS module](#the-js-module).
 
 ### `name` (optional)
 
@@ -1804,7 +1805,7 @@ const blob = await fetch('./model.bin').then(r => r.arrayBuffer());
 
 | Constraint | |
 |---|---|
-| Path | Either `./<relative>` (resolved from the engine folder root) or an absolute `engine:///<path>` URL string. Bare names, `file://` URLs, parent-escapes (`../`), query strings, and fragments all reject. |
+| Path | Either `./<relative>` (resolved from the engine folder root) or an absolute `engine:///<path>` URL string. Bare names, `file://` URLs, parent-escapes (`../`), query strings, fragments, and a backslash or a colon in the path all reject. |
 | Body | `text()` / `json()` / `arrayBuffer()` — calling any one synchronously locks the body; a second body method call (including a second call to the same method) rejects immediately with `Error("Body has already been consumed")`. Recoverable failures (UTF-8 decode fail / read fail / failure to build the string or ArrayBuffer) un-lock so engines can fall back or retry. `text()` and `json()` drop a leading UTF-8 BOM; `arrayBuffer()` returns the bytes as stored. |
 | Init arg | Declared `init?: unknown` for signature parity with the Web fetch API. Completely ignored at runtime; passing a non-undefined value emits `console.warn`. No headers / method / body / streams / abort. |
 | Threading | `fetch()` resolves once a background stat confirms a regular file inside the engine folder — disk reads run inside the body methods, off the main thread. |
@@ -1909,6 +1910,8 @@ ES module semantics):
 | `'util'` (bare specifier) | Rejected — no import map support |
 
 `import 'X.js'` without `./` / `../` / `/` is a bare specifier — not supported.
+Separate folders with `/`; a specifier that resolves to a path holding a
+backslash or a colon is rejected.
 
 #### `localStorage`
 

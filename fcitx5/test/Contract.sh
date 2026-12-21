@@ -113,4 +113,12 @@ check "dynamic import() of an already-loaded module is rejected" "$out" \
     'dynamic-import-loaded rejected dynamic import() is not supported'
 check "dynamic import() of a loadable module is rejected" "$out" \
     'dynamic-import-fresh rejected dynamic import() is not supported'
+check "fetch() refuses a backslash in a ./ path" "$out" \
+    'fetch-refused fetch: backslashes and colons are not allowed: ./.\util.js'
+check "fetch() refuses a backslash in an engine:/// path" "$out" \
+    'fetch-refused fetch: backslashes and colons are not allowed: engine:///.\util.js'
+check "fetch() refuses a colon in a ./ path" "$out" \
+    'fetch-refused fetch: backslashes and colons are not allowed: ./C:/util.js'
+check "fetch() refuses a colon in an engine:/// path" "$out" \
+    'fetch-refused fetch: backslashes and colons are not allowed: engine:///util.js::$DATA'
 echo "Contract conformance checks passed."

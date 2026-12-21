@@ -981,7 +981,7 @@ declare global {
    *   `import.meta.url` for module-relative paths)
    *
    * Parent-escapes (`../`), bare names, `file://` URLs, query strings,
-   * and fragments all reject.
+   * fragments, and a backslash or a colon in the path all reject.
    *
    * `fetch()` itself stat's the file off the main thread and resolves
    * with a `FetchResponse`. The actual read happens lazily inside

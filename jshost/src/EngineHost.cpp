@@ -1685,6 +1685,12 @@ JsEngineHost::parseEnginePath(const std::string &input) const {
         return PathError{"query strings and fragments are not allowed: " +
                          input};
     }
+    // On Windows either can take a path to another drive or a network host,
+    // which statEnginePath would reach before it could tell the target is
+    // outside; refused everywhere, so a path means the same on every host.
+    if (relative.find_first_of("\\:") != std::string::npos) {
+        return PathError{"backslashes and colons are not allowed: " + input};
+    }
     auto normalized = normalizeRelativePath(relative);
     if (!normalized || normalized->empty()) {
         return PathError{"path escapes the engine folder: " + input};

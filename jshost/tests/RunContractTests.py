@@ -625,7 +625,7 @@ def main():
                    json.dumps(events, ensure_ascii=False))
 
     # Paths the host resolves while loading. Runner-only, since each case is
-    # an engine of its own that fails to load.
+    # an engine of its own that fails to load; Contract.sh covers fetch().
     def check_load_failure(desc, expected, engine):
         events = cli_events(cli, engine, allow_failure=True)
         failures.check("EnginePath", desc,
@@ -644,6 +644,16 @@ def main():
                          "load, read as U+FFFD",
                          "could not load module 'engine:///\ufffd.js': file "
                          "not found", "./\ud800.js")
+    refusal = "backslashes and colons are not allowed: "
+    for specifier in ("./sub\\module.js", "/sub\\module.js",
+                      "engine:///sub\\module.js", "./index.js::$DATA"):
+        check_import_failure(f"an import of {specifier} is refused", refusal,
+                             specifier)
+    with tempfile.TemporaryDirectory() as scratch:
+        check_load_failure("a backslash in the manifest entry is refused",
+                           f"Entry module: {refusal}",
+                           stage_engine(Path(scratch) / "entryfixture",
+                                        ENGINE_STUB, entry=".\\index.js"))
 
     # NTFS takes names holding an unpaired surrogate, which no UTF-8 text can
     # spell: a path that leads to one fails, and storage passes over one.

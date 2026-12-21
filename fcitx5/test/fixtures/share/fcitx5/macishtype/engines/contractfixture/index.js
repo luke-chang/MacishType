@@ -38,6 +38,8 @@
 //                       working
 //   dynamic-import-*  - dynamic import() is rejected, both for a module the
 //                       static graph already loaded and for a loadable one
+//   fetch-refused     - a path holding a backslash or a colon rejects as
+//                       such, in either path form
 //   intl-*            - Intl resolves an omitted locale to the preferred
 //                       languages, skips requested tags ICU has no data for
 //                       but keeps legacy codes ICU aliases, null arguments
@@ -268,5 +270,17 @@ const reportDynamicImport = (tag, specifier) =>
   );
 reportDynamicImport("dynamic-import-loaded", "/util.js");
 reportDynamicImport("dynamic-import-fresh", "/dynamic.js");
+
+for (const path of [
+  "./.\\util.js",
+  "engine:///.\\util.js",
+  "./C:/util.js",
+  "engine:///util.js::$DATA",
+]) {
+  fetch(path).then(
+    () => console.log(`fetch-refused resolved ${path}`),
+    (error) => console.log(`fetch-refused ${error.message}`),
+  );
+}
 
 export default class {}
