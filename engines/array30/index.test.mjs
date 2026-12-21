@@ -68,14 +68,14 @@ function setLanguages(languages) {
 }
 // Silence the engine's load-progress logs; keep errors visible.
 globalThis.console = { ...console, info: () => {}, debug: () => {} };
-// fetch is backed by the real data files. Array30 additionally gets one
-// synthetic multi-character row appended so tests can prove reverse lookup
-// skips such values (the real table has none). The code "zzzzz" is unused and
-// matches no wildcard pattern the tests query, so forward-path assertions are
-// unaffected.
+// fetch is backed by the real data files. Every value in the real Array30 is a
+// single code point, so two synthetic rows are appended for tests to prove that
+// reverse lookup skips two characters but keeps one with a variation selector.
+// The code "zzzzz" is unused and matches no wildcard pattern the tests query,
+// so forward-path assertions are unaffected.
 async function tableText(path) {
   const text = await readFile(new URL(path, import.meta.url), "utf8");
-  return path === "./Array30.txt" ? text + "\nzzzzz\t火火\n" : text;
+  return path === "./Array30.txt" ? text + "\nzzzzz\t火火\nzzzzz\t葛\u{E0100}\n" : text;
 }
 globalThis.fetch = async (path) => ({ text: () => tableText(path) });
 
@@ -427,7 +427,7 @@ function lookUp(engine, code, key) {
 }
 
 // Every `stride`-th typeable code of `table`, and its last. A fifth key can
-// only be the disambiguation key, so the synthetic "zzzzz" row is left out.
+// only be the disambiguation key, so the synthetic "zzzzz" rows are left out.
 function sampleCodes(table, stride) {
   const codes = [...table.keys()].filter((code) => code.length < 5 || code.endsWith("i"));
   return codes.filter((_, index) => index % stride === 0).concat(codes.at(-1));
@@ -837,6 +837,8 @@ test("reverse lookup indexes non-BMP values and accepts multi-unit graphemes", (
   // 𰟭 (U+307ED, .length === 2) maps from ",,,,i"; a `.length === 1` check
   // would have dropped it from the index.
   assert.deepEqual(ArrayEngine.reverseLookup("𰟭"), ["8v8v8v8v8^"]);
+  // One grapheme of two code points, from the fetch stub.
+  assert.deepEqual(ArrayEngine.reverseLookup("葛\u{E0100}"), ["1v1v1v1v1v"]);
 });
 
 test("a multi-character table value is not reverse-indexed", () => {

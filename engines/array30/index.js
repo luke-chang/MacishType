@@ -284,14 +284,13 @@ function radicalReadout(code) {
 let reverseIndex = null;
 let reverseShortIndex = null;
 
-// Built on first use: only the reverse-index build counts graphemes, so
-// plain typing never pays the segmenter construction.
 let graphemeSegmenter = null;
 
-// Single user-perceived character. `.length === 1` alone would wrongly reject
-// the table's many non-BMP values (surrogate pairs), so count graphemes.
+// Single user-perceived character. A lone code point always is one, and most
+// table values are non-BMP, so only longer values pay for counting graphemes.
 function isSingleCharacter(value) {
   if (value.length === 1) return true;
+  if (value.length === 2 && value.codePointAt(0) > 0xffff) return true;
   graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
   return [...graphemeSegmenter.segment(value)].length === 1;
 }
