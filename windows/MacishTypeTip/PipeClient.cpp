@@ -191,9 +191,11 @@ bool PipeClient::SpawnHost() {
     std::wstring commandLine = L"\"" + exe + L"\"";
     STARTUPINFOW startup = {sizeof(startup)};
     PROCESS_INFORMATION process = {};
+    // Left out, the priority class would be this application's when that is
+    // below normal, and the host answers every application's keys.
     if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr,
-                        FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup,
-                        &process)) {
+                        FALSE, CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS,
+                        nullptr, nullptr, &startup, &process)) {
         MACISHTYPE_FAULT() << "host spawn failed, error "
                            << GetLastError();
         // An application may be barred from starting any process, by a
