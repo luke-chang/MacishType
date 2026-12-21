@@ -656,7 +656,7 @@ def main():
                                         ENGINE_STUB, entry=".\\index.js"))
 
     # NTFS takes names holding an unpaired surrogate, which no UTF-8 text can
-    # spell: a path that leads to one fails, and storage passes over one.
+    # spell: a path that leads to one fails.
     if os.name == "nt":
         import _winapi
 
@@ -673,27 +673,36 @@ def main():
                                "The engine folder's path is not valid Unicode",
                                link)
 
-        with tempfile.TemporaryDirectory() as scratch:
-            engine = stage_engine(
-                Path(scratch) / "storagefixture",
-                'localStorage.setItem("own", "1");\n'
-                "console.log(`listed ${localStorage.length} "
-                "${localStorage.key(0)}`);\n"
-                "localStorage.clear();\n"
-                "console.log(`cleared ${localStorage.length}`);\n"
-                f"{ENGINE_STUB}")
-            stray = engine / "_storage" / "localStorage_\ud800"
-            stray.parent.mkdir()
-            stray.write_bytes(b"stray")
-            log_text = run_cli(cli, engine, allow_failure=True)
-            stray_left = stray.exists()
-        failures.check("StorageFolder",
-                       "a file whose name holds an unpaired surrogate is not "
-                       "listed as a key",
-                       "listed 1 own" in log_text, log_text)
-        failures.check("StorageFolder",
-                       "clear() removes the keys and leaves that file",
-                       "cleared 0" in log_text and stray_left, log_text)
+    # Files in the storage folder that no key's encoded name matches: a byte
+    # left raw, one escaped for no reason, an escape cut short, bytes that are
+    # not UTF-8, and on Windows an unpaired surrogate.
+    foreign = ["localStorage_userName", "localStorage_%6Fwn",
+               "localStorage_%4", "localStorage_%FF"]
+    if os.name == "nt":
+        foreign.append("localStorage_\ud800")
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = stage_engine(
+            Path(scratch) / "storagefixture",
+            'localStorage.setItem("own", "1");\n'
+            "const keys = Array.from({ length: localStorage.length },\n"
+            "  (_, index) => localStorage.key(index));\n"
+            "console.log(`listed ${JSON.stringify(keys)}`);\n"
+            "localStorage.clear();\n"
+            "console.log(`cleared ${localStorage.length}`);\n"
+            f"{ENGINE_STUB}")
+        storage = engine / "_storage"
+        storage.mkdir()
+        for name in foreign:
+            (storage / name).write_bytes(b"foreign")
+        log_text = run_cli(cli, engine, allow_failure=True)
+        left = sorted(path.name for path in storage.iterdir())
+    failures.check("StorageFolder", "only files named as a key encodes are "
+                                    "listed",
+                   'listed ["own"]' in log_text, log_text)
+    failures.check("StorageFolder",
+                   "clear() removes the keys and leaves other files",
+                   "cleared 0" in log_text and left == sorted(foreign),
+                   f"{ascii(left)}\n{log_text}")
 
     # intendedLanguage as a host reads it. Runner-only, since fcitx5's tests
     # load every shared fixture.

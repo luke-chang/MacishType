@@ -1923,9 +1923,13 @@ localStorage.setItem('lastUsed', JSON.stringify({ ts: Date.now() }));
 const last = JSON.parse(localStorage.getItem('lastUsed') ?? 'null');
 ```
 
-Data lives in `<engineFolder>/_storage/`, one file per key. Files are
-named by percent-encoding the key (so `cache.v1` → `cache%2Ev1`),
-with a `localStorage_` prefix to leave room for future storage kinds.
+Data lives in `<engineFolder>/_storage/`, one file per key. A file is
+named `localStorage_` (the prefix leaves room for future storage kinds)
+followed by the key, percent-encoded: lowercase ASCII letters, digits,
+`_` and `-` stay as they are, and every other UTF-8 byte becomes `%XX`
+in uppercase hex, so `cache.v1` → `localStorage_cache%2Ev1`. A file whose
+name differs from that, even only in letter case, is not listed by `key()`,
+not removed by `clear()`, and raises no `storage` event.
 
 The `_storage/` folder is the engine's private data area: file changes
 inside it never trigger engine reload. **Don't put engine source code

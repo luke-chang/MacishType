@@ -173,12 +173,12 @@ std::string encodeStorageKey(const std::string &key) {
     return encoded;
 }
 
-// Storage file → key; nullopt for foreign files (no prefix) or malformed
-// escapes, mirroring the macOS decodeFilename.
+// Storage file → key; nullopt for any name encodeStorageKey() does not make,
+// as the key it decodes to would not find the file.
 std::optional<std::string> decodeStorageKey(const std::filesystem::path &file) {
     constexpr size_t prefixLength = sizeof(kStorageFilenamePrefix) - 1;
     auto filename = pathText(file.filename());
-    if (!filename || filename->rfind(kStorageFilenamePrefix, 0) != 0) {
+    if (!filename || !filename->starts_with(kStorageFilenamePrefix)) {
         return std::nullopt;
     }
     std::string encoded = filename->substr(prefixLength);
@@ -189,25 +189,16 @@ std::optional<std::string> decodeStorageKey(const std::filesystem::path &file) {
             key.push_back(encoded[i]);
             continue;
         }
-        if (i + 2 >= encoded.size()) {
-            return std::nullopt;
-        }
-        auto hexValue = [](char digit) -> int {
-            if (digit >= '0' && digit <= '9') {
-                return digit - '0';
-            }
-            if (digit >= 'A' && digit <= 'F') {
-                return digit - 'A' + 10;
-            }
-            return -1;
-        };
-        int high = hexValue(encoded[i + 1]);
-        int low = hexValue(encoded[i + 2]);
-        if (high < 0 || low < 0) {
-            return std::nullopt;
-        }
-        key.push_back(static_cast<char>((high << 4) | low));
-        i += 2;
+        // A malformed escape decodes to some byte that encodes differently, so
+        // the comparison below refuses it.
+        auto digits = encoded.substr(i + 1, 2);
+        unsigned int byte = 0;
+        std::from_chars(digits.data(), digits.data() + digits.size(), byte, 16);
+        key.push_back(static_cast<char>(byte));
+        i += digits.size();
+    }
+    if (!isStrictUtf8(key) || encodeStorageKey(key) != encoded) {
+        return std::nullopt;
     }
     return key;
 }
@@ -2511,7 +2502,7 @@ JSValue JsEngineHost::nativeStorageClear(JSContext *ctx, JSValueConst thisVal,
     }
     // File-by-file rather than remove_all: deleting the directory itself
     // would kill the inotify watch serving storage events. Only files
-    // carrying the storage prefix are ours to clear.
+    // holding a key are ours to clear.
     std::error_code errorCode;
     std::filesystem::directory_iterator file(host->storageRoot_, errorCode);
     for (; !errorCode && file != std::filesystem::directory_iterator();
