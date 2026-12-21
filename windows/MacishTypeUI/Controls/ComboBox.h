@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,12 @@ public:
 
 private:
     void Choose(int index);
+    float WidestOption();
+
     std::vector<std::wstring> _options;
+    // Kept, as the options may be many and the box is laid out on every
+    // resize.
+    std::optional<float> _widest;
     int _index;
     std::function<void(int)> _onChange;
 };

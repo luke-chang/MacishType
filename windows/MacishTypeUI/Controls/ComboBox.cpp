@@ -1,6 +1,5 @@
 #include "ComboBox.h"
 
-#include <algorithm>
 #include <vector>
 
 #include "../Look/InputLook.h"
@@ -15,15 +14,21 @@ ComboBox::ComboBox(std::vector<std::wstring> options, int index,
     : _options(std::move(options)), _index(ClampedIndex(index, _options.size())),
       _onChange(std::move(onChange)) {}
 
-float ComboBox::DesiredWidth() {
-    IDWriteTextFormat *format = Look::Font(Language()).body.Get();
-    float widest = 0;
-    for (const auto &option : _options) {
-        widest = std::max(
-            widest, MeasureTextWidth(UIDevices().dwrite.Get(), format, option));
+float ComboBox::WidestOption() {
+    if (!_widest) {
+        // As the lines of one text, far cheaper than one by one.
+        std::wstring lines;
+        for (const auto &option : _options) {
+            lines += option;
+            lines += L'\n';
+        }
+        _widest = MeasureTextWidth(UIDevices().dwrite.Get(),
+                                   Look::Font(Language()).body.Get(), lines);
     }
-    return Look::ComboBoxWidth(widest);
+    return *_widest;
 }
+
+float ComboBox::DesiredWidth() { return Look::ComboBoxWidth(WidestOption()); }
 
 void ComboBox::Draw(Canvas &canvas) {
     Look::DrawComboBox(canvas, bounds, Value(), Language(), VisualOf(*this));
@@ -82,6 +87,7 @@ void ComboBox::SetExpanded(bool expanded) {
         items.push_back({option});
     }
     ComboBoxDropdown::Shared().Open(this, std::move(items), _index,
+                                    WidestOption(),
                                     [this](int chosen) { Choose(chosen); });
 }
 

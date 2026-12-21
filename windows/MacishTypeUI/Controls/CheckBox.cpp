@@ -12,7 +12,10 @@ CheckBox::CheckBox(std::wstring label, bool checked,
 }
 
 float CheckBox::DesiredWidth() {
-    return Look::CheckBoxWidth(_text, Language());
+    if (!_width) {
+        _width = Look::CheckBoxWidth(_text, Language());
+    }
+    return *_width;
 }
 
 void CheckBox::Draw(Canvas &canvas) {

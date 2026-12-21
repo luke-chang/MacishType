@@ -13,6 +13,7 @@ class ExpanderContent : public Widget {
 public:
     explicit ExpanderContent(SettingsExpander *owner) : _owner(owner) {}
     bool ChildrenVisible() const override { return _owner->ItemsVisible(); }
+    void Draw(Canvas &canvas) override { DrawChildrenInView(canvas); }
 
 private:
     SettingsExpander *_owner;
@@ -54,9 +55,13 @@ float SettingsExpander::Layout(float left, float top, float width) {
                                top + (_headerHeight - controlHeight) / 2,
                                controlWidth);
     }
-    _itemsHeight =
-        StackChildren(*_content, left, top + _headerHeight, width, 0);
-    float height = _headerHeight + (ItemsVisible() ? _itemsHeight : 0.0f);
+    float height = _headerHeight;
+    // There may be many items, and laying them out measures their text.
+    if (ItemsVisible()) {
+        _itemsHeight =
+            StackChildren(*_content, left, top + _headerHeight, width, 0);
+        height += _itemsHeight;
+    }
     bounds = D2D1::RectF(left, top, left + width, top + height);
     return height;
 }

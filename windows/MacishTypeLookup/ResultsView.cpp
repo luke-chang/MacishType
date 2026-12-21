@@ -196,15 +196,8 @@ float ResultList::Layout(float left, float top, float width) {
 
 void ResultList::Draw(Canvas &canvas) {
     Look::DrawTableBody(canvas, bounds);
-    // Only what the page shows: a long text has many rows, a row many codes.
-    const D2D1_RECT_F &page = parent->bounds;
-    float shift = parent->ChildOffset(this).y;
-    for (const auto &row : children) {
-        if (row->bounds.bottom + shift > page.top &&
-            row->bounds.top + shift < page.bottom) {
-            DrawChild(canvas, row.get());
-        }
-    }
+    // A long text has many rows, a row many codes.
+    DrawChildrenInView(canvas);
 }
 
 StatusView::StatusView(wchar_t glyph, std::wstring text) : _glyph(glyph) {

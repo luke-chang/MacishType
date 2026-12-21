@@ -34,7 +34,8 @@ ComboBoxDropdown::ComboBoxDropdown()
     : ListFlyout(L"MacishTypeUI.ComboBoxDropdown") {}
 
 void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
-                            int selected, std::function<void(int)> onChoose) {
+                            int selected, float widestText,
+                            std::function<void(int)> onChoose) {
     Window *owner = anchor->OwnerWindow();
     if (owner == nullptr ||
         !Begin(*owner, anchor->id, std::move(items), selected,
@@ -45,9 +46,7 @@ void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
     _box = owner->ToScreenPixels(anchor, anchor->bounds);
     float scale = Scale();
     float boxWidth = static_cast<float>(_box.right - _box.left) / scale;
-    float natural =
-        WidestText(&PopupItem::text, Look::Font(_language).body.Get()) +
-        Look::c_ComboRowTextLeft + 11 + c_RowSide;
+    float natural = widestText + Look::c_ComboRowTextLeft + 11 + c_RowSide;
     RECT work = WorkArea();
     float boxMiddle = static_cast<float>(_box.top + _box.bottom) / 2;
     auto rowsIn = [](float room) {

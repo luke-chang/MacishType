@@ -10,8 +10,9 @@ class ComboBoxDropdown : public ListFlyout {
 public:
     static ComboBoxDropdown &Shared();
 
+    // `widestText` is the widest item's.
     void Open(Widget *anchor, std::vector<PopupItem> items, int selected,
-              std::function<void(int)> onChoose);
+              float widestText, std::function<void(int)> onChoose);
     bool OnKey(UINT key, bool alt) override;
 
 protected:

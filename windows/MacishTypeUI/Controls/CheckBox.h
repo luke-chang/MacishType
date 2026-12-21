@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "ControlLook.h"
@@ -29,6 +30,8 @@ public:
 
 private:
     std::wstring _text;
+    // Kept, as a list of them may be long and is laid out on every resize.
+    std::optional<float> _width;
     bool _checked;
     std::function<void(bool)> _onChange;
 };

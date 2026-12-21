@@ -57,6 +57,9 @@ public:
     virtual float DesiredHeight() { return 32; }
     virtual void Draw(Canvas &canvas);
     void DrawChildren(Canvas &canvas);
+    // The same but for the children scrolled out of view, for a stack that
+    // may be long: they neither draw past their bounds nor are drawn shifted.
+    void DrawChildrenInView(Canvas &canvas);
     // Draws the child under the offset and the clip this widget declares
     // for it.
     void DrawChild(Canvas &canvas, Widget *child);

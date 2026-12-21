@@ -1,6 +1,7 @@
 #include "RadioButtons.h"
 
 #include <algorithm>
+#include <optional>
 
 #include "../Core/Uia.h"
 #include "../Core/Window.h"
@@ -21,7 +22,10 @@ public:
         name = std::move(label);
     }
     float DesiredWidth() override {
-        return Look::RadioButtonWidth(name, Language());
+        if (!_width) {
+            _width = Look::RadioButtonWidth(name, Language());
+        }
+        return *_width;
     }
     void Draw(Canvas &canvas) override {
         Look::DrawRadioButton(canvas, bounds, name, Language(), IsSelected(),
@@ -57,6 +61,8 @@ private:
     RadioButtons &Group() const { return *static_cast<RadioButtons *>(parent); }
 
     int _index;
+    // Kept, as a group may be long and is laid out on every resize.
+    std::optional<float> _width;
 };
 
 } // namespace

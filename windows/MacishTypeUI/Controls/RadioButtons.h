@@ -19,6 +19,7 @@ public:
     float Layout(float left, float top, float width) override;
     float DesiredWidth() override;
     float DesiredHeight() override;
+    void Draw(Canvas &canvas) override { DrawChildrenInView(canvas); }
     CONTROLTYPEID ControlType() const override {
         return UIA_GroupControlTypeId;
     }

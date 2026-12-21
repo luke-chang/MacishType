@@ -65,6 +65,20 @@ void Widget::DrawChildren(Canvas &canvas) {
     }
 }
 
+void Widget::DrawChildrenInView(Canvas &canvas) {
+    if (!ChildrenVisible()) {
+        return;
+    }
+    std::optional<D2D1_RECT_F> clip = ClipOf(this);
+    float origin = OriginOf(this).y;
+    for (auto &child : children) {
+        if (!clip || (child->bounds.bottom + origin > clip->top &&
+                      child->bounds.top + origin < clip->bottom)) {
+            DrawChild(canvas, child.get());
+        }
+    }
+}
+
 void Widget::DrawChild(Canvas &canvas, Widget *child) {
     D2D1_POINT_2F offset = ChildOffset(child);
     std::optional<D2D1_RECT_F> clip = ChildClip(child);
