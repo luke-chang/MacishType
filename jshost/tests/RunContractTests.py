@@ -258,6 +258,19 @@ def run_cli(cli, fixture, extra_args=(), allow_failure=False):
     return log_text_of(cli_events(cli, fixture, extra_args, allow_failure))
 
 
+ENGINE_STUB = "export default class {}\n"
+
+
+def stage_engine(engine, source, **manifest):
+    """Makes the engine folder `engine`, its entry module holding `source`
+    and `manifest` added to its manifest, and returns it."""
+    engine.mkdir()
+    (engine / "manifest.json").write_text(
+        json.dumps({"entry": "index.js", **manifest}), encoding="utf-8")
+    (engine / "index.js").write_text(source, encoding="utf-8")
+    return engine
+
+
 def create_zero_file(path, length):
     """Creates `path` holding `length` zero bytes, without writing them."""
     with open(path, "wb") as created:
@@ -611,19 +624,74 @@ def main():
                        "at inner" in reason for reason in reasons),
                    json.dumps(events, ensure_ascii=False))
 
+    # Paths the host resolves while loading. Runner-only, since each case is
+    # an engine of its own that fails to load.
+    def check_load_failure(desc, expected, engine):
+        events = cli_events(cli, engine, allow_failure=True)
+        failures.check("EnginePath", desc,
+                       any(expected in reason
+                           for reason in load_failure_reasons(events)),
+                       json.dumps(events, ensure_ascii=False))
+
+    def check_import_failure(desc, expected, specifier):
+        with tempfile.TemporaryDirectory() as scratch:
+            # json.dumps escapes a lone surrogate, as an engine would write it.
+            source = f"import {json.dumps(specifier)};\n{ENGINE_STUB}"
+            check_load_failure(desc, expected, stage_engine(
+                Path(scratch) / "importfixture", source))
+
+    check_import_failure("an import holding an unpaired surrogate fails the "
+                         "load, read as U+FFFD",
+                         "could not load module 'engine:///\ufffd.js': file "
+                         "not found", "./\ud800.js")
+
+    # NTFS takes names holding an unpaired surrogate, which no UTF-8 text can
+    # spell: a path that leads to one fails, and storage passes over one.
+    if os.name == "nt":
+        import _winapi
+
+        with tempfile.TemporaryDirectory() as scratch:
+            engine = stage_engine(Path(scratch) / "linkfixture",
+                                  f'import "./link/index.js";\n{ENGINE_STUB}')
+            unpaired = stage_engine(engine / "\ud800", ENGINE_STUB)
+            link = engine / "link"
+            _winapi.CreateJunction(str(unpaired), str(link))
+            check_load_failure("an import that leads to a name with an "
+                               "unpaired surrogate fails the load",
+                               "the file's name is not valid Unicode: ", engine)
+            check_load_failure("so does an engine folder that leads to one",
+                               "The engine folder's path is not valid Unicode",
+                               link)
+
+        with tempfile.TemporaryDirectory() as scratch:
+            engine = stage_engine(
+                Path(scratch) / "storagefixture",
+                'localStorage.setItem("own", "1");\n'
+                "console.log(`listed ${localStorage.length} "
+                "${localStorage.key(0)}`);\n"
+                "localStorage.clear();\n"
+                "console.log(`cleared ${localStorage.length}`);\n"
+                f"{ENGINE_STUB}")
+            stray = engine / "_storage" / "localStorage_\ud800"
+            stray.parent.mkdir()
+            stray.write_bytes(b"stray")
+            log_text = run_cli(cli, engine, allow_failure=True)
+            stray_left = stray.exists()
+        failures.check("StorageFolder",
+                       "a file whose name holds an unpaired surrogate is not "
+                       "listed as a key",
+                       "listed 1 own" in log_text, log_text)
+        failures.check("StorageFolder",
+                       "clear() removes the keys and leaves that file",
+                       "cleared 0" in log_text and stray_left, log_text)
+
     # intendedLanguage as a host reads it. Runner-only, since fcitx5's tests
     # load every shared fixture.
     def language_log(language):
         with tempfile.TemporaryDirectory() as scratch:
-            engine = Path(scratch) / "languagefixture"
-            engine.mkdir()
-            (engine / "manifest.json").write_text(json.dumps({
-                "entry": "index.js",
-                "intendedLanguage": language,
-                "modules": {"symbolNames": True},
-            }), encoding="utf-8")
-            (engine / "index.js").write_text("export default class {}\n",
-                                             encoding="utf-8")
+            engine = stage_engine(Path(scratch) / "languagefixture",
+                                  ENGINE_STUB, intendedLanguage=language,
+                                  modules={"symbolNames": True})
             return log_text_of(cli_events(
                 cli, engine, ("--tables", str(FIXTURE_TABLES))))
 

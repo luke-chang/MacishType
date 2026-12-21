@@ -7,6 +7,7 @@
 #include <fstream>
 #include <random>
 #include <sstream>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -78,6 +79,16 @@ bool isInsideRoot(const std::filesystem::path &root,
     auto [rootMismatch, pathMismatch] =
         std::mismatch(root.begin(), root.end(), path.begin(), path.end());
     return rootMismatch == root.end() && pathMismatch != path.end();
+}
+
+// path::string(), or nothing for a name no UTF-8 text can spell: on Windows
+// one can hold an unpaired surrogate, and string() throws for it.
+std::optional<std::string> pathText(const std::filesystem::path &path) {
+    try {
+        return path.string();
+    } catch (const std::system_error &) {
+        return std::nullopt;
+    }
 }
 
 // Whether a read of `size` bytes may go ahead with `room` left of
@@ -162,14 +173,15 @@ std::string encodeStorageKey(const std::string &key) {
     return encoded;
 }
 
-// Filename → key; nullopt for foreign files (no prefix) or malformed
+// Storage file → key; nullopt for foreign files (no prefix) or malformed
 // escapes, mirroring the macOS decodeFilename.
-std::optional<std::string> decodeStorageKey(const std::string &filename) {
+std::optional<std::string> decodeStorageKey(const std::filesystem::path &file) {
     constexpr size_t prefixLength = sizeof(kStorageFilenamePrefix) - 1;
-    if (filename.rfind(kStorageFilenamePrefix, 0) != 0) {
+    auto filename = pathText(file.filename());
+    if (!filename || filename->rfind(kStorageFilenamePrefix, 0) != 0) {
         return std::nullopt;
     }
-    std::string encoded = filename.substr(prefixLength);
+    std::string encoded = filename->substr(prefixLength);
     std::string key;
     key.reserve(encoded.size());
     for (size_t i = 0; i < encoded.size(); i++) {
@@ -241,27 +253,16 @@ std::string storageTempName() {
     return name;
 }
 
-// Reads the native form: path::string() throws on Windows for a name the
-// code page cannot hold.
 bool isStorageTempName(const std::filesystem::path &filename) {
-    const auto &native = filename.native();
-    if (native.size() != kStorageTempPrefix.size() + kStorageTempIdDigits +
-                             kStorageTempSuffix.size()) {
+    auto name = pathText(filename);
+    if (!name ||
+        name->size() != kStorageTempPrefix.size() + kStorageTempIdDigits +
+                            kStorageTempSuffix.size() ||
+        !name->starts_with(kStorageTempPrefix) ||
+        !name->ends_with(kStorageTempSuffix)) {
         return false;
     }
-    std::string name;
-    for (auto unit : native) {
-        if (static_cast<uint32_t>(unit) > 0x7f) {
-            return false;
-        }
-        name.push_back(static_cast<char>(unit));
-    }
-    std::string_view view(name);
-    if (!view.starts_with(kStorageTempPrefix) ||
-        !view.ends_with(kStorageTempSuffix)) {
-        return false;
-    }
-    auto id = view.substr(kStorageTempPrefix.size(), kStorageTempIdDigits);
+    auto id = name->substr(kStorageTempPrefix.size(), kStorageTempIdDigits);
     return std::all_of(id.begin(), id.end(), [](char digit) {
         return (digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f');
     });
@@ -421,7 +422,11 @@ bool JsEngineHost::initialize() {
         return fail("Cannot resolve engine root " + engineRoot_.string() +
                     ": " + errorCode.message());
     }
-    loadedFilePaths_.insert((canonicalRoot_ / "manifest.json").string());
+    auto manifestPath = pathText(canonicalRoot_ / "manifest.json");
+    if (!manifestPath) {
+        return fail("The engine folder's path is not valid Unicode");
+    }
+    loadedFilePaths_.insert(std::move(*manifestPath));
     if (storageRoot_.empty()) {
         storageRoot_ = canonicalRoot_ / "_storage";
         storageInEngineFolder_ = true;
@@ -1706,6 +1711,11 @@ JsEngineHost::statEnginePath(const std::filesystem::path &root,
     if (!std::filesystem::is_regular_file(fullPath, errorCode)) {
         return PathError{"not a regular file: " + input};
     }
+    // A link or a short name can lead to a name with no UTF-8 form, and the
+    // callers take the path as text.
+    if (!pathText(fullPath)) {
+        return PathError{"the file's name is not valid Unicode: " + input};
+    }
     return fullPath;
 }
 
@@ -1845,7 +1855,10 @@ char *JsEngineHost::moduleNormalize(JSContext *ctx, const char *baseName,
         JS_ThrowTypeError(ctx, "dynamic import() is not supported");
         return nullptr;
     }
+    // quickjs calls the loader with nothing but the names returned here, so
+    // this repair covers it too.
     std::string name(moduleName);
+    Qjs::replaceLoneSurrogates(name);
     if (name.rfind(kEngineUrlPrefix, 0) == 0) {
         return js_strdup(ctx, name.c_str());
     }
@@ -2092,10 +2105,8 @@ void JsEngineHost::handleStorageChanges(
             // An external write superseded ours.
             recentSelfWrites_.erase(found);
         }
-        auto key = decodeStorageKey(
-            std::filesystem::path(path).filename().string());
-        if (key) {
-            keys.insert(*key);
+        if (auto key = decodeStorageKey(path)) {
+            keys.insert(std::move(*key));
         }
     }
     for (const auto &key : keys) {
@@ -2499,7 +2510,7 @@ JSValue JsEngineHost::nativeStorageClear(JSContext *ctx, JSValueConst thisVal,
     std::filesystem::directory_iterator file(host->storageRoot_, errorCode);
     for (; !errorCode && file != std::filesystem::directory_iterator();
          file.increment(errorCode)) {
-        if (!decodeStorageKey(file->path().filename().string())) {
+        if (!decodeStorageKey(file->path())) {
             continue;
         }
         std::error_code fileError;
@@ -2529,7 +2540,7 @@ JSValue JsEngineHost::nativeStorageKeys(JSContext *ctx, JSValueConst thisVal,
         if (!file->is_regular_file(fileError)) {
             continue;
         }
-        if (auto key = decodeStorageKey(file->path().filename().string())) {
+        if (auto key = decodeStorageKey(file->path())) {
             keys.push_back(std::move(*key));
         }
     }
