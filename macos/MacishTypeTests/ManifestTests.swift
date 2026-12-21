@@ -157,7 +157,15 @@ struct ManifestTests {
             {"entry": "e", "modules": {
                 "fontCoverage": true, "symbolNames": "yes", "wordFrequency": false}}
             """)
-        #expect(manifest.modules?.enabledNames == ["fontCoverage"])
+        #expect(manifest.modules?.enabled == [.fontCoverage])
+
+        let all = try decode("""
+            {"entry": "e", "modules": {
+                "fontCoverage": true, "symbolNames": true, "wordFrequency": true,
+                "associatedWords": true}}
+            """)
+        #expect(all.modules?.enabled
+            == [.fontCoverage, .symbolNames, .wordFrequency, .associatedWords])
     }
 
     // MARK: Capabilities

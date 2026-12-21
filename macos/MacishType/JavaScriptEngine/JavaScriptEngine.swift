@@ -472,12 +472,22 @@ class JavaScriptEngine: InputEngine {
         return JSValue(newObjectIn: context)
     }
 
+    /// A globals.js bridge entrypoint. globals.js registers them all before
+    /// `jsContext` is set, so a missing one means it failed to evaluate — a
+    /// bridge-structural fault.
+    private func runtimeHook(_ name: String, in context: JSContext) -> JSValue? {
+        guard let hook = context.objectForKeyedSubscript(name), hook.isObject else {
+            Logger.javaScriptEngine.fault(
+                "\(name, privacy: .public) missing — globals.js not loaded?"
+            )
+            return nil
+        }
+        return hook
+    }
+
     // MARK: Settings → JS bridge
 
-    /// No-op when `jsContext` is nil (engine not yet loaded). In the live
-    /// path, globals.js has already registered `__MacishType_setSettings`
-    /// before `jsContext` is set, so a missing global means globals.js
-    /// failed to evaluate — a bridge-structural fault.
+    /// No-op when `jsContext` is nil (engine not yet loaded).
     private func pushSettingsToJS() {
         guard let context = jsContext else { return }
         // Dedup against JS-side state, not Swift cache — reloadConfig may
@@ -485,13 +495,7 @@ class JavaScriptEngine: InputEngine {
         // context's JS-side dict empty despite the Swift cache looking up
         // to date.
         guard lastPushedSettings != settings else { return }
-        guard let updater = context.objectForKeyedSubscript("__MacishType_setSettings"),
-              updater.isObject else {
-            Logger.javaScriptEngine.fault(
-                "__MacishType_setSettings missing — globals.js not loaded?"
-            )
-            return
-        }
+        guard let updater = runtimeHook("__MacishType_setSettings", in: context) else { return }
         updater.call(withArguments: [Self.jsObject(settings, in: context)])
         lastPushedSettings = settings
     }
@@ -502,97 +506,84 @@ class JavaScriptEngine: InputEngine {
 
     // MARK: Modules → JS bridge
 
-    /// Inject each enabled module's table wholesale into the JS runtime. Runs
-    /// once per `load()`, before the entry module evaluates, so engine code
-    /// reads `manifest.modules.<name>` synchronously from construction onward.
-    /// Acquired handles release at end of scope: the data is copied into JS,
-    /// so keeping a Swift copy alive would only duplicate it.
+    /// The dictionary behind the `associatedWords` module, held for as long as
+    /// the engine is loaded whether associated mode is on or not.
+    private var associatedWords: AssociatedDictionary.Handle?
+
+    /// Inject each enabled module into the JS runtime. Runs once per `load()`,
+    /// before the entry module evaluates, so engine code reads
+    /// `manifest.modules.<name>` synchronously from construction onward.
     ///
     /// Initial injection only: the language-keyed lookup tables aren't re-pushed
     /// on a live `languagechange`, just on a reload. `fontCoverage` is the
     /// exception — it's updated in place via `dispatchCoverageChange` when font
     /// coverage changes, no reload needed.
     private func pushModulesToJS() {
-        guard let modules = manifest?.modules else { return }
-        let names = modules.enabledNames
-        guard !names.isEmpty else { return }
-        guard let context = jsContext,
-              let updater = context.objectForKeyedSubscript("__MacishType_setModuleData"),
-              updater.isObject else {
-            Logger.javaScriptEngine.fault(
-                "__MacishType_setModuleData missing — globals.js not loaded?"
-            )
-            return
-        }
+        guard let context = jsContext, let modules = manifest?.modules else { return }
         // Resolved language may be nil (no manifest field and no plist value);
         // a declared module still gets a view below, just an empty one.
         let language = intendedLanguage
-        for name in names {
-            switch name {
-            case "fontCoverage":
-                injectCoverageModule(name)
-            case "symbolNames":
-                updater.call(withArguments: [name, Self.jsObject(moduleData(name, language) {
+        for module in modules.enabled {
+            let name = module.rawValue
+            switch module {
+            case .fontCoverage:
+                // Not a locale-keyed table but the current coverage (touching
+                // `shared` builds the union on first use), shipped as the
+                // compact CharacterSet bitmap and reconstructed JS-side.
+                runtimeHook("__MacishType_setCoverageModule", in: context)?.call(withArguments: [
+                    name, FontCoverage.shared.coverageBitmap.base64EncodedString(),
+                ])
+            case .symbolNames:
+                let table = moduleTable(name, language) {
                     SymbolNameDictionary.isAvailable(for: $0)
                         ? SymbolNameDictionary.acquire(for: $0).entries : nil
-                }, in: context)])
-            case "wordFrequency":
-                // miss = 0: an absent char has frequency 0 (matches
-                // WordFrequencyDictionary.frequency's `?? 0`).
-                updater.call(withArguments: [name, Self.jsObject(moduleData(name, language) {
+                }
+                runtimeHook("__MacishType_setModuleData", in: context)?.call(withArguments: [
+                    name, Self.jsObject(table ?? [:], in: context),
+                ])
+            case .wordFrequency:
+                let table = moduleTable(name, language) {
                     WordFrequencyDictionary.isAvailable(for: $0)
                         ? WordFrequencyDictionary.acquire(for: $0).entries : nil
-                }, in: context), 0])
-            default:
-                // `enabledNames` listed it but no case handles it: a new flag
-                // was added to Modules without wiring its dictionary here. No
-                // view is injected — a host bug, not a runtime condition
-                // engine code should have to mask.
-                Logger.javaScriptEngine.fault(
-                    "module '\(name, privacy: .public)' enabled but not wired in pushModulesToJS"
-                )
+                }
+                // miss = 0: an absent char has frequency 0 (matches
+                // WordFrequencyDictionary.frequency's `?? 0`).
+                runtimeHook("__MacishType_setModuleData", in: context)?.call(withArguments: [
+                    name, Self.jsObject(table ?? [:], in: context), 0,
+                ])
+            case .associatedWords:
+                associatedWords = moduleTable(name, language) {
+                    AssociatedDictionary.isAvailable(for: $0)
+                        ? AssociatedDictionary.acquire(for: $0) : nil
+                }
+                let lookup: @convention(block) (String) -> [String] = { [weak self] key in
+                    self?.associatedWords?.lookup(key) ?? []
+                }
+                runtimeHook("__MacishType_setLookupModule", in: context)?.call(withArguments: [
+                    name, Self.jsFunction(lookup, in: context),
+                ])
             }
         }
     }
 
-    /// Resolve one module's table. A declared module always yields a dictionary
-    /// so its `manifest.modules.<name>` view is always present — engine code
-    /// needn't guard for absence. An unresolvable language, or a missing table
-    /// for that language, yields an empty one.
-    private func moduleData<Value>(
-        _ name: String, _ language: String?, _ load: (String) -> [ExactString: Value]?
-    ) -> [ExactString: Value] {
+    /// One module's table; nil, after logging, when the language is
+    /// unresolvable or has no table.
+    private func moduleTable<Table>(
+        _ name: String, _ language: String?, _ load: (String) -> Table?
+    ) -> Table? {
         guard let language else {
             Logger.javaScriptEngine.error(
                 "module '\(name, privacy: .public)' enabled but no resolved language — empty view"
             )
-            return [:]
+            return nil
         }
-        guard let data = load(language) else {
-            Logger.javaScriptEngine.error(
+        guard let table = load(language) else {
+            Logger.javaScriptEngine.info(
                 "module '\(name, privacy: .public)' has no table for '\(language, privacy: .public)' — empty view"
             )
-            return [:]
+            return nil
         }
-        return data
-    }
-
-    /// Inject the renderable-coverage set. Unlike the lookup modules it isn't a
-    /// locale-keyed table but the current `FontCoverage.shared` coverage
-    /// (touching `shared` builds the union on first use), shipped as the compact
-    /// CharacterSet bitmap (base64) and reconstructed JS-side. Always available
-    /// (every machine has fonts), so no language / availability gating. Kept
-    /// current after load by `dispatchCoverageChange` (live, no reload).
-    private func injectCoverageModule(_ name: String) {
-        guard let context = jsContext,
-              let updater = context.objectForKeyedSubscript("__MacishType_setCoverageModule"),
-              updater.isObject else {
-            Logger.javaScriptEngine.fault(
-                "__MacishType_setCoverageModule missing — globals.js not loaded?"
-            )
-            return
-        }
-        updater.call(withArguments: [name, FontCoverage.shared.coverageBitmap.base64EncodedString()])
+        return table
     }
 
     // MARK: candidateWindow cache → JS bridge
@@ -1604,7 +1595,7 @@ class JavaScriptEngine: InputEngine {
 
         success = true
         Self.subscribeToLanguageChanges(self)
-        if manifest.modules?.fontCoverage == true {
+        if manifest.modules?.enabled.contains(.fontCoverage) == true {
             Self.subscribeToCoverageChanges(self)
         }
         super.load()
@@ -1796,6 +1787,7 @@ class JavaScriptEngine: InputEngine {
         cachedEngineFolderRoot = nil
         // self.manifest intentionally NOT cleared — see its doc comment.
         lastPushedSettings = nil
+        associatedWords = nil
     }
 
     override func activate(context: InputEngineContext, clientIdentifier: String?) {

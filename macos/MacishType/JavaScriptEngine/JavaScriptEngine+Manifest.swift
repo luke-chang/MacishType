@@ -322,40 +322,25 @@ extension JavaScriptEngine {
 
         // MARK: Modules
 
-        /// Opt-in host-provided data tables, injected whole into the JS
-        /// runtime at load (before the entry module evaluates) so engine code
-        /// reads them via `manifest.modules.<name>` without any per-access
-        /// host round-trip. Each flag is a Bool; `true` requests injection.
+        /// Opt-in host-provided data, read by engine code via
+        /// `manifest.modules.<name>`. Each flag is a Bool; `true` requests the
+        /// module.
         ///
         /// Known-keys only: a misspelled flag in the manifest is silently
-        /// dropped here at decode (no warning). Adding a module means touching
-        /// two places — list it in `enabledNames` AND wire its dictionary in
-        /// the host's injection switch; a name returned here but missing from
-        /// that switch is logged there, not silently skipped.
+        /// dropped here at decode (no warning).
         struct Modules: Decodable {
-            var fontCoverage: Bool?
-            var symbolNames: Bool?
-            var wordFrequency: Bool?
-
-            private enum CodingKeys: String, CodingKey {
-                case fontCoverage, symbolNames, wordFrequency
+            enum Name: String, CodingKey, CaseIterable {
+                case fontCoverage, symbolNames, wordFrequency, associatedWords
             }
+
+            /// The modules requested (`true`).
+            let enabled: [Name]
 
             init(from decoder: Decoder) throws {
-                let c = try decoder.container(keyedBy: CodingKeys.self)
-                fontCoverage = Manifest.tolerant(c, .fontCoverage, as: Bool.self)
-                symbolNames = Manifest.tolerant(c, .symbolNames, as: Bool.self)
-                wordFrequency = Manifest.tolerant(c, .wordFrequency, as: Bool.self)
-            }
-
-            /// Names of the modules requested (`true`). The host dispatches
-            /// each through its injection switch.
-            var enabledNames: [String] {
-                var names: [String] = []
-                if fontCoverage == true { names.append("fontCoverage") }
-                if symbolNames == true { names.append("symbolNames") }
-                if wordFrequency == true { names.append("wordFrequency") }
-                return names
+                let c = try decoder.container(keyedBy: Name.self)
+                enabled = Name.allCases.filter {
+                    Manifest.tolerant(c, $0, as: Bool.self) == true
+                }
             }
         }
 

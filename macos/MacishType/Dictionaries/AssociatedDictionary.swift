@@ -42,8 +42,8 @@ final class AssociatedDictionary {
             self.inner = inner
         }
 
-        func lookup(_ char: Character) -> [String] {
-            inner.value[ExactString(char)] ?? []
+        func lookup(_ key: String) -> [String] {
+            inner.value[ExactString(key)] ?? []
         }
     }
 }

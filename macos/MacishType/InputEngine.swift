@@ -699,7 +699,7 @@ class InputEngine: ObservableObject {
     // dictionary. The handle is non-nil only when the engine has opted in
     // (enableAssociatedMode) and a dictionary for its locale is bundled.
     func lookupAssociatedCandidates(for char: Character) -> [String] {
-        associatedDictionaryHandle?.lookup(char) ?? []
+        associatedDictionaryHandle?.lookup(String(char)) ?? []
     }
 
     /// Follow-ups for held text of any length: the dictionary is keyed by its
