@@ -11,10 +11,10 @@
 #include <string>
 #include <vector>
 
+#include "../../MacishTypeUI/Platform/FlyoutTiming.h"
 #include "../ThemeMode.h"
 #include "FlyoutKey.h"
 #include "FlyoutShield.h"
-#include "FlyoutTiming.h"
 #include "FlyoutWindow.h"
 #include "SwitcherList.h"
 #include "SwitcherTypes.h"

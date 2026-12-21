@@ -33,6 +33,18 @@ inline void EraseRounded(ID2D1DeviceContext *context,
     context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
 }
 
+// Cuts what is drawn until PopLayer by the rounded rect, smooth-edged.
+// Without the geometry the layer still goes on, unmasked, for the pop.
+inline void PushRoundedLayer(ID2D1DeviceContext *context,
+                             const D2D1_ROUNDED_RECT &rounded) {
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+    context->GetFactory(&factory);
+    Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry> geometry;
+    factory->CreateRoundedRectangleGeometry(rounded, &geometry);
+    context->PushLayer(D2D1::LayerParameters1(rounded.rect, geometry.Get()),
+                       nullptr);
+}
+
 // `silhouette` and `maskSize` are in the mask's own coordinates; `offset`
 // places the mask's origin on the target.
 inline void DrawRoundedShadow(ID2D1DeviceContext *context,

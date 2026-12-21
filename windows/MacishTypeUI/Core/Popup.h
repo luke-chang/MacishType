@@ -36,6 +36,8 @@ public:
     virtual void Close();
     // A key while it is its owner's popup; true when taken.
     virtual bool OnKey(UINT, bool /*alt*/) { return false; }
+    // The wheel with the pointer over it.
+    virtual void OnWheel(int /*delta*/) {}
     // The widget it opened from, if any; it draws that widget's focus.
     Widget *Anchor() const;
 
@@ -71,7 +73,8 @@ protected:
     void PlaceBacking();
     void Render();
     // Places the panel at the screen pixel, moved onto the work area (only
-    // across with `acrossOnly`), then lays its backing and draws it.
+    // across with `acrossOnly`), its top-left if it is the larger, then lays
+    // its backing and draws it.
     void PlaceOnWorkArea(float panelLeft, float panelTop, D2D1_SIZE_F panel,
                          bool acrossOnly = false);
     // Shows it as its owner's popup, closing the one open before.

@@ -45,6 +45,18 @@ void DrawFlyoutFrame(Canvas &canvas, D2D1_RECT_F panel, float radius,
                          radius + 0.5f, border, canvas.Scale());
 }
 
+FlyoutScrollColors ScrollColors() {
+    const Palette &colors = Colors();
+    const SystemColors &system = colors.system;
+    D2D1_COLOR_F none = D2D1::ColorF(0, 0.0f);
+    bool contrast = HighContrast();
+    return {.thumb = colors.scrollThumb,
+            .track = contrast ? system.window : none,
+            .thumbExpanded = colors.scrollThumb,
+            .arrowActive = contrast ? system.highlight : colors.textSecondary,
+            .trackBorder = contrast ? system.buttonText : none};
+}
+
 void DrawComboRow(Canvas &canvas, D2D1_RECT_F row, float textLeft,
                   const ListRowVisual &visual) {
     const Palette &colors = Colors();

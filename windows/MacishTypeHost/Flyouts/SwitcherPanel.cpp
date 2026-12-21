@@ -3,9 +3,9 @@
 #include <algorithm>
 
 #include "../../Common/HostLocale.h"
+#include "../../MacishTypeUI/Platform/FlyoutScroller.h"
 #include "../../MacishTypeUI/Platform/ResourceStrings.h"
 #include "FlyoutDrawing.h"
-#include "FlyoutScroller.h"
 #include "FlyoutStrings.h"
 #include "SwitcherMetrics.h"
 

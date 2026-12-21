@@ -408,15 +408,8 @@ void FlyoutWindow::PaintFill(const D2D1_ROUNDED_RECT &panel,
     Context()->PopAxisAlignedClip();
 }
 
-// Without the geometry the layer still goes on, unmasked, for the pop.
 void FlyoutWindow::PushPanelClip() {
-    D2D1_ROUNDED_RECT panel = PanelShape();
-    ComPtr<ID2D1Factory> factory;
-    Context()->GetFactory(&factory);
-    ComPtr<ID2D1RoundedRectangleGeometry> geometry;
-    factory->CreateRoundedRectangleGeometry(panel, &geometry);
-    Context()->PushLayer(D2D1::LayerParameters1(panel.rect, geometry.Get()),
-                         nullptr);
+    PushRoundedLayer(Context(), PanelShape());
 }
 
 void FlyoutWindow::DrawShadow(const D2D1_ROUNDED_RECT &panel) {

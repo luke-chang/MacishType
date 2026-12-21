@@ -172,6 +172,7 @@ private:
     void OnSettingChange(UINT message, WPARAM wParam, LPARAM lParam);
     bool PreTranslate(const MSG &message);
     bool HandleKey(const MSG &message);
+    bool WheelPopupFor(const MSG &message);
     bool DismissPopupFor(const MSG &message);
     bool DismissOverlayFor(const MSG &message);
     // The widget whose child window this is.

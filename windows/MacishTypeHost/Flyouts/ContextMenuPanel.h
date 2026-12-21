@@ -10,11 +10,11 @@
 #include <memory>
 #include <vector>
 
+#include "../../MacishTypeUI/Platform/FlyoutScroller.h"
+#include "../../MacishTypeUI/Platform/FlyoutTiming.h"
 #include "ContextMenuTypes.h"
 #include "FlyoutKey.h"
-#include "FlyoutScroller.h"
 #include "FlyoutShield.h"
-#include "FlyoutTiming.h"
 #include "FlyoutWindow.h"
 
 namespace MacishType::Windows {

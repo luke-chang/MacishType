@@ -163,13 +163,13 @@ void Popup::PlaceOnWorkArea(float panelLeft, float panelTop, D2D1_SIZE_F panel,
                             bool acrossOnly) {
     float scale = Scale();
     RECT work = WorkArea();
-    panelLeft =
-        std::clamp(panelLeft, static_cast<float>(work.left),
-                   static_cast<float>(work.right) - panel.width * scale);
+    auto kept = [scale](float at, LONG low, LONG high, float size) {
+        return std::max(static_cast<float>(low),
+                        std::min(at, static_cast<float>(high) - size * scale));
+    };
+    panelLeft = kept(panelLeft, work.left, work.right, panel.width);
     if (!acrossOnly) {
-        panelTop =
-            std::clamp(panelTop, static_cast<float>(work.top),
-                       static_cast<float>(work.bottom) - panel.height * scale);
+        panelTop = kept(panelTop, work.top, work.bottom, panel.height);
     }
     Place(panelLeft, panelTop, panel, SWP_NOACTIVATE);
     PlaceBacking();
@@ -259,6 +259,9 @@ LRESULT Popup::OnMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
         OnPointer(message, lParam);
+        return 0;
+    case WM_MOUSEWHEEL:
+        OnWheel(GET_WHEEL_DELTA_WPARAM(wParam));
         return 0;
     case c_EffectsMessage:
         ApplyBacking();

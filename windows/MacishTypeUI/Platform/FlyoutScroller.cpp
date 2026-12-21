@@ -11,6 +11,11 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
+D2D1_COLOR_F Faded(D2D1_COLOR_F color, float opacity) {
+    color.a *= opacity;
+    return color;
+}
+
 // The solid caret of Segoe Fluent Icons, U+EDDB, at 8 units: a shape rather
 // than text, so a press can shrink it without a second text format.
 void FillArrow(ID2D1DeviceContext *d2d, ID2D1Brush *brush,
@@ -54,13 +59,13 @@ void FlyoutScroller::SetExtent(float content, float viewport) {
     _target = std::min(_target, MaxOffset());
 }
 
-void FlyoutScroller::Reset() {
+void FlyoutScroller::Reset(float offset) {
     _pointer.reset();
     _over = Part::None;
     DropPress();
     _touched = false;
     _idle = FlyoutClock::now();
-    JumpTo(0.0f);
+    JumpTo(offset);
 }
 
 void FlyoutScroller::Settled() {
@@ -234,7 +239,7 @@ std::optional<POINT> FlyoutScroller::TrackPointer() {
         }
         _over = over;
     }
-    return OverBar() || Held() ? std::nullopt : _pointer;
+    return HasPointer() ? std::nullopt : _pointer;
 }
 
 bool FlyoutScroller::Leave() {
@@ -329,7 +334,8 @@ bool FlyoutScroller::Tick(bool *repaint) {
 // Collapsed is a bare thumb against the panel; expanded adds a filled track
 // with an arrow at each end. Everything in between is the same drawing with
 // the widths and the opacity of what it adds scaled by the expansion.
-void FlyoutScroller::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme) {
+void FlyoutScroller::Draw(ID2D1DeviceContext *d2d,
+                          const FlyoutScrollColors &colors) {
     _drawn = CurrentLook();
     float alpha = _drawn.alpha;
     if (alpha <= 0.0f) {
@@ -337,20 +343,19 @@ void FlyoutScroller::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme) {
     }
     float grow = _drawn.expand;
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(d2d->CreateSolidColorBrush(WashColor(theme.scrollTrack),
-                                          &brush))) {
+    if (FAILED(d2d->CreateSolidColorBrush(colors.track, &brush))) {
         return;
     }
     D2D1_RECT_F bar = BarRect(grow);
     float centerX = (bar.left + bar.right) / 2;
     if (grow > 0.0f) {
         float radius = (bar.right - bar.left) / 2;
-        brush->SetColor(WashColor(theme.scrollTrack, alpha * grow));
+        brush->SetColor(Faded(colors.track, alpha * grow));
         d2d->FillRoundedRectangle({bar, radius, radius}, brush.Get());
-        if (theme.scrollTrackBorder.alpha > 0.0f) {
+        if (colors.trackBorder.a > 0.0f) {
             float width = M::c_ScrollBarBorder * _scale;
             float half = width / 2;
-            brush->SetColor(WashColor(theme.scrollTrackBorder, alpha * grow));
+            brush->SetColor(Faded(colors.trackBorder, alpha * grow));
             d2d->DrawRoundedRectangle(
                 {D2D1::RectF(bar.left + half, bar.top + half,
                              bar.right - half, bar.bottom - half),
@@ -363,8 +368,8 @@ void FlyoutScroller::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme) {
     float round = (M::c_ScrollBarWidth +
                    (M::c_ScrollThumbExpanded - M::c_ScrollBarWidth) * grow) /
                   2 * _scale;
-    brush->SetColor(WashColor(
-        grow > 0.0f ? theme.scrollThumbExpanded : theme.scrollThumb, alpha));
+    brush->SetColor(
+        Faded(grow > 0.0f ? colors.thumbExpanded : colors.thumb, alpha));
     d2d->FillRoundedRectangle(
         {D2D1::RectF(centerX - round, track.thumbTop, centerX + round,
                      track.thumbTop + track.thumbHeight),
@@ -375,10 +380,9 @@ void FlyoutScroller::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme) {
         return;
     }
     auto drawArrow = [&](Arrow look, float centerY, bool up) {
-        brush->SetColor(WashColor(look == Arrow::Rest
-                                      ? theme.scrollThumbExpanded
-                                      : theme.scrollArrowActive,
-                                  alpha * grow));
+        brush->SetColor(Faded(
+            look == Arrow::Rest ? colors.thumbExpanded : colors.arrowActive,
+            alpha * grow));
         float size = look == Arrow::Pressed ? M::c_ScrollArrowPressed : 1.0f;
         FillArrow(d2d, brush.Get(), D2D1::Point2F(centerX, centerY),
                   size * _scale, up);

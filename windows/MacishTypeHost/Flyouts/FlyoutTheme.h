@@ -4,6 +4,7 @@
 
 #include <d2d1_1.h>
 
+#include "../../MacishTypeUI/Platform/FlyoutScroller.h"
 #include "../../MacishTypeUI/Platform/Material.h"
 #include "../ThemeMode.h"
 
@@ -15,9 +16,8 @@ struct Wash {
     float alpha;
 };
 
-// At a share of its own opacity, for what fades.
-inline D2D1_COLOR_F WashColor(Wash wash, float opacity = 1.0f) {
-    return D2D1::ColorF(wash.color, wash.alpha * opacity);
+inline D2D1_COLOR_F WashColor(Wash wash) {
+    return D2D1::ColorF(wash.color, wash.alpha);
 }
 
 // Every color a flyout paints, per theme. Light and dark were solved from
@@ -77,6 +77,8 @@ struct FlyoutTheme {
     float footerTintLevel;
     float footerTintScale;
 };
+
+FlyoutScrollColors ScrollColors(const FlyoutTheme &theme);
 
 struct ResolvedFlyoutTheme {
     FlyoutTheme colors;

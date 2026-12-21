@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "D2DHelpers.h"
 #include "ThreadGraphics.h"
 
 namespace MacishType::Windows {
@@ -93,6 +94,12 @@ void Canvas::PushClip(D2D1_RECT_F rect) {
 }
 
 void Canvas::PopClip() { _context->PopAxisAlignedClip(); }
+
+void Canvas::PushRoundedClip(D2D1_RECT_F rect, float radius) {
+    PushRoundedLayer(_context, D2D1::RoundedRect(rect, radius, radius));
+}
+
+void Canvas::PopRoundedClip() { _context->PopLayer(); }
 
 void Canvas::PushOffset(float x, float y) {
     PushTransform(D2D1::Matrix3x2F::Translation(x, y));

@@ -2,7 +2,7 @@
 
 #include <chrono>
 
-#include "../../MacishTypeUI/Platform/Easing.h"
+#include "Easing.h"
 
 namespace MacishType::Windows {
 

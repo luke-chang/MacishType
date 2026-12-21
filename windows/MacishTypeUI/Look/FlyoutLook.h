@@ -2,6 +2,7 @@
 
 #include <string_view>
 
+#include "../Platform/FlyoutScroller.h"
 #include "../Platform/Material.h"
 #include "Primitives.h"
 
@@ -29,6 +30,10 @@ MaterialBacking FlyoutBacking();
 // color in high contrast. `extent` is the window's size.
 void DrawFlyoutFrame(Canvas &canvas, D2D1_RECT_F panel, float radius,
                      D2D1_SIZE_F extent, const ShadowLook &shadow);
+
+// A scrolling list's scrollbar. Its track, the panel's own tone on WinUI,
+// shows in high contrast alone, as on the host's context menu.
+FlyoutScrollColors ScrollColors();
 
 // A row of a list or menu.
 struct ListRowVisual {

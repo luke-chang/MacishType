@@ -342,7 +342,7 @@ void ContextMenuPanel::DrawContent() {
     if (clip) {
         d2d->PopAxisAlignedClip();
     }
-    _scroller.Draw(d2d, Theme());
+    _scroller.Draw(d2d, ScrollColors(Theme()));
     if (clip) {
         PopPanelClip();
     }

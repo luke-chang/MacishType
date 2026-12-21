@@ -40,6 +40,9 @@ public:
     void Bitmap(ID2D1Bitmap *bitmap, D2D1_RECT_F rect);
     void PushClip(D2D1_RECT_F rect);
     void PopClip();
+    // Smooth-edged; costs a layer.
+    void PushRoundedClip(D2D1_RECT_F rect, float radius);
+    void PopRoundedClip();
     void PushOffset(float x, float y);
     void PopOffset();
     // Applies `transform` before whatever transform is already in place.

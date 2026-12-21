@@ -363,7 +363,8 @@ bool Window::PreTranslate(const MSG &message) {
         HandleKey(message)) {
         return true;
     }
-    return DismissPopupFor(message) || DismissOverlayFor(message);
+    return WheelPopupFor(message) || DismissPopupFor(message) ||
+           DismissOverlayFor(message);
 }
 
 IRawElementProviderSimple *Window::AutomationRoot() {
@@ -965,6 +966,18 @@ bool Window::HandleKey(const MSG &message) {
         }
     }
     return false;
+}
+
+// With the wheel set to go to the focus, turning it over the popup sends it
+// here, or to a child window.
+bool Window::WheelPopupFor(const MSG &message) {
+    if (message.message != WM_MOUSEWHEEL || _popup == nullptr ||
+        message.hwnd == _popup->Hwnd() ||
+        WindowFromPoint(message.pt) != _popup->Hwnd()) {
+        return false;
+    }
+    _popup->OnWheel(GET_WHEEL_DELTA_WPARAM(message.wParam));
+    return true;
 }
 
 // Popups dismiss on any click outside them; a click on the control that

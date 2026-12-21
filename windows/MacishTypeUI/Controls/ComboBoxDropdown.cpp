@@ -19,6 +19,8 @@ constexpr float c_RowInset = 2;
 constexpr float c_RowSide = 5;
 constexpr float c_PanelPadding = 4;
 constexpr float c_ControlInset = 5;
+// The most rows it shows without scrolling.
+constexpr int c_MaxRows = 13;
 
 } // namespace
 
@@ -40,26 +42,38 @@ void ComboBoxDropdown::Open(Widget *anchor, std::vector<PopupItem> items,
         return;
     }
     _language = anchor->Language();
+    _box = owner->ToScreenPixels(anchor, anchor->bounds);
     float scale = Scale();
-    RECT anchorRect = owner->ToScreenPixels(anchor, anchor->bounds);
-    float anchorWidth =
-        static_cast<float>(anchorRect.right - anchorRect.left) / scale;
+    float boxWidth = static_cast<float>(_box.right - _box.left) / scale;
     float natural =
         WidestText(&PopupItem::text, Look::Font(_language).body.Get()) +
         Look::c_ComboRowTextLeft + 11 + c_RowSide;
-    D2D1_SIZE_F panel = D2D1::SizeF(
-        std::max(anchorWidth - 2 * c_ControlInset, natural),
-        2 * c_PanelPadding + c_RowPitch * static_cast<float>(_items.size()));
-    // The selected row sits over the box.
-    float panelLeft =
-        static_cast<float>(anchorRect.left) + c_ControlInset * scale;
-    float anchorMiddle =
-        static_cast<float>(anchorRect.top + anchorRect.bottom) / 2;
-    float panelTop =
-        anchorMiddle -
-        (c_PanelPadding + c_RowPitch * (static_cast<float>(selected) + 0.5f)) *
-            scale;
-    ShowAt(panelLeft, panelTop, panel);
+    RECT work = WorkArea();
+    float boxMiddle = static_cast<float>(_box.top + _box.bottom) / 2;
+    auto rowsIn = [](float room) {
+        return std::max(0, static_cast<int>(room / c_RowPitch));
+    };
+    int count = static_cast<int>(_items.size());
+    float height = static_cast<float>(work.bottom - work.top) / scale;
+    _shown = std::clamp(rowsIn(height - 2 * c_PanelPadding), 1,
+                        std::min(count, c_MaxRows));
+    // The selected row sits over the box, half the rows above it, or fewer
+    // where the work area or the list ends and the rest go to the other side.
+    float half = c_PanelPadding + c_RowPitch / 2;
+    int roomAbove =
+        rowsIn((boxMiddle - static_cast<float>(work.top)) / scale - half);
+    int roomBelow =
+        rowsIn((static_cast<float>(work.bottom) - boxMiddle) / scale - half);
+    int firstRow = std::max(
+        0, std::min({selected - std::min((_shown - 1) / 2, roomAbove),
+                     selected + 1 + roomBelow - _shown, count - _shown}));
+    float above = c_RowPitch * static_cast<float>(selected - firstRow);
+    ShowAt(static_cast<float>(_box.left) + c_ControlInset * scale,
+           boxMiddle - (half + above) * scale,
+           D2D1::SizeF(std::max(boxWidth - 2 * c_ControlInset, natural),
+                       2 * c_PanelPadding +
+                           c_RowPitch * static_cast<float>(_shown)),
+           firstRow);
 }
 
 // Alt with an arrow takes the highlighted row and closes, as WinUI's list
@@ -68,7 +82,35 @@ bool ComboBoxDropdown::OnKey(UINT key, bool alt) {
     if (alt && (key == VK_UP || key == VK_DOWN)) {
         return ListFlyout::OnKey(VK_RETURN, false);
     }
-    return ListFlyout::OnKey(key, alt);
+    int last = static_cast<int>(_items.size()) - 1;
+    auto [firstInView, lastInView] = RowsInView();
+    int row = CurrentRow();
+    switch (key) {
+    // Its ends stop the arrows, where a menu's wrap around.
+    case VK_UP:
+        row--;
+        break;
+    case VK_DOWN:
+        row++;
+        break;
+    case VK_HOME:
+        row = 0;
+        break;
+    case VK_END:
+        row = last;
+        break;
+    // To the end of the rows in view first, and from there a page on.
+    case VK_PRIOR:
+        row = row > firstInView ? firstInView : row - _shown;
+        break;
+    case VK_NEXT:
+        row = row < lastInView ? lastInView : row + _shown;
+        break;
+    default:
+        return ListFlyout::OnKey(key, alt);
+    }
+    MoveTo(std::clamp(row, 0, last));
+    return true;
 }
 
 ListFlyout::RowMetrics ComboBoxDropdown::Rows() const {
@@ -88,13 +130,13 @@ void ComboBoxDropdown::DrawRow(Canvas &canvas, int index) {
                        Panel().left + Look::c_ComboRowTextLeft, visual);
 }
 
-// Splits open from the selected row.
+// Splits open from the box.
 void ComboBoxDropdown::Reveal() {
     winrt::Windows::UI::Composition::Compositor compositor = UICompositor();
-    float scale = Scale();
-    D2D1_RECT_F row = RowRect(_selected);
-    float topInset = row.top * scale;
-    float bottomInset = Extent().height * scale - row.bottom * scale;
+    RECT window{};
+    GetWindowRect(Hwnd(), &window);
+    float topInset = static_cast<float>(_box.top - window.top);
+    float bottomInset = static_cast<float>(window.bottom - _box.bottom);
     auto easing =
         compositor.CreateCubicBezierEasingFunction({0.0f, 0.0f}, {0.0f, 1.0f});
     auto animate = [&](const wchar_t *property, float from) {

@@ -7,13 +7,12 @@
 #include <optional>
 #include <vector>
 
-#include "FlyoutTheme.h"
 #include "FlyoutTiming.h"
 
 namespace MacishType::Windows {
 
 // Logical, scaled by DPI at draw time: the stock switcher's scrolling, measured
-// off it the way SwitcherMetrics is.
+// off it.
 namespace FlyoutScrollMetrics {
 
 // The scrollbar in both of its states: parked it is a bare thumb held off the
@@ -58,6 +57,17 @@ inline constexpr float c_RailGrowMs = 85.0f;
 
 } // namespace FlyoutScrollMetrics
 
+struct FlyoutScrollColors {
+    D2D1_COLOR_F thumb;
+    // The expanded bar's background, thumb and arrows, and an arrow under the
+    // pointer or pressed.
+    D2D1_COLOR_F track;
+    D2D1_COLOR_F thumbExpanded;
+    D2D1_COLOR_F arrowActive;
+    // Around the expanded bar, inside its edge; transparent for none.
+    D2D1_COLOR_F trackBorder;
+};
+
 // A flyout list's vertical scrolling: the offset and its glides, the wheel, a
 // span brought into view, and the indicator scrollbar -- parked as a bare
 // thumb, expanded under a resting pointer, dragged, stepped from its arrows
@@ -77,9 +87,9 @@ public:
     // How long the scrollbar stays up after the panel settles before its
     // first fade.
     void SetOpenHold(float ms) { _openHold = ms; }
-    // Back to the top, at rest, with the scrollbar's activity forgotten:
-    // where a fresh show starts.
-    void Reset();
+    // At rest at `offset`, held inside the range, with the scrollbar's
+    // activity forgotten: where a fresh show starts.
+    void Reset(float offset = 0.0f);
     // The panel has settled after sliding in: the scrollbar's first hold
     // counts from here.
     void Settled();
@@ -87,6 +97,8 @@ public:
     bool Scrollable() const { return MaxOffset() > 0.0f; }
     // How far down the content the bounds' top edge is.
     float Offset() const { return _offset; }
+    // Where the glides on their way take the offset.
+    float Target() const { return _target; }
     // A row past either edge comes into view with half its height more of the
     // content showing beyond it, so the edge reads as "more this way" rather
     // than as the end of the list; a row already fully in view stays where it
@@ -112,6 +124,8 @@ public:
     // scrolls at once and goes on from Tick while it is held.
     bool Press(POINT point);
     bool Held() const { return _held != Part::None; }
+    // Whether the scrollbar has the pointer, over it or holding it.
+    bool HasPointer() const { return OverBar() || Held(); }
     // True when the scrollbar had the press.
     bool Release(POINT point);
     // Lets go without a release: the mouse was taken away.
@@ -125,7 +139,7 @@ public:
     // Whether what Draw last drew is out of date.
     bool Stale() const { return CurrentLook() != _drawn; }
 
-    void Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme);
+    void Draw(ID2D1DeviceContext *d2d, const FlyoutScrollColors &colors);
 
 private:
     // Down the scrollbar; Above and Below are the track either side of the

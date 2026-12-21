@@ -9,9 +9,9 @@
 #include <optional>
 #include <vector>
 
-#include "FlyoutScroller.h"
+#include "../../MacishTypeUI/Platform/FlyoutScroller.h"
+#include "../../MacishTypeUI/Platform/FlyoutTiming.h"
 #include "FlyoutTheme.h"
-#include "FlyoutTiming.h"
 #include "SwitcherTypes.h"
 
 namespace MacishType::Windows {

@@ -192,6 +192,14 @@ ResolvedFlyoutTheme Resolve(ThemeMode mode, const FlyoutTheme &light,
 
 } // namespace
 
+FlyoutScrollColors ScrollColors(const FlyoutTheme &theme) {
+    return {.thumb = WashColor(theme.scrollThumb),
+            .track = WashColor(theme.scrollTrack),
+            .thumbExpanded = WashColor(theme.scrollThumbExpanded),
+            .arrowActive = WashColor(theme.scrollArrowActive),
+            .trackBorder = WashColor(theme.scrollTrackBorder)};
+}
+
 ResolvedFlyoutTheme ResolveFlyoutTheme(ThemeMode mode) {
     return Resolve(mode, c_LightTheme, c_DarkTheme, &BuildHighContrastTheme);
 }

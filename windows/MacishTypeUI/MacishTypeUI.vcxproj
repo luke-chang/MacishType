@@ -159,6 +159,7 @@
     <ClCompile Include="Look\Theme.cpp" />
     <ClCompile Include="Look\WindowLook.cpp" />
     <ClCompile Include="Platform\Canvas.cpp" />
+    <ClCompile Include="Platform\FlyoutScroller.cpp" />
     <ClCompile Include="Platform\Material.cpp" />
     <ClCompile Include="Platform\ResourceBitmap.cpp" />
     <ClCompile Include="Platform\SystemTheme.cpp" />
@@ -221,6 +222,8 @@
     <ClInclude Include="Platform\D2DHelpers.h" />
     <ClInclude Include="Platform\DWriteHelpers.h" />
     <ClInclude Include="Platform\Easing.h" />
+    <ClInclude Include="Platform\FlyoutScroller.h" />
+    <ClInclude Include="Platform\FlyoutTiming.h" />
     <ClInclude Include="Platform\Material.h" />
     <ClInclude Include="Platform\MonitorDpi.h" />
     <ClInclude Include="Platform\ResourceBitmap.h" />

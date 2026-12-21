@@ -233,7 +233,7 @@ void SwitcherList::Draw(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
     }
     d2d->PopAxisAlignedClip();
     DrawRing(d2d, theme);
-    _scroller.Draw(d2d, theme);
+    _scroller.Draw(d2d, ScrollColors(theme));
 }
 
 void SwitcherList::DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
