@@ -13,10 +13,6 @@ import SwiftUI
 /// folder. Each per-text-field `InputEngineContext` gets its own JS class
 /// instance constructed lazily from the entry module's default export.
 ///
-/// The default `importRoot` is the entire engine folder; subclasses
-/// override `importRoot` only to narrow the import scope (e.g. limit to
-/// `src/`).
-///
 /// Do not instantiate `JavaScriptEngine` directly — it has no `engineID`
 /// of its own and will fatalError on first config read.
 ///
@@ -25,13 +21,6 @@ import SwiftUI
 class JavaScriptEngine: InputEngine {
 
     var engineFolderURL: URL? { nil }
-
-    /// File-system root for engine-local `import` resolution (which JS
-    /// sees as `engine:///<path>` URLs); module imports resolving outside
-    /// it are rejected. Defaults to the whole engine folder so subdir
-    /// entries (e.g. `src/index.js`) can import siblings; subclasses
-    /// override only to narrow.
-    var importRoot: URL? { engineFolderURL }
 
     /// Root directory for this engine's `localStorage`. nil signals
     /// "no writable location" to bridges, which surface as logged
@@ -1095,10 +1084,9 @@ class JavaScriptEngine: InputEngine {
         fn.call(withArguments: ["fontCoverage", base64])
     }
 
-    /// Cached canonical path of `engineFolderURL`. Same realpath-syscall
-    /// avoidance as `ModuleLoader.cachedRootPath` but keyed off the full
-    /// folder (which fetch uses) rather than `importRoot` (potentially
-    /// narrower). Invalidated alongside other JS state in `teardownContext`.
+    /// Canonical path of `engineFolderURL`, which imports and fetches have to
+    /// stay in. Resolving it is a `realpath` syscall, so it is cached until
+    /// `teardownContext`.
     var cachedEngineFolderRoot: String?
 
     /// Pending fetch settlements, keyed by token; rejected wholesale at
@@ -1200,7 +1188,7 @@ class JavaScriptEngine: InputEngine {
     // JSModuleLoaderDelegate is an ObjC protocol requiring NSObjectProtocol
     // conformance; InputEngine isn't NSObject-derived. Use a small NSObject
     // shim that forwards back to weak self.
-    private lazy var moduleLoader = ModuleLoader(owner: self)
+    private var moduleLoader: ModuleLoader?
 
     // MARK: Lifecycle
 
@@ -1294,6 +1282,7 @@ class JavaScriptEngine: InputEngine {
             JSContextGetGroup(context.jsGlobalContextRef),
             Self.jsExecutionTimeLimit, watchdog, Unmanaged.passUnretained(self).toOpaque())
 
+        moduleLoader = ModuleLoader(owner: self)
         context.moduleLoaderDelegate = moduleLoader
 
         // Inject __MacishType_log BEFORE evaluating globals.js — its console
@@ -1788,7 +1777,7 @@ class JavaScriptEngine: InputEngine {
         failedFetchTargets.removeAll()
         fetchRecheckPass = nil
         fetchRecheckPending = false
-        moduleLoader.invalidateRootCache()
+        moduleLoader = nil
         cachedEngineFolderRoot = nil
         // self.manifest intentionally NOT cleared — see its doc comment.
         lastPushedSettings = nil

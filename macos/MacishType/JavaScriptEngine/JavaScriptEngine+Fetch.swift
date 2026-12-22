@@ -218,9 +218,7 @@ extension JavaScriptEngine {
         return promiseClass.invokeMethod("reject", withArguments: [error])
     }
 
-    /// Build an Error and invoke a Promise-style reject callback. Used by
-    /// handleFetch sync rejects, body-method async rejects, and the
-    /// teardown abort in the main file.
+    /// Build an Error and invoke a Promise-style reject callback.
     static func rejectWith(_ reject: JSValue, message: String) {
         guard let ctx = reject.context else { return }
         let errorClass = ctx.objectForKeyedSubscript("Error")!
