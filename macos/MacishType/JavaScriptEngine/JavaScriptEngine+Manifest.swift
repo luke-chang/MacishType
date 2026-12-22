@@ -864,13 +864,27 @@ extension JavaScriptEngine.Manifest.PickerField {
 }
 
 extension JavaScriptEngine.Manifest.NumberField {
-    /// A stored number within `min` / `max` (inclusive); nil for anything
-    /// else.
+    /// nil when `min` is above `max`, so no value fits.
+    var bounds: ClosedRange<Double>? {
+        let lower = min ?? -.greatestFiniteMagnitude
+        let upper = max ?? .greatestFiniteMagnitude
+        return lower <= upper ? lower...upper : nil
+    }
+
+    /// A stored number within `bounds`; nil for anything else.
     func sanitized(_ v: JavaScriptEngine.JSONValue) -> Double? {
-        guard case .number(let n) = v, n >= (min ?? -.infinity), n <= (max ?? .infinity) else {
-            return nil
-        }
+        guard case .number(let n) = v, let bounds, bounds.contains(n) else { return nil }
         return n
+    }
+
+    /// `value` with the decimals it takes to show every number stepping can
+    /// reach.
+    func formatted(_ value: Double) -> String {
+        let numbers = [step, min, max, self.default].compactMap { $0 }
+        let decimals = (0..<15).first { count in
+            numbers.allSatisfy { Double(String(format: "%.\(count)f", $0)) == $0 }
+        } ?? 15
+        return String(format: "%.\(decimals)f", value)
     }
 }
 

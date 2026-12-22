@@ -306,6 +306,30 @@ struct ManifestTests {
 
     // MARK: Sanitizing
 
+    private func decodeNumber(_ limits: String) throws -> Manifest.NumberField {
+        try JSONDecoder().decode(
+            Manifest.NumberField.self,
+            from: Data(#"{"key": "n", "label": "N", "default": 5, \#(limits)}"#.utf8))
+    }
+
+    @Test func numberBoundsTheWrongWayRoundFitNoValue() throws {
+        let reversed = try decodeNumber(#""min": 10, "max": 1"#)
+        #expect(reversed.bounds == nil)
+        #expect(reversed.sanitized(.number(5)) == nil)
+        #expect(try decodeNumber(#""min": 1, "max": 1"#).bounds == 1...1)
+    }
+
+    @Test func numberShowsEveryStepInFull() throws {
+        let whole = try decodeNumber(#""step": 1"#)
+        #expect(whole.formatted(5) == "5")
+        #expect(whole.formatted(1e300).count == 301)
+        #expect(try decodeNumber(#""step": 1, "min": 0.5"#).formatted(1.5) == "1.5")
+        #expect(try decodeNumber(#""step": 0.5, "max": 1.25"#).formatted(0.75) == "0.75")
+        let thousandths = try decodeNumber(#""step": 0.001"#)
+        #expect(thousandths.formatted(0.95) == "0.950")
+        #expect(thousandths.formatted(0.1 + 0.2) == "0.300")
+    }
+
     @Test func sanitizedKeepsWhatFitsTheDeclaredSchema() throws {
         let manifest = try decode("""
             {"entry": "e", "settings": [{"title": "S", "fields": [

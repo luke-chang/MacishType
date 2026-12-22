@@ -394,28 +394,22 @@ extension JavaScriptEngine {
                     set: { store.write(.number($0), for: field.key) }
                 )
             }
-            private var bounds: ClosedRange<Double> {
-                let lo = field.min ?? -.greatestFiniteMagnitude
-                let hi = field.max ?? .greatestFiniteMagnitude
-                return lo...hi
-            }
-            private var stepValue: Double { field.step ?? 1 }
-            private var formattedValue: String {
-                stepValue.truncatingRemainder(dividingBy: 1) == 0
-                    ? String(Int(current))
-                    : String(format: "%.2f", current)
-            }
 
             var body: some View {
                 EngineSettingsRenderer.fieldRow(description: field.description) {
-                    Stepper(value: binding, in: bounds, step: stepValue) {
+                    Stepper(
+                        value: binding, in: field.bounds ?? current...current,
+                        step: field.step ?? 1
+                    ) {
                         HStack {
                             Text(verbatim: field.label.resolved())
                             Spacer()
-                            Text(verbatim: formattedValue)
+                            Text(verbatim: field.formatted(current))
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
+                    .disabled(field.bounds == nil)
                 }
             }
         }

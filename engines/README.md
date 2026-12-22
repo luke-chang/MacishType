@@ -520,7 +520,10 @@ has its own minimal schema — see [`system`](#system) below.
 |---|---|---|---|
 | `default` | number | yes | Initial value. |
 | `min` / `max` | number | | Bounds (inclusive). |
-| `step` | number | | Stepper increment; integer step formats display as integer. |
+| `step` | number | | Stepper increment. |
+
+The field shows as many decimals as the longest of `default`, `min`, `max`,
+and `step`.
 
 ##### `picker`
 | Property | Type | Required | Notes |
