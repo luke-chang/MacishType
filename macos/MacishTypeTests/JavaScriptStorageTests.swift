@@ -66,17 +66,27 @@ struct JavaScriptStorageTests {
         #expect(try storage.removeItem("k") == nil)
     }
 
-    @Test func clearOnlyTouchesPrefixedFiles() throws {
+    @Test func filesHoldingNoKeyAreNeitherListedNorCleared() throws {
         let (storage, root) = makeStorage()
         defer { try? FileManager.default.removeItem(at: root) }
         try storage.setItem("a", "1")
         try storage.setItem("b", "2")
-        let foreign = root.appendingPathComponent("other.txt")
-        try Data("keep".utf8).write(to: foreign)
+        // Under the prefix but not as a key encodes: a byte left raw, one
+        // escaped for no reason, lowercase hex, an escape cut short, and bytes
+        // that are not UTF-8.
+        let foreign = [
+            "localStorage_userName", "localStorage_%6Fwn", "localStorage_cache%2ev1",
+            "localStorage_%4", "localStorage_%FF", "other.txt",
+        ]
+        for name in foreign {
+            try Data("keep".utf8).write(to: root.appendingPathComponent(name))
+        }
 
+        #expect(storage.keys() == ["a", "b"])
         #expect(storage.clear().count == 2)
         #expect(storage.keys().isEmpty)
-        #expect(FileManager.default.fileExists(atPath: foreign.path))
+        let left = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        #expect(Set(left) == Set(foreign))
     }
 
     @Test func keysAreSortedAndDecodedFromFilenames() throws {

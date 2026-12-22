@@ -64,9 +64,15 @@ struct JavaScriptStorage {
         return key.addingPercentEncoding(withAllowedCharacters: safeKeyCharacters)
     }
 
+    /// Returns nil for any name `encodeKey` does not make, even one that
+    /// differs only in letter case: such a file holds no key.
     static func decodeFilename(_ filename: String) -> String? {
         guard filename.hasPrefix(filenamePrefix) else { return nil }
-        return String(filename.dropFirst(filenamePrefix.count)).removingPercentEncoding
+        let encoded = String(filename.dropFirst(filenamePrefix.count))
+        guard let key = encoded.removingPercentEncoding, encodeKey(key) == encoded else {
+            return nil
+        }
+        return key
     }
 
     private func fileURL(for key: String) throws -> URL {
@@ -150,15 +156,15 @@ struct JavaScriptStorage {
         }
     }
 
-    /// Removes only files with `filenamePrefix` — keeps future
-    /// storage kinds in the same `rootURL` intact. Returns the URLs
+    /// Removes only files holding a key — keeps future storage kinds
+    /// and foreign files in the same `rootURL` intact. Returns the URLs
     /// actually removed so callers can track them as self-writes.
     @discardableResult
     func clear() -> [URL] {
         guard let names = try? FileManager.default.contentsOfDirectory(
             atPath: rootURL.path) else { return [] }
         var removed: [URL] = []
-        for name in names where name.hasPrefix(Self.filenamePrefix) {
+        for name in names where Self.decodeFilename(name) != nil {
             let url = rootURL.appendingPathComponent(name)
             if (try? FileManager.default.removeItem(at: url)) != nil {
                 removed.append(url)

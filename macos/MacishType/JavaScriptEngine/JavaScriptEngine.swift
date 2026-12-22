@@ -902,9 +902,9 @@ class JavaScriptEngine: InputEngine {
     // MARK: Storage event pipeline
 
     /// `newValue` is NOT read here — JS reads it lazily only if a
-    /// listener accesses `event.newValue`. Files lacking the
-    /// `localStorage_` prefix (atomic-write temp files, foreign
-    /// files) are skipped via decodeFilename returning nil.
+    /// listener accesses `event.newValue`. Files holding no key
+    /// (atomic-write temp files, foreign files) are skipped via
+    /// decodeFilename returning nil.
     func handleStorageEvent(path: String) {
         let canonical = Self.canonicalPath(ofChangedEntry: path)
         if let expected = recentSelfWrites[canonical] {
