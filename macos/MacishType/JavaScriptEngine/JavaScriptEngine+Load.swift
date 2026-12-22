@@ -143,6 +143,13 @@ final class ModuleLoader: NSObject, JSModuleLoaderDelegate {
                 reject.call(withArguments: ["bad engine URL: \(id)"])
                 return
             }
+            guard !JavaScriptEngine.hasRefusedCharacter(syntheticURL.path) else {
+                Logger.javaScriptEngine.error(
+                    "import \(id, privacy: .public) holds a backslash or a colon"
+                )
+                reject.call(withArguments: ["backslash and colon not supported in import: \(id)"])
+                return
+            }
             // Defense-in-depth on top of the sandbox: containment check in
             // real-path space rejects symlinks that point out of the
             // engine folder before the read syscall runs.

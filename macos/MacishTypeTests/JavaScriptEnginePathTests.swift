@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Testing
 
 /// `canonicalPath`/`isContained` gate whether entry, import, and fetch
@@ -98,6 +99,34 @@ struct JavaScriptEnginePathTests {
             atPath: engine.appendingPathComponent("index.js").path, withDestinationPath: "real.js")
         #expect(JavaScriptEngine.validateEntry("index.js", in: engine) == nil)
         #expect(JavaScriptEngine.validateEntry("absent.js", in: engine) != nil)
+    }
+
+    /// macOS takes both characters in a file name, so the files are there to
+    /// find: only the rule refuses them. `ModuleLoaderTests` covers imports.
+    @MainActor
+    @Test func backslashesAndColonsAreRefusedInEntryAndFetchPaths() throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = try makeDirectory("engine", in: base)
+        for name in ["sub\\x.js", "x.js::$DATA"] {
+            try Data().write(to: folder.appendingPathComponent(name))
+            let failure = try #require(JavaScriptEngine.validateEntry(name, in: folder))
+            #expect(failure.contains("backslash"))
+        }
+
+        let engine = FolderEngine(folder: folder)
+        let context = try #require(JSContext())
+        var rejections: [String] = []
+        let record: @convention(block) (JSValue) -> Void = { rejections.append($0.toString()) }
+        let reject = JavaScriptEngine.jsFunction(record, in: context)
+        let resolve = try #require(context.evaluateScript("(() => {})"))
+        for path in ["./sub\\x.js", "./x.js::$DATA",
+                     "engine:///sub\\x.js", "engine:///sub%5Cx.js",
+                     "engine:///x.js::$DATA", "engine:///x.js%3A%3A$DATA"] {
+            engine.handleFetch(path: path, resolve: resolve, reject: reject)
+        }
+        #expect(rejections.count == 6)
+        #expect(rejections.allSatisfy { $0.contains("fetch: backslash and colon") })
     }
 
     @Test func onlyRegularFilesInsideTheFolderAreFetchable() throws {
@@ -290,7 +319,7 @@ struct JavaScriptEnginePathTests {
 }
 
 /// `JavaScriptEngine` is abstract; this one has only a folder.
-private final class FolderEngine: JavaScriptEngine {
+final class FolderEngine: JavaScriptEngine {
     let folder: URL
     /// What each pass recovered, in the order the passes landed.
     let (passes, landed) = AsyncStream.makeStream(of: [URL].self)

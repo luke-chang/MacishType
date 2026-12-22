@@ -86,8 +86,13 @@ extension JavaScriptEngine {
                 message: "fetch: path must start with './' or 'engine:///' (got '\(path)')")
             return
         }
-        // A `..` climb out is refused here and never watched for: no change
-        // in the folder can bring it back inside.
+        // Refused on the form alone and never watched for: no change in the
+        // folder can make either path fetchable.
+        guard !Self.hasRefusedCharacter(relative) else {
+            Self.rejectWith(
+                reject, message: "fetch: backslash and colon not supported in '\(path)'")
+            return
+        }
         guard !Self.climbsOutOfFolder(relative) else {
             Self.rejectWith(
                 reject, message: "fetch: \(Self.fetchFailure(FetchRefusal.escapesFolder, path: path))")

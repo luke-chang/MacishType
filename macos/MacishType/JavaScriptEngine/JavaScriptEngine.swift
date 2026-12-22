@@ -286,10 +286,14 @@ class JavaScriptEngine: InputEngine {
     }
 
     /// Author-facing failure reason, nil when the entry is valid. Same
-    /// containment semantics as the full load.
+    /// boundary as import and fetch, in real-path space so neither `..` nor a
+    /// symlink can point the entry outside the engine folder.
     nonisolated static func validateEntry(
         _ entry: String, in folder: URL
     ) -> String? {
+        guard !hasRefusedCharacter(entry) else {
+            return "entry '\(entry)' holds a backslash or a colon"
+        }
         let entryURL = folder.appending(path: entry)
         guard isContained(url: entryURL, in: canonicalPath(for: folder)) else {
             return "entry '\(entry)' escapes the engine folder"
@@ -1494,19 +1498,20 @@ class JavaScriptEngine: InputEngine {
         // the same disk snapshot (avoid stale-cache vs new-disk mismatch).
         reloadManifest()
         guard let manifest = self.manifest else { return }
-        // Inject host-provided modules before the entry module evaluates so
-        // `manifest.modules.<name>` is ready in engine construction.
-        pushModulesToJS()
-        let entryRealURL = folder.appending(path: manifest.entry)
-        // Same boundary as import and fetch, in real-path space so neither
-        // `..` nor a symlink can point the entry outside the engine folder.
-        guard let rootPath = engineFolderRootPath(),
-              Self.isContained(url: entryRealURL, in: rootPath) else {
+        // The entry was validated along with the manifest.
+        if let failure = lastLoadError {
             Logger.javaScriptEngine.fault(
-                "entry '\(manifest.entry, privacy: .public)' escapes the engine folder of '\(self.engineID, privacy: .public)'"
+                "cannot load '\(self.engineID, privacy: .public)': \(failure, privacy: .public)"
             )
             return
         }
+        // Inject host-provided modules before the entry module evaluates so
+        // `manifest.modules.<name>` is ready in engine construction.
+        pushModulesToJS()
+        // Cached while the load reads the disk anyway, so that no fetch()
+        // resolves the folder on the main thread later.
+        _ = engineFolderRootPath()
+        let entryRealURL = folder.appending(path: manifest.entry)
         guard let entry = Self.loadJSSource(
             entryRealURL, label: "entry script for '\(self.engineID)'"
         ) else { return }
@@ -2028,6 +2033,14 @@ class JavaScriptEngine: InputEngine {
     /// recovered, sorted by path; a pass an earlier load started recovers
     /// nothing.
     func fetchRecheckFinished(recovered: [URL]) {}
+
+    /// Whether an entry, import, or fetch path holds a backslash or a colon.
+    /// Windows reads them as a separator and as a drive or stream, so the
+    /// contract refuses both on every platform. Takes the path as the disk
+    /// would see it, with any percent-encoding undone.
+    nonisolated static func hasRefusedCharacter(_ path: String) -> Bool {
+        path.unicodeScalars.contains { $0 == "\\" || $0 == ":" }
+    }
 
     /// Trailing-slash prefix match so `/foo` doesn't accept `/foobar`,
     /// plus exact-match for the root itself.
