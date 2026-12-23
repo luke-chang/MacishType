@@ -154,13 +154,20 @@ inline Value takeOrUndefined(JSContext *ctx, Value value) {
         return value;
     }
     // Written to the sink directly: this header reaches hosts that keep
-    // their own MACISHTYPE_* facade, so it must not pull in Log.h.
-    if (::MacishType::logEnabled(::MacishType::Logger::Level::Notice)) {
+    // their own MACISHTYPE_* facade, so it must not pull in Log.h. Rendering
+    // the exception reads its properties through here too. One that throws
+    // then is taken without a report, which would have an exception of its
+    // own to render, without end.
+    static thread_local bool rendering = false;
+    if (!rendering &&
+        ::MacishType::logEnabled(::MacishType::Logger::Level::Notice)) {
+        rendering = true;
         ::MacishType::logger()->write(
             ::MacishType::Logger::Level::Notice,
             "engine value read threw, read as undefined: " +
                 exceptionText(ctx),
             std::source_location::current());
+        rendering = false;
     } else {
         JS_FreeValue(ctx, JS_GetException(ctx));
     }

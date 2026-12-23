@@ -370,6 +370,7 @@ JsEngineHost::~JsEngineHost() {
             lane->inFlight.clear();
         }
         staged_.clear();
+        watchdog_.reset();
         JS_FreeValue(ctx_, makeResponse_);
         JS_FreeValue(ctx_, makeEvent_);
         JS_FreeValue(ctx_, setSettings_);
@@ -424,10 +425,13 @@ bool JsEngineHost::initialize() {
     }
 
     runtime_ = JS_NewRuntime();
-    JS_SetMemoryLimit(runtime_, kRuntimeMemoryLimit);
     ctx_ = JS_NewContext(runtime_);
     JS_SetContextOpaque(ctx_, this);
-    JS_SetInterruptHandler(runtime_, &JsEngineHost::interruptHandler, this);
+    watchdog_ = std::make_unique<Watchdog>(
+        ctx_, kRuntimeMemoryLimit, [this](std::chrono::seconds limit) {
+            fail("Watchdog: terminating " + engineId_ + " after " +
+                 std::to_string(limit.count()) + "s");
+        });
     JS_SetHostPromiseRejectionTracker(runtime_,
                                       &JsEngineHost::rejectionTracker, this);
     JS_SetModuleLoaderFunc(runtime_, &JsEngineHost::moduleNormalize,
@@ -516,7 +520,7 @@ bool JsEngineHost::evaluateScript(const std::filesystem::path &path,
                                     scriptName, JS_EVAL_TYPE_GLOBAL));
     if (result.isException()) {
         return fail(std::string(scriptName) + " failed: " +
-                    Qjs::exceptionText(ctx_));
+                    takeExceptionText());
     }
     return true;
 }
@@ -538,13 +542,13 @@ bool JsEngineHost::pushSettings(const std::string &valuesJson) {
     Qjs::Value values(ctx_, JS_ParseJSON(ctx_, valuesJson.c_str(),
                                          valuesJson.size(), "settings"));
     if (values.isException()) {
-        return fail("Invalid settings values: " + Qjs::exceptionText(ctx_));
+        return fail("Invalid settings values: " + takeExceptionText());
     }
     JSValue argument = values.get();
     Qjs::Value result(
         ctx_, JS_Call(ctx_, setSettings_, JS_UNDEFINED, 1, &argument));
     if (result.isException()) {
-        return fail("Settings push failed: " + Qjs::exceptionText(ctx_));
+        return fail("Settings push failed: " + takeExceptionText());
     }
     // Refresh the snapshot menu conditions resolve `settings.<key>` against.
     settingsValues_.clear();
@@ -672,9 +676,7 @@ void JsEngineHost::dispatchMenuChange() {
         ctx_, JS_Call(ctx_, dispatchGlobal_, JS_UNDEFINED, 1, &event));
     JS_FreeValue(ctx_, event);
     if (result.isException()) {
-        MACISHTYPE_ERROR() << "[" << engineId_
-                           << "] menuchange dispatch failed: "
-                           << Qjs::exceptionText(ctx_);
+        logException("[" + engineId_ + "] menuchange dispatch failed");
     }
 }
 
@@ -783,7 +785,7 @@ bool JsEngineHost::injectModules() {
             ctx_, JS_Call(ctx_, hook.get(), JS_UNDEFINED, 3, arguments));
         if (result.isException()) {
             return fail("Module injection failed for " + moduleName + ": " +
-                        Qjs::exceptionText(ctx_));
+                        takeExceptionText());
         }
     }
     return true;
@@ -814,9 +816,7 @@ void JsEngineHost::pushFontCoverage(const std::string &coverage) {
     Qjs::Value result(
         ctx_, JS_Call(ctx_, updateCoverage_, JS_UNDEFINED, 2, arguments));
     if (result.isException()) {
-        MACISHTYPE_ERROR() << "[" << engineId_
-                           << "] fontcoveragechange dispatch failed: "
-                           << Qjs::exceptionText(ctx_);
+        logException("[" + engineId_ + "] fontcoveragechange dispatch failed");
     }
 }
 
@@ -908,7 +908,7 @@ bool JsEngineHost::evaluateEntryModule() {
     }
     loadedFilePaths_.insert(entryPath.fileSystemPath.string());
 
-    Entry entry(*this, Entry::Budget::Load);
+    Entry entry(*this, Budget::Load);
     // COMPILE_ONLY still resolves the module's imports, so the whole static
     // import graph loads within this scope.
     JSValue compiledModule;
@@ -922,7 +922,7 @@ bool JsEngineHost::evaluateEntryModule() {
     Qjs::Value compiled(ctx_, compiledModule);
     if (compiled.isException()) {
         return fail("Entry module compile failed: " +
-                    Qjs::exceptionText(ctx_));
+                    takeExceptionText());
     }
     auto *module =
         static_cast<JSModuleDef *>(JS_VALUE_GET_PTR(compiled.get()));
@@ -935,7 +935,7 @@ bool JsEngineHost::evaluateEntryModule() {
 
     Qjs::Value evaluation(ctx_, JS_EvalFunction(ctx_, compiled.release()));
     if (evaluation.isException()) {
-        return fail("Entry module threw: " + Qjs::exceptionText(ctx_));
+        return fail("Entry module threw: " + takeExceptionText());
     }
     drainJobs();
 
@@ -949,10 +949,12 @@ bool JsEngineHost::evaluateEntryModule() {
             JS_PromiseMarkAsHandled(ctx_, evaluation.get());
             Qjs::Value reason(ctx_,
                               JS_PromiseResult(ctx_, evaluation.get()));
-            return fail("Entry module rejected: " +
-                        Qjs::errorText(ctx_, reason.get()));
+            return fail("Entry module rejected: " + errorText(reason.get()));
         }
         default:
+            if (watchdog_->timedOut()) {
+                return fail("Entry module timed out");
+            }
             // A top-level await on a fetch: its read settles on a later
             // loop turn, long after the load has to hand over the class.
             return fail("Entry module did not settle synchronously; "
@@ -964,7 +966,7 @@ bool JsEngineHost::evaluateEntryModule() {
     Qjs::Value moduleNamespace(ctx_, JS_GetModuleNamespace(ctx_, module));
     if (moduleNamespace.isException()) {
         return fail("Cannot access entry module namespace: " +
-                    Qjs::exceptionText(ctx_));
+                    takeExceptionText());
     }
     Qjs::Value defaultExport(
         ctx_, JS_GetPropertyStr(ctx_, moduleNamespace.get(), "default"));
@@ -995,16 +997,17 @@ uint64_t JsEngineHost::createInstance(std::string *error) {
         instance = Qjs::Value(
             ctx_, JS_CallConstructor(ctx_, engineClass_, 0, nullptr));
         if (instance.isException()) {
-            fail("Engine constructor threw: " + Qjs::exceptionText(ctx_));
+            fail("Engine constructor threw: " + takeExceptionText());
         }
     }
-    if (watchdogFired_) {
+    if (watchdog_->timedOut()) {
         constructorTimedOut_ = true;
         MACISHTYPE_ERROR() << "Engine constructor timed out, not running it "
                               "again until the engine reloads: "
                            << engineId_;
     }
-    if (!takeFailure(!instance.isException() && !watchdogFired_, error)) {
+    if (!takeFailure(!instance.isException() && !watchdog_->timedOut(),
+                     error)) {
         return 0;
     }
     uint64_t instanceId = nextInstanceId_++;
@@ -1032,10 +1035,6 @@ std::optional<bool> JsEngineHost::invokeHook(uint64_t instanceId,
     if (found == instances_.end()) {
         return std::nullopt;
     }
-    Qjs::Value hook = Qjs::property(ctx_, found->second, method);
-    if (!hook.isFunction()) {
-        return std::nullopt;
-    }
     // Declared ahead of the entry so it unwinds after ~Entry: the
     // microtasks the call queued still run with its event current.
     struct HookEventScope {
@@ -1045,13 +1044,16 @@ std::optional<bool> JsEngineHost::invokeHook(uint64_t instanceId,
     } hookEventScope{*this, hookEvent_};
     hookEvent_ = argumentGuard.get();
     Entry entry(*this);
+    Qjs::Value hook = Qjs::property(ctx_, found->second, method);
+    if (!hook.isFunction()) {
+        return std::nullopt;
+    }
     int argc = JS_IsUndefined(argumentGuard.get()) ? 0 : 1;
     JSValue argv = argumentGuard.get();
     Qjs::Value result(
         ctx_, JS_Call(ctx_, hook.get(), found->second, argc, &argv));
     if (result.isException()) {
-        MACISHTYPE_ERROR() << engineId_ << "." << method
-                           << " threw: " << Qjs::exceptionText(ctx_);
+        logException(engineId_ + "." + method + " threw");
         return std::nullopt;
     }
     return JS_ToBool(ctx_, result.get()) == 1;
@@ -1062,14 +1064,19 @@ JSValue JsEngineHost::makeEvent(const EventStaging &staging,
                                 const ActionCandidate *candidate,
                                 int absoluteIndex,
                                 const CandidateWindowConfig &window) {
+    // Setters the engine defines on Object.prototype run as the event is
+    // built. What they queue waits for the hook's own entry.
+    Watch watch(*this);
+    const Watchdog::Mark mark(*watchdog_);
     Qjs::Value data(ctx_, buildEventData(ctx_, staging, web, candidate,
                                          absoluteIndex, window));
-    JSValue argument = data.get();
-    JSValue event = JS_Call(ctx_, makeEvent_, JS_UNDEFINED, 1, &argument);
+    JSValue event = JS_EXCEPTION;
+    if (!mark.interrupted()) {
+        JSValue argument = data.get();
+        event = JS_Call(ctx_, makeEvent_, JS_UNDEFINED, 1, &argument);
+    }
     if (JS_IsException(event)) {
-        MACISHTYPE_ERROR() << engineId_ << ": event construction failed: "
-                           << Qjs::exceptionText(ctx_);
-        return JS_EXCEPTION;
+        logException(engineId_ + ": event construction failed");
     }
     return event;
 }
@@ -1098,8 +1105,7 @@ uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
     Qjs::Value result(
         ctx_, JS_Call(ctx_, method.get(), engineClass_, 0, nullptr));
     if (result.isException()) {
-        MACISHTYPE_ERROR() << engineId_ << ".prepareReverseLookup threw: "
-                           << Qjs::exceptionText(ctx_);
+        logException(engineId_ + ".prepareReverseLookup threw");
         settleReverseLookup(cycle, false);
         return token;
     }
@@ -1125,9 +1131,7 @@ uint64_t JsEngineHost::prepareReverseLookup(std::function<void(bool)> onReady) {
     Qjs::Value chained(
         ctx_, JS_Call(ctx_, thenFn.get(), result.get(), 2, args));
     if (chained.isException()) {
-        MACISHTYPE_ERROR() << engineId_
-                           << ": prepareReverseLookup .then failed: "
-                           << Qjs::exceptionText(ctx_);
+        logException(engineId_ + ": prepareReverseLookup .then failed");
         settleReverseLookup(cycle, false);
     }
     return token;
@@ -1154,6 +1158,9 @@ std::vector<JsEngineHost::ReverseCode>
 JsEngineHost::reverseLookup(const std::string &character) {
     std::vector<ReverseCode> codes;
     Entry entry(*this);
+    // A waiter makes its lookups from inside the entry that settled the
+    // prepare, one after another.
+    watchdog_->beginScript();
     Qjs::Value method = Qjs::property(ctx_, engineClass_, "reverseLookup");
     if (!method.isFunction()) {
         return codes;
@@ -1164,13 +1171,15 @@ JsEngineHost::reverseLookup(const std::string &character) {
     Qjs::Value result(
         ctx_, JS_Call(ctx_, method.get(), engineClass_, 1, &argv));
     if (result.isException()) {
-        MACISHTYPE_ERROR() << engineId_ << ".reverseLookup threw: "
-                           << Qjs::exceptionText(ctx_);
+        logException(engineId_ + ".reverseLookup threw");
         return codes;
     }
     uint32_t limit = std::min(Qjs::arrayLength(ctx_, result.get()),
                               kReverseLookupMaxMarshaledCodes);
-    for (uint32_t i = 0; i < limit; i++) {
+    // A code read that the time limit interrupted reads as absent, and so
+    // would every one after it.
+    const Watchdog::Mark mark(*watchdog_);
+    for (uint32_t i = 0; i < limit && !mark.interrupted(); i++) {
         Qjs::Value item = Qjs::element(ctx_, result.get(), i);
         ReverseCode code;
         if (JS_IsObject(item.get())) {
@@ -1185,6 +1194,9 @@ JsEngineHost::reverseLookup(const std::string &character) {
         if (!code.code.empty()) {
             codes.push_back(std::move(code));
         }
+    }
+    if (mark.interrupted()) {
+        codes.clear();
     }
     return codes;
 }
@@ -1205,8 +1217,7 @@ void JsEngineHost::releaseReverseLookup() {
             Qjs::Value result(
                 ctx_, JS_Call(ctx_, method.get(), engineClass_, 0, nullptr));
             if (result.isException()) {
-                MACISHTYPE_ERROR() << engineId_ << ".endReverseLookup threw: "
-                                   << Qjs::exceptionText(ctx_);
+                logException(engineId_ + ".endReverseLookup threw");
             }
         }
     }
@@ -1225,8 +1236,8 @@ JSValue JsEngineHost::reverseLookupReaction(JSContext *ctx,
     if (!resolved) {
         MACISHTYPE_ERROR() << host->engineId_
                            << ".prepareReverseLookup rejected: "
-                           << Qjs::errorText(ctx, argc > 0 ? argv[0]
-                                                           : JS_UNDEFINED);
+                           << host->errorText(argc > 0 ? argv[0]
+                                                       : JS_UNDEFINED);
     }
     int64_t cycle = 0;
     JS_ToInt64(ctx, &cycle, funcData[0]);
@@ -1239,19 +1250,25 @@ bool JsEngineHost::instanceHasHook(uint64_t instanceId, const char *method) {
     if (found == instances_.end()) {
         return false;
     }
+    Watch watch(*this);
     Qjs::Value hook = Qjs::property(ctx_, found->second, method);
     return hook.isFunction();
 }
 
 // Watchdog, jobs, rejections --------------------------------------------
 
-JsEngineHost::Entry::Entry(JsEngineHost &host, Budget budget) : host_(host) {
+JsEngineHost::Watch::Watch(JsEngineHost &host, Budget budget) : host_(host) {
     if (host_.callDepth_++ == 0) {
-        host_.watchdogBudget_ = budget == Budget::Load ? kLoadWatchdogTimeout
-                                                       : kWatchdogTimeout;
-        host_.deadline_ =
-            std::chrono::steady_clock::now() + host_.watchdogBudget_;
-        host_.watchdogFired_ = false;
+        host_.watchdog_->arm(budget == Budget::Load ? kLoadWatchdogTimeout
+                                                    : kWatchdogTimeout);
+        host_.interruptionLogged_ = false;
+        host_.interruptionRejected_ = false;
+    }
+}
+
+JsEngineHost::Watch::~Watch() {
+    if (--host_.callDepth_ == 0) {
+        host_.watchdog_->disarm();
     }
 }
 
@@ -1260,32 +1277,44 @@ JsEngineHost::Entry::~Entry() {
         host_.drainJobs();
         host_.reportRejections();
     }
-    host_.callDepth_--;
 }
 
-int JsEngineHost::interruptHandler(JSContext *ctx, void *opaque) {
-    (void)ctx;
-    auto *host = static_cast<JsEngineHost *>(opaque);
-    if (host->callDepth_ > 0 &&
-        std::chrono::steady_clock::now() > host->deadline_) {
-        host->fail("Watchdog: terminating " + host->engineId_ + " after " +
-                   std::to_string(host->watchdogBudget_.count()) + "s");
-        host->watchdogFired_ = true;
-        return 1;
+std::string JsEngineHost::errorText(JSValueConst error) {
+    // Rendering an error runs script: its stack is a getter.
+    Watchdog::Reprieve reprieve(*watchdog_);
+    return Qjs::errorText(ctx_, error);
+}
+
+std::string JsEngineHost::takeExceptionText() {
+    Qjs::Value exception(ctx_, JS_GetException(ctx_));
+    return errorText(exception.get());
+}
+
+void JsEngineHost::logException(const std::string &what,
+                                std::source_location where) {
+    Qjs::Value exception(ctx_, JS_GetException(ctx_));
+    if (!repeatsInterruption(exception.get(), interruptionLogged_) &&
+        logEnabled(Logger::Level::Error)) {
+        LogLine(Logger::Level::Error, where)
+            << what << ": " << errorText(exception.get());
     }
-    return 0;
+}
+
+bool JsEngineHost::repeatsInterruption(JSValueConst error, bool &seen) {
+    return watchdog_->timedOut() && JS_IsUncatchableError(error) &&
+           std::exchange(seen, true);
 }
 
 void JsEngineHost::drainJobs() {
     for (;;) {
+        watchdog_->beginScript();
         JSContext *jobCtx = nullptr;
         int status = JS_ExecutePendingJob(runtime_, &jobCtx);
         if (status == 0) {
             break;
         }
         if (status < 0 && jobCtx != nullptr) {
-            MACISHTYPE_ERROR() << "Microtask threw: "
-                               << Qjs::exceptionText(jobCtx);
+            logException("Microtask threw");
         }
     }
 }
@@ -1293,13 +1322,16 @@ void JsEngineHost::drainJobs() {
 void JsEngineHost::rejectionTracker(JSContext *ctx, JSValueConst promise,
                                     JSValueConst reason, bool isHandled,
                                     void *opaque) {
+    (void)ctx;
     auto *host = static_cast<JsEngineHost *>(opaque);
     void *key = JS_VALUE_GET_PTR(promise);
     if (isHandled) {
         host->pendingRejections_.erase(key);
         return;
     }
-    host->pendingRejections_[key] = Qjs::errorText(ctx, reason);
+    if (!host->repeatsInterruption(reason, host->interruptionRejected_)) {
+        host->pendingRejections_[key] = host->errorText(reason);
+    }
 }
 
 // Async fetch pipeline ---------------------------------------------------
@@ -1553,7 +1585,7 @@ void JsEngineHost::completeWorkerBatch(WorkerLane &lane,
         // a time, since the engine code it resumes can run long (a read's
         // parse); a failure settles right here.
         if (!outcome.failure.empty()) {
-            Entry entry(*this, Entry::Budget::Load);
+            Entry entry(*this, Budget::Load);
             rejectFetch(ctx_, job.reject.get(), outcome.failure);
             continue;
         }
@@ -1569,7 +1601,7 @@ void JsEngineHost::completeWorkerBatch(WorkerLane &lane,
 void JsEngineHost::settleStat(FileJob &job) {
     // One Entry per settle: each (and the .then chain that drains when it
     // unwinds) gets its own watchdog window.
-    Entry entry(*this, Entry::Budget::Load);
+    Entry entry(*this, Budget::Load);
     Qjs::Value url(ctx_, JS_NewString(ctx_, job.url.c_str()));
     Qjs::Value response(ctx_, JS_EXCEPTION);
     if (!url.isException()) {
@@ -1585,7 +1617,7 @@ void JsEngineHost::settleStat(FileJob &job) {
 }
 
 void JsEngineHost::settleRead(FileJob &job) {
-    Entry entry(*this, Entry::Budget::Load);
+    Entry entry(*this, Budget::Load);
     bool asText = job.request.kind == FileJobKind::ReadText;
     // Building the value counts against the runtime's memory limit, so a
     // file larger than what the engine has left fails here.
@@ -1618,11 +1650,12 @@ void JsEngineHost::settleRead(FileJob &job) {
 
 void JsEngineHost::rejectWithPendingException(const FileJob &job,
                                               const std::string &message) {
+    Watchdog::Reprieve reprieve(*watchdog_);
     // Taken before logging, which skips its operands when the level is off.
     Qjs::Value exception(ctx_, JS_GetException(ctx_));
     std::string cause = Qjs::toString(ctx_, exception.get());
     MACISHTYPE_ERROR() << engineId_ << ": " << message << ": "
-                       << Qjs::errorText(ctx_, exception.get());
+                       << errorText(exception.get());
     rejectFetch(ctx_, job.reject.get(), message + ": " + cause);
 }
 
@@ -2120,9 +2153,7 @@ void JsEngineHost::dispatchStorageEvent(const std::string &key) {
                                     1, &keyValue));
     JS_FreeValue(ctx_, keyValue);
     if (result.isException()) {
-        MACISHTYPE_ERROR() << "[" << engineId_
-                           << "] storage event dispatch failed: "
-                           << Qjs::exceptionText(ctx_);
+        logException("[" + engineId_ + "] storage event dispatch failed");
     }
 }
 
@@ -2239,9 +2270,7 @@ void JsEngineHost::dispatchToggleChange(const std::string &key) {
         ctx_, JS_Call(ctx_, dispatchGlobal_, JS_UNDEFINED, 1, &event));
     JS_FreeValue(ctx_, event);
     if (result.isException()) {
-        MACISHTYPE_ERROR() << "[" << engineId_
-                           << "] togglechange dispatch failed: "
-                           << Qjs::exceptionText(ctx_);
+        logException("[" + engineId_ + "] togglechange dispatch failed");
     }
 }
 

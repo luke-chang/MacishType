@@ -26,6 +26,7 @@
 #include "MacishType/JsonValue.h"
 #include "MacishType/Manifest.h"
 #include "MacishType/QjsUtil.h"
+#include "MacishType/Watchdog.h"
 
 namespace MacishType {
 
@@ -286,26 +287,35 @@ public:
         ActionHandler previous_;
     };
 
-    // RAII guard for host→JS entries: arms the execution watchdog on the
-    // outermost entry and drains microtasks when it unwinds. Interactive
-    // entries (hooks, listeners) get a budget sized to catch runaway loops;
-    // load entries (the entry module, fetch settlement) get a longer one,
-    // because an engine parsing its own data tables legitimately runs for
-    // seconds on a JIT-less interpreter.
-    class Entry {
-    public:
-        enum class Budget { Interactive, Load };
-        explicit Entry(JsEngineHost &host,
-                       Budget budget = Budget::Interactive);
-        ~Entry();
-        Entry(const Entry &) = delete;
-        Entry &operator=(const Entry &) = delete;
+private:
+    // Interactive entries (hooks, listeners) get a budget sized to catch
+    // runaway loops; load entries (the entry module, fetch settlement) get a
+    // longer one, because an engine parsing its own data tables legitimately
+    // runs for seconds on a JIT-less interpreter.
+    enum class Budget { Interactive, Load };
 
-    private:
+    // RAII guard for host code that may run engine code: arms the watchdog on
+    // the outermost one.
+    class Watch {
+    public:
+        explicit Watch(JsEngineHost &host,
+                       Budget budget = Budget::Interactive);
+        ~Watch();
+        Watch(const Watch &) = delete;
+        Watch &operator=(const Watch &) = delete;
+
+    protected:
         JsEngineHost &host_;
     };
 
-private:
+    // A Watch for host→JS entries, which also drains microtasks as the
+    // outermost one unwinds.
+    class Entry : public Watch {
+    public:
+        using Watch::Watch;
+        ~Entry();
+    };
+
     explicit JsEngineHost(LoadParams params);
 
     // engine:///-style paths. parseEnginePath checks the form alone and
@@ -637,7 +647,19 @@ private:
     static JSValue nativeAction(JSContext *ctx, JSValueConst thisVal,
                                 int argc, JSValueConst *argv);
 
-    static int interruptHandler(JSContext *ctx, void *opaque);
+    // Qjs::errorText under a Watchdog::Reprieve: it renders even while every
+    // checkpoint interrupts.
+    std::string errorText(JSValueConst error);
+    std::string takeExceptionText();
+    // Takes the pending exception, and logs it as "<what>: <text>" unless it
+    // repeats an interruption.
+    void logException(const std::string &what,
+                      std::source_location where =
+                          std::source_location::current());
+    // Whether `error` is an interruption after the first that `seen` records:
+    // one runaway can end any number of jobs and reject any number of
+    // promises, and the first of either says where it was.
+    bool repeatsInterruption(JSValueConst error, bool &seen);
     static void rejectionTracker(JSContext *ctx, JSValueConst promise,
                                  JSValueConst reason, bool isHandled,
                                  void *opaque);
@@ -730,10 +752,10 @@ private:
 
     int callDepth_ = 0;
     int staticImportDepth_ = 0;
-    std::chrono::steady_clock::time_point deadline_{};
-    std::chrono::seconds watchdogBudget_{};
-    // Whether the watchdog fired during the current outermost entry.
-    bool watchdogFired_ = false;
+    // Exists for as long as ctx_ does.
+    std::unique_ptr<Watchdog> watchdog_;
+    bool interruptionLogged_ = false;
+    bool interruptionRejected_ = false;
     std::map<void *, std::string> pendingRejections_;
     ActionHandler actionHandler_;
     // The event the running hook received (borrowed). Mutators act only

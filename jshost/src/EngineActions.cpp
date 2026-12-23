@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "MacishType/Log.h"
+#include "MacishType/Watchdog.h"
 
 namespace MacishType {
 
@@ -44,12 +45,13 @@ uint32_t cappedListLength(JSContext *ctx, JSValueConst array,
     return count;
 }
 
-} // namespace
-
-std::optional<DecodedAction> decodeAction(JSContext *ctx,
-                                          std::string_view engineId,
-                                          std::string_view name, int argc,
-                                          JSValueConst *argv) {
+// decodeAction's reads. `mark` was made as they began: a list is read no
+// further once it tells of an interruption.
+std::optional<DecodedAction> readAction(JSContext *ctx,
+                                        std::string_view engineId,
+                                        std::string_view name, int argc,
+                                        JSValueConst *argv,
+                                        const Watchdog::Mark &mark) {
     if (name == "updateMarkedText") {
         UpdateMarkedTextAction action;
         action.text = Qjs::textArgument(ctx, argc, argv, 0);
@@ -73,7 +75,7 @@ std::optional<DecodedAction> decodeAction(JSContext *ctx,
             uint32_t count =
                 cappedListLength(ctx, argv[0], engineId, "candidate");
             action.items.reserve(count);
-            for (uint32_t i = 0; i < count; i++) {
+            for (uint32_t i = 0; i < count && !mark.interrupted(); i++) {
                 Qjs::Value item = Qjs::element(ctx, argv[0], i);
                 action.items.push_back(candidateFromValue(ctx, item.get()));
             }
@@ -162,7 +164,7 @@ std::optional<DecodedAction> decodeAction(JSContext *ctx,
                 cappedListLength(ctx, argv[1], engineId, "associated");
             auto &candidates = action.candidates.emplace();
             candidates.reserve(count);
-            for (uint32_t i = 0; i < count; i++) {
+            for (uint32_t i = 0; i < count && !mark.interrupted(); i++) {
                 Qjs::Value item = Qjs::element(ctx, argv[1], i);
                 candidates.push_back(Qjs::optionalText(ctx, item.get()));
             }
@@ -174,6 +176,26 @@ std::optional<DecodedAction> decodeAction(JSContext *ctx,
     }
     MACISHTYPE_NOTICE() << engineId << ": unknown mutator ignored: " << name;
     return std::nullopt;
+}
+
+} // namespace
+
+std::optional<DecodedAction> decodeAction(JSContext *ctx,
+                                          std::string_view engineId,
+                                          std::string_view name, int argc,
+                                          JSValueConst *argv) {
+    // An argument read that the time limit interrupted reads as absent, which
+    // is not what the engine passed.
+    const Watchdog::Mark mark(ctx);
+    std::optional<DecodedAction> action =
+        readAction(ctx, engineId, name, argc, argv, mark);
+    if (mark.interrupted()) {
+        MACISHTYPE_NOTICE() << engineId << ": " << name
+                            << " ignored, the time limit interrupted its "
+                               "arguments";
+        return std::nullopt;
+    }
+    return action;
 }
 
 } // namespace MacishType

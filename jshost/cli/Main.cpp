@@ -21,6 +21,8 @@
 //    "alt":false,"meta":false}
 //   {"do":"activate"} {"do":"deactivate"}
 //   {"do":"hook","name":"compositionEnded"}   (a lifecycle hook, no event)
+//   {"do":"prepare-lookup","rows":3}   (prepareReverseLookup, then as many
+//                                      reverseLookup calls once ready)
 //   {"do":"menu"} {"do":"menu-flip","key":"..."}
 //   {"do":"wait-quiescent"}
 //   {"do":"quit"}
@@ -33,6 +35,7 @@
 //     (the same call as the host decodes it; absent after a call the
 //     reading rules make a no-op)
 //   {"event":"key-result","handled":true}
+//   {"event":"lookup-ready","ready":true,"found":3}
 //   {"event":"menu","items":[...]} / {"event":"menu-flip","changed":true}
 //   {"event":"quiescent"}
 
@@ -445,6 +448,14 @@ JsEngineHost::ActionHandler dumpingActionHandler(JsEngineHost &host,
     return [&host, &staging](const std::string &name, int argc,
                              JSValueConst *argv) {
         JSContext *ctx = host.context();
+        // Decoded before the dump, as a platform host only decodes: the dump
+        // runs the arguments' accessors too, and the time limit would end
+        // them there instead.
+        const Watchdog::Mark mark(ctx);
+        auto decoded = decodeAction(ctx, host.engineId(), name, argc, argv);
+        if (mark.interrupted()) {
+            return;
+        }
         std::string args;
         for (int i = 0; i < argc; i++) {
             if (i != 0) {
@@ -454,7 +465,6 @@ JsEngineHost::ActionHandler dumpingActionHandler(JsEngineHost &host,
         }
         emitLine("{\"event\":\"action\",\"name\":\"" + jsonEscape(name) +
                  "\",\"args\":[" + args + "]}");
-        auto decoded = decodeAction(ctx, host.engineId(), name, argc, argv);
         if (!decoded) {
             return;
         }
@@ -833,6 +843,21 @@ int main(int argc, char **argv) {
                                       JS_IsString(name.get())
                                           ? Qjs::toString(ctx, name.get())
                                           : "");
+            } else if (action == "prepare-lookup") {
+                Qjs::Value rowsValue(
+                    ctx, JS_GetPropertyStr(ctx, command.get(), "rows"));
+                const int rows =
+                    Qjs::intValue(ctx, rowsValue.get()).value_or(0);
+                host->prepareReverseLookup([&host, rows](bool ready) {
+                    int found = 0;
+                    for (int row = 0; ready && row < rows; row++) {
+                        found += host->reverseLookup("x").empty() ? 0 : 1;
+                    }
+                    emitLine(std::string("{\"event\":\"lookup-ready\","
+                                         "\"ready\":") +
+                             (ready ? "true" : "false") +
+                             ",\"found\":" + std::to_string(found) + "}");
+                });
             } else if (action == "menu") {
                 std::string json = "{\"event\":\"menu\",\"items\":[";
                 bool first = true;

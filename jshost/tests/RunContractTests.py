@@ -12,6 +12,7 @@ Usage:  python3 jshost/tests/RunContractTests.py [--cli PATH]
 """
 
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -22,6 +23,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The shared runtime scripts now live beside their owning libraries, so the
@@ -321,6 +323,258 @@ class Failures:
             print(f"FAIL: [{test}] {desc}", file=sys.stderr)
             tail = "\n".join(context.splitlines()[-20:])
             print(tail, file=sys.stderr)
+
+
+class Runaway(NamedTuple):
+    """An engine that runs away on KeyB alone, and what else its log holds: a
+    description and a pattern."""
+    source: str
+    log: tuple[str, str] | None = None
+
+
+# Ways an engine runs away, by what the checks call each.
+RUNAWAY_ENGINES = {
+    "a hook that loops": Runaway("""
+        export default class {
+          handleKey(event) {
+            if (event.code === "KeyB") for (;;) {}
+            console.log("served " + event.code);
+          }
+        }""",
+        ("the log says where it was",
+         r"interrupted\n\s+at handleKey \(engine:///index\.js")),
+    "a loop over a getter the host reads": Runaway("""
+        const item = { get candidate() { for (;;) {} } };
+        export default class {
+          handleKey(event) {
+            while (event.code === "KeyB") event.updateCandidates([item]);
+            console.log("served " + event.code);
+          }
+        }"""),
+    "a loop over a value the host converts": Runaway("""
+        const text = { toString() { for (;;) {} } };
+        export default class {
+          handleKey(event) {
+            while (event.code === "KeyB") event.updateMessage(text);
+            console.log("served " + event.code);
+          }
+        }"""),
+    "a long list of getters the host reads": Runaway("""
+        const item = { get candidate() { for (;;) {} } };
+        export default class {
+          handleKey(event) {
+            if (event.code === "KeyB") {
+              event.updateCandidates(new Array(100000).fill(item));
+            }
+            console.log("served " + event.code);
+          }
+        }"""),
+    "a getter ahead of one that throws": Runaway("""
+        const item = {
+          get candidate() { for (;;) {} },
+          get annotation() { try { null.x; } catch {} return "note"; },
+        };
+        export default class {
+          handleKey(event) {
+            if (event.code === "KeyB") event.commit(item);
+            console.log("served " + event.code);
+          }
+        }""",
+        ("the log says which call went",
+         r"commit ignored, the time limit interrupted its arguments")),
+    "a loop over a Promise executor": Runaway("""
+        export default class {
+          handleKey(event) {
+            while (event.code === "KeyB") new Promise(() => { for (;;) {} });
+            console.log("served " + event.code);
+          }
+        }"""),
+    "a loop over an async generator": Runaway("""
+        async function* spin() { for (;;) {} }
+        export default class {
+          handleKey(event) {
+            while (event.code === "KeyB") spin().next();
+            console.log("served " + event.code);
+          }
+        }"""),
+    "a setter that building the event runs": Runaway("""
+        let armed = false;
+        Object.defineProperty(Object.prototype, "markedText", {
+          set() {
+            if (!armed) return;
+            armed = false;
+            for (;;) {}
+          },
+        });
+        export default class {
+          handleKey(event) {
+            console.log("served " + event.code);
+            armed = event.code === "KeyA";
+          }
+        }"""),
+    "the accessor of the hook": Runaway("""
+        let reads = 0;
+        export default class {
+          get handleKey() {
+            if (++reads === 2) for (;;) {}
+            return (event) => console.log("served " + event.code);
+          }
+        }""",
+        ("the log says where it was",
+         r"interrupted\n\s+at get handleKey \(engine:///index\.js")),
+    "a job": Runaway("""
+        const spin = () => { for (;;) {} };
+        export default class {
+          handleKey(event) {
+            if (event.code === "KeyB") {
+              Promise.resolve().then(spin);
+              Promise.resolve().then(() => console.log("the job behind it"));
+              return;
+            }
+            console.log("served " + event.code);
+          }
+        }""",
+        ("the job behind it still runs", r"the job behind it.*served KeyC")),
+    "an async function on a full heap": Runaway("""
+        async function fill() {
+          let kept = null;
+          try { for (;;) kept = { kept }; } catch {}
+          try { for (;;) {} } catch {}
+          for (;;) {}
+        }
+        export default class {
+          handleKey(event) {
+            if (event.code === "KeyB") fill();
+            console.log("served " + event.code);
+          }
+        }"""),
+    "a script that took the room an interruption left": Runaway("""
+        let kept;
+        async function run() {
+          let filler = null;
+          new Promise(() => {
+            try { for (;;) filler = { filler }; } catch {}
+            for (;;) {}
+          });
+          kept = "x".repeat(30000);
+          for (;;) {}
+        }
+        export default class {
+          handleKey(event) {
+            kept = null;
+            if (event.code === "KeyB") run();
+            console.log("served " + event.code);
+          }
+        }"""),
+    "jobs that fill the heap": Runaway("""
+        let kept = [];
+        const keep = () => { kept.push(new Uint8Array(1 << 20)); };
+        export default class {
+          handleKey(event) {
+            if (event.code === "KeyB") {
+              for (let i = 0; i < 520; i++) queueMicrotask(keep);
+              for (;;) {}
+            }
+            kept = [];
+            console.log("served " + event.code);
+          }
+        }"""),
+}
+
+
+def run_runaway(cli, engine):
+    """What the CLI printed for KeyA, KeyB and KeyC, or None when it did not
+    end."""
+    try:
+        return run_verbs(cli, engine, [
+            '{"do":"activate"}',
+            *(key_verb(code) for code in ("KeyA", "KeyB", "KeyC")),
+            '{"do":"quit"}',
+        ])
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def check_runaway(failures, name, log, out):
+    """An engine that runs away on KeyB is stopped, once, and serves KeyC."""
+    stopped = f"{name} is stopped, and reported once"
+    if out is None:
+        failures.check("Watchdog", stopped, False, "still running after 120 s")
+        return
+    events = [event for event in map(parse_event, out.splitlines()) if event]
+    log_text = log_text_of(events)
+    failures.check("Watchdog", stopped,
+                   log_text.count("Watchdog: terminating") == 1, log_text)
+    failures.check("Watchdog", f"{name}: the next key is served",
+                   "served KeyA" in log_text and "served KeyC" in log_text,
+                   log_text)
+    failures.check("Watchdog", f"{name}: no action read in part comes out",
+                   not any(event.get("event") == "decoded"
+                           for event in events), out)
+    failures.check("Watchdog", f"{name}: the host reads no further",
+                   log_text.count("engine value read threw") <= 3,
+                   log_text[:2000])
+    if log is not None:
+        desc, expected = log
+        failures.check("Watchdog", f"{name}: {desc}",
+                       re.search(expected, log_text, re.S), log_text)
+
+
+# The first lookup runs past the time limit; the rest are short.
+LOOKUPS_ENGINE = """
+    let first = true;
+    export default class {
+      static async prepareReverseLookup() {}
+      static reverseLookup() {
+        if (first) {
+          first = false;
+          for (;;) {}
+        }
+        for (let i = 0; i < 3000; i++) {}
+        return ["code"];
+      }
+    }"""
+
+PREPARING_ENGINE = """
+    export default class {
+      static async prepareReverseLookup() { for (;;) {} }
+    }"""
+
+
+def check_watchdog(cli, failures, scratch):
+    # Each engine runs for its whole time limit, so the CLIs run side by side;
+    # the checks follow, in a fixed order.
+    def lookup(rows):
+        return [f'{{"do":"prepare-lookup","rows":{rows}}}', '{"do":"quit"}']
+
+    rows = 40
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        runaways = [
+            pool.submit(run_runaway, cli,
+                        stage_engine(scratch / f"runaway{index}",
+                                     runaway.source))
+            for index, runaway in enumerate(RUNAWAY_ENGINES.values())
+        ]
+        lookups = pool.submit(
+            run_verbs, cli, stage_engine(scratch / "lookups", LOOKUPS_ENGINE),
+            lookup(rows))
+        preparing = pool.submit(
+            run_verbs, cli,
+            stage_engine(scratch / "preparing", PREPARING_ENGINE), lookup(0))
+    for (name, runaway), out in zip(RUNAWAY_ENGINES.items(), runaways):
+        check_runaway(failures, name, runaway.log, out.result())
+
+    # Lookups made as a prepare settles share its time limit. Once that has
+    # passed, quickjs still asks only so often, and each ask ends one lookup,
+    # not all that follow.
+    out = lookups.result()
+    found = re.search(r'"event":"lookup-ready","ready":true,"found":(\d+)',
+                      out)
+    failures.check("Watchdog", "lookups past the time limit still answer",
+                   found and rows / 2 <= int(found[1]) < rows, out[-2000:])
+    out = preparing.result()
+    failures.check("Watchdog", "a prepareReverseLookup that loops is not ready",
+                   '{"event":"lookup-ready","ready":false' in out, out)
 
 
 def main():
@@ -1040,6 +1294,9 @@ def main():
                    in out, out)
     failures.check("example", "space commits the top candidate",
                    '"name":"commit","args":[{"candidate":"哈囉"' in out, out)
+
+    with tempfile.TemporaryDirectory() as scratch:
+        check_watchdog(cli, failures, Path(scratch))
 
     # The argument-reading rules (docs: jshost/argument-reading-rules.md),
     # pinned on the host's decoded form of each mutator call. One run per

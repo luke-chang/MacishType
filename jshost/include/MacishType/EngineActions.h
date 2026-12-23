@@ -92,8 +92,9 @@ using DecodedAction =
                  FlushStagedAction, EnterAssociatedAction, BeepAction>;
 
 // One mutator call as the typed action it means. nullopt: an unknown
-// mutator (logged against `engineId`) or a call that is a no-op by the
-// reading rules (commitCandidateAtIndex without a number).
+// mutator (logged against `engineId`), a call that is a no-op by the
+// reading rules (commitCandidateAtIndex without a number), or one the time
+// limit interrupted as its arguments were read.
 std::optional<DecodedAction> decodeAction(JSContext *ctx,
                                           std::string_view engineId,
                                           std::string_view name, int argc,

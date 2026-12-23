@@ -122,6 +122,7 @@
     <ClCompile Include="..\..\..\jshost\src\HostSeams.cpp" />
     <ClCompile Include="..\..\..\jshost\src\Intl.cpp" />
     <ClCompile Include="..\..\..\jshost\src\Manifest.cpp" />
+    <ClCompile Include="..\..\..\jshost\src\Watchdog.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\..\jshost\include\MacishType\Condition.h" />
@@ -135,6 +136,7 @@
     <ClInclude Include="..\..\..\jshost\include\MacishType\JsonValue.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\Manifest.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\QjsUtil.h" />
+    <ClInclude Include="..\..\..\jshost\include\MacishType\Watchdog.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Shared\Shared.vcxproj">

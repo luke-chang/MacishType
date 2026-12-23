@@ -39,6 +39,7 @@ add_library(macishtype-jshost STATIC
     src/HostSeams.cpp
     src/Intl.cpp
     src/Manifest.cpp
+    src/Watchdog.cpp
 )
 target_include_directories(macishtype-jshost PUBLIC include)
 target_compile_features(macishtype-jshost PUBLIC cxx_std_20)
