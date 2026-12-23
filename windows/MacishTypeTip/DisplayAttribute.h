@@ -31,8 +31,7 @@ const DisplayAttributeDescriptor *FindDisplayAttribute(REFGUID guid);
 class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
 public:
     explicit DisplayAttributeInfo(
-        const DisplayAttributeDescriptor &descriptor)
-        : _descriptor(descriptor) {}
+        const DisplayAttributeDescriptor &descriptor);
 
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
     STDMETHODIMP_(ULONG) AddRef() override;
@@ -47,13 +46,15 @@ public:
     STDMETHODIMP Reset() override { return S_OK; }
 
 private:
-    virtual ~DisplayAttributeInfo() = default;
+    virtual ~DisplayAttributeInfo();
     const DisplayAttributeDescriptor &_descriptor;
     LONG _refCount = 1;
 };
 
 class EnumDisplayAttributeInfo : public IEnumTfDisplayAttributeInfo {
 public:
+    EnumDisplayAttributeInfo();
+
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override;
     STDMETHODIMP_(ULONG) AddRef() override;
     STDMETHODIMP_(ULONG) Release() override;
@@ -65,7 +66,7 @@ public:
     STDMETHODIMP Skip(ULONG count) override;
 
 private:
-    virtual ~EnumDisplayAttributeInfo() = default;
+    virtual ~EnumDisplayAttributeInfo();
     LONG _refCount = 1;
     size_t _index = 0;
 };

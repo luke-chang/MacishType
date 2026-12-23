@@ -35,6 +35,16 @@ const DisplayAttributeDescriptor *FindDisplayAttribute(REFGUID guid) {
 
 // DisplayAttributeInfo ---------------------------------------------------------
 
+DisplayAttributeInfo::DisplayAttributeInfo(
+    const DisplayAttributeDescriptor &descriptor)
+    : _descriptor(descriptor) {
+    InterlockedIncrement(&g_moduleRefCount);
+}
+
+DisplayAttributeInfo::~DisplayAttributeInfo() {
+    InterlockedDecrement(&g_moduleRefCount);
+}
+
 STDMETHODIMP DisplayAttributeInfo::QueryInterface(REFIID riid,
                                                   void **object) {
     if (object == nullptr) {
@@ -94,6 +104,14 @@ DisplayAttributeInfo::GetAttributeInfo(TF_DISPLAYATTRIBUTE *attribute) {
 }
 
 // EnumDisplayAttributeInfo -----------------------------------------------------
+
+EnumDisplayAttributeInfo::EnumDisplayAttributeInfo() {
+    InterlockedIncrement(&g_moduleRefCount);
+}
+
+EnumDisplayAttributeInfo::~EnumDisplayAttributeInfo() {
+    InterlockedDecrement(&g_moduleRefCount);
+}
 
 STDMETHODIMP EnumDisplayAttributeInfo::QueryInterface(REFIID riid,
                                                       void **object) {

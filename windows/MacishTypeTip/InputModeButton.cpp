@@ -15,6 +15,8 @@
 #include "SystemHotkeys.h"
 #include "TextService.h"
 
+extern LONG g_moduleRefCount; // DllMain.cpp
+
 namespace MacishType::Windows {
 
 bool TaskbarUsesLightTheme() {
@@ -273,12 +275,15 @@ InputModeButton::InputModeButton(TextService *owner, bool alphanumeric,
                                  std::wstring name)
     : _owner(owner), _alphanumeric(alphanumeric), _keyboardOff(keyboardOff),
       _lightTheme(lightTheme), _fullwidth(fullwidth), _label(std::move(label)),
-      _name(std::move(name)) {}
+      _name(std::move(name)) {
+    InterlockedIncrement(&g_moduleRefCount);
+}
 
 InputModeButton::~InputModeButton() {
     if (_sink != nullptr) {
         _sink->Release();
     }
+    InterlockedDecrement(&g_moduleRefCount);
 }
 
 // IUnknown -------------------------------------------------------------------
