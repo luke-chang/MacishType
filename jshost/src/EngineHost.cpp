@@ -11,6 +11,10 @@
 #include <thread>
 #include <utility>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #include "MacishType/EventData.h"
 #include "MacishType/FontCoverage.h"
 #include "MacishType/HostSeams.h"
@@ -1224,6 +1228,11 @@ void JsEngineHost::releaseReverseLookup() {
     for (auto &[token, callback] : waiters) {
         callback(false);
     }
+#ifdef __GLIBC__
+    // glibc keeps the index's many small freed blocks, tens of megabytes for
+    // a large table, unless asked to return them to the system.
+    malloc_trim(0);
+#endif
 }
 
 JSValue JsEngineHost::reverseLookupReaction(JSContext *ctx,
