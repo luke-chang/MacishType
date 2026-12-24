@@ -5,7 +5,6 @@
 #include <fstream>
 #include <functional>
 #include <set>
-#include <sstream>
 #include <variant>
 
 #include <quickjs.h>
@@ -37,14 +36,35 @@ struct ScopedRuntime {
     }
 };
 
-std::optional<std::string> readFile(const std::filesystem::path &path) {
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) {
+constexpr size_t kManifestMaxBytes = 1024 * 1024;
+
+// The manifest's bytes; nullopt, with `error` saying why, when they cannot be
+// had. The type is checked before the open, which would block on a FIFO.
+std::optional<std::string> readManifestFile(const std::filesystem::path &path,
+                                            std::string &error) {
+    std::error_code errorCode;
+    auto status = std::filesystem::status(path, errorCode);
+    if (std::filesystem::exists(status) &&
+        !std::filesystem::is_regular_file(status)) {
+        error = "Manifest is not a regular file: " + path.string();
         return std::nullopt;
     }
-    std::ostringstream buffer;
-    buffer << stream.rdbuf();
-    return buffer.str();
+    std::ifstream stream(path, std::ios::binary);
+    // One byte past the limit tells a file that ends there from a longer one,
+    // whatever size the file system reports.
+    std::string content(kManifestMaxBytes + 1, '\0');
+    stream.read(content.data(), static_cast<std::streamsize>(content.size()));
+    if (!stream.is_open() || stream.bad()) {
+        error = "Cannot read manifest: " + path.string();
+        return std::nullopt;
+    }
+    content.resize(static_cast<size_t>(stream.gcount()));
+    if (content.size() > kManifestMaxBytes) {
+        error = "Manifest is larger than " + std::to_string(kManifestMaxBytes) +
+                " bytes: " + path.string();
+        return std::nullopt;
+    }
+    return content;
 }
 
 // Script aliases so a zh-TW preference can pick a zh-Hant manifest name and
@@ -900,9 +920,10 @@ parseManifest(const std::filesystem::path &manifestPath,
             *error = std::move(reason);
         }
     };
-    auto content = readFile(manifestPath);
+    std::string readError;
+    auto content = readManifestFile(manifestPath, readError);
     if (!content) {
-        rejected("Cannot read manifest: " + manifestPath.string());
+        rejected(std::move(readError));
         return std::nullopt;
     }
 

@@ -577,6 +577,66 @@ def check_watchdog(cli, failures, scratch):
                    '{"event":"lookup-ready","ready":false' in out, out)
 
 
+MANIFEST_MAX_BYTES = 1024 * 1024
+
+
+def check_manifest_file(cli, failures):
+    """What manifest.json may be: a regular file, or a link to one, of up to
+    MANIFEST_MAX_BYTES."""
+    def check(desc, make_manifest, refusal=None):
+        with tempfile.TemporaryDirectory() as scratch:
+            engine = stage_engine(Path(scratch) / "manifestfixture",
+                                  ENGINE_STUB)
+            manifest = engine / "manifest.json"
+            content = manifest.read_bytes()
+            manifest.unlink()
+            try:
+                make_manifest(manifest, content)
+            except OSError as error:
+                # ERROR_PRIVILEGE_NOT_HELD: Windows lets only some accounts
+                # make symbolic links.
+                if getattr(error, "winerror", None) != 1314:
+                    raise
+                print(f"SKIP: [ManifestFile] {desc}: {error}")
+                return
+            try:
+                events = cli_events(cli, engine, allow_failure=True)
+            except subprocess.TimeoutExpired:
+                failures.check("ManifestFile", desc, False,
+                               "still running after 120 s")
+                return
+        if refusal is None:
+            passed = "Engine loaded: manifestfixture" in log_text_of(events)
+        else:
+            passed = any(refusal in reason
+                         for reason in load_failure_reasons(events))
+        failures.check("ManifestFile", desc, passed,
+                       json.dumps(events, ensure_ascii=False))
+
+    def padded(length):
+        return lambda manifest, content: manifest.write_bytes(
+            content.ljust(length))
+
+    def linked(manifest, content):
+        target = manifest.with_name("linked.json")
+        target.write_bytes(content)
+        manifest.symlink_to(target.name)
+
+    not_regular = "Manifest is not a regular file: "
+    check("a manifest at the size limit loads", padded(MANIFEST_MAX_BYTES))
+    check("one a byte larger is refused", padded(MANIFEST_MAX_BYTES + 1),
+          f"Manifest is larger than {MANIFEST_MAX_BYTES} bytes: ")
+    check("a link to a regular file loads", linked)
+    check("a folder is refused", lambda manifest, _: manifest.mkdir(),
+          not_regular)
+    if os.name != "nt":
+        check("a FIFO is refused without waiting for a writer",
+              lambda manifest, _: os.mkfifo(manifest), not_regular)
+        check("a link to a device is refused",
+              lambda manifest, _: manifest.symlink_to("/dev/zero"),
+              not_regular)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cli", type=Path, default=None,
@@ -908,6 +968,8 @@ def main():
                            f"Entry module: {refusal}",
                            stage_engine(Path(scratch) / "entryfixture",
                                         ENGINE_STUB, entry=".\\index.js"))
+
+    check_manifest_file(cli, failures)
 
     # NTFS takes names holding an unpaired surrogate, which no UTF-8 text can
     # spell: a path that leads to one fails.
