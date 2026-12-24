@@ -44,6 +44,8 @@ struct Engine {
     // The reload counter last written for the engine, until the host
     // reports it served; 0 for none.
     uint64_t reloadRequest = 0;
+
+    bool operator==(const Engine &) const = default;
 };
 
 // The engine `id` names, matched the way the registry matches names; null
@@ -56,20 +58,24 @@ void LoadEngines();
 // were read; true takes the change as seen, so RereadEngines must follow.
 // An engine directory that cannot be listed in full counts as unchanged.
 bool EngineFoldersChanged();
+// What a change to the model changed of what the app shows.
+struct ShownChange {
+    bool pane = false;
+    // The ids of the pages that show something else.
+    std::vector<std::wstring> pages;
+
+    void Add(const ShownChange &more) {
+        pane = pane || more.pane;
+        pages.insert(pages.end(), more.pages.begin(), more.pages.end());
+    }
+};
 // Reads the engines again, keeping what the host said of each. With
 // `hostRunning`, also keeps those the host keeps although their folder no
 // longer reads; a host that starts later drops them.
-void RereadEngines(bool hostRunning);
-// Reads the settings again and gives the engines what changed; false when
-// nothing did or they cannot be read.
-bool ReloadSettings();
-// What the host's states changed of what the app shows.
-struct ShownChange {
-    // An engine's failure mark in the pane.
-    bool pane = false;
-    // The engines whose pages show something else.
-    std::vector<std::wstring> pages;
-};
+ShownChange RereadEngines(bool hostRunning);
+// Reads the settings again and gives the engines what changed; nothing
+// changes when they cannot be read.
+ShownChange ReloadSettings();
 // Gives the engines what the host says of them, nothing when no host
 // answered.
 ShownChange ApplyHostStates(const HostStates &states);

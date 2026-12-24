@@ -237,11 +237,14 @@ void GeneralPage(StackPanel &page) {
     list->onReordered = [rows = list.get()] {
         std::vector<std::wstring> order;
         for (auto &row : rows->children) {
-            order.push_back(static_cast<EngineOrderRow *>(row.get())->engineId);
+            const std::wstring &id =
+                static_cast<EngineOrderRow *>(row.get())->engineId;
+            // One can have gone during the drag.
+            if (EngineIndex(id) >= 0) {
+                order.push_back(id);
+            }
         }
-        if (!std::ranges::equal(order, Engines(), {}, {}, &Engine::id)) {
-            SaveEngineOrder(order);
-        }
+        SaveEngineOrder(order);
     };
     for (const Engine &engine : Engines()) {
         list->Add(std::make_unique<EngineOrderRow>(engine));

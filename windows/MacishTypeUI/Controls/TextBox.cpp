@@ -182,10 +182,6 @@ bool TextBox::MakeEdit() {
                                        name.c_str());
     }
     ApplyFont();
-    // The box took the focus before it had the edit.
-    if (Focused() && GetFocus() == window->Hwnd()) {
-        SetFocus(_edit);
-    }
     return true;
 }
 
@@ -260,7 +256,8 @@ void TextBox::ApplyColors() {
 
 void TextBox::OnPlaced() {
     // A box no one sees yet needs no edit yet.
-    if (_edit == nullptr && (!IsShown(this) || !MakeEdit())) {
+    const bool made = _edit == nullptr;
+    if (made && (!IsShown(this) || !MakeEdit())) {
         return;
     }
     // A disabled edit window would paint the system's gray, so a disabled box
@@ -280,6 +277,16 @@ void TextBox::OnPlaced() {
         ApplyColors();
     }
     PlaceWindow();
+    if (made) {
+        // At its size: a smaller edit scrolls to the caret and stays there.
+        Select(_pendingSelection);
+        // The box took the focus before it had the edit. A hidden edit would
+        // scroll the page back to it.
+        if (Focused() && GetFocus() == GetParent(_edit) &&
+            !IsRectEmpty(&_visible)) {
+            SetFocus(_edit);
+        }
+    }
     if (_number) {
         SpinFlyout::Shared().FollowFor(this);
     }
@@ -496,11 +503,10 @@ bool TextBox::OnChildKey(UINT key) {
 // The commands WinUI offers on a text box: cut and copy with a selection,
 // paste with text on the clipboard, select all with any text.
 void TextBox::ShowContextMenu(LPARAM lParam) {
-    CHARRANGE range{};
-    SendMessageW(_edit, EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&range));
+    const auto [start, end] = Selection();
     std::vector<PopupItem> items;
     std::vector<UINT> commands;
-    if (range.cpMin != range.cpMax) {
+    if (start != end) {
         items.push_back({LoadResourceString(IDS_UI_CUT), L'\xE8C6', true,
                          LoadResourceString(IDS_UI_CUT_KEYS)});
         commands.push_back(WM_CUT);
@@ -593,6 +599,24 @@ void TextBox::SelectAll() {
         // which the selection highlight draws as an extra cell.
         SendMessageW(_edit, EM_SETSEL, 0, GetWindowTextLengthW(_edit));
     }
+}
+
+std::pair<LONG, LONG> TextBox::Selection() const {
+    if (_edit == nullptr) {
+        return _pendingSelection;
+    }
+    CHARRANGE range{};
+    SendMessageW(_edit, EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&range));
+    return {range.cpMin, range.cpMax};
+}
+
+void TextBox::Select(std::pair<LONG, LONG> selection) {
+    if (_edit == nullptr) {
+        _pendingSelection = selection;
+        return;
+    }
+    CHARRANGE range{selection.first, selection.second};
+    SendMessageW(_edit, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&range));
 }
 
 void TextBox::SetEditText(const std::wstring &text) {

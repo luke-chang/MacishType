@@ -182,7 +182,7 @@ bool EngineFoldersChanged() {
     return changed;
 }
 
-void RereadEngines(bool hostRunning) {
+ShownChange RereadEngines(bool hostRunning) {
     std::vector<Engine> engines = ReadEngines();
     std::vector<std::string> languages = PreferredLanguages();
     for (const Engine &before : Engines()) {
@@ -200,33 +200,60 @@ void RereadEngines(bool hostRunning) {
             engines.push_back(before);
         }
     }
+    ShownChange change;
     for (Engine &engine : engines) {
         if (const Engine *before = FindEngine(Engines(), engine.id)) {
             engine.load = before->load;
             engine.reloadRequest = before->reloadRequest;
+            if (*before != engine) {
+                change.pages.push_back(engine.id);
+            }
         }
     }
     Arrange(engines);
-    Engines() = std::move(engines);
+    if (engines != Engines()) {
+        change.pane = true;
+        change.pages.insert(change.pages.end(), {L"general", L"about"});
+        Engines() = std::move(engines);
+    }
+    return change;
 }
 
-bool ReloadSettings() {
+ShownChange ReloadSettings() {
+    ShownChange change;
     std::optional<SettingsSnapshot> read = ReadSettingsSnapshot();
     if (!read || *read == g_settings) {
-        return false;
+        return change;
     }
     SettingsSnapshot before = std::exchange(g_settings, std::move(*read));
+    // An engine's page names the keys that select its completions.
+    const bool selectionKeys = before.associatedModeSelectionKeys !=
+                               g_settings.associatedModeSelectionKeys;
     // An engine whose settings did not change is not resolved again, which
     // would log its damaged values again.
     for (Engine &engine : Engines()) {
-        if (before.Engine(engine.id) != g_settings.Engine(engine.id)) {
+        const bool own =
+            before.Engine(engine.id) != g_settings.Engine(engine.id);
+        if (own) {
+            const bool enabled = engine.enabled;
             ApplySettings(engine);
+            change.pane = change.pane || engine.enabled != enabled;
+        }
+        if (own || selectionKeys) {
+            change.pages.push_back(engine.id);
         }
     }
     if (before.engineOrder != g_settings.engineOrder) {
         Arrange(Engines());
+        change.pane = true;
     }
-    return true;
+    // The general page lists the engines as the pane does, next to every
+    // setting that is not one engine's.
+    before.engines = g_settings.engines;
+    if (change.pane || before != g_settings) {
+        change.pages.push_back(L"general");
+    }
+    return change;
 }
 
 ShownChange ApplyHostStates(const HostStates &states) {

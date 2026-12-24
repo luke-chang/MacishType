@@ -3,6 +3,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "ControlLook.h"
 
@@ -41,8 +42,15 @@ public:
     void ApplyColors();
     void ApplyFont();
     void Commit();
+    // Whether the box holds a text it has not committed, one an input method
+    // is composing included.
+    bool Edited() const { return Text() != _committedText; }
     void Wheel(int delta);
-    void OnFocusLost() override { ApplyColors(); }
+    // In an inactive window the edit has no focus to lose, which would commit.
+    void OnFocusLost() override {
+        Commit();
+        ApplyColors();
+    }
     LPCWSTR Cursor(D2D1_POINT_2F point) const override;
     // A number box with the focus takes the wheel over its buttons too.
     bool OnWheel(int delta) override;
@@ -63,6 +71,10 @@ public:
     // Replaces the text and, in a number box, takes it as the value.
     void SetText(const std::wstring &text);
     void SelectAll();
+    // The selected characters' start and end, equal at a bare caret; Select
+    // before the box is shown applies as it is.
+    std::pair<LONG, LONG> Selection() const;
+    void Select(std::pair<LONG, LONG> selection);
     // A value as the number box shows it.
     std::wstring Format(double value) const;
     const std::wstring &Placeholder() const { return _placeholder; }
@@ -100,8 +112,9 @@ private:
         return _number ? 20.0f : search ? 34.0f : 0.0f;
     }
     HWND _edit = nullptr;
-    // The text until the edit is made.
+    // The text and the selection until the edit is made.
     std::wstring _pendingText;
+    std::pair<LONG, LONG> _pendingSelection;
     std::wstring _committedText;
     // The text last given to onChange.
     std::wstring _reportedText;

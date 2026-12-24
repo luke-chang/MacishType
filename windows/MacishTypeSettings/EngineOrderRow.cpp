@@ -37,9 +37,14 @@ void EngineOrderRow::OpenMenu() {
         {LoadResourceString(IDS_ENGINE_SETTINGS), L'\xE713'},
         {LoadResourceString(IDS_MOVE_UP), L'\xE74A', index > 0},
         {LoadResourceString(IDS_MOVE_DOWN), L'\xE74B', index < last}};
-    // Copies, since a choice can rebuild the page and the row with it.
+    // A copy, since a choice can rebuild the page and the row with it.
     MenuFlyout::Shared().Open(
-        MenuButton(), std::move(items), [key = engineId, index](int chosen) {
+        MenuButton(), std::move(items), [key = engineId](int chosen) {
+            // The engines can change while the menu is open.
+            const int index = EngineIndex(key);
+            if (index < 0) {
+                return;
+            }
             switch (chosen) {
             case 0:
                 ShowPage(key);

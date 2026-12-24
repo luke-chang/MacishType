@@ -27,8 +27,11 @@ private:
     void BeginDrag(ReorderItem *row, D2D1_POINT_2F point);
     void Drag(D2D1_POINT_2F point);
     void EndDrag();
+    size_t IndexOf(const ReorderItem *row) const;
 
     ReorderItem *_draggingRow = nullptr;
+    // The row's place as the drag began.
+    size_t _draggedFrom = 0;
     float _grab = 0;
 };
 

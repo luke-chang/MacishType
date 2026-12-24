@@ -18,6 +18,8 @@ struct SettingsFieldOption {
     std::string token;
     std::string label;
     std::string valueJson;
+
+    bool operator==(const SettingsFieldOption &) const = default;
 };
 
 // How a picker shows its options; the manifest's "auto" is already
@@ -54,6 +56,8 @@ struct SettingsField {
     std::optional<double> min;
     std::optional<double> max;
     std::optional<double> step;
+
+    bool operator==(const SettingsField &) const = default;
 };
 
 struct SettingsSection {
@@ -61,6 +65,8 @@ struct SettingsSection {
     // Shown below the section; empty when absent.
     std::string description;
     std::vector<SettingsField> fields;
+
+    bool operator==(const SettingsSection &) const = default;
 };
 
 // One manifest `menu` item. A divider carries only `hiddenWhen`, so it can
@@ -73,6 +79,8 @@ struct MenuItemData {
     bool defaultValue = false;
     std::optional<Condition> disabledWhen;
     std::optional<Condition> hiddenWhen;
+
+    bool operator==(const MenuItemData &) const = default;
 };
 
 // The subset of manifest.json the C++ side needs. The JS host re-parses the
@@ -127,6 +135,8 @@ struct ManifestData {
     // back to the language gate. Host-only; see outputToSimplifiedRequested()
     // in shared's TraditionalToSimplified.h.
     std::optional<bool> outputToSimplified;
+
+    bool operator==(const ManifestData &) const = default;
 };
 
 // The fcitx-style code for a BCP 47 `intendedLanguage` (zh-Hant is zh_TW).

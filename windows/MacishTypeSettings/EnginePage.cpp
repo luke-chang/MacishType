@@ -166,15 +166,11 @@ public:
     explicit EnginePage(const Engine &engine);
 
 private:
-    // A field's place among the manifest's sections.
-    struct FieldPlace {
-        size_t section = 0;
-        size_t field = 0;
-    };
     // What the page shows of a field: its card or expander, and an
     // expander's rows, which gray out on their own.
     struct FieldView {
-        FieldPlace place;
+        // Among _declared.
+        const SettingsField *field = nullptr;
         Widget *widget = nullptr;
         std::vector<Widget *> rows;
     };
@@ -184,8 +180,9 @@ private:
         std::vector<FieldView> fields;
     };
 
-    // The engine's field at `place`; null once the engine is gone.
-    const SettingsField *FieldAt(FieldPlace place) const;
+    // The field `declared` as the engine declares it now; null once it does
+    // not, or the engine is gone.
+    const SettingsField *CurrentField(const SettingsField &declared) const;
     // What the host says of a failed or stale engine, with a button to
     // reload it; none otherwise.
     std::unique_ptr<Widget> LoadBar(const Engine &engine);
@@ -194,16 +191,13 @@ private:
     std::unique_ptr<Widget> PredictionCard(const Engine &engine);
     // The field's widget, made to write what the user changes; none for a
     // system field the host has nothing for.
-    std::unique_ptr<Widget> FieldWidget(const Engine &engine,
-                                        const SettingsField &field,
-                                        FieldView &view);
+    std::unique_ptr<Widget> FieldWidget(const Engine &engine, FieldView &view);
     // A multiSelect's or radio group's expander, its rows `controls`.
     std::unique_ptr<Widget>
-    ChoiceExpander(const Engine &engine, const SettingsField &field,
-                   FieldView &view,
+    ChoiceExpander(const Engine &engine, FieldView &view,
                    std::vector<std::unique_ptr<Widget>> controls);
-    void WriteField(FieldPlace place, const std::string &valueJson);
-    void WriteOption(FieldPlace place, int index);
+    void WriteField(const SettingsField &field, const std::string &valueJson);
+    void WriteOption(const SettingsField &field, int index);
     // After a write the page shows what the new values call for.
     void Written(bool written);
     // Grays out, hides and collapses what the engine's values call for;
@@ -211,12 +205,17 @@ private:
     bool ApplyConditions();
 
     std::wstring _engineId;
+    // What the manifest declared as the page was built: the engine can be
+    // read again before the page is.
+    const std::vector<MacishType::SettingsSection> _declared;
     std::vector<SectionView> _sections;
     Widget *_reload = nullptr;
 };
 
 EnginePage::EnginePage(const Engine &engine)
-    : StackPanel(4.0f), _engineId(engine.id) {
+    : StackPanel(4.0f), _engineId(engine.id),
+      _declared(engine.js ? engine.js->manifest.settingsSections
+                          : std::vector<MacishType::SettingsSection>()) {
     if (std::unique_ptr<Widget> bar = LoadBar(engine)) {
         Add(std::move(bar));
     }
@@ -233,30 +232,18 @@ EnginePage::EnginePage(const Engine &engine)
             LoadResourceString(IDS_CANDIDATE_WINDOW)));
         Add(FontSizeCard(engine));
     }
-    if (engine.native) {
-        if (engine.associatedAvailable) {
-            Add(std::make_unique<SectionHeader>(
-                LoadResourceString(IDS_TYPING)));
-            Add(PredictionCard(engine));
-        }
-        return;
+    if (engine.native && engine.associatedAvailable) {
+        Add(std::make_unique<SectionHeader>(LoadResourceString(IDS_TYPING)));
+        Add(PredictionCard(engine));
     }
-    if (!engine.js) {
-        return;
-    }
-    const auto &sections = engine.js->manifest.settingsSections;
-    for (size_t sectionIndex = 0; sectionIndex < sections.size();
-         sectionIndex++) {
-        const auto &declared = sections[sectionIndex];
+    for (const MacishType::SettingsSection &declared : _declared) {
         SectionView section;
         section.header =
             Add(std::make_unique<SectionHeader>(Widen(declared.title)));
         section.header->language = engine.language;
-        for (size_t fieldIndex = 0; fieldIndex < declared.fields.size();
-             fieldIndex++) {
-            FieldView view{{sectionIndex, fieldIndex}};
-            if (auto widget =
-                    FieldWidget(engine, declared.fields[fieldIndex], view)) {
+        for (const SettingsField &field : declared.fields) {
+            FieldView view{&field};
+            if (auto widget = FieldWidget(engine, view)) {
                 view.widget = Add(std::move(widget));
                 section.fields.push_back(std::move(view));
             }
@@ -271,12 +258,20 @@ EnginePage::EnginePage(const Engine &engine)
     ApplyConditions();
 }
 
-const SettingsField *EnginePage::FieldAt(FieldPlace place) const {
+const SettingsField *
+EnginePage::CurrentField(const SettingsField &declared) const {
     const Engine *engine = FindEngine(Engines(), _engineId);
-    return engine != nullptr && engine->js
-               ? &engine->js->manifest.settingsSections[place.section]
-                      .fields[place.field]
-               : nullptr;
+    if (engine == nullptr || !engine->js) {
+        return nullptr;
+    }
+    for (const auto &section : engine->js->manifest.settingsSections) {
+        for (const SettingsField &field : section.fields) {
+            if (field.key == declared.key && field.type == declared.type) {
+                return &field;
+            }
+        }
+    }
+    return nullptr;
 }
 
 std::unique_ptr<Widget> EnginePage::LoadBar(const Engine &engine) {
@@ -324,19 +319,20 @@ std::unique_ptr<Widget> EnginePage::PredictionCard(const Engine &engine) {
     return std::make_unique<SettingsCard>(
         L'\0', LoadResourceString(IDS_PREDICTIONS), PredictionKeysText(engine),
         std::make_unique<ToggleSwitch>(
-            engine.associatedMode,
-            [this, defaultValue = engine.associatedDefault](bool on) {
-                Written(WriteAssociatedMode(_engineId, on, defaultValue));
+            engine.associatedMode, [this](bool on) {
+                if (const Engine *now = FindEngine(Engines(), _engineId)) {
+                    Written(WriteAssociatedMode(_engineId, on,
+                                                now->associatedDefault));
+                }
             }));
 }
 
 std::unique_ptr<Widget>
-EnginePage::ChoiceExpander(const Engine &engine, const SettingsField &field,
-                           FieldView &view,
+EnginePage::ChoiceExpander(const Engine &engine, FieldView &view,
                            std::vector<std::unique_ptr<Widget>> controls) {
     auto expander = std::make_unique<SettingsExpander>(
-        L'\0', nullptr, Widen(field.label), Widen(field.description), nullptr,
-        false);
+        L'\0', nullptr, Widen(view.field->label),
+        Widen(view.field->description), nullptr, false);
     for (auto &control : controls) {
         view.rows.push_back(control.get());
         expander->AddItem(
@@ -347,15 +343,15 @@ EnginePage::ChoiceExpander(const Engine &engine, const SettingsField &field,
 }
 
 std::unique_ptr<Widget> EnginePage::FieldWidget(const Engine &engine,
-                                                const SettingsField &field,
                                                 FieldView &view) {
+    // _declared's, so the controls can hold on to it.
+    const SettingsField &field = *view.field;
     // The only system field the manifest parser keeps, drawn in the UI's
     // language.
     if (field.type == "system") {
         return engine.associatedAvailable ? PredictionCard(engine) : nullptr;
     }
     std::vector<std::unique_ptr<Widget>> controls;
-    FieldPlace place = view.place;
     if (field.type == "multiSelect") {
         std::vector<size_t> chosen = ChosenOptions(engine, field);
         std::vector<std::wstring> labels = OptionLabels(field);
@@ -363,56 +359,64 @@ std::unique_ptr<Widget> EnginePage::FieldWidget(const Engine &engine,
             bool checked =
                 std::find(chosen.begin(), chosen.end(), i) != chosen.end();
             controls.push_back(std::make_unique<CheckBox>(
-                std::move(labels[i]), checked, [this, place, i](bool on) {
+                std::move(labels[i]), checked, [this, &field, i](bool on) {
                     const Engine *now = FindEngine(Engines(), _engineId);
-                    const SettingsField *field = FieldAt(place);
-                    if (now == nullptr || field == nullptr) {
+                    const SettingsField *current = CurrentField(field);
+                    const std::string &toggled = field.options[i].valueJson;
+                    if (now == nullptr || current == nullptr ||
+                        std::ranges::find(
+                            current->options, toggled,
+                            &MacishType::SettingsFieldOption::valueJson) ==
+                            current->options.end()) {
                         return;
                     }
                     // Kept in the order chosen, a new choice last.
-                    std::vector<size_t> held = ChosenOptions(*now, *field);
-                    std::erase(held, i);
+                    std::vector<std::string> held;
+                    for (size_t option : ChosenOptions(*now, *current)) {
+                        held.push_back(current->options[option].valueJson);
+                    }
+                    std::erase(held, toggled);
                     if (on) {
-                        held.push_back(i);
+                        held.push_back(toggled);
                     }
                     std::string json = "[";
-                    for (size_t option : held) {
+                    for (const std::string &value : held) {
                         if (json.size() > 1) {
                             json += ',';
                         }
-                        json += field->options[option].valueJson;
+                        json += value;
                     }
-                    WriteField(place, json + ']');
+                    WriteField(field, json + ']');
                 }));
         }
-        return ChoiceExpander(engine, field, view, std::move(controls));
+        return ChoiceExpander(engine, view, std::move(controls));
     }
     if (field.type == "picker" &&
         field.style == MacishType::PickerStyle::RadioGroup) {
         if (!field.options.empty()) {
             controls.push_back(std::make_unique<RadioButtons>(
                 OptionLabels(field), ChosenOption(engine, field),
-                [this, place](int index) { WriteOption(place, index); }));
+                [this, &field](int index) { WriteOption(field, index); }));
             controls.back()->name = Widen(field.label);
         }
-        return ChoiceExpander(engine, field, view, std::move(controls));
+        return ChoiceExpander(engine, view, std::move(controls));
     }
     std::unique_ptr<Widget> control;
     if (field.type == "toggle") {
         const bool *on = ValueAs<bool>(engine, field.key);
         control = std::make_unique<ToggleSwitch>(
-            on != nullptr && *on, [this, place](bool now) {
-                WriteField(place, now ? "true" : "false");
+            on != nullptr && *on, [this, &field](bool now) {
+                WriteField(field, now ? "true" : "false");
             });
     } else if (field.type == "textField") {
         const std::string *text = ValueAs<std::string>(engine, field.key);
         auto box = std::make_unique<TextBox>(
             text != nullptr ? Widen(*text) : std::wstring(),
             Widen(field.placeholder), 200.0f, false);
-        box->onCommit = [this, place, box = box.get()] {
+        box->onCommit = [this, &field, box = box.get()] {
             std::string json;
             AppendJsonString(json, Narrow(box->Text()));
-            WriteField(place, json);
+            WriteField(field, json);
         };
         control = std::move(box);
     } else if (field.type == "number") {
@@ -422,14 +426,14 @@ std::unique_ptr<Widget> EnginePage::FieldWidget(const Engine &engine,
             Widen(NumberJson(number != nullptr ? *number : 0)), L"", 120.0f,
             true, field.min.value_or(-c_Unbounded),
             field.max.value_or(c_Unbounded), field.step.value_or(1));
-        box->onCommit = [this, place, box = box.get()] {
-            WriteField(place, NumberJson(box->Number()));
+        box->onCommit = [this, &field, box = box.get()] {
+            WriteField(field, NumberJson(box->Number()));
         };
         control = std::move(box);
     } else if (field.type == "picker") {
         control = std::make_unique<ComboBox>(
             OptionLabels(field), ChosenOption(engine, field),
-            [this, place](int index) { WriteOption(place, index); });
+            [this, &field](int index) { WriteOption(field, index); });
     } else {
         return nullptr;
     }
@@ -439,16 +443,15 @@ std::unique_ptr<Widget> EnginePage::FieldWidget(const Engine &engine,
     return card;
 }
 
-void EnginePage::WriteField(FieldPlace place, const std::string &valueJson) {
-    if (const SettingsField *field = FieldAt(place)) {
-        Written(WriteManifestSetting(_engineId, *field, valueJson));
+void EnginePage::WriteField(const SettingsField &field,
+                            const std::string &valueJson) {
+    if (const SettingsField *current = CurrentField(field)) {
+        Written(WriteManifestSetting(_engineId, *current, valueJson));
     }
 }
 
-void EnginePage::WriteOption(FieldPlace place, int index) {
-    if (const SettingsField *field = FieldAt(place)) {
-        WriteField(place, field->options[static_cast<size_t>(index)].valueJson);
-    }
+void EnginePage::WriteOption(const SettingsField &field, int index) {
+    WriteField(field, field.options[static_cast<size_t>(index)].valueJson);
 }
 
 void EnginePage::Written(bool written) {
@@ -461,16 +464,14 @@ void EnginePage::Written(bool written) {
 
 bool EnginePage::ApplyConditions() {
     const Engine *engine = FindEngine(Engines(), _engineId);
-    if (engine == nullptr || !engine->js) {
+    if (engine == nullptr) {
         return false;
     }
-    const auto &sections = engine->js->manifest.settingsSections;
     bool changed = false;
     for (SectionView &section : _sections) {
         bool shown = false;
         for (FieldView &view : section.fields) {
-            const SettingsField &field =
-                sections[view.place.section].fields[view.place.field];
+            const SettingsField &field = *view.field;
             bool hidden = Holds(*engine, field.hiddenWhen);
             bool disabled = Fixed(field) || Holds(*engine, field.disabledWhen);
             changed |= SetShown(view.widget, !hidden);

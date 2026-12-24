@@ -30,6 +30,8 @@ struct JsEngineInfo {
     // user's engines, and when the known folder cannot be resolved.
     std::filesystem::path storageRoot;
     MacishType::ManifestData manifest;
+
+    bool operator==(const JsEngineInfo &) const = default;
 };
 
 // What a subfolder of an engine directory holds when it is read.

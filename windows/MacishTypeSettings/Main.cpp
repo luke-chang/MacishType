@@ -3,6 +3,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "MacishType/TableFile.h"
 
@@ -45,6 +46,9 @@ constexpr UINT c_NotificationsChecked = WM_APP + 0x15;
 // While no host answers, how often to look for one.
 constexpr UINT_PTR c_HostRetryTimer = 3;
 constexpr UINT c_HostRetryMs = 2000;
+// Runs while an outdated page waits for the user, to look again.
+constexpr UINT_PTR c_OutdatedPageTimer = 4;
+constexpr UINT c_OutdatedPageMs = 100;
 
 // Takes what follows `name` into `value` when `argument` starts with it.
 bool TakeOption(std::wstring_view argument, std::wstring_view name,
@@ -85,36 +89,79 @@ const std::wstring &AppTitle() {
     return title;
 }
 
-// Closes what floats over the page and commits typed text, which would go
-// with the page's text box.
+// Before another page takes this one's place: closes what floats over it and
+// takes the focus off its text box, which ends a composition and commits.
 void LeavePage(Window &window) {
+    KillTimer(window.Hwnd(), c_OutdatedPageTimer);
     window.ClosePopup();
     window.CancelTooltip();
-    if (auto *box = dynamic_cast<TextBox *>(window.FocusedWidget())) {
-        box->Commit();
+    const Widget *focused = window.FocusedWidget();
+    if (focused != nullptr && focused->FocusWindow() != nullptr) {
+        window.SetFocusWidget(nullptr, false);
     }
 }
 
-// The pane and the page built again from the model, the page keeping its
-// scroll and, where it still has one, the focused control.
-void Rebuild() {
+// The page's controls that go by `name`, in its order. The card around one
+// has its name too.
+std::vector<Widget *> ControlsNamed(const std::wstring &name,
+                                    CONTROLTYPEID type) {
+    std::vector<Widget *> controls = FindAll<Widget>(TheApp().Page());
+    std::erase_if(controls, [&](const Widget *widget) {
+        return !widget->Focusable() || widget->name != name ||
+               widget->ControlType() != type;
+    });
+    return controls;
+}
+
+// The page built again from the model, keeping its scroll and, where it
+// still has one, the focused control, a text box with its selection.
+void RebuildPage() {
     Window &window = *TheApp().window;
-    LeavePage(window);
     const Widget *focused = window.FocusedWidget();
-    bool onPage = focused != nullptr && IsWithin(focused, TheApp().Page());
-    std::wstring name = onPage ? focused->name : std::wstring();
-    CONTROLTYPEID type = onPage ? focused->ControlType() : 0;
-    bool keyboard = window.FocusVisible();
-    RebuildPane();
+    if (focused == nullptr || focused->name.empty() ||
+        !IsWithin(focused, TheApp().Page())) {
+        RefreshPage();
+        return;
+    }
+    const std::wstring name = focused->name;
+    const CONTROLTYPEID type = focused->ControlType();
+    std::vector<Widget *> controls = ControlsNamed(name, type);
+    // Which of its namesakes it is.
+    const size_t place = static_cast<size_t>(
+        std::ranges::find(controls, focused) - controls.begin());
+    const bool keyboard = window.FocusVisible();
+    std::pair<LONG, LONG> selection;
+    if (const auto *box = dynamic_cast<const TextBox *>(focused)) {
+        selection = box->Selection();
+    }
     RefreshPage();
-    if (!name.empty()) {
-        if (Widget *again = FindFirst<Widget>(
-                TheApp().Page(), [&](Widget *widget) {
-                    return widget->name == name &&
-                           widget->ControlType() == type;
-                })) {
-            window.SetFocusWidget(again, keyboard);
+    controls = ControlsNamed(name, type);
+    if (place < controls.size()) {
+        if (auto *box = dynamic_cast<TextBox *>(controls[place])) {
+            box->Select(selection);
         }
+        window.SetFocusWidget(controls[place], keyboard);
+    }
+}
+
+// Whether a rebuild of the page would cut the user off: in a text not
+// committed yet, in a press or a drag, which hold the mouse capture, or in a
+// popup, which goes with its control.
+bool UserIsBusy() {
+    const Window &window = *TheApp().window;
+    const auto *box = dynamic_cast<const TextBox *>(window.FocusedWidget());
+    return (box != nullptr && box->Edited()) || GetCapture() != nullptr ||
+           window.PopupOpen();
+}
+
+// Builds the page again now that it shows something else, once the user is
+// not busy on it.
+void UpdatePage() {
+    if (UserIsBusy()) {
+        SetTimer(TheApp().window->Hwnd(), c_OutdatedPageTimer, c_OutdatedPageMs,
+                 nullptr);
+    } else {
+        RebuildPage();
     }
 }
 
@@ -128,7 +175,7 @@ void ApplyNotificationsAllowed(bool allowed) {
                                       : "Windows holds the notifications back");
         app.notificationsAllowed = allowed;
         if (app.pageId == L"general") {
-            Rebuild();
+            UpdatePage();
         }
     }
 }
@@ -142,20 +189,23 @@ std::wstring PageIdOf(const std::wstring &requested) {
     return SameIgnoringCase(requested, L"about") ? L"about" : L"general";
 }
 
-// Shows the engines read again; a page whose engine is gone gives way to
-// the general page.
-void ShowRereadEngines() {
+// Shows what the model changed; a page whose engine is gone gives way to the
+// general page.
+void ShowChange(const ShownChange &change) {
     App &app = TheApp();
     std::wstring page = PageIdOf(app.pageId);
     bool gone = page == L"general" && page != app.pageId;
     // A case-only rename keeps the page, under the new spelling.
     app.pageId = std::move(page);
-    if (gone) {
+    if (change.pane) {
         RebuildPane();
-        ShowPage(app.pageId);
-        return;
     }
-    Rebuild();
+    if (gone) {
+        ShowPage(app.pageId);
+    } else if (std::ranges::find(change.pages, app.pageId) !=
+               change.pages.end()) {
+        UpdatePage();
+    }
 }
 
 // Gives the engines what a host's reply says, nothing when no host
@@ -190,9 +240,7 @@ protected:
         }
         if (message == c_SettingsChanged) {
             monitor.Rearm();
-            if (ReloadSettings()) {
-                Rebuild();
-            }
+            ShowChange(ReloadSettings());
             result = 0;
             return true;
         }
@@ -213,27 +261,21 @@ protected:
             if (!reply.json) {
                 SetTimer(Hwnd(), c_HostRetryTimer, c_HostRetryMs, nullptr);
             }
-            // Engines added or removed by hand show whatever the host
-            // said; the page commits what it holds before its engine is
-            // read again.
-            bool reread = EngineFoldersChanged();
-            if (reread) {
-                LeavePage(*TheApp().window);
-                RereadEngines(reply.reached);
+            ShownChange change;
+            // Engines added or removed by hand show whatever the host said.
+            if (EngineFoldersChanged()) {
+                change = RereadEngines(reply.reached);
             }
             // A host that did not answer this time keeps what it said.
-            ShownChange change;
             if (reply.json || !reply.reached) {
-                change = ApplyHostReply(reply.json);
+                change.Add(ApplyHostReply(reply.json));
             }
-            if (reread) {
-                ShowRereadEngines();
-            } else if (std::ranges::find(change.pages, TheApp().pageId) !=
-                       change.pages.end()) {
-                Rebuild();
-            } else if (change.pane) {
-                RebuildPane();
-            }
+            ShowChange(change);
+            result = 0;
+            return true;
+        }
+        if (message == WM_TIMER && wParam == c_OutdatedPageTimer) {
+            UpdatePage();
             result = 0;
             return true;
         }
@@ -245,7 +287,8 @@ protected:
         }
         if (message == c_Refresh) {
             ReloadSettings();
-            Rebuild();
+            RebuildPane();
+            UpdatePage();
             result = 0;
             return true;
         }

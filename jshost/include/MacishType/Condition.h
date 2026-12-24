@@ -22,6 +22,8 @@ struct Condition {
     std::vector<JsonValue> operands;
     // AllOf/AnyOf children; exactly one for Not.
     std::vector<Condition> children;
+
+    bool operator==(const Condition &) const = default;
 };
 
 // Evaluates against a flat key→value map. Missing keys read as JSON null,

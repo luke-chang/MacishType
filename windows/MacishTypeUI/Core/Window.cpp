@@ -257,7 +257,9 @@ bool Window::MoveInArrowGroup(UINT key) {
 }
 
 void Window::ScrollIntoView(Widget *widget) {
-    if (widget == nullptr) {
+    // A widget of a page just built has no place yet; the page keeps its
+    // scroll.
+    if (widget == nullptr || _layoutDirty) {
         return;
     }
     for (Widget *ancestor = widget->parent; ancestor != nullptr;

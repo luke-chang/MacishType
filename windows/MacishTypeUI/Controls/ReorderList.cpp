@@ -24,8 +24,18 @@ void ReorderList::Draw(Canvas &canvas) {
     }
 }
 
+size_t ReorderList::IndexOf(const ReorderItem *row) const {
+    return static_cast<size_t>(
+        std::ranges::find(children, row,
+                          [](const std::unique_ptr<Widget> &child) {
+                              return child.get();
+                          }) -
+        children.begin());
+}
+
 void ReorderList::BeginDrag(ReorderItem *row, D2D1_POINT_2F point) {
     _draggingRow = row;
+    _draggedFrom = IndexOf(row);
     _grab = point.y - row->bounds.top;
     Invalidate();
 }
@@ -49,12 +59,7 @@ void ReorderList::Drag(D2D1_POINT_2F point) {
         other->offset = before - other->bounds.top;
     };
     for (bool moved = true; moved;) {
-        size_t index = static_cast<size_t>(
-            std::ranges::find_if(children,
-                                 [&](const std::unique_ptr<Widget> &child) {
-                                     return child.get() == row;
-                                 }) -
-            children.begin());
+        size_t index = IndexOf(row);
         // The drag is clamped to the list, so at the very top the row's
         // center can only reach the first row's center: equality has to
         // count, or the first slot is unreachable.
@@ -79,7 +84,7 @@ void ReorderList::EndDrag() {
         return;
     }
     StartAnimation();
-    if (onReordered) {
+    if (onReordered && IndexOf(row) != _draggedFrom) {
         onReordered();
     }
     RaiseStructureChanged(OwnerWindow());
