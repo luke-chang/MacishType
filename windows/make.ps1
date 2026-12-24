@@ -998,16 +998,17 @@ function Test-Elevated {
 # Steps are joined into one command so a single prompt covers them all; the
 # trailing exit keeps the last statement's code from leaking out. Already
 # elevated, as the machine-wide part of install is, they run in a child of
-# this shell, with no prompt and no window.
+# this shell, with no prompt and no window. The command goes encoded: given
+# to -Command, it would lose the double quotes around a path.
 function Invoke-Elevated([string[]]$steps) {
     $command = (@($steps | Where-Object { $_ }) -join "; ") + "; exit 0"
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
     if (Test-Elevated) {
-        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
         & powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded
         $code = $LASTEXITCODE
     } else {
         $process = Start-Process powershell -Verb RunAs -Wait -PassThru -ArgumentList `
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $command
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded
         $code = $process.ExitCode
     }
     if ($code -ne 0) { throw "elevated step failed ($code)" }
