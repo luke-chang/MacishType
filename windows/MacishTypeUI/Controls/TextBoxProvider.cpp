@@ -79,7 +79,6 @@ public:
         }
         // Clamped into the range, as a WinUI NumberBox does.
         box->SetNumber(number);
-        box->Commit();
         return S_OK;
     }
     IFACEMETHODIMP get_Value(double *out) override {

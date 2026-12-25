@@ -27,6 +27,7 @@ void TestJsonReader(Checks &checks);
 void TestKeyTap(Checks &checks);
 void TestLookupReplies(Checks &checks);
 void TestLookupRows(Checks &checks);
+void TestNumberDecimals(Checks &checks);
 void TestReloadPolicy(Checks &checks);
 void TestSettingsEdits(Checks &checks);
 void TestTextServiceSettings(Checks &checks);

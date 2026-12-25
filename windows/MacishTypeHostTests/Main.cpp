@@ -20,6 +20,7 @@ int main() {
     MacishType::Windows::TestKeyTap(checks);
     MacishType::Windows::TestLookupReplies(checks);
     MacishType::Windows::TestLookupRows(checks);
+    MacishType::Windows::TestNumberDecimals(checks);
     MacishType::Windows::TestReloadPolicy(checks);
     MacishType::Windows::TestSettingsEdits(checks);
     MacishType::Windows::TestTextServiceSettings(checks);

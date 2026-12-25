@@ -154,6 +154,7 @@
     <ClCompile Include="LookupRepliesTests.cpp" />
     <ClCompile Include="LookupRowsTests.cpp" />
     <ClCompile Include="Main.cpp" />
+    <ClCompile Include="NumberDecimalsTests.cpp" />
     <ClCompile Include="ReloadPolicyTests.cpp" />
     <ClCompile Include="SettingsEditsTests.cpp" />
     <ClCompile Include="TextServiceSettingsTests.cpp" />

@@ -16,13 +16,14 @@ namespace MacishType::Windows {
 // region while the page scrolls.
 class TextBox : public Widget {
 public:
-    // A number box shows the number `text` gives to the step's decimals,
-    // even outside the bounds; edits and steps keep it within them. It takes
-    // a `step` that is not a positive number as 1, and a `maximum` below
-    // `minimum` as `minimum`.
+    // A number box shows the number `text` gives, even outside the bounds,
+    // to as many decimals as the longest of the bounds, the step and
+    // `defaultNumber`; edits and steps round to those and keep it within the
+    // bounds. It takes a `step` that is not a positive number as 1, and a
+    // `maximum` below `minimum` as `minimum`.
     TextBox(std::wstring text, std::wstring placeholder, float width,
             bool number, double minimum = 0, double maximum = 0,
-            double step = 1);
+            double step = 1, double defaultNumber = 0);
     ~TextBox() override;
     float DesiredWidth() override { return _width; }
     void Draw(Canvas &canvas) override;
@@ -65,7 +66,10 @@ public:
     double StepSize() const { return _step; }
     // The number shown, or the last one held while the text is not one.
     double Number() const;
-    // Clamped, then rounded to the decimals the box shows.
+    // The number held since the last commit. It can have more decimals than
+    // the box shows when it is a bound.
+    double CommittedNumber() const { return _value; }
+    // Commits the number rounded to the decimals the box shows, then clamped.
     void SetNumber(double value);
     std::wstring Text() const;
     // Replaces the text and, in a number box, takes it as the value.
@@ -102,6 +106,9 @@ private:
     void FocusChanged(bool focused);
     void TextChanged();
     void Step(int steps);
+    // Where a number is too long for the box: through the last digit a step
+    // changes while the edit has the focus, the start of it otherwise.
+    void ScrollToDigits();
     void ReportCommit();
     static std::optional<double> Parse(const std::wstring &text);
     bool DeleteVisible() const;
@@ -127,7 +134,7 @@ private:
     double _minimum;
     double _maximum;
     double _step;
-    int _decimals = 0;
+    int _decimals;
     double _value = 0;
     int _wheel = 0;
     bool _appliedEnabled = true;

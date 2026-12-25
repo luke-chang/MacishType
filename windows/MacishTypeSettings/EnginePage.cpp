@@ -422,12 +422,15 @@ std::unique_ptr<Widget> EnginePage::FieldWidget(const Engine &engine,
     } else if (field.type == "number") {
         constexpr double c_Unbounded = std::numeric_limits<double>::max();
         const double *number = ValueAs<double>(engine, field.key);
+        JsonValue fallback;
+        ParseJson(field.defaultJson, &fallback);
         auto box = std::make_unique<TextBox>(
             Widen(NumberJson(number != nullptr ? *number : 0)), L"", 120.0f,
             true, field.min.value_or(-c_Unbounded),
-            field.max.value_or(c_Unbounded), field.step.value_or(1));
+            field.max.value_or(c_Unbounded), field.step.value_or(1),
+            fallback.number);
         box->onCommit = [this, &field, box = box.get()] {
-            WriteField(field, NumberJson(box->Number()));
+            WriteField(field, NumberJson(box->CommittedNumber()));
         };
         control = std::move(box);
     } else if (field.type == "picker") {

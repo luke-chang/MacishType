@@ -6,18 +6,18 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cwchar>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "../../Common/Log.h"
+#include "../../Common/StringConvert.h"
 #include "../Look/InputLook.h"
 #include "../UIStrings.h"
 #include "MenuFlyout.h"
+#include "NumberDecimals.h"
 #include "SpinFlyout.h"
 #include "TextBoxProvider.h"
 
@@ -26,11 +26,6 @@
 namespace MacishType::Windows {
 
 namespace {
-
-// The most decimals a number box shows, and room for any double in fixed
-// notation with that many.
-constexpr int c_MaxDecimals = 15;
-constexpr size_t c_FixedDigits = 330;
 
 // oleacc.h only declares these; the values are the header's DEFINE_GUIDs.
 constexpr GUID c_AccPropServices = {
@@ -118,20 +113,12 @@ LRESULT CALLBACK RichEditSubclass(HWND edit, UINT message, WPARAM wParam,
 } // namespace
 
 TextBox::TextBox(std::wstring text, std::wstring placeholder, float width,
-                 bool number, double minimum, double maximum, double step)
+                 bool number, double minimum, double maximum, double step,
+                 double defaultNumber)
     : _placeholder(std::move(placeholder)), _width(width), _number(number),
       _minimum(minimum), _maximum(std::max(minimum, maximum)),
-      _step(std::isfinite(step) && step > 0 ? step : 1) {
-    // A whole step shows whole numbers; a fractional one as many decimals as
-    // it has itself.
-    char digits[c_FixedDigits];
-    char *end = std::to_chars(std::begin(digits), std::end(digits), _step,
-                              std::chars_format::fixed)
-                    .ptr;
-    char *point = std::find(digits, end, '.');
-    _decimals = point == end ? 0
-                             : std::min(static_cast<int>(end - point - 1),
-                                        c_MaxDecimals);
+      _step(std::isfinite(step) && step > 0 ? step : 1),
+      _decimals(DecimalsShowing({_minimum, _maximum, _step, defaultNumber})) {
     if (_number) {
         _value = Parse(text).value_or(std::clamp(0.0, _minimum, _maximum));
         text = Format(_value);
@@ -201,11 +188,7 @@ TextBox::~TextBox() {
 }
 
 std::wstring TextBox::Format(double value) const {
-    char text[c_FixedDigits];
-    char *end = std::to_chars(std::begin(text), std::end(text), value,
-                              std::chars_format::fixed, _decimals)
-                    .ptr;
-    return std::wstring(text, end);
+    return Widen(FixedText(value, _decimals));
 }
 
 std::optional<double> TextBox::Parse(const std::wstring &text) {
@@ -628,23 +611,19 @@ void TextBox::SetEditText(const std::wstring &text) {
 }
 
 void TextBox::Step(int steps) {
-    SetNumber(Number() + steps * _step);
-    ReportCommit();
+    SetNumber(Stepped(Number(), steps, _step));
 }
 
 void TextBox::SetNumber(double value) {
     double before = _value;
-    double scale = std::pow(10.0, _decimals);
-    double clamped = std::clamp(value, _minimum, _maximum);
-    // Too large to scale is already whole.
-    double scaled = clamped * scale;
-    _value = std::isfinite(scaled) ? std::round(scaled) / scale : clamped;
+    _value = std::clamp(RoundedTo(value, _decimals), _minimum, _maximum);
     std::wstring text = Format(_value);
     if (text != Text()) {
         SetEditText(text);
     }
     if (_edit != nullptr) {
         SendMessageW(_edit, EM_SETSEL, text.size(), text.size());
+        ScrollToDigits();
         if (GetFocus() == _edit) {
             SpinFlyout::Shared().Update(_value < _maximum, _minimum < _value);
         }
@@ -653,6 +632,26 @@ void TextBox::SetNumber(double value) {
         }
     }
     Invalidate();
+    ReportCommit();
+}
+
+void TextBox::ScrollToDigits() {
+    POINT scroll{};
+    if (GetFocus() == _edit) {
+        // The clear button narrows the edit once there is a text.
+        PlaceWindow();
+        SendMessageW(_edit, EM_GETSCROLLPOS, 0,
+                     reinterpret_cast<LPARAM>(&scroll));
+        int changed = GetWindowTextLengthW(_edit) - _decimals +
+                      DecimalsShowing({_step});
+        POINTL end{};
+        SendMessageW(_edit, EM_POSFROMCHAR, reinterpret_cast<WPARAM>(&end),
+                     changed);
+        RECT view;
+        SendMessageW(_edit, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&view));
+        scroll.x = std::max(0L, scroll.x + end.x - view.right);
+    }
+    SendMessageW(_edit, EM_SETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
 }
 
 // Takes what the box shows when it is a number, clamped; anything else puts
@@ -660,8 +659,9 @@ void TextBox::SetNumber(double value) {
 void TextBox::Commit() {
     if (_number) {
         SetNumber(Number());
+    } else {
+        ReportCommit();
     }
-    ReportCommit();
 }
 
 void TextBox::ReportCommit() {
