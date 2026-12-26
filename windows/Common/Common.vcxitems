@@ -26,6 +26,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)NotificationApp.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)PipePeer.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)PipeProtocol.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)PipeTransact.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ProcessName.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)RegistryKey.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)SettingsNames.h" />

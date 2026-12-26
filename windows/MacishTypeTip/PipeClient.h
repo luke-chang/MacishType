@@ -59,8 +59,8 @@ private:
     HANDLE _pipe = INVALID_HANDLE_VALUE;
     // Reused by every Transact; the pipe is strictly serial.
     HANDLE _transactEvent = nullptr;
-    // The reply buffer, held while connected.
-    std::unique_ptr<char[]> _reply;
+    // Held while connected.
+    std::unique_ptr<char[]> _replyBuffer;
     uint32_t _hostInstance = 0;
     // NT path of the host beside this DLL, resolved on first use.
     std::wstring _expectedHostPath;

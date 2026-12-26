@@ -1,12 +1,14 @@
 #include "HostConnection.h"
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <utility>
 
 #include "Log.h"
 #include "ModulePath.h"
 #include "PipePeer.h"
+#include "PipeTransact.h"
 #include "StringConvert.h"
 
 namespace MacishType::Windows {
@@ -169,29 +171,14 @@ std::optional<std::string> HostConnection::Transact(HANDLE pipe,
         error = GetLastError();
         return std::nullopt;
     }
-    std::string reply(c_MaxMessageBytes, '\0');
-    OVERLAPPED overlapped{};
-    overlapped.hEvent = done;
-    DWORD bytes = 0;
-    BOOL ok = TransactNamedPipe(pipe, _out->request.data(),
-                                static_cast<DWORD>(_out->request.size()),
-                                reply.data(), c_MaxMessageBytes, &bytes,
-                                &overlapped);
-    if (!ok && GetLastError() == ERROR_IO_PENDING) {
-        const HANDLE ends[] = {done, _stop};
-        if (WaitForMultipleObjects(ARRAYSIZE(ends), ends, FALSE, _timeoutMs) !=
-            WAIT_OBJECT_0) {
-            CancelIoEx(pipe, &overlapped);
-        }
-        // Waits out a canceled call, which still writes into `reply`.
-        ok = GetOverlappedResult(pipe, &overlapped, &bytes, TRUE);
-    }
-    error = ok ? ERROR_SUCCESS : GetLastError();
+    auto buffer = std::make_unique_for_overwrite<char[]>(c_PipeBufferBytes);
+    std::string reply;
+    error = TransactPipe(pipe, _out->request, _timeoutMs, done, _stop,
+                         buffer.get(), reply);
     CloseHandle(done);
-    if (!ok) {
+    if (error != ERROR_SUCCESS) {
         return std::nullopt;
     }
-    reply.resize(bytes);
     return reply;
 }
 

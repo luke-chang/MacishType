@@ -873,11 +873,11 @@ void RefreshSettings(BackendState &state) {
     state.reloads.ServeRequests();
 }
 
-// Keep the engineStates reply within one message; the log has each reason
-// whole. Only a stray writer adds requests past their share.
-constexpr size_t c_ReportedRequestsBudget = c_MaxMessageBytes / 4;
+// Bound the engineStates reply, whatever the engines report; the log has
+// each reason whole. Only a stray writer adds requests past their share.
+constexpr size_t c_ReportedRequestsBudget = c_PipeBufferBytes / 4;
 constexpr size_t c_MaxReportedErrorBytes = 2048;
-constexpr size_t c_ReportedErrorsBudget = c_MaxMessageBytes / 2;
+constexpr size_t c_ReportedErrorsBudget = c_PipeBufferBytes / 2;
 
 // `text` cut to at most `limit` bytes without splitting a character.
 std::string_view Utf8Prefix(std::string_view text, size_t limit) {

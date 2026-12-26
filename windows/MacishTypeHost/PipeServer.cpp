@@ -116,7 +116,7 @@ HANDLE CreatePipeHandle(bool first) {
         name.c_str(), openMode,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
             PIPE_REJECT_REMOTE_CLIENTS,
-        c_PipeInstances, c_MaxMessageBytes, c_MaxMessageBytes, 0, &attributes);
+        c_PipeInstances, c_PipeBufferBytes, c_PipeBufferBytes, 0, &attributes);
     DWORD error = pipe == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     LocalFree(descriptor);
     SetLastError(error);
@@ -359,7 +359,7 @@ void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent,
                                  DWORD clientPid) {
     // Held only while a client is connected, so the idle instances waiting
     // for one do not each pin a message-sized buffer.
-    std::vector<char> buffer(c_MaxMessageBytes);
+    std::vector<char> buffer(c_PipeBufferBytes);
     // Judged at the first request, the earliest a client's token can be
     // read: impersonation takes the identity of a message read.
     std::optional<bool> sandboxed;
@@ -374,7 +374,7 @@ void PipeServer::ServeConnection(PipeInstance *inst, HANDLE ioEvent,
                 inst->pipe, ioEvent, _stopEvent,
                 [&](OVERLAPPED *ov) {
                     return ReadFile(inst->pipe, buffer.data(),
-                                    c_MaxMessageBytes, nullptr, ov);
+                                    c_PipeBufferBytes, nullptr, ov);
                 },
                 &bytes)) {
             break;

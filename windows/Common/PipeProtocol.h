@@ -316,8 +316,13 @@ namespace MacishType::Windows {
 
 inline constexpr int c_ProtocolVersion = 1;
 
-// One message must fit the transact buffers on both ends.
-inline constexpr DWORD c_MaxMessageBytes = 64 * 1024;
+// What one read takes on either end. A request must fit it; a longer reply,
+// such as an engine's long commit, the client reads on to its end.
+inline constexpr DWORD c_PipeBufferBytes = 64 * 1024;
+
+// The longest reply a client takes: the text service holds it in the
+// application's memory.
+inline constexpr DWORD c_MaxReplyBytes = 16 * 1024 * 1024;
 
 // Matches the backend's JS watchdog (3s) plus scheduling slack, so an
 // engine stalling up to its watchdog cannot also trip the pipe timeout.

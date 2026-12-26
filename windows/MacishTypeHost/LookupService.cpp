@@ -33,9 +33,9 @@ constexpr std::chrono::milliseconds c_SelectionTimeout{500};
 // failed to start leaves nothing to one the user opens later.
 constexpr std::chrono::seconds c_OpeningLifetime{30};
 
-// Where the rows of a lookup reply stop, short of the message they share
-// with what follows them.
-constexpr size_t c_LookupRowsLimit = c_MaxMessageBytes * 3 / 4;
+// Where the rows of a lookup reply stop, so that with what follows them it
+// takes one read.
+constexpr size_t c_LookupRowsLimit = c_PipeBufferBytes * 3 / 4;
 
 // How long one reply may look characters up: every application's keys wait
 // meanwhile.

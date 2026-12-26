@@ -8,6 +8,7 @@
 #include "../Common/ModulePath.h"
 #include "../Common/PipePeer.h"
 #include "../Common/PipeProtocol.h"
+#include "../Common/PipeTransact.h"
 #include "../Common/ProcessName.h"
 #include "../Common/StringConvert.h"
 #include "../Common/VersionStamp.h"
@@ -61,7 +62,7 @@ void PipeClient::Disconnect() {
         CloseHandle(_pipe);
         _pipe = INVALID_HANDLE_VALUE;
     }
-    _reply.reset();
+    _replyBuffer.reset();
 }
 
 std::optional<std::string> PipeClient::Transact(const std::string &request,
@@ -70,58 +71,44 @@ std::optional<std::string> PipeClient::Transact(const std::string &request,
     if (connectionLost != nullptr) {
         *connectionLost = false;
     }
-    // Overlapped so the wait carries the protocol timeout; the pipe is
-    // otherwise used strictly serially.
     if (_transactEvent == nullptr) {
         _transactEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (_transactEvent == nullptr) {
             return std::nullopt;
         }
     }
-    ResetEvent(_transactEvent);
     // On the heap, and only while connected: the input thread is the
     // application's, with whatever stack it was given.
-    if (!_reply) {
-        _reply = std::make_unique_for_overwrite<char[]>(c_MaxMessageBytes);
+    if (!_replyBuffer) {
+        _replyBuffer =
+            std::make_unique_for_overwrite<char[]>(c_PipeBufferBytes);
     }
-    OVERLAPPED overlapped = {};
-    overlapped.hEvent = _transactEvent;
-    DWORD replyBytes = 0;
-    BOOL ok = TransactNamedPipe(_pipe, const_cast<char *>(request.data()),
-                                static_cast<DWORD>(request.size()),
-                                _reply.get(), c_MaxMessageBytes, &replyBytes,
-                                &overlapped);
-    DWORD error = ok ? ERROR_SUCCESS : GetLastError();
-    if (!ok && error == ERROR_IO_PENDING) {
-        DWORD wait = WaitForSingleObject(_transactEvent, timeoutMs);
-        if (wait != WAIT_OBJECT_0) {
-            // The connection's request/reply pairing is now ambiguous —
-            // cancel and drop it. A timeout is never a lost connection:
-            // the backend may still be processing the request. The
-            // canceled call still writes its OVERLAPPED and buffer, so wait
-            // for it before they go.
-            CancelIoEx(_pipe, &overlapped);
-            GetOverlappedResult(_pipe, &overlapped, &replyBytes, TRUE);
-            MACISHTYPE_ERROR() << "pipe call timed out";
-            return std::nullopt;
-        }
-        ok = GetOverlappedResult(_pipe, &overlapped, &replyBytes, FALSE);
-        error = ok ? ERROR_SUCCESS : GetLastError();
-    }
-    if (!ok) {
-        MACISHTYPE_DEBUG() << "pipe transact failed, error " << error;
-        if (connectionLost != nullptr) {
-            // A handle whose server has since exited answers
-            // ERROR_BAD_PIPE, not one of the classic disconnect codes.
-            *connectionLost = error == ERROR_BROKEN_PIPE ||
-                              error == ERROR_PIPE_NOT_CONNECTED ||
-                              error == ERROR_NO_DATA ||
-                              error == ERROR_BAD_PIPE ||
-                              error == ERROR_INVALID_HANDLE;
-        }
+    std::string reply;
+    DWORD error = TransactPipe(_pipe, request, timeoutMs, _transactEvent,
+                               nullptr, _replyBuffer.get(), reply);
+    switch (error) {
+    case ERROR_SUCCESS:
+        return reply;
+    case ERROR_OPERATION_ABORTED:
+        // Never a lost connection: the backend may still be processing the
+        // request.
+        MACISHTYPE_ERROR() << "pipe call timed out";
+        return std::nullopt;
+    case ERROR_MORE_DATA:
+        MACISHTYPE_ERROR() << "backend's reply is over " << c_MaxReplyBytes
+                           << " bytes";
         return std::nullopt;
     }
-    return std::string(_reply.get(), replyBytes);
+    MACISHTYPE_DEBUG() << "pipe transact failed, error " << error;
+    if (connectionLost != nullptr) {
+        // A handle whose server has since exited answers ERROR_BAD_PIPE, not
+        // one of the classic disconnect codes.
+        *connectionLost =
+            error == ERROR_BROKEN_PIPE || error == ERROR_PIPE_NOT_CONNECTED ||
+            error == ERROR_NO_DATA || error == ERROR_BAD_PIPE ||
+            error == ERROR_INVALID_HANDLE;
+    }
+    return std::nullopt;
 }
 
 bool PipeClient::OpenPipe() {
