@@ -515,7 +515,9 @@ std::string EngineSession::FocusOut() {
     if (_window->Delegate() == this) {
         _window->Hide();
     }
-    _engine->CompositionEnded(*_state);
+    if (_activated) {
+        _engine->CompositionEnded(*_state);
+    }
     return staged;
 }
 
