@@ -38,11 +38,19 @@ std::string ProcessTag() {
 
 // Wraps a lambda as an ITfEditSession. The body holds everything it
 // touches by value: even a TF_ES_SYNC request can be queued, so nothing
-// may point back at the caller's frame.
+// may point back at the caller's frame. The session itself keeps the
+// service and the context alive, as TSF lets a queued one go without
+// running it when its document closes first.
 class EditSession : public ITfEditSession {
 public:
-    explicit EditSession(std::function<void(TfEditCookie)> body)
-        : _body(std::move(body)) {}
+    EditSession(TextService *service, ITfContext *context,
+                std::function<void(TfEditCookie)> body)
+        : _service(service), _context(context), _body(std::move(body)) {
+        _service->AddRef();
+        _context->AddRef();
+    }
+
+    bool Ran() const { return _ran; }
 
     STDMETHODIMP QueryInterface(REFIID riid, void **object) override {
         if (object == nullptr) {
@@ -68,14 +76,21 @@ public:
         return count;
     }
     STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+        _ran = true;
         _body(cookie);
         return S_OK;
     }
 
 private:
-    ~EditSession() = default;
+    ~EditSession() {
+        _context->Release();
+        _service->Release();
+    }
     LONG _refCount = 1;
+    TextService *_service;
+    ITfContext *_context;
     std::function<void(TfEditCookie)> _body;
+    bool _ran = false;
 };
 
 // A store kept for composing: CUAS's for an IMM32 window holds only the
@@ -3561,16 +3576,7 @@ bool TextService::RunEditSession(ITfContext *context, DWORD flags,
     if (context == nullptr) {
         return false;
     }
-    context->AddRef();
-    AddRef();
-    auto ran = std::make_shared<bool>(false);
-    auto *session = new EditSession(
-        [this, context, ran, body = std::move(body)](TfEditCookie cookie) {
-            *ran = true;
-            body(cookie);
-            context->Release();
-            Release();
-        });
+    auto *session = new EditSession(this, context, std::move(body));
     const bool ownEdit = (flags & TF_ES_READWRITE) == TF_ES_READWRITE &&
                          context == _currentContext;
     const bool wasInOwnEdit = _inOwnEdit;
@@ -3579,6 +3585,7 @@ bool TextService::RunEditSession(ITfContext *context, DWORD flags,
     HRESULT hr =
         context->RequestEditSession(_clientId, session, flags, &sessionResult);
     _inOwnEdit = wasInOwnEdit;
+    const bool ran = session->Ran();
     session->Release();
     if (FAILED(hr) || FAILED(sessionResult)) {
         if (SUCCEEDED(hr) && sessionResult == TF_E_SYNCHRONOUS) {
@@ -3587,14 +3594,8 @@ bool TextService::RunEditSession(ITfContext *context, DWORD flags,
             MACISHTYPE_ERROR() << "edit session failed hr=" << LogHex(hr)
                                << " session=" << LogHex(sessionResult);
         }
-        if (!*ran) {
-            // The body releases what it holds; one that never runs
-            // leaves that here.
-            context->Release();
-            Release();
-        }
     }
-    return *ran;
+    return ran;
 }
 
 STDMETHODIMP TextService::OnLayoutChange(ITfContext *context,
