@@ -1,23 +1,24 @@
-# Pinned external resources—edit by hand to bump versions, or run the
-# update-resources target from macos/, windows\ or fcitx5/
-# (`make update-resources`; `.\make.ps1 update-resources` on Windows).
+# Pinned external resources. To move every github.com upstream to its
+# default-branch HEAD, run the update-resources target from macos/, windows\ or
+# fcitx5/ (`make update-resources`; `.\make.ps1 update-resources` on Windows).
+# To change a URL by hand, edit it and run the prepare target the same way: it
+# stops and prints the sha256 to put here.
 #
-# Each line: <output-path-relative-to-repo-root> <source-url> <processor-or-dash> [section]
+# Each line: <output-path-relative-to-repo-root> <source-url> <sha256> <processor-or-dash> [section]
+#   "<sha256>"     Of the source as downloaded, checked before every use. Lines
+#                  sharing one source-url are downloaded once and need the same
+#                  value.
 #   "<processor>"  scripts/<processor> is invoked with (input, output, url, [section]).
 #   "-"            Verbatim copy, no processing.
-#   "[section]"    Optional 4th column passed to the processor as a 4th argument,
-#                  e.g. which section of a multi-section source to extract. Lines
-#                  sharing one source-url are downloaded once (cached per run).
-#
-# `make update-resources` queries the default-branch HEAD of each github.com
-# upstream and bumps the pinned SHA. Manual edits also work.
+#   "[section]"    Which section of a multi-section source to extract; passed on
+#                  to the processor.
 
-tables/AssociatedDictionary.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/Source/Data/phrase.occ GenerateAssociatedDictionary.py
-tables/WordFrequency.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/Source/Data/phrase.occ GenerateWordFrequency.py
-tables/McBopomofo.LICENSE.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/LICENSE.txt -
-tables/SymbolNames.zh-Hant.txt https://raw.githubusercontent.com/unicode-org/cldr-json/a79b499916d486dca4b0f74fe423ea457705fdd9/cldr-json/cldr-annotations-full/annotations/zh-Hant/annotations.json GenerateSymbolNames.py
-tables/CLDR.LICENSE.txt https://raw.githubusercontent.com/unicode-org/cldr-json/a79b499916d486dca4b0f74fe423ea457705fdd9/LICENSE -
-tables/Array30.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 ExtractCodeTable.py chardef
-tables/ArraySymbol.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 ExtractCodeTable.py symboldef
-tables/ArrayShortCode.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 ExtractCodeTable.py quick
-tables/ArrayPhrase.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 ExtractCodeTable.py quickphrases
+tables/AssociatedDictionary.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/Source/Data/phrase.occ d7f8966959f1d6e0672915df3de2e07f7e4ef96502e24a999de73738f62d3882 GenerateAssociatedDictionary.py
+tables/WordFrequency.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/Source/Data/phrase.occ d7f8966959f1d6e0672915df3de2e07f7e4ef96502e24a999de73738f62d3882 GenerateWordFrequency.py
+tables/McBopomofo.LICENSE.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/LICENSE.txt 72ed32193b0c629def66df63791b2fb125946b593a3251380e6b949488f47b72 -
+tables/SymbolNames.zh-Hant.txt https://raw.githubusercontent.com/unicode-org/cldr-json/a79b499916d486dca4b0f74fe423ea457705fdd9/cldr-json/cldr-annotations-full/annotations/zh-Hant/annotations.json 59158786a4a0b0937a7f3a370cbe5bc79ae7f3a6155edd55914dceadf0f0a35f GenerateSymbolNames.py
+tables/CLDR.LICENSE.txt https://raw.githubusercontent.com/unicode-org/cldr-json/a79b499916d486dca4b0f74fe423ea457705fdd9/LICENSE 220ba0e1c43b99530d2d5bdb892a99dca0989414f51ab695ecd90163eaa1ec3b -
+tables/Array30.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py chardef
+tables/ArraySymbol.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py symboldef
+tables/ArrayShortCode.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py quick
+tables/ArrayPhrase.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py quickphrases

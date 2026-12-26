@@ -3,14 +3,15 @@
 --help for modes). Python-only so every platform runs the same driver.
 
 State dir (.external-resources/ at REPO_ROOT, gitignored):
-  downloads/<sha1-of-url>   Persistent raw downloads, one per unique source URL.
+  downloads/<sha1-of-url>   Persistent raw downloads, one per unique source URL,
+                            checked against the lock's sha256 before every use.
   stamp                     "<output-path><TAB><key-hash>" per produced output.
 key-hash keys the skip decision on the INPUT SPEC, never on output bytes (some
 processors emit machine-dependent output). For a processor entry it folds in
 the processor script's own content hash AND, if a sidecar "<proc>.inputs"
 lists dependency globs, the content of every matching file — so editing a
 processor or any declared input regenerates its outputs. For a verbatim entry
-it is just the URL (which embeds the upstream SHA).
+it is just the URL and the sha256 of its content.
 
 Processors live next to this script and run with this same interpreter as
 (input, output, url, [section]).
@@ -18,6 +19,7 @@ Processors live next to this script and run with this same interpreter as
 
 import glob
 import hashlib
+import http.client
 import os
 import re
 import shutil
@@ -45,10 +47,12 @@ Commands:
                 (This is what the Xcode build phase runs.)
   --prepare     Incrementally download every entry; verbatim copy or invoke its
                 processor. Skips outputs already produced from the same source
-                URL + processor + processor-version. Offline once prepared.
+                URL + sha256 + processor + processor-version. Offline once
+                prepared.
   --update      For each github.com upstream referenced in lock, query the
-                default-branch HEAD and bump the pinned SHA. Then auto-runs
-                --prepare to apply.
+                default-branch HEAD, download the new versions and bump the
+                pinned SHA and sha256. Then auto-runs --prepare to apply. The
+                lock stays as it was if any download fails.
   --clean       Remove every output listed in lock and the state dir.
   -h, --help    Print this help.
 
@@ -70,28 +74,38 @@ def sha1_bytes(data):
     return hashlib.sha1(data).hexdigest()
 
 
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def out_path(out):
     # Lock output paths always use forward slashes; resolve them portably.
     return os.path.join(REPO_ROOT, *out.split("/"))
 
 
 def read_lock():
-    """Lock entries as (out, url, proc, section); comments/blanks dropped.
-    Output paths and URLs must be whitespace-free; the lock is whitespace-
-    delimited and an absent 4th column yields an empty section."""
+    """Lock entries as (out, url, sha256, proc, section); comments/blanks
+    dropped. Columns are whitespace-delimited, so none may contain whitespace;
+    an absent section is empty."""
     entries = []
+    pinned = {}
     with open(LOCK, encoding="utf-8") as lock:
         for line in lock:
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
             fields = line.split()
-            if len(fields) < 3:
-                fail("✗ Malformed lock line (want: <output> <url>"
+            if len(fields) < 4 or not re.fullmatch(r"[0-9a-f]{64}", fields[2]):
+                fail("✗ Malformed lock line (want: <output> <url> <sha256>"
                      f" <processor|-> [section]): {line}")
-            out, url, proc = fields[0], fields[1], fields[2]
-            section = fields[3] if len(fields) > 3 else ""
-            entries.append((out, url, proc, section))
+            out, url, sha256, proc = fields[:4]
+            section = fields[4] if len(fields) > 4 else ""
+            if pinned.setdefault(url, sha256) != sha256:
+                fail(f"✗ The lock gives more than one sha256 for {url}",
+                     f"    {pinned[url]}",
+                     f"    {sha256}",
+                     "  Every line with the same URL needs the same sha256.")
+            entries.append((out, url, sha256, proc, section))
     return entries
 
 
@@ -126,17 +140,13 @@ def proc_version_hash(proc):
     return hasher.hexdigest()
 
 
-def key_hash(url, proc, section):
-    """Per-entry key-hash. The skip decision keys on this, never on output
-    bytes. verbatim ("-"): sha1(url) — the URL embeds the upstream SHA, i.e.
-    its version. processor: sha1(url <US> proc <US> section <US>
-    proc_version_hash) — 0x1f can't appear in any field, so it prevents
-    boundary collisions; folding in the processor's version hash makes "edit a
-    processor or its declared inputs -> regenerate its outputs" automatic."""
-    if proc == "-":
-        return sha1_bytes(url.encode())
-    joined = "\x1f".join([url, proc, section, proc_version_hash(proc)])
-    return sha1_bytes(joined.encode())
+def key_hash(url, sha256, proc, section):
+    """Hash of the entry's fields, plus proc_version_hash when it has a
+    processor. They are joined with 0x1f, which can't appear in any of them."""
+    fields = [url, sha256]
+    if proc != "-":
+        fields += [proc, section, proc_version_hash(proc)]
+    return sha1_bytes("\x1f".join(fields).encode())
 
 
 def read_stamp():
@@ -150,6 +160,11 @@ def read_stamp():
     return recorded
 
 
+def write_stamp(recorded):
+    lines = "".join(f"{out}\t{kh}\n" for out, kh in recorded.items())
+    write_bytes(STAMP, lines.encode())
+
+
 def write_atomically(path, write_payload):
     tmp = f"{path}.tmp.{os.getpid()}"
     try:
@@ -160,6 +175,57 @@ def write_atomically(path, write_payload):
             os.remove(tmp)
 
 
+def write_bytes(path, data):
+    def dump(tmp):
+        with open(tmp, "wb") as sink:
+            sink.write(data)
+    write_atomically(path, dump)
+
+
+def cache_path(url):
+    return os.path.join(DOWNLOADS_DIR, sha1_bytes(url.encode()))
+
+
+def download(url, http_error_hint):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            # Only a read without a size raises IncompleteRead when the body
+            # ends short of its Content-Length; sized reads just stop there.
+            return response.read()
+    except urllib.error.HTTPError as error:
+        fail(f"✗ Download failed ({error.code} {error.reason}): {url}",
+             f"  {http_error_hint}")
+    except (http.client.HTTPException, OSError) as error:
+        fail(f"✗ Failed to download {url}",
+             f"  {error}",
+             "  Check your network connection and retry.")
+
+
+def fetch(out, url, sha256):
+    """Path of the cached download of url, its content matching sha256."""
+    cached = cache_path(url)
+    if os.path.isfile(cached):
+        with open(cached, "rb") as source:
+            if sha256_bytes(source.read()) == sha256:
+                print(f"  ↺ {out}", flush=True)
+                return cached
+        print(f"  ! {out}: the cached download does not match the lock's"
+              " sha256; downloading it again", flush=True)
+    print(f"  ↓ {out}", flush=True)
+    data = download(url, "Check the URL in the lock.")
+    actual = sha256_bytes(data)
+    if actual != sha256:
+        fail(f"✗ Downloaded content does not match the lock's sha256: {url}",
+             f"    expected {sha256}",
+             f"    actual   {actual}",
+             "  If you changed this URL in the lock, put the actual value on"
+             " every line that has it.",
+             "  Otherwise the content was damaged or altered on the way; do"
+             " not pin it.")
+    write_bytes(cached, data)
+    return cached
+
+
 def prune_downloads(entries):
     """Delete settled cached downloads whose URL is no longer referenced by
     the lock. In-flight *.tmp.<pid> files belong to whichever run created
@@ -167,19 +233,20 @@ def prune_downloads(entries):
     its own, and --clean sweeps any orphan."""
     if not os.path.isdir(DOWNLOADS_DIR):
         return
-    valid = {sha1_bytes(url.encode()) for _, url, _, _ in entries}
+    valid = {cache_path(url) for _, url, *_ in entries}
     for name in os.listdir(DOWNLOADS_DIR):
-        if ".tmp" not in name and name not in valid:
-            os.remove(os.path.join(DOWNLOADS_DIR, name))
+        path = os.path.join(DOWNLOADS_DIR, name)
+        if ".tmp" not in name and path not in valid:
+            os.remove(path)
 
 
 def mode_check(entries):
     stale = False
     recorded = read_stamp()
-    for out, url, proc, section in entries:
+    for out, url, sha256, proc, section in entries:
         if not os.path.isfile(out_path(out)):
             reason = "missing"
-        elif recorded.get(out) != key_hash(url, proc, section):
+        elif recorded.get(out) != key_hash(url, sha256, proc, section):
             reason = "out of date"
         else:
             continue
@@ -197,48 +264,30 @@ def mode_prepare(entries):
     os.makedirs(DOWNLOADS_DIR, exist_ok=True)
 
     # Early validation: every referenced processor must exist.
-    for _, _, proc, _ in entries:
+    for _, _, _, proc, _ in entries:
         if proc != "-" and not os.path.isfile(os.path.join(SCRIPT_DIR, proc)):
             fail(f"✗ Processor not found: scripts/{proc}")
 
     recorded = read_stamp()
-    new_stamp = []
-    for out, url, proc, section in entries:
-        kh = key_hash(url, proc, section)
+    for out, url, sha256, proc, section in entries:
+        kh = key_hash(url, sha256, proc, section)
         # Skip when the output is present AND was produced from this exact key.
         if os.path.isfile(out_path(out)) and recorded.get(out) == kh:
             print(f"  = {out}", flush=True)
-            new_stamp.append((out, kh))
             continue
 
         os.makedirs(os.path.dirname(out_path(out)), exist_ok=True)
-        cached = os.path.join(DOWNLOADS_DIR, sha1_bytes(url.encode()))
-        if os.path.isfile(cached):
-            print(f"  ↺ {out}", flush=True)
-        else:
-            print(f"  ↓ {out}", flush=True)
-            try:
-                def download(tmp):
-                    with urllib.request.urlopen(url, timeout=60) as response, \
-                            open(tmp, "wb") as sink:
-                        shutil.copyfileobj(response, sink)
-                write_atomically(cached, download)
-            except urllib.error.HTTPError as error:
-                fail(f"✗ Download failed ({error.code} {error.reason}): {url}",
-                     "  Check the pinned URL — the lock may point at a"
-                     " path that no longer exists upstream.")
-            except (urllib.error.URLError, OSError) as error:
-                fail(f"✗ Failed to download {url}",
-                     f"  {error}",
-                     "  Check your network connection and retry"
-                     " `make prepare` (`.\\make.ps1 prepare` on Windows).")
+        cached = fetch(out, url, sha256)
+        # Forget the old key before replacing the output: if this run stops
+        # early and the lock is then reverted, that key would match again and
+        # pass the new output off as current.
+        recorded.pop(out, None)
+        write_stamp(recorded)
         if proc == "-":
             write_atomically(out_path(out),
                              lambda tmp: shutil.copyfile(cached, tmp))
         else:
-            # A 4th lock column passes an extra argument to the processor
-            # (e.g. which section of a multi-section source to extract). The
-            # processor writes to a sibling tempfile; the rename here makes
+            # The processor writes to a sibling tempfile; the rename here makes
             # every processor's output atomic without each implementing it.
             def run_processor(tmp):
                 argv = [sys.executable, os.path.join(SCRIPT_DIR, proc),
@@ -252,39 +301,36 @@ def mode_prepare(entries):
                 if subprocess.run(argv, env=env).returncode != 0:
                     fail(f"✗ Processor failed: scripts/{proc} (for {out})")
             write_atomically(out_path(out), run_processor)
-        new_stamp.append((out, kh))
+        recorded[out] = kh
 
-    # Install the new stamp atomically (only current-lock entries), then drop
-    # cached downloads no longer referenced by the lock.
-    def dump_stamp(tmp):
-        with open(tmp, "w", encoding="utf-8", newline="\n") as stamp:
-            for out, kh in new_stamp:
-                stamp.write(f"{out}\t{kh}\n")
-    write_atomically(STAMP, dump_stamp)
+    # Keep only current-lock entries in the stamp, then drop cached downloads
+    # no longer referenced by the lock.
+    write_stamp({out: recorded[out] for out, *_ in entries})
     prune_downloads(entries)
     print("✓ External resources ready")
 
 
 def mode_update(entries):
     with open(LOCK, encoding="utf-8") as lock:
-        before = lock.read()
+        text = lock.read()
 
-    # Unique <owner>/<repo> from raw.githubusercontent.com URLs. Other forge
-    # hosts (gitlab, bitbucket, ...) aren't supported yet — they don't appear
-    # in this pattern and silently get skipped.
-    upstreams = sorted({
-        match.group(1)
-        for _, url, _, _ in entries
-        for match in [re.match(
-            r"https://raw\.githubusercontent\.com/([^/]+/[^/]+)/", url)]
-        if match})
+    # Pinned SHA of each URL, by <owner>/<repo>. Other forge hosts (gitlab,
+    # bitbucket, ...) and URLs that name a branch or tag don't match, so they
+    # stay as they are.
+    upstreams = {}
+    for _, url, *_ in entries:
+        match = re.match(r"https://raw\.githubusercontent\.com/([^/]+/[^/]+)/"
+                         r"([0-9a-f]{40})/", url)
+        if match:
+            ownerrepo, old_sha = match.groups()
+            upstreams.setdefault(ownerrepo, {})[url] = old_sha
     if not upstreams:
         print("No github.com upstreams found in lock; nothing to update.",
               file=sys.stderr)
         return
 
-    text = before
-    for ownerrepo in upstreams:
+    bumped = {}
+    for ownerrepo, pinned in sorted(upstreams.items()):
         probe = subprocess.run(
             ["git", "ls-remote", f"https://github.com/{ownerrepo}", "HEAD"],
             capture_output=True, text=True)
@@ -292,29 +338,38 @@ def mode_update(entries):
         if probe.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", new_sha):
             fail(f"✗ Failed to resolve HEAD of {ownerrepo}",
                  "  (Network issue, or repo no longer exists?)")
-        old = re.search(rf"{re.escape(ownerrepo)}/([0-9a-f]{{40}})", text)
-        if old and old.group(1) == new_sha:
+        old_shas = sorted(set(pinned.values()) - {new_sha})
+        if not old_shas:
             print(f"  ✓ {ownerrepo}: already at {new_sha}")
-        else:
-            print(f"  ↑ {ownerrepo}: {old.group(1) if old else '?'} → {new_sha}")
-            text = re.sub(rf"{re.escape(ownerrepo)}/[0-9a-f]{{40}}",
-                          f"{ownerrepo}/{new_sha}", text)
+            continue
+        print(f"  ↑ {ownerrepo}: {', '.join(old_shas)} → {new_sha}")
+        for url, old_sha in pinned.items():
+            if old_sha != new_sha:
+                bumped[url] = url.replace(old_sha, new_sha, 1)
 
-    if text == before:
+    if not bumped:
         print("✓ Lock already up to date")
         return
 
-    def dump_lock(tmp):
-        with open(tmp, "w", encoding="utf-8", newline="\n") as lock:
-            lock.write(text)
-    write_atomically(LOCK, dump_lock)
+    print("\n→ Downloading the new versions; the lock changes only if all of"
+          " them arrive...", flush=True)
+    os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+    for url, new_url in bumped.items():
+        print(f"  ↓ {new_url}", flush=True)
+        data = download(
+            new_url, "If the file was renamed upstream, change its path in the"
+            " lock and run update-resources again.")
+        write_bytes(cache_path(new_url), data)
+        text = re.sub(rf"{re.escape(url)}(\s+)[0-9a-f]{{64}}",
+                      rf"{new_url}\g<1>{sha256_bytes(data)}", text)
+    write_bytes(LOCK, text.encode())
     print("\n→ Running --prepare to apply updates...")
     mode_prepare(read_lock())
 
 
 def mode_clean(entries):
     parents = set()
-    for out, _, _, _ in entries:
+    for out, *_ in entries:
         full = out_path(out)
         if os.path.isfile(full):
             os.remove(full)
