@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -37,6 +38,9 @@ RESOURCE_STATE_DIR = os.environ.get("RESOURCE_STATE_DIR") or os.path.join(
     REPO_ROOT, ".external-resources")
 DOWNLOADS_DIR = os.path.join(RESOURCE_STATE_DIR, "downloads")
 STAMP = os.environ.get("STAMP") or os.path.join(RESOURCE_STATE_DIR, "stamp")
+
+# Seconds to wait before each retry of a download.
+RETRY_WAITS = (2, 8)
 
 HELP = f"""Usage: {os.path.basename(sys.argv[0])} <command>
 
@@ -187,18 +191,25 @@ def cache_path(url):
 
 
 def download(url, http_error_hint):
-    try:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            # Only a read without a size raises IncompleteRead when the body
-            # ends short of its Content-Length; sized reads just stop there.
-            return response.read()
-    except urllib.error.HTTPError as error:
-        fail(f"✗ Download failed ({error.code} {error.reason}): {url}",
-             f"  {http_error_hint}")
-    except (http.client.HTTPException, OSError) as error:
-        fail(f"✗ Failed to download {url}",
-             f"  {error}",
-             "  Check your network connection and retry.")
+    for wait in (*RETRY_WAITS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                # Only a read without a size raises IncompleteRead when the
+                # body ends short of its Content-Length.
+                return response.read()
+        except urllib.error.HTTPError as error:
+            problem = f"{error.code} {error.reason}"
+            if error.code != 429 and error.code < 500:
+                fail(f"✗ Download failed ({problem}): {url}",
+                     f"  {http_error_hint}")
+            hint = "The server is busy or failing; try again later."
+        except (http.client.HTTPException, OSError) as error:
+            problem = str(error)
+            hint = "Check your network connection and retry."
+        if wait is None:
+            fail(f"✗ Download failed ({problem}): {url}", f"  {hint}")
+        print(f"    {problem}; trying again in {wait} s", flush=True)
+        time.sleep(wait)
 
 
 def fetch(out, url, sha256):
