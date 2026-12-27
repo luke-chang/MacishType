@@ -111,8 +111,8 @@ std::optional<LookupAnswer> ParseLookupAnswer(const std::string &json) {
         LookupRow row;
         row.text = Widen(item.StringField("text"));
         for (const JsonValue &code : Items(item, "codes")) {
-            row.codes.push_back({Widen(code.StringField("code")),
-                                 Widen(code.StringField("annotation"))});
+            row.codes.push_back({WidenLine(code.StringField("code")),
+                                 WidenLine(code.StringField("annotation"))});
         }
         answer.rows.push_back(std::move(row));
     }

@@ -44,11 +44,6 @@ DWRITE_LINE_METRICS FirstLineOf(IDWriteTextLayout *layout) {
     return line;
 }
 
-// Text widths come back out of sums the layout built from measured widths,
-// and DirectWrite trims anything a rounding error short; this much slack is
-// far below a pixel.
-constexpr float c_TrimSlack = 0.01f;
-
 // Frame and list padding at both ends, the footer divider, and the footer.
 constexpr float c_ChromeHeight =
     2.0f * (M::c_BorderThickness + M::c_ListPadding) + M::c_BorderThickness +
@@ -214,6 +209,7 @@ bool WinishPanel::EnsureTextFormats(int fontSize, UINT dpi) {
         if (_fontFallback != nullptr && SUCCEEDED(format.As(&withFallback))) {
             withFallback->SetFontFallback(_fontFallback.Get());
         }
+        TrimToOneLine(DWrite(), format.Get());
         return true;
     };
     if (!make(c_CandidateBaseFamily, static_cast<float>(fontSize),
@@ -652,8 +648,8 @@ void WinishPanel::Show(Snapshot snapshot) {
         const Row &selected =
             _snapshot.columns[_snapshot.activeColumn].rows[_snapshot.highlight];
         if (!selected.annotation.empty()) {
-            float width = WinishTooltip::VisibleWidth(
-                _captionFormat.Get(), selected.annotation, _layout.scale);
+            float width =
+                TooltipWidth(TooltipStyleFor(-1), selected.annotation);
             // The outgoing tooltip fades where it is while the new one
             // fades in on the other flyout.
             if (SelectionTip().phase != TooltipPhase::Idle) {
@@ -662,7 +658,7 @@ void WinishPanel::Show(Snapshot snapshot) {
             }
             ShowTooltip(SelectionTip(),
                         {_snapshot.activeColumn, _snapshot.highlight}, -1,
-                        selected.annotation,
+                        selected.annotation, width,
                         SelectionTooltipTopLeft(_snapshot.activeColumn,
                                                 _snapshot.highlight, width));
             selectionPopped = true;
@@ -769,32 +765,14 @@ void WinishPanel::DrawShadow(const Layout &layout,
                       layout.panelOrigin.y + M::c_ShadowOffsetY * scale));
 }
 
-bool WinishPanel::MakeTrimmedLayout(
-    const std::wstring &text, IDWriteTextFormat *format, float maxWidth,
-    float height, ComPtr<IDWriteTextLayout> &out) {
-    if (text.empty() ||
-        FAILED(DWrite()->CreateTextLayout(
-            text.c_str(), static_cast<UINT32>(text.size()), format,
-            maxWidth + c_TrimSlack, height, &out))) {
-        return false;
-    }
-    DWRITE_TRIMMING trimming = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0,
-                                0};
-    ComPtr<IDWriteInlineObject> ellipsis;
-    DWrite()->CreateEllipsisTrimmingSign(out.Get(), &ellipsis);
-    out->SetTrimming(&trimming, ellipsis.Get());
-    out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    return true;
-}
-
 // A candidate row's text style and vertical centering, in the single
 // column the layout gave the message.
 void WinishPanel::DrawMessage(const Layout &layout, const ThemeColors &theme,
                               ID2D1SolidColorBrush *brush) {
-    float maxWidth = layout.columnWidth[0] - 2.0f * layout.textStartX;
-    ComPtr<IDWriteTextLayout> textLayout;
-    if (!MakeTrimmedLayout(_snapshot.message, _candidateFormat.Get(),
-                           maxWidth, layout.rowHeight, textLayout)) {
+    ComPtr<IDWriteTextLayout> textLayout =
+        OneLineLayout(DWrite(), _snapshot.message, _candidateFormat.Get(),
+                      layout.columnWidth[0] - 2.0f * layout.textStartX);
+    if (textLayout == nullptr) {
         return;
     }
     DWRITE_LINE_METRICS line = FirstLineOf(textLayout.Get());
@@ -809,11 +787,14 @@ void WinishPanel::DrawMessage(const Layout &layout, const ThemeColors &theme,
 
 void WinishPanel::DrawPrompt(const Layout &layout, const ThemeColors &theme,
                              ID2D1SolidColorBrush *brush) {
+    if (_snapshot.prompt.empty()) {
+        return;
+    }
     float inset = M::c_PromptTextInset * layout.scale;
-    ComPtr<IDWriteTextLayout> promptLayout;
-    if (!MakeTrimmedLayout(_snapshot.prompt, _captionFormat.Get(),
-                           layout.panelWidth - 2.0f * inset,
-                           layout.promptHeight, promptLayout)) {
+    ComPtr<IDWriteTextLayout> promptLayout =
+        OneLineLayout(DWrite(), _snapshot.prompt, _captionFormat.Get(),
+                      layout.panelWidth - 2.0f * inset);
+    if (promptLayout == nullptr) {
         return;
     }
     float border = M::c_BorderThickness * layout.scale;
@@ -885,28 +866,35 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
         Context()->FillRoundedRectangle(indicator, brush);
     }
 
+    ComPtr<IDWriteTextLayout> annotationLayout;
+    float annotationWidth = 0.0f;
+    // What the candidate and the radical share.
+    float room = columnWidth - layout.textStartX -
+                 (M::c_AnnotationGap + M::c_DotsGutter) * scale;
+    float textRoom = columnWidth - layout.textStartX -
+                     M::TailWidthFor(_snapshot.expanded) * scale;
     // The expanded grid drops the radical column; the radical rides the
     // tooltip instead.
-    float tailReserve = M::TailWidthFor(_snapshot.expanded) * scale;
-    ComPtr<IDWriteTextLayout> annotationLayout;
-    float annotationLeft = 0.0f; // column-local
-    float textMaxWidth = columnWidth - layout.textStartX - tailReserve;
-    if (!_snapshot.expanded && !cell.annotation.empty() &&
-        MakeTrimmedLayout(cell.annotation, _annotationFormat.Get(), 1e6f,
-                          layout.rowHeight, annotationLayout)) {
-        DWRITE_TEXT_METRICS metrics = {};
-        annotationLayout->GetMetrics(&metrics);
-        // The radical hugs the page-dot lane, so the tail padding falls
-        // between candidate and radical instead of after the radical.
-        annotationLeft =
-            columnWidth - M::c_DotsGutter * scale - metrics.width;
-        textMaxWidth =
-            annotationLeft - M::c_AnnotationGap * scale - layout.textStartX;
+    if (!_snapshot.expanded && !cell.annotation.empty()) {
+        annotationLayout = OneLineLayout(DWrite(), cell.annotation,
+                                         _annotationFormat.Get(), room);
+        annotationWidth = LayoutWidth(annotationLayout.Get());
+        // The radical takes at most half from a candidate that needs more.
+        textRoom = room - std::min(annotationWidth, room / 2.0f);
     }
-    ComPtr<IDWriteTextLayout> textLayout;
-    if (!MakeTrimmedLayout(cell.text, _candidateFormat.Get(), textMaxWidth,
-                           layout.rowHeight, textLayout)) {
+    // An empty candidate still gets a layout, whose line places the rest of
+    // the row.
+    ComPtr<IDWriteTextLayout> textLayout = OneLineLayout(
+        DWrite(), cell.text, _candidateFormat.Get(), textRoom);
+    if (textLayout == nullptr) {
         return;
+    }
+    if (annotationLayout != nullptr) {
+        float annotationRoom = room - LayoutWidth(textLayout.Get());
+        if (annotationWidth > annotationRoom) {
+            annotationLayout->SetMaxWidth(annotationRoom);
+            annotationWidth = LayoutWidth(annotationLayout.Get());
+        }
     }
 
     // One shared text baseline per row: per-part vertical centering would
@@ -926,15 +914,15 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
 
     float slotLeft = M::c_IndexSlotLeft * scale;
     ComPtr<IDWriteTextLayout> labelLayout;
-    if (_snapshot.indexColumn &&
-        MakeTrimmedLayout(cell.label, _indexFormat.Get(),
-                          layout.textStartX - slotLeft, layout.rowHeight,
-                          labelLayout)) {
+    if (_snapshot.indexColumn && !cell.label.empty()) {
+        labelLayout = OneLineLayout(DWrite(), cell.label, _indexFormat.Get(),
+                                    layout.textStartX - slotLeft);
+    }
+    if (labelLayout != nullptr) {
         float slotCenter = (slotLeft + layout.textStartX) / 2.0f;
-        DWRITE_TEXT_METRICS metrics = {};
-        labelLayout->GetMetrics(&metrics);
         drawAtBaseline(labelLayout.Get(),
-                       originX + columnLeft + slotCenter - metrics.width / 2.0f,
+                       originX + columnLeft + slotCenter -
+                           LayoutWidth(labelLayout.Get()) / 2.0f,
                        secondary);
     }
 
@@ -943,9 +931,13 @@ void WinishPanel::DrawCell(const Layout &layout, const ThemeColors &theme,
                    originX + columnLeft + layout.textStartX,
                    (!selected && pressed) ? secondary : primary);
 
+    // The radical hugs the page-dot lane, so the tail padding falls between
+    // candidate and radical instead of after the radical.
     if (annotationLayout != nullptr) {
         drawAtBaseline(annotationLayout.Get(),
-                       originX + columnLeft + annotationLeft, secondary);
+                       originX + columnLeft + columnWidth -
+                           M::c_DotsGutter * scale - annotationWidth,
+                       secondary);
     }
 }
 
@@ -1071,10 +1063,10 @@ void WinishPanel::DrawFooter(const Layout &layout, const ThemeColors &theme,
                                      M::c_ButtonCornerRadius * scale};
             Context()->FillRoundedRectangle(box, brush);
         }
-        std::wstring glyph(1, glyphs[button]);
-        ComPtr<IDWriteTextLayout> glyphLayout;
-        if (!MakeTrimmedLayout(glyph, formats[button], 100.0f * scale,
-                               100.0f * scale, glyphLayout)) {
+        ComPtr<IDWriteTextLayout> glyphLayout =
+            OneLineLayout(DWrite(), std::wstring_view(&glyphs[button], 1),
+                          formats[button], 100.0f * scale);
+        if (glyphLayout == nullptr) {
             continue;
         }
         DWRITE_TEXT_METRICS metrics = {};
@@ -1325,15 +1317,23 @@ WinishPanel::TooltipStyle WinishPanel::TooltipStyleFor(int button) const {
     return {_captionFormat.Get(), M::c_CellTooltipHeight};
 }
 
+float WinishPanel::TooltipWidth(const TooltipStyle &style,
+                                const std::wstring &text) const {
+    return std::min(
+        WinishTooltip::VisibleWidth(style.format, text, _layout.scale),
+        static_cast<float>(_layoutWorkArea.right - _layoutWorkArea.left));
+}
+
 void WinishPanel::ShowTooltip(TooltipState &tip, PanelCell cell, int button,
-                              std::wstring text, POINT topLeft) {
+                              std::wstring text, float width, POINT topLeft) {
     if (text.empty() || Context() == nullptr) {
         return;
     }
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
     TooltipStyle style = TooltipStyleFor(button);
     if (!tip.flyout.Show(style.format, _window, std::move(text), _layout.scale,
-                         style.height, theme, _effects.Live(), topLeft)) {
+                         D2D1::SizeF(width, style.height * _layout.scale),
+                         theme, _effects.Live(), topLeft)) {
         return;
     }
     tip.cell = cell;
@@ -1432,12 +1432,11 @@ void WinishPanel::TooltipTick(ULONGLONG now) {
         if (!popped) {
             std::wstring text = HoverTooltipText(armed.cell, armed.button);
             TooltipStyle style = TooltipStyleFor(armed.button);
-            float width =
-                WinishTooltip::VisibleWidth(style.format, text, _layout.scale);
+            float width = TooltipWidth(style, text);
             POINT topLeft =
                 HoverTooltipTopLeft(width, style.height * _layout.scale);
             ShowTooltip(_hoverTip, armed.cell, armed.button, std::move(text),
-                        topLeft);
+                        width, topLeft);
         }
     }
     for (TooltipState *tip : Tooltips()) {

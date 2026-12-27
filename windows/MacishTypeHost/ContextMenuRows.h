@@ -34,7 +34,7 @@ inline void AppendEngineMenuRows(std::vector<ContextMenuItem> &items,
         }
         items.push_back({.kind = ContextMenuItemKind::Toggle,
                          .id = std::string(c_EngineMenuRowPrefix) + item.key,
-                         .label = Widen(item.label),
+                         .label = WidenLine(item.label),
                          .checked = item.on,
                          .enabled = item.enabled});
     }

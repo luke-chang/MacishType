@@ -114,6 +114,27 @@ WrappedLayout(IDWriteFactory *dwrite, std::wstring_view text,
     return layout;
 }
 
+// Has text in `format` stay on one line, cut with an ellipsis where it runs
+// out of room.
+inline void TrimToOneLine(IDWriteFactory *dwrite, IDWriteTextFormat *format) {
+    DWRITE_TRIMMING trimming = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+    Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsis;
+    dwrite->CreateEllipsisTrimmingSign(format, &ellipsis);
+    format->SetTrimming(&trimming, ellipsis.Get());
+    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+}
+
+// The text on one line at most `maxWidth` wide, in a TrimToOneLine format.
+inline Microsoft::WRL::ComPtr<IDWriteTextLayout>
+OneLineLayout(IDWriteFactory *dwrite, std::wstring_view text,
+              IDWriteTextFormat *format, float maxWidth) {
+    // The width comes back out of sums of measured ones, and DirectWrite
+    // trims anything a rounding error short; this much slack is far below a
+    // pixel.
+    constexpr float c_TrimSlack = 0.01f;
+    return MakeLayout(dwrite, text, format, maxWidth + c_TrimSlack);
+}
+
 // The height a layout takes; 0 for none.
 inline float LayoutHeight(IDWriteTextLayout *layout) {
     if (layout == nullptr) {

@@ -25,11 +25,12 @@ public:
     static float VisibleWidth(IDWriteTextFormat *format,
                               const std::wstring &text, float scale);
 
-    // Positions and presents `text` in `format`, `height` logical pixels
-    // tall, with the flyout's visible top-left at `topLeft` (physical screen
-    // pixels); `shadows` follows the effects.
+    // Positions and presents `text` in `format`, a TrimToOneLine one, with
+    // the flyout's visible top-left at `topLeft` and its visible size `size`
+    // (physical screen pixels); text too long for it is trimmed. `shadows`
+    // follows the effects.
     bool Show(IDWriteTextFormat *format, HWND owner, std::wstring text,
-              float scale, float height, const ThemeColors &theme,
+              float scale, D2D1_SIZE_F size, const ThemeColors &theme,
               bool shadows, POINT topLeft);
     // Re-presents the current text. False is a lost device.
     bool Render(const ThemeColors &theme, bool shadows);

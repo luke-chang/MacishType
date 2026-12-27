@@ -62,7 +62,8 @@ inline constexpr wchar_t c_StorageFolderName[] = L"_storage";
 
 std::string JsEngineId(const JsEngineInfo &info);
 
-// What the engine is called: the manifest's name, else its folder's.
+// What the engine is called, on one line: the manifest's name, else its
+// folder's.
 std::string JsEngineName(const JsEngineInfo &info);
 
 // The engine's badge: the manifest label, else one derived from the

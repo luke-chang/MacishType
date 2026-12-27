@@ -25,6 +25,23 @@ inline std::wstring Widen(std::string_view utf8) {
     return wide;
 }
 
+// As Widen, for text shown on one line: each line break becomes a space.
+inline std::wstring WidenLine(std::string_view utf8) {
+    std::wstring line = Widen(utf8);
+    size_t end = 0;
+    for (size_t i = 0; i < line.size(); i++) {
+        wchar_t unit = line[i];
+        if (unit == L'\r' && line[i + 1] == L'\n') {
+            continue;
+        }
+        bool breaks = (unit >= L'\n' && unit <= L'\r') || unit == L'\x85' ||
+                      unit == L'\x2028' || unit == L'\x2029';
+        line[end++] = breaks ? L' ' : unit;
+    }
+    line.resize(end);
+    return line;
+}
+
 inline std::string Narrow(std::wstring_view wide) {
     if (wide.empty()) {
         return {};

@@ -194,10 +194,6 @@ private:
                       ID2D1SolidColorBrush *brush);
     void DrawFooter(const Layout &layout, const ThemeColors &theme,
                     ID2D1SolidColorBrush *brush);
-    bool MakeTrimmedLayout(const std::wstring &text,
-                           IDWriteTextFormat *format, float maxWidth,
-                           float height,
-                           Microsoft::WRL::ComPtr<IDWriteTextLayout> &out);
 
     D2D1_POINT_2F PanelLocal(POINT client) const;
     // The visible panel's screen rectangle (the window minus reserve and
@@ -287,8 +283,11 @@ private:
         float height; // logical
     };
     TooltipStyle TooltipStyleFor(int button) const;
+    // The visible flyout's width for `text`, no wider than the work area.
+    float TooltipWidth(const TooltipStyle &style,
+                       const std::wstring &text) const;
     void ShowTooltip(TooltipState &tip, PanelCell cell, int button,
-                     std::wstring text, POINT topLeft);
+                     std::wstring text, float width, POINT topLeft);
     void FadeOutTooltip(TooltipState &tip);
     void RepositionSelectionTooltip();
     void HideTooltipNow(TooltipState &tip);

@@ -21,6 +21,9 @@ inline constexpr float c_IconSize = 16.0f;
 inline constexpr float c_IconLeft = 20.0f;
 inline constexpr float c_IconTop = 8.0f;
 inline constexpr float c_TextLeft = 48.0f;
+// Kept clear at the end of a line too long for the row; ours, as the stock
+// has no such line.
+inline constexpr float c_TextRight = 12.0f;
 inline constexpr float c_TitleTop = 6.0f;
 inline constexpr float c_SubtitleTop = 26.0f;
 inline constexpr float c_HeaderTextLeft = 15.0f;

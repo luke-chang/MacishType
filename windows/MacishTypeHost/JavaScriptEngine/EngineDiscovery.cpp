@@ -185,8 +185,9 @@ std::string JsEngineId(const JsEngineInfo &info) {
 }
 
 std::string JsEngineName(const JsEngineInfo &info) {
-    return !info.manifest.displayName.empty() ? info.manifest.displayName
-                                              : info.folder;
+    return !info.manifest.displayName.empty()
+               ? Narrow(WidenLine(info.manifest.displayName))
+               : info.folder;
 }
 
 std::string JsEngineLabel(const JsEngineInfo &info) {

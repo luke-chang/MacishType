@@ -42,7 +42,7 @@ bool RevealsOnly(NavigationDirection direction) {
 // The engine's own prompt, else a note that the digit labels take Shift.
 std::wstring PromptFor(const CandidateWindowConfiguration &config) {
     if (!config.prompt.empty()) {
-        return Widen(config.prompt);
+        return WidenLine(config.prompt);
     }
     return config.ShiftGatesDigitLabels()
                ? LoadResourceString(IDS_PROMPT_SHIFT_DIGITS)
@@ -126,7 +126,7 @@ void WinishCandidateWindow::PushSnapshot() {
         });
     };
     if (!message.empty()) {
-        snapshot.message = Widen(message);
+        snapshot.message = WidenLine(message);
         post(std::move(snapshot));
         return;
     }
@@ -148,8 +148,8 @@ void WinishCandidateWindow::PushSnapshot() {
                 // labels, which is all the contract allows.
                 row.label = static_cast<wchar_t>(config.indexLabels[slot]);
             }
-            row.text = Widen(candidates[i].text);
-            row.annotation = Widen(candidates[i].annotation);
+            row.text = WidenLine(candidates[i].text);
+            row.annotation = WidenLine(candidates[i].annotation);
             column.rows.push_back(std::move(row));
         }
         return column;

@@ -48,6 +48,11 @@ void TestRows(Checks &checks) {
                       Rows({"menu:settings", "menu:fullwidthInput", "-",
                             "settings"}),
                   "an item named like a host row keeps a row of its own");
+    items.clear();
+    AppendEngineMenuRows(items, {{.key = "lines",
+                                  .label = "\r上\r\n中\n\n下\u2028"}});
+    checks.Expect(items.size() == 1 && items[0].label == L" 上 中  下 ",
+                  "a label's line breaks become spaces, a pair only one");
 }
 
 void TestSeparators(Checks &checks) {

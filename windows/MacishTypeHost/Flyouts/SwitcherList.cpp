@@ -59,6 +59,8 @@ bool SwitcherList::PrepareFormats(IDWriteFactory *dwrite, float scale) {
                         _subtitleFormat)) {
         return false;
     }
+    TrimToOneLine(dwrite, _titleFormat.Get());
+    TrimToOneLine(dwrite, _subtitleFormat.Get());
     _badges.clear();
     _badges.reserve(_entries.size());
     for (const SwitcherEntry &entry : _entries) {
@@ -319,19 +321,19 @@ void SwitcherList::DrawRow(ID2D1DeviceContext *d2d, const FlyoutTheme &theme,
                                    originY + height),
                        brush.Get());
     }
+    float textLeft = left + M::c_TextLeft * _scale;
+    float textRight = left + width - M::c_TextRight * _scale;
     d2d->DrawTextW(entry.language.c_str(),
                    static_cast<UINT32>(entry.language.size()),
                    _titleFormat.Get(),
-                   D2D1::RectF(left + M::c_TextLeft * _scale,
-                               top + M::c_TitleTop * _scale, left + width,
-                               rowTop + height),
+                   D2D1::RectF(textLeft, top + M::c_TitleTop * _scale,
+                               textRight, rowTop + height),
                    brush.Get());
     brush->SetColor(textColor(theme.textSecondary));
     d2d->DrawTextW(entry.name.c_str(), static_cast<UINT32>(entry.name.size()),
                    _subtitleFormat.Get(),
-                   D2D1::RectF(left + M::c_TextLeft * _scale,
-                               top + M::c_SubtitleTop * _scale, left + width,
-                               rowTop + height),
+                   D2D1::RectF(textLeft, top + M::c_SubtitleTop * _scale,
+                               textRight, rowTop + height),
                    brush.Get());
 }
 

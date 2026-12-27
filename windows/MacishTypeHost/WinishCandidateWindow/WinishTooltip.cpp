@@ -106,7 +106,7 @@ void WinishTooltip::ResetOpacity() {
 }
 
 bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
-                         std::wstring text, float scale, float height,
+                         std::wstring text, float scale, D2D1_SIZE_F size,
                          const ThemeColors &theme, bool shadows,
                          POINT topLeft) {
     EnsureWindow(owner);
@@ -116,8 +116,8 @@ bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
     _format = format;
     _text = std::move(text);
     _scale = scale;
-    _visibleWidth = VisibleWidth(format, _text, scale);
-    _visibleHeight = height * scale;
+    _visibleWidth = size.width;
+    _visibleHeight = size.height;
     float margin = M::c_TooltipShadowMargin * scale;
     SIZE windowSize = {
         static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
@@ -176,17 +176,17 @@ bool WinishTooltip::Render(const ThemeColors &theme, bool shadows) {
          radius - border, radius - border},
         brush.Get());
 
-    ComPtr<IDWriteTextLayout> textLayout;
-    if (SUCCEEDED(UIDevices().dwrite->CreateTextLayout(
-            _text.c_str(), static_cast<UINT32>(_text.size()), _format.Get(),
-            _visibleWidth, _visibleHeight, &textLayout))) {
-        DWRITE_TEXT_METRICS metrics = {};
-        textLayout->GetMetrics(&metrics);
+    float padding = M::c_TooltipPaddingX * scale;
+    ComPtr<IDWriteTextLayout> textLayout =
+        OneLineLayout(UIDevices().dwrite.Get(), _text, _format.Get(),
+                      _visibleWidth - 2.0f * padding);
+    if (textLayout != nullptr) {
         brush->SetColor(theme.textPrimary);
         context->DrawTextLayout(
-            D2D1::Point2F(visible.left + M::c_TooltipPaddingX * scale,
-                          visible.top +
-                              (_visibleHeight - metrics.height) / 2.0f),
+            D2D1::Point2F(visible.left + padding,
+                          visible.top + (_visibleHeight -
+                                         LayoutHeight(textLayout.Get())) /
+                                            2.0f),
             textLayout.Get(), brush.Get());
     }
 
