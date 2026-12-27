@@ -144,7 +144,6 @@ private:
 
     void EnsureWindow();
     bool EnsureDeviceResources();
-    void ReleaseDeviceResources();
     bool EnsureTextFormats(int fontSize, UINT dpi);
     void ResetTextFormats();
     void EnsureFontFallback();
@@ -180,8 +179,11 @@ private:
     // unused reserve neither shows nor swallows clicks (a window region
     // clips and hit-tests across processes).
     void ApplyRegion();
-    // Renders and presents the current snapshot.
+    // Renders and presents the current snapshot, or hides the panel when that
+    // fails: with nothing drawn it would go on taking clicks.
     bool RenderFrame();
+    // RenderFrame for a panel with a frame up; nothing otherwise.
+    void RepaintFrame();
     void Draw(const Layout &layout, const ThemeColors &theme, bool shadows);
     void DrawShadow(const Layout &layout, const ThemeColors &theme);
     void DrawMessage(const Layout &layout, const ThemeColors &theme,

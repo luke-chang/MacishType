@@ -78,10 +78,13 @@ struct D2DDevices {
     bool Lost() const {
         return d3d != nullptr && FAILED(d3d->GetDeviceRemovedReason());
     }
-    void ReleaseIfLost() {
-        if (Lost()) {
-            ReleaseDevice();
+    // Whether it was lost, and so released.
+    bool ReleaseIfLost() {
+        if (!Lost()) {
+            return false;
         }
+        ReleaseDevice();
+        return true;
     }
 };
 

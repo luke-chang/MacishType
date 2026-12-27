@@ -14,6 +14,7 @@
 
 #include <windows.ui.composition.interop.h>
 
+#include "D2DDevices.h"
 #include "UICompositor.h"
 
 #pragma comment(lib, "windowsapp")
@@ -68,6 +69,51 @@ public:
         return _root;
     }
 
+    // Draws a frame of `size` at `dpi` with the thread's devices, making
+    // whatever is missing, and presents it. A lost device shows only as a
+    // failed frame, and nothing asks for the next one, so the frame that finds
+    // it lost is drawn again on a new device. False when none was presented,
+    // which also drops the swap chain.
+    template <typename DrawContent>
+    bool Render(SIZE size, float dpi, const DrawContent &draw) {
+        return TryRender(size, dpi, draw) ||
+               (UIDevices().ReleaseIfLost() && TryRender(size, dpi, draw));
+    }
+
+    IDXGISwapChain1 *SwapChain() const { return _swapChain.Get(); }
+
+    // Drops the swap chain and takes it off the content; the tree stays for
+    // the next Render. Also the hide step: a window carries its last presented
+    // frame across a hide, which the next reveal would show until the new
+    // frame lands, while a visual with no brush composites nothing.
+    void Detach() {
+        if (_swapChain == nullptr) {
+            return;
+        }
+        try {
+            _content.Brush(nullptr);
+        } catch (winrt::hresult_error const &) {
+        }
+        _swapChain.Reset();
+        _device.Reset();
+        _size = {};
+    }
+
+private:
+    template <typename DrawContent>
+    bool TryRender(SIZE size, float dpi, const DrawContent &draw) {
+        D2DDevices &devices = UIDevices();
+        if (devices.Create() && EnsureSwapChain(devices.d3d.Get(), size) &&
+            BeginDraw(devices.context.Get(), dpi)) {
+            draw();
+            if (SUCCEEDED(EndDraw(devices.context.Get()))) {
+                return true;
+            }
+        }
+        Detach();
+        return false;
+    }
+
     // The composition surface binds the buffer set it was made from, so it is
     // bound again after a resize as well as on creation. A swap chain also
     // belongs to the device it was made on: when the thread's device has been
@@ -115,8 +161,6 @@ public:
         return true;
     }
 
-    IDXGISwapChain1 *SwapChain() const { return _swapChain.Get(); }
-
     // Aims `context` at the back buffer at `dpi`, cleared to transparent;
     // at 96 a DIP is a device pixel. False is a back buffer the context
     // cannot draw into: a lost device, or a chain from a different one.
@@ -154,24 +198,6 @@ public:
         return hr;
     }
 
-    // Drops the swap chain and takes it off the content; the tree stays for
-    // the next EnsureSwapChain. Also the hide step: a window carries its last
-    // presented frame across a hide, which the next reveal would show until
-    // the new frame lands, while a visual with no brush composites nothing.
-    void Detach() {
-        if (_swapChain == nullptr) {
-            return;
-        }
-        try {
-            _content.Brush(nullptr);
-        } catch (winrt::hresult_error const &) {
-        }
-        _swapChain.Reset();
-        _device.Reset();
-        _size = {};
-    }
-
-private:
     bool BindSurface() {
         try {
             namespace Abi = ABI::Windows::UI::Composition;

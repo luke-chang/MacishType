@@ -109,9 +109,8 @@ protected:
     D2D1_RECT_F SlidRect(float offset) const;
     // How far along the way out the panel is wholly past the window edge.
     float SlideDistance() const { return _frame.slideDistance; }
-    // Paints the whole frame and presents it. A failure drops the swap chain,
-    // and the thread's device when that is what went; the next call makes
-    // them again under the same composition tree.
+    // Paints the whole frame and presents it. A failure drops the swap chain;
+    // the next call makes it again under the same composition tree.
     bool Render();
     // Repaints now and keeps ticking for whatever animates.
     void Invalidate();
@@ -187,7 +186,6 @@ private:
                                        WPARAM wparam, LPARAM lparam);
     bool Create();
     void ReleaseWindow();
-    void ReleaseDevices();
     bool CreateComposition(HWND window, Composition &composition);
     // Reposition's work; `fresh` takes a new dock rather than the one the
     // open flyout was laid out against.

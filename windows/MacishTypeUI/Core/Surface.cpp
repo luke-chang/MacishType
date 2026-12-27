@@ -26,21 +26,10 @@ void Surface::Render(UINT dpi, const std::function<void(Canvas &)> &draw) {
     GetClientRect(_window, &client);
     SIZE size{std::max<LONG>(client.right, 1),
               std::max<LONG>(client.bottom, 1)};
-    D2DDevices &devices = UIDevices();
-    if (!devices.Create() ||
-        !_composition->EnsureSwapChain(devices.d3d.Get(), size) ||
-        !_composition->BeginDraw(devices.context.Get(),
-                                 static_cast<float>(dpi))) {
-        _composition->Detach();
-        devices.ReleaseIfLost();
-        return;
-    }
-    Canvas canvas(devices.context.Get(), static_cast<float>(dpi));
-    draw(canvas);
-    if (FAILED(_composition->EndDraw(devices.context.Get()))) {
-        _composition->Detach();
-        devices.ReleaseIfLost();
-    }
+    _composition->Render(size, static_cast<float>(dpi), [&]() {
+        Canvas canvas(UIDevices().context.Get(), static_cast<float>(dpi));
+        draw(canvas);
+    });
 }
 
 void Surface::Detach() {

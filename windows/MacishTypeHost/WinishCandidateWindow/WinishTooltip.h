@@ -32,7 +32,7 @@ public:
     bool Show(IDWriteTextFormat *format, HWND owner, std::wstring text,
               float scale, D2D1_SIZE_F size, const ThemeColors &theme,
               bool shadows, POINT topLeft);
-    // Re-presents the current text. False is a lost device.
+    // Presents the current text. False when no frame was presented.
     bool Render(const ThemeColors &theme, bool shadows);
     // Runs the whole flyout's opacity to `to` on the compositor from wherever
     // it stands, linearly, over the share of the fade time the span from
@@ -45,8 +45,9 @@ public:
 
 private:
     void EnsureWindow(HWND owner);
-    bool EnsureComposition(SIZE size);
+    bool EnsureComposition();
     void ResetOpacity();
+    void Draw(const ThemeColors &theme, bool shadows);
     static LRESULT CALLBACK WindowProc(HWND window, UINT message,
                                        WPARAM wparam, LPARAM lparam);
 
@@ -56,6 +57,7 @@ private:
     float _scale = 1.0f;
     float _visibleWidth = 0.0f;
     float _visibleHeight = 0.0f;
+    SIZE _windowSize = {};
     WindowComposition _composition;
 };
 

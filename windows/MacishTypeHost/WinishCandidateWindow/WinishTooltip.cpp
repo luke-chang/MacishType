@@ -76,12 +76,9 @@ void WinishTooltip::EnsureWindow(HWND owner) {
                                  owner);
 }
 
-bool WinishTooltip::EnsureComposition(SIZE size) {
+bool WinishTooltip::EnsureComposition() {
     bool fresh = _composition.Root() == nullptr;
-    if (!_composition.Create(_window, true) ||
-        !_composition.EnsureSwapChain(UIDevices().d3d.Get(), size)) {
-        _composition.Detach();
-        UIDevices().ReleaseIfLost();
+    if (!_composition.Create(_window, true)) {
         return false;
     }
     if (fresh) {
@@ -119,33 +116,27 @@ bool WinishTooltip::Show(IDWriteTextFormat *format, HWND owner,
     _visibleWidth = size.width;
     _visibleHeight = size.height;
     float margin = M::c_TooltipShadowMargin * scale;
-    SIZE windowSize = {
-        static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
-        static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
-    if (!EnsureComposition(windowSize) || !Render(theme, shadows)) {
+    _windowSize = {static_cast<LONG>(_visibleWidth + 2.0f * margin + 0.5f),
+                   static_cast<LONG>(_visibleHeight + 2.0f * margin + 0.5f)};
+    if (!EnsureComposition() || !Render(theme, shadows)) {
         return false;
     }
     bool topmost =
         (GetWindowLongPtrW(_window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     SetWindowPos(_window, topmost ? HWND_TOPMOST : HWND_TOP,
                  topLeft.x - static_cast<int>(margin + 0.5f),
-                 topLeft.y - static_cast<int>(margin + 0.5f), windowSize.cx,
-                 windowSize.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                 topLeft.y - static_cast<int>(margin + 0.5f), _windowSize.cx,
+                 _windowSize.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     return true;
 }
 
 bool WinishTooltip::Render(const ThemeColors &theme, bool shadows) {
-    ID2D1DeviceContext *context = UIDevices().context.Get();
-    if (_composition.SwapChain() == nullptr || context == nullptr ||
-        _format == nullptr) {
-        return false;
-    }
-    if (!_composition.BeginDraw(context, 96.0f)) {
-        _composition.Detach();
-        UIDevices().ReleaseIfLost();
-        return false;
-    }
+    return _composition.Render(_windowSize, 96.0f,
+                               [&]() { Draw(theme, shadows); });
+}
 
+void WinishTooltip::Draw(const ThemeColors &theme, bool shadows) {
+    ID2D1DeviceContext *context = UIDevices().context.Get();
     float scale = _scale;
     float margin = M::c_TooltipShadowMargin * scale;
     float border = M::c_BorderThickness * scale;
@@ -198,13 +189,6 @@ bool WinishTooltip::Render(const ThemeColors &theme, bool shadows) {
                      visible.bottom - border / 2.0f),
          radius, radius},
         brush.Get(), border);
-
-    if (FAILED(_composition.EndDraw(context))) {
-        _composition.Detach();
-        UIDevices().ReleaseIfLost();
-        return false;
-    }
-    return true;
 }
 
 void WinishTooltip::Fade(float from, float to) {

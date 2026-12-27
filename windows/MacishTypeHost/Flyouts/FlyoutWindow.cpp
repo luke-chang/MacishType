@@ -224,11 +224,6 @@ void FlyoutWindow::ReleaseWindow() {
     }
 }
 
-void FlyoutWindow::ReleaseDevices() {
-    _composition.window.Detach();
-    UIDevices().ReleaseIfLost();
-}
-
 bool FlyoutWindow::CreateComposition(HWND window, Composition &composition) {
     if (!composition.window.Create(window, true)) {
         return false;
@@ -444,28 +439,20 @@ void FlyoutWindow::DrawBorder(const D2D1_ROUNDED_RECT &panel) {
 }
 
 bool FlyoutWindow::Render() {
-    if (_window == nullptr || _windowSize.cx <= 0 || _windowSize.cy <= 0 ||
-        !UIDevices().Create()) {
+    if (_window == nullptr || _windowSize.cx <= 0 || _windowSize.cy <= 0) {
         return false;
     }
-    if (!_composition.window.EnsureSwapChain(UIDevices().d3d.Get(),
-                                             _windowSize) ||
-        !_composition.window.BeginDraw(Context(), 96.0f)) {
-        ReleaseDevices();
-        return false;
-    }
-
     D2D1_ROUNDED_RECT panel = PanelShape();
-    // The shadow goes with the material, as the stock's does.
-    if (_acrylic) {
-        DrawShadow(panel);
-    }
-    DrawFill(panel);
-    DrawBorder(panel);
-    DrawContent();
-
-    if (FAILED(_composition.window.EndDraw(Context()))) {
-        ReleaseDevices();
+    bool presented = _composition.window.Render(_windowSize, 96.0f, [&]() {
+        // The shadow goes with the material, as the stock's does.
+        if (_acrylic) {
+            DrawShadow(panel);
+        }
+        DrawFill(panel);
+        DrawBorder(panel);
+        DrawContent();
+    });
+    if (!presented) {
         return false;
     }
 

@@ -154,15 +154,6 @@ void WinishPanel::ResetTextFormats() {
     _formatDpi = 0;
 }
 
-void WinishPanel::ReleaseDeviceResources() {
-    // No new frame is coming until the next Show, and a fading tooltip does
-    // not repaint, so the tooltips go with the frame. Any other surface on
-    // the thread finds a released device at its next EnsureSwapChain.
-    DropTooltips();
-    _composition.Detach();
-    UIDevices().ReleaseIfLost();
-}
-
 void WinishPanel::EnsureFontFallback() {
     const FontSupplement *supplement = _snapshot.fontSupplement.get();
     if (_fontFallback != nullptr || supplement == nullptr ||
@@ -479,11 +470,6 @@ bool WinishPanel::RenderAligned() {
                   M::c_ShadowMarginBottom * _layout.scale -
                   _layout.panelHeight
             : M::c_ShadowMarginTop * _layout.scale;
-    if (!_composition.EnsureSwapChain(UIDevices().d3d.Get(),
-                                      _layout.windowSize)) {
-        ReleaseDeviceResources();
-        return false;
-    }
     if (!RenderFrame()) {
         return false;
     }
@@ -594,15 +580,13 @@ void WinishPanel::Show(Snapshot snapshot) {
     MONITORINFO info = {sizeof(info)};
     GetMonitorInfoW(monitor, &info);
     if (!Relayout(DpiForMonitor(monitor), info.rcWork)) {
-        // No new frame is coming; a tooltip left up would belong to the old
-        // one.
-        DropTooltips();
+        // No new frame is coming, and the old one is not this snapshot's.
+        Hide();
         return;
     }
     Placement placement = PositionPanel(_layout, info.rcWork);
     _bottomAnchored = placement.bottomAnchored;
     if (!RenderAligned()) {
-        DropTooltips();
         return;
     }
 
@@ -730,25 +714,26 @@ void WinishPanel::Hide() {
 }
 
 bool WinishPanel::RenderFrame() {
-    if (_composition.SwapChain() == nullptr ||
-        (_snapshot.columns.empty() && _snapshot.message.empty())) {
+    ComPtr<ID3D11Device> device = UIDevices().d3d;
+    bool presented = _composition.Render(_layout.windowSize, 96.0f, [this]() {
+        Draw(_layout, ResolveTheme(_snapshot.themeMode), _effects.Live());
+    });
+    if (!presented) {
+        Hide();
         return false;
     }
-    // Another surface may have lost the thread's device and made it again
-    // since this swap chain was made; the chain follows before the pass.
-    if (!EnsureDeviceResources() ||
-        !_composition.EnsureSwapChain(UIDevices().d3d.Get(),
-                                      _layout.windowSize) ||
-        !_composition.BeginDraw(Context(), 96.0f)) {
-        ReleaseDeviceResources();
-        return false;
-    }
-    Draw(_layout, ResolveTheme(_snapshot.themeMode), _effects.Live());
-    if (FAILED(_composition.EndDraw(Context()))) {
-        ReleaseDeviceResources();
-        return false;
+    // The tooltips drew with the device that went, and a fading one does not
+    // repaint.
+    if (UIDevices().d3d != device) {
+        DropTooltips();
     }
     return true;
+}
+
+void WinishPanel::RepaintFrame() {
+    if (_composition.SwapChain() != nullptr) {
+        RenderFrame();
+    }
 }
 
 void WinishPanel::DrawShadow(const Layout &layout,
@@ -1245,7 +1230,7 @@ void WinishPanel::SetMouseVisuals(PanelCell hover, int hoverButton,
     _hoverButton = hoverButton;
     _pressedCell = pressed;
     _pressedButton = pressedButton;
-    RenderFrame();
+    RepaintFrame();
 }
 
 void WinishPanel::UpdateHoverState(POINT client) {
@@ -1390,8 +1375,8 @@ void WinishPanel::RepaintTooltips() {
     ThemeColors theme = ResolveTheme(_snapshot.themeMode);
     bool shadows = _effects.Live();
     for (TooltipState *tip : Tooltips()) {
-        // A failed present is device loss: the tooltip hides rather than
-        // freeze on a stale frame (only Show rebuilds its swap chain).
+        // With no new frame the tooltip hides rather than freeze on a stale
+        // one.
         if (tip->phase != TooltipPhase::Idle &&
             !tip->flyout.Render(theme, shadows)) {
             HideTooltipNow(*tip);
@@ -1738,7 +1723,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
                 KillTimer(window, c_TimerDotScroll);
                 self->_dotScrolling = false;
             }
-            self->RenderFrame();
+            self->RepaintFrame();
         }
         return 0;
     // Only the hover tooltip goes stale in a drag: the pointer is held
@@ -1831,7 +1816,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
         if (lparam != 0 &&
             wcscmp(reinterpret_cast<const wchar_t *>(lparam),
                    L"ImmersiveColorSet") == 0) {
-            self->RenderFrame();
+            self->RepaintFrame();
             self->RepaintTooltips();
         }
         return 0;
@@ -1840,7 +1825,7 @@ LRESULT CALLBACK WinishPanel::WindowProc(HWND window, UINT message,
     case WM_SYSCOLORCHANGE:
     case c_EffectsMessage:
         NoteThemeNotification(message, wparam);
-        self->RenderFrame();
+        self->RepaintFrame();
         self->RepaintTooltips();
         return 0;
     default:
