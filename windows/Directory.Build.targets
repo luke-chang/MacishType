@@ -18,6 +18,11 @@
       <GuardEHContMetadata Condition="'$(Platform)'!='Win32'">true</GuardEHContMetadata>
       <GuardSignedReturns Condition="'$(Platform)'=='ARM64' Or '$(Platform)'=='ARM64EC'">true</GuardSignedReturns>
     </ClCompile>
+    <Link>
+      <!-- Hardware shadow stacks, x64's counterpart of signret: the linker
+           only marks the image as fit for them. -->
+      <CETCompat Condition="'$(Platform)'=='x64'">true</CETCompat>
+    </Link>
   </ItemDefinitionGroup>
   <!-- Release binaries are the ones that ship, so they carry no trace of the
        machine that built them. The three settings are one decision:
@@ -44,6 +49,12 @@
       <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
     </Link>
   </ItemDefinitionGroup>
+  <!-- vcpkg installs again only when one of these files is newer than its
+       last run, and lists just the two manifests itself: without the overlays
+       an edit to one leaves the old library in place, with no word of it. -->
+  <ItemGroup>
+    <_ZVcpkgInstallManifestDependenciesInputs Include="$(MSBuildThisFileDirectory)Triplets\*.cmake;$(MSBuildThisFileDirectory)Ports\**\*" />
+  </ItemGroup>
   <!-- The toolset lists the ATL and .NET Framework SDK library directories
        whether or not they are installed. SetBuildDefaultEnvironmentVariables
        copies LibraryPath into LIB, and the C# compiler that builds vcpkg's

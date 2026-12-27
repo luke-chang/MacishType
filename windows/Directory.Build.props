@@ -19,8 +19,8 @@
     <BaseIntermediateOutputPath>$(SolutionDir)build\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
   </PropertyGroup>
   <!-- Selects the -static triplet, which has to match the RuntimeLibrary in
-       Directory.Build.targets. The overlay adds /guard:ehcont to what the
-       ports are built with, so the mitigation covers them too; see
+       Directory.Build.targets. The overlay adds the /guard flags to what
+       the ports are built with, so the mitigations cover them too; see
        Triplets\x64-windows-static.cmake. -->
   <PropertyGroup>
     <VcpkgUseStatic>true</VcpkgUseStatic>

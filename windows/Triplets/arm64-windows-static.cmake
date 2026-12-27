@@ -4,8 +4,8 @@
 set(VCPKG_TARGET_ARCHITECTURE arm64)
 set(VCPKG_CRT_LINKAGE static)
 set(VCPKG_LIBRARY_LINKAGE static)
-set(VCPKG_C_FLAGS_RELEASE "/guard:ehcont")
-set(VCPKG_CXX_FLAGS_RELEASE "/guard:ehcont")
+set(VCPKG_C_FLAGS_RELEASE "/guard:cf /guard:ehcont /guard:signret")
+set(VCPKG_CXX_FLAGS_RELEASE "/guard:cf /guard:ehcont /guard:signret")
 
 if(PORT STREQUAL "quickjs-ng")
     set(VCPKG_CMAKE_CONFIGURE_OPTIONS "-DCMAKE_BUILD_TYPE=Release")

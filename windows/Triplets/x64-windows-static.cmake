@@ -1,8 +1,10 @@
 # Overlay of the built-in x64-windows-static, with two changes.
 #
-# /guard:ehcont matches what Directory.Build.targets asks of our own sources;
-# without it the linker only has conservative EH continuation metadata for a
-# port's objects (LNK4291).
+# The /guard flags match what Directory.Build.targets asks of our own sources.
+# Control Flow Guard only checks calls in code compiled with it, so a port
+# built without /guard:cf makes its indirect calls unchecked even in a guarded
+# image. Without /guard:ehcont the linker only has conservative EH
+# continuation metadata for a port's objects (LNK4291).
 #
 # quickjs-ng's debug build is its release build. It is C, so nothing crosses
 # the CRT's STL ABI, and consumers link it with /NODEFAULTLIB:LIBCMT — see
@@ -18,8 +20,8 @@ set(VCPKG_TARGET_ARCHITECTURE x64)
 set(VCPKG_CRT_LINKAGE static)
 set(VCPKG_LIBRARY_LINKAGE static)
 set(VCPKG_PROVIDED_FORTRAN ON)
-set(VCPKG_C_FLAGS_RELEASE "/guard:ehcont")
-set(VCPKG_CXX_FLAGS_RELEASE "/guard:ehcont")
+set(VCPKG_C_FLAGS_RELEASE "/guard:cf /guard:ehcont")
+set(VCPKG_CXX_FLAGS_RELEASE "/guard:cf /guard:ehcont")
 
 if(PORT STREQUAL "quickjs-ng")
     set(VCPKG_CMAKE_CONFIGURE_OPTIONS "-DCMAKE_BUILD_TYPE=Release")
