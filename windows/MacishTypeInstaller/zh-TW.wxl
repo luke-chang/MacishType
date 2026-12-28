@@ -13,6 +13,9 @@
   <String Id="OptionsAddKeyboard" Value="把 MacishType 加入我的鍵盤清單" />
   <String Id="OptionsAddKeyboardNote" Value="語言清單裡沒有「中文（繁體，台灣）」時，會一併加入。" />
   <String Id="OptionsSetDefault" Value="設為我的預設輸入法" />
+  <String Id="EnginesDlgTitle" Value="{\WixUI_Font_Title}輸入法" />
+  <String Id="EnginesDlgDescription" Value="選擇要啟用哪些輸入法。" />
+  <String Id="EnginesDlgNote" Value="可在此啟用內建輸入法。若未啟用任何輸入法，MacishType 只能輸入英數。之後也可以在 MacishType 設定裡變更。" />
   <String Id="OptionsRestartExplorer" Value="安裝後重新啟動桌面" />
   <String Id="OptionsRestartExplorerNote" Value="不必重新登入，桌面與開始功能表就能立即使用新版。工作列會短暫消失，開著的資料夾視窗會關閉。" />
   <!-- The Util extension's own, which it carries in no Chinese: what it

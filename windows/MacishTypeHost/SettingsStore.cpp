@@ -417,28 +417,13 @@ std::optional<std::vector<std::wstring>> ReadSimplifiedOutputEngines() {
 
 namespace {
 
-// Writes value `name` under engine `id`'s key, deleting it when it is the
-// default, which makes no key just to hold nothing. False when that failed,
-// which is logged.
+// Writes value `name` under engine `id`'s key, unless it is the default.
+// False when that failed, which is logged.
 bool WriteEngineDword(std::wstring_view id, const wchar_t *name, DWORD value,
                       DWORD defaultValue) {
-    std::wstring path = EngineKeyFullPath(id);
-    LSTATUS status = ERROR_SUCCESS;
-    if (value != defaultValue) {
-        RegistryKey key = RegistryKey::Create(HKEY_CURRENT_USER, path.c_str(),
-                                              KEY_SET_VALUE, &status);
-        if (key) {
-            status = key.WriteDword(name, value);
-        }
-    } else {
-        RegistryKey key = RegistryKey::Open(HKEY_CURRENT_USER, path.c_str(),
-                                            KEY_SET_VALUE, &status);
-        if (key) {
-            status = key.DeleteValue(name);
-        } else if (status == ERROR_FILE_NOT_FOUND) {
-            status = ERROR_SUCCESS;
-        }
-    }
+    LSTATUS status =
+        WriteDwordUnlessDefault(HKEY_CURRENT_USER, EngineKeyFullPath(id), name,
+                                value, defaultValue);
     if (status != ERROR_SUCCESS) {
         MACISHTYPE_ERROR() << "cannot write " << Narrow(id) << '\\'
                            << Narrow(name) << ", error " << status;

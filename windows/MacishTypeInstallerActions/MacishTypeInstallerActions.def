@@ -9,6 +9,7 @@ EXPORTS
     UnregisterHostTask
     RequestRestartIfHeld
     DetectOptions
+    DetectEngineChoices
     ApplyUserChoices
     RemoveFromKeyboardList
     RestoreKeyboardList

@@ -28,6 +28,8 @@ public:
     void SetProperty(const wchar_t *name, const std::wstring &value) const;
 
     std::vector<std::wstring> ActionData() const;
+    // A property's fields, separated as CustomActionData's are.
+    std::vector<std::wstring> PropertyFields(const wchar_t *name) const;
 
     // Has the installation end with a restart: Windows Installer asks for
     // one, makes it when there is no user interface, and reports it as
@@ -37,6 +39,12 @@ public:
 private:
     MSIHANDLE _install;
 };
+
+// A choice's property, or its field in CustomActionData: chosen when it
+// holds anything but "0".
+inline bool Chosen(std::wstring_view value) {
+    return !value.empty() && value != L"0";
+}
 
 inline std::wstring HresultText(HRESULT result) {
     wchar_t text[16] = L"";

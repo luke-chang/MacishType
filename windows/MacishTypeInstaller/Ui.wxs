@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The dialogs, the UI extension's own but for the two options pages:
+<!-- The dialogs, the UI extension's own but for the two options pages and
+     the engines':
 
-       first install     WelcomeDlg, LicenseAgreementDlg, OptionsDlg, VerifyReadyDlg
-       upgrade           WelcomeDlg, LicenseAgreementDlg, [UpgradeOptionsDlg], VerifyReadyDlg
+       first install     WelcomeDlg, LicenseAgreementDlg, OptionsDlg, [EnginesDlg], VerifyReadyDlg
+       upgrade           WelcomeDlg, LicenseAgreementDlg, [UpgradeOptionsDlg], [EnginesDlg], VerifyReadyDlg
        started again once installed   MaintenanceWelcomeDlg, MaintenanceTypeDlg, VerifyReadyDlg
 
-     An upgrade has nothing of the user's to set up again; its options page
-     appears only while File Explorer or another part of the user's shell
-     holds the text service it replaces, and setup is not elevated.
+     An upgrade has none of the first install's options to set up again; its
+     options page appears only while File Explorer or another part of the
+     user's shell holds the text service it replaces, and setup is not
+     elevated. EnginesDlg is there when the package has built-in engines;
+     make.ps1 generates its check boxes (Write-EnginePage).
      FilesInUse has to be there: Windows Installer looks the dialog up by
      name whenever it finds a file in use, and fails with error 2803 without
      it. -->
@@ -86,6 +89,40 @@
         </Control>
       </Dialog>
 
+      <?if $(var.EnginePage) != "" ?>
+      <?define PageAfterOptions = "EnginesDlg" ?>
+      <Dialog Id="EnginesDlg" Width="370" Height="270" Title="!(loc.LicenseAgreementDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
+                 Text="!(loc.LicenseAgreementDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="270" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.EnginesDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.EnginesDlgDescription)" />
+
+        <Control Id="Note" Type="Text" X="20" Y="54" Width="330" Height="26" NoPrefix="yes"
+                 Text="!(loc.EnginesDlgNote)" />
+        <!-- Its rows are placed by make.ps1, between the note and the line. -->
+        <?include $(var.EnginePage)\Controls.wxi ?>
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes"
+                 Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes"
+                 Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="EnginesDlg" Control="Next" Property="ENGINESASKED" Value="1" Order="1" />
+      <Publish Dialog="EnginesDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="EnginesDlg"
+               Order="1" Condition="NOT Installed" />
+      <?else?>
+      <?define PageAfterOptions = "VerifyReadyDlg" ?>
+      <?endif?>
+
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg"
@@ -96,19 +133,19 @@
                Condition="LicenseAccepted = &quot;1&quot; AND NOT WIX_UPGRADE_DETECTED" />
       <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="UpgradeOptionsDlg"
                Condition="LicenseAccepted = &quot;1&quot; AND WIX_UPGRADE_DETECTED AND EXPLORERHOLDSTIP" />
-      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg"
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="$(var.PageAfterOptions)"
                Condition="LicenseAccepted = &quot;1&quot; AND WIX_UPGRADE_DETECTED AND NOT EXPLORERHOLDSTIP" />
 
       <Publish Dialog="OptionsDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
-      <Publish Dialog="OptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="OptionsDlg" Control="Next" Event="NewDialog" Value="$(var.PageAfterOptions)" />
       <Publish Dialog="UpgradeOptionsDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
-      <Publish Dialog="UpgradeOptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="UpgradeOptionsDlg" Control="Next" Event="NewDialog" Value="$(var.PageAfterOptions)" />
 
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="OptionsDlg"
+      <Publish Dialog="$(var.PageAfterOptions)" Control="Back" Event="NewDialog" Value="OptionsDlg"
                Order="1" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="UpgradeOptionsDlg"
+      <Publish Dialog="$(var.PageAfterOptions)" Control="Back" Event="NewDialog" Value="UpgradeOptionsDlg"
                Order="1" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND EXPLORERHOLDSTIP" />
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg"
+      <Publish Dialog="$(var.PageAfterOptions)" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg"
                Order="1" Condition="NOT Installed AND WIX_UPGRADE_DETECTED AND NOT EXPLORERHOLDSTIP" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg"
                Order="2" Condition="Installed" />

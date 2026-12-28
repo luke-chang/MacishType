@@ -36,7 +36,12 @@ bool InstallSession::RequestRestart() const {
 }
 
 std::vector<std::wstring> InstallSession::ActionData() const {
-    const std::wstring data = Property(L"CustomActionData");
+    return PropertyFields(L"CustomActionData");
+}
+
+std::vector<std::wstring>
+InstallSession::PropertyFields(const wchar_t *name) const {
+    const std::wstring data = Property(name);
     std::vector<std::wstring> fields;
     size_t start = 0;
     while (true) {

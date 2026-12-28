@@ -13,7 +13,8 @@
 #include "StringConvert.h"
 
 // The checks a stored setting goes through, whoever reads it: a value that
-// is there but unusable reads as absent, and the reader may hear why.
+// is there but unusable reads as absent, and the reader may hear why. And
+// the write of one kept only while it differs from its default.
 
 namespace MacishType::Windows {
 
@@ -45,6 +46,25 @@ inline std::optional<bool> ReadBool(const RegistryKey &key,
                                     const IgnoredSetting &ignored) {
     std::optional<DWORD> value = ReadDwordInRange(key, name, 0, 1, ignored);
     return value ? std::optional<bool>(*value == 1) : std::nullopt;
+}
+
+// Writes REG_DWORD `name` in the key at `path` under `root`, deleting it when
+// it is the default, which makes no key just to hold nothing.
+inline LSTATUS WriteDwordUnlessDefault(HKEY root, const std::wstring &path,
+                                       const wchar_t *name, DWORD value,
+                                       DWORD defaultValue) {
+    LSTATUS status = ERROR_SUCCESS;
+    if (value != defaultValue) {
+        RegistryKey key =
+            RegistryKey::Create(root, path.c_str(), KEY_SET_VALUE, &status);
+        return key ? key.WriteDword(name, value) : status;
+    }
+    RegistryKey key =
+        RegistryKey::Open(root, path.c_str(), KEY_SET_VALUE, &status);
+    if (key) {
+        return key.DeleteValue(name);
+    }
+    return status == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : status;
 }
 
 // A REG_SZ; nullopt for anything else.

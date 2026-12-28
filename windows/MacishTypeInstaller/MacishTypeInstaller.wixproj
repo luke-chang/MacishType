@@ -1,9 +1,9 @@
 <!-- Built by `make.ps1 package`, which builds the binaries of every platform
      first and hands this project what it cannot know: the version, a
      product code both languages share, the license as rich text, where the
-     engines were staged, and, under build\licenses, the quickjs-ng license
-     it trims. Not part of the solution, which builds one
-     platform at a time. -->
+     engines were staged and their setup page's sources generated, and,
+     under build\licenses, the quickjs-ng license it trims. Not part of the
+     solution, which builds one platform at a time. -->
 <Project Sdk="WixToolset.Sdk/7.0.1">
   <PropertyGroup>
     <!-- The Open Source Maintenance Fee EULA, accepted by the author. -->
@@ -24,6 +24,7 @@
       BuildRoot=$(SolutionDir)build\;
       ActionsDll=$(SolutionDir)build\x64\$(Configuration)\MacishTypeInstallerActions.dll;
       EnginesStage=$(EnginesStage);
+      EnginePage=$(EnginePage);
       LicenseRtf=$(LicenseRtf)
     </DefineConstants>
     <!-- ICE30: each architecture's copy of an image installs under one
@@ -37,6 +38,10 @@
   <ItemGroup>
     <PackageReference Include="WixToolset.Util.wixext" Version="7.0.1" />
     <PackageReference Include="WixToolset.UI.wixext" Version="7.0.1" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnginePage)'!=''">
+    <!-- The engines' names, in each language. -->
+    <EmbeddedResource Include="$(EnginePage)\*.wxl" />
   </ItemGroup>
   <ItemGroup>
     <!-- For the build order only; the package names the DLL by path. -->

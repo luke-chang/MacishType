@@ -78,6 +78,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Actions.cpp" />
+    <ClCompile Include="BuiltInEngines.cpp" />
     <ClCompile Include="Holders.cpp" />
     <ClCompile Include="HostTask.cpp" />
     <ClCompile Include="Images.cpp" />
@@ -89,6 +90,7 @@
     <ClCompile Include="..\Common\ToggleHotkeys.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="BuiltInEngines.h" />
     <ClInclude Include="ComApartment.h" />
     <ClInclude Include="Holders.h" />
     <ClInclude Include="HostTask.h" />

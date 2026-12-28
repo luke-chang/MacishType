@@ -59,6 +59,27 @@
     <Property Id="SETDEFAULTIME" Secure="yes" />
     <Property Id="RESTARTEXPLORER" Secure="yes" />
 
+    <!-- The engines page's: a property for each built-in engine, "1" to
+         have it on for the user installing and "0" to have it off, and
+         ENGINESASKED once the user went past the page, when an empty one
+         means off too. A quiet installation leaves every engine as it is
+         that the command line does not name. The include, which make.ps1
+         generates (Write-EnginePage), declares the engines' properties and
+         defines the lists of them the custom actions read. -->
+    <?if $(var.EnginePage) != "" ?>
+    <?include $(var.EnginePage)\Properties.wxi ?>
+    <Property Id="ENGINESASKED" Secure="yes" />
+    <Property Id="BuiltInEngineProperties" Value="$(var.EngineProperties)" />
+    <CustomAction Id="DetectEngineChoices" BinaryRef="InstallerActions" DllEntry="DetectEngineChoices"
+                  Execute="immediate" Return="ignore" />
+    <InstallUISequence>
+      <Custom Action="DetectEngineChoices" After="DetectOptions" Condition="UILevel = 5 AND NOT Installed" />
+    </InstallUISequence>
+    <?define UserChoices = "[ADDKEYBOARD]|[SETDEFAULTIME]|[ENGINESASKED]|$(var.EngineChoices)" ?>
+    <?else?>
+    <?define UserChoices = "[ADDKEYBOARD]|[SETDEFAULTIME]" ?>
+    <?endif?>
+
     <Icon Id="AppIcon.ico" SourceFile="$(var.WindowsRoot)Resources\AppIcon.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://luke-chang.github.io/MacishType/" />
@@ -208,11 +229,11 @@
          off the list. -->
     <CustomAction Id="ApplyUserChoices" BinaryRef="InstallerActions" DllEntry="ApplyUserChoices"
                   Execute="commit" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
-    <SetProperty Id="ApplyUserChoices" Value="[ADDKEYBOARD]|[SETDEFAULTIME]"
+    <SetProperty Id="ApplyUserChoices" Value="$(var.UserChoices)"
                  Before="ApplyUserChoices" Sequence="execute" />
     <CustomAction Id="ApplyUserChoicesNow" BinaryRef="InstallerActions" DllEntry="ApplyUserChoices"
                   Execute="deferred" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />
-    <SetProperty Id="ApplyUserChoicesNow" Value="[ADDKEYBOARD]|[SETDEFAULTIME]"
+    <SetProperty Id="ApplyUserChoicesNow" Value="$(var.UserChoices)"
                  Before="ApplyUserChoicesNow" Sequence="execute" />
     <CustomAction Id="RevertUserChoices" BinaryRef="InstallerActions" DllEntry="RevertUserChoices"
                   Execute="commit" Impersonate="yes" TerminalServerAware="yes" Return="ignore" />

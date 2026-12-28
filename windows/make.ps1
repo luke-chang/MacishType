@@ -43,12 +43,14 @@
 # out in Program Files as the package does: the same registrations, the task
 # for every user and the start at every logon (HKLM Run), but no Start menu
 # entry. -BuiltInEngines works as for debug. Before it elevates, it asks
-# what the package's options page asks, in the package's words: adding the
-# input method to this user's keyboard list, making it the default and
-# restarting File Explorer. With no console to answer on, it does only what
-# -AddKeyboard, -SetDefault and -RestartExplorer say. uninstall takes all of
-# it away, puts back what those options and the settings app changed and
-# deletes this user's MacishType settings; the files in
+# what the package's pages ask, in the package's words: adding the input
+# method to this user's keyboard list, making it the default, restarting
+# File Explorer, and which built-in engines to turn on. With no console to
+# answer on, it does only what -AddKeyboard, -SetDefault, -RestartExplorer
+# and -EnableEngines ('-EnableEngines array30', or 'all' for every built-in
+# one) say, and leaves the engines not named as they are. uninstall takes
+# all of it away, puts back what those options and the settings app changed
+# and deletes this user's MacishType settings; the files in
 # %LOCALAPPDATA%\MacishType stay.
 #
 # install-engines puts engines from the repo's engines\ in this user's
@@ -101,6 +103,7 @@ param(
     [switch]$AddKeyboard,
     [switch]$SetDefault,
     [switch]$RestartExplorer,
+    [string[]]$EnableEngines = @(),
     # The machine-wide part of install or uninstall, which they start
     # elevated themselves.
     [ValidateSet("", "Machine")]
@@ -109,12 +112,18 @@ param(
 
 $ErrorActionPreference = "Stop"
 # Started with -File, a comma list arrives as one string.
-$BuiltInEngines = @($BuiltInEngines | ForEach-Object { $_ -split "," } |
-                    ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$Engines = @($Engines | ForEach-Object { $_ -split "," } |
+function Split-Names([string[]]$names) {
+    return @($names | ForEach-Object { $_ -split "," } |
              ForEach-Object { $_.Trim() } | Where-Object { $_ })
-# The two engine lists are easily mixed up, and a target that ignored the
-# other one would install nothing of what was named. Without -Engines, the
+}
+$BuiltInEngines = @(Split-Names $BuiltInEngines)
+$Engines = @(Split-Names $Engines)
+$EnableEngines = @(Split-Names $EnableEngines)
+if ($EnableEngines.Count -gt 0 -and $Target -ne "install") {
+    throw "-EnableEngines goes with install"
+}
+# -Engines and -BuiltInEngines are easily mixed up, and a target that ignored
+# the other one would install nothing of what was named. Without -Engines, the
 # engine targets ask.
 if ($Target -eq "install-engines" -or $Target -eq "uninstall-engines") {
     if ($BuiltInEngines.Count -gt 0) { throw "$Target takes -Engines, not -BuiltInEngines" }
@@ -477,7 +486,19 @@ function Resolve-RepoEngines([string[]]$names, [string]$parameter) {
 }
 
 function Resolve-BuiltInEngines {
-    $script:BuiltInEngines = @(Resolve-RepoEngines $BuiltInEngines "BuiltInEngines")
+    $script:BuiltInEngines = @(Resolve-RepoEngines $BuiltInEngines "BuiltInEngines" |
+        Select-Object -Unique)
+}
+
+function Resolve-EnableEngines {
+    if ($EnableEngines.Count -eq 1 -and $EnableEngines[0] -eq "all") {
+        $script:EnableEngines = $BuiltInEngines
+    }
+    foreach ($name in $EnableEngines) {
+        if ($BuiltInEngines -cnotcontains $name) {
+            throw "-EnableEngines names '$name', which -BuiltInEngines does not"
+        }
+    }
 }
 
 # Removes `path` when it is there, a link to a folder by itself at any
@@ -552,9 +573,9 @@ function Update-BuiltInEngines {
     }
 }
 
-# The manifest's `name`, which is either a string or a locale map; "" when
-# the manifest does not read.
-function Get-EngineDisplayName([string]$manifest) {
+# The manifest's `name`, which is either a string or a locale map, read in
+# `language`, else in English; "" when the manifest does not read.
+function Get-EngineDisplayName([string]$manifest, [string]$language = "en") {
     try {
         $name = (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json).name
     } catch {
@@ -563,7 +584,7 @@ function Get-EngineDisplayName([string]$manifest) {
     if ($name -is [string]) { return $name }
     if ($name -is [System.Management.Automation.PSCustomObject]) {
         $locales = @($name.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object)
-        foreach ($locale in @("en") + $locales) {
+        foreach ($locale in @($language, "en") + $locales) {
             if ($name.$locale -is [string]) { return $name.$locale }
         }
     }
@@ -849,6 +870,21 @@ function Test-EngineEnabled([string]$id) {
     $enabled = (Get-ItemProperty -LiteralPath "HKCU:\Software\MacishType\Engines\$id" `
         -Name enabled -ErrorAction SilentlyContinue).enabled
     return $enabled -is [int] -and $enabled -eq 1
+}
+
+# As WriteEngineEnabled in MacishTypeHost\SettingsStore.cpp stores it for an
+# engine of either folder: off is no value at all.
+function Set-EngineEnabled([string]$id, [bool]$on) {
+    $path = "Software\MacishType\Engines\$id"
+    $user = [Microsoft.Win32.Registry]::CurrentUser
+    $key = if ($on) { $user.CreateSubKey($path) } else { $user.OpenSubKey($path, $true) }
+    if (-not $key) { return }
+    try {
+        if ($on) { $key.SetValue("enabled", 1, [Microsoft.Win32.RegistryValueKind]::DWord) }
+        else { $key.DeleteValue("enabled", $false) }
+    } finally {
+        $key.Close()
+    }
 }
 
 # Which of the engines `names`, whose ids start with `prefix`, are off.
@@ -1834,18 +1870,21 @@ function Read-Option([string]$id, [string]$noteId, [bool]$default) {
     return Read-YesNo "" $default
 }
 
-# What the package's options page would offer, asked on the console, when and
-# as the page offers it (DetectOptions in MacishTypeInstallerActions\Actions.cpp
-# and the page in MacishTypeInstaller\Ui.wxs): the first two on a first
-# install only, the default only along with the keyboard list, File Explorer
-# only while the shell holds the text service. A switch answers its question;
-# with no console to ask on, the switches are all there is.
+# What the package's pages would offer, asked on the console, when and as
+# they offer it (DetectOptions in MacishTypeInstallerActions\Actions.cpp and
+# the pages in MacishTypeInstaller\Ui.wxs): the first two on a first install
+# only, the default only along with the keyboard list, File Explorer only
+# while the shell holds the text service, and the built-in engines every
+# time, each as this user has it. A switch answers its question; with no
+# console to ask on, the switches are all there is.
 function Read-InstallOptions {
     $options = @{
         AddKeyboard = [bool]$AddKeyboard
         SetDefault = [bool]$SetDefault
         RestartExplorer = [bool]$RestartExplorer
+        Engines = @{}
     }
+    foreach ($name in $EnableEngines) { $options.Engines[$name] = $true }
     # Restarted from the elevated half of a split token, the shell would come
     # back elevated (CanRestartShell in Shell.cpp).
     Use-NativeMethods
@@ -1866,6 +1905,17 @@ function Read-InstallOptions {
         @(Get-ShellHolders (Get-TextServicePaths $true)).Count -gt 0) {
         $options.RestartExplorer = Read-Option "OptionsRestartExplorer" "OptionsRestartExplorerNote" $false
     }
+    $unanswered = @($BuiltInEngines | Where-Object { -not $options.Engines[$_] })
+    if ($unanswered.Count -gt 0) {
+        Write-Host ""
+        Write-Host (Read-PackageString "EnginesDlgDescription")
+        Write-Host ("  " + (Read-PackageString "EnginesDlgNote"))
+    }
+    foreach ($name in $unanswered) {
+        $label = Get-EngineDisplayName (Join-Path $engineSources "$name\manifest.json")
+        if (-not $label) { $label = $name }
+        $options.Engines[$name] = Read-YesNo "  $label" (Test-EngineEnabled "js:builtin:$name")
+    }
     return $options
 }
 
@@ -1875,6 +1925,10 @@ function Set-InstallOptions($options) {
     $profile = Get-OurProfile
     if (-not $profile) { throw "the text service registered no profile" }
     Use-NativeMethods
+    # On before off, as ApplyEngineChoices does.
+    foreach ($name in $options.Engines.Keys | Sort-Object { $options.Engines[$_] } -Descending) {
+        Set-EngineEnabled "js:builtin:$name" $options.Engines[$name]
+    }
     $added = $false
     if ($options.AddKeyboard) {
         $added = [MacishType.Native]::InstallLayoutOrTip($profile, 0)
@@ -2047,6 +2101,7 @@ function Test-MachineRecords {
 function Invoke-Install {
     Assert-NoOtherInstall
     Resolve-BuiltInEngines
+    Resolve-EnableEngines
     Invoke-Build
     Invoke-EngineSetup $BuiltInEngines
     Write-QuickJsLicense $Platform
@@ -2058,6 +2113,7 @@ function Invoke-Install {
     if ($asides.Count -gt 0 -and @([MacishType.Native]::HolderIds($asides)).Count -gt 0) {
         Write-Host "applications opened earlier keep the earlier text service until they are reopened"
     }
+    Write-EnginesOff "js:builtin:" $BuiltInEngines
     Write-Host "installed in $binDir; '$usage uninstall' removes it"
 }
 
@@ -2159,8 +2215,83 @@ function Find-Wix {
     return $wix
 }
 
+# The property that carries the choice for built-in engine `name`: a public
+# one, so that a command line can give it, which takes no '-'.
+function Get-EngineProperty([string]$name) {
+    return "ENABLE_" + $name.ToUpperInvariant().Replace("-", "_")
+}
+
+# How many engines the package's page has room for.
+$c_EnginePageRows = 9
+
+# Two folder names can make one property, and more engines than rows would
+# run over the buttons; said before anything is built.
+function Assert-EnginePage {
+    if ($BuiltInEngines.Count -gt $c_EnginePageRows) {
+        throw "the package's engines page has room for $c_EnginePageRows engines"
+    }
+    foreach ($group in $BuiltInEngines | Group-Object { Get-EngineProperty $_ }) {
+        if ($group.Count -gt 1) {
+            throw "$($group.Group -join ' and ') would share the property $($group.Name)"
+        }
+    }
+}
+
+# What the package's engines page needs of the engines it is built with, in
+# `directory`: Controls.wxi, a check box each, which Ui.wxs includes in the
+# page; Properties.wxi, their properties and the two lists the custom
+# actions read, which Package.wxs includes; and what the engines are called,
+# in each language.
+function Write-EnginePage([string]$directory) {
+    New-Item -ItemType Directory -Force $directory | Out-Null
+    $controls = @()
+    $properties = @()
+    $names = @()
+    $choices = @()
+    foreach ($name in $BuiltInEngines) {
+        $property = Get-EngineProperty $name
+        $row = $controls.Count
+        $controls += "<Control Id=`"Engine$row`" Type=`"CheckBox`" X=`"20`" Y=`"$(86 + 16 * $row)`" " +
+                     "Width=`"330`" Height=`"14`" Property=`"$property`" CheckBoxValue=`"1`" " +
+                     "Text=`"!(loc.$property)`" />"
+        $properties += "<Property Id=`"$property`" Secure=`"yes`" />"
+        $names += "$name=$property"
+        $choices += "$name=[$property]"
+    }
+    $properties += "<?define EngineProperties = `"$($names -join '|')`" ?>"
+    $properties += "<?define EngineChoices = `"$($choices -join '|')`" ?>"
+    foreach ($include in @(@{ Name = "Controls"; Lines = $controls },
+                           @{ Name = "Properties"; Lines = $properties })) {
+        [System.IO.File]::WriteAllText((Join-Path $directory "$($include.Name).wxi"),
+            "<Include xmlns=`"http://wixtoolset.org/schemas/v4/wxs`">`n" +
+            ($include.Lines -join "`n") + "`n</Include>`n")
+    }
+    foreach ($culture in @(@{ Name = "en-US"; Codepage = 1252; Language = "en" },
+                           @{ Name = "zh-TW"; Codepage = 950; Language = "zh-Hant" })) {
+        $encoding = [System.Text.Encoding]::GetEncoding($culture.Codepage)
+        $strings = ""
+        foreach ($name in $BuiltInEngines) {
+            $label = Get-EngineDisplayName (Join-Path $engineSources "$name\manifest.json") $culture.Language
+            # The folder's name for one the package cannot hold either: its
+            # text is in the culture's code page, and a manifest may name an
+            # engine in Chinese alone.
+            if (-not $label -or
+                $encoding.GetString($encoding.GetBytes($label)) -cne $label) { $label = $name }
+            # A check box takes a single & for its access key, and brackets
+            # for a property.
+            $label = $label.Replace("&", "&&") -replace '[\[\]{}]', '[\$0]'
+            $strings += "<String Id=`"$(Get-EngineProperty $name)`" Value=`"" +
+                        [System.Security.SecurityElement]::Escape($label) + "`" />`n"
+        }
+        [System.IO.File]::WriteAllText((Join-Path $directory "$($culture.Name).wxl"),
+            "<WixLocalization Culture=`"$($culture.Name)`" Codepage=`"$($culture.Codepage)`" " +
+            "xmlns=`"http://wixtoolset.org/schemas/v4/wxl`">`n$strings</WixLocalization>`n")
+    }
+}
+
 function Invoke-Package {
     Resolve-BuiltInEngines
+    Assert-EnginePage
     $stamp = Get-VersionStamp
     $version = Get-ProductVersion
     Invoke-ExternalResources "--prepare"
@@ -2189,6 +2320,9 @@ function Invoke-Package {
             Copy-EngineFolder (Join-Path $engineSources $name) (Join-Path $enginesStage $name)
         }
         $properties += "EnginesStage=$enginesStage"
+        $enginePage = Join-Path $stage "engine-page"
+        Write-EnginePage $enginePage
+        $properties += "EnginePage=$enginePage"
     }
     if ($TestHooks) { $properties += "TestHooks=true" }
     Invoke-Build "Release" "MacishTypeInstaller\MacishTypeInstaller.wixproj" -SkipResources `

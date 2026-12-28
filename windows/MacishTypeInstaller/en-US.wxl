@@ -13,6 +13,9 @@
   <String Id="OptionsAddKeyboard" Value="Add MacishType to my keyboard list" />
   <String Id="OptionsAddKeyboardNote" Value="Chinese (Traditional, Taiwan) is added to your languages too if it is not there." />
   <String Id="OptionsSetDefault" Value="Make it my default input method" />
+  <String Id="EnginesDlgTitle" Value="{\WixUI_Font_Title}Input Methods" />
+  <String Id="EnginesDlgDescription" Value="Choose the input methods to enable." />
+  <String Id="EnginesDlgNote" Value="Enable built-in input methods here. With none enabled, MacishType types only alphanumeric. You can also change this later in MacishType Settings." />
   <String Id="OptionsRestartExplorer" Value="Restart the desktop after setup" />
   <String Id="OptionsRestartExplorerNote" Value="The desktop and Start menu then use the new version right away, without signing out. The taskbar disappears for a moment, and open folder windows close." />
 </WixLocalization>

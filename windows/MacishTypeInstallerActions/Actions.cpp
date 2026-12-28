@@ -13,6 +13,7 @@
 #include "../Common/NotificationApp.h"
 #include "../Common/SettingsNames.h"
 #include "../Common/ToggleHotkeys.h"
+#include "BuiltInEngines.h"
 #include "ComApartment.h"
 #include "Holders.h"
 #include "HostTask.h"
@@ -58,12 +59,6 @@ void ForgetNotificationApp(const InstallSession &session, HKEY user) {
 
 // The entries a removal took off the keyboard list, for its rollback.
 constexpr wchar_t c_RemovedRecord[] = L"removedFromKeyboardList";
-
-// A choice's property, or its field in CustomActionData: chosen when it
-// holds anything but "0".
-bool Chosen(const std::wstring &value) {
-    return !value.empty() && value != L"0";
-}
 
 // The keyboard list's functions expect COM, as on a user interface thread.
 class KeyboardListApartment {
@@ -270,8 +265,18 @@ extern "C" UINT __stdcall DetectOptions(MSIHANDLE install) {
     });
 }
 
+// Immediate, only where the engines' page is about to show: anywhere else a
+// "0" from the command line has to reach ApplyUserChoices.
+extern "C" UINT __stdcall DetectEngineChoices(MSIHANDLE install) {
+    return Run(install, [](const InstallSession &session) {
+        TickEnabledEngines(session);
+        return true;
+    });
+}
+
 // As the user who started the installation. CustomActionData is
-// ADDKEYBOARD|SETDEFAULTIME, each empty or "0" when not chosen; the default
+// ADDKEYBOARD|SETDEFAULTIME, each empty or "0" when not chosen, and then
+// what ApplyEngineChoices reads, if the package has engines; the default
 // takes the keyboard list. Installing as the system account, the choices are
 // left alone: they are made for a user. A removal as the system account
 // still cleans up after the text service there, on the sign-in screen a user
@@ -280,15 +285,19 @@ extern "C" UINT __stdcall ApplyUserChoices(MSIHANDLE install) {
     return Run(install, [](const InstallSession &session) {
         const KeyboardListApartment apartment(session);
         const std::vector<std::wstring> fields = session.ActionData();
-        const bool system = RunsAsSystem();
-        if (system) {
-            session.Log(L"choices left alone for the system account");
-        }
-        auto chosen = [&fields, system](size_t index) {
-            return !system && index < fields.size() && Chosen(fields[index]);
+        auto chosen = [&fields](size_t index) {
+            return index < fields.size() && Chosen(fields[index]);
         };
-        if (chosen(0) && AddToList(session) && chosen(1)) {
-            SetDefault(session);
+        if (RunsAsSystem()) {
+            session.Log(L"choices left alone for the system account");
+        } else {
+            // Ahead of what puts the input method within reach: activated
+            // with no engine on, it goes to alphanumeric mode and stays
+            // there.
+            ApplyEngineChoices(session, fields, 2);
+            if (chosen(0) && AddToList(session) && chosen(1)) {
+                SetDefault(session);
+            }
         }
         EnableListed(session);
         return true;

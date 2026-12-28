@@ -49,20 +49,23 @@ it lists them all.
      every user, asking for administrator rights once.
    - `-BuiltInEngines array30` (comma-separated, or `all` for every folder
      in [`engines/`](../engines/) with a manifest) also installs those
-     engines as built-in ones, so step 3 is not needed for them. They
-     start turned off: turn each on with **Enable this input method** on its
-     page in the settings app. Release has no engine of its own: with no
-     engine turned on, MacishType types only alphanumeric.
+     engines as built-in ones, so step 3 is not needed for them; step 2
+     asks which to turn on. Release has no engine of its own: with no engine
+     turned on, MacishType types only alphanumeric.
    - It cannot be in place alongside the development install
      (`.\make.ps1 debug`); it says what to remove first.
 2. Answer its questions:
    - **Add MacishType to my keyboard list** (yes by default) — Chinese
      (Traditional, Taiwan) is added to your languages too if it is not there
    - **Make it my default input method**
+   - **Choose the input methods to enable** — each built-in engine, off by
+     default; **Enable this input method** on its page in the settings app
+     changes it later
 
    They apply to your account, and `.\make.ps1 uninstall` puts the default
    input method back. With no console to ask on, it does only what
-   `-AddKeyboard` and `-SetDefault` say.
+   `-AddKeyboard`, `-SetDefault` and `-EnableEngines array30`
+   (comma-separated, or `all` for every built-in one) say.
 3. `.\make.ps1 install-engines`
    - Not needed for the built-in ones from step 1.
    - Installs engine folders from [`engines/`](../engines/) into
@@ -103,6 +106,8 @@ Once it is active:
    - Pass the same `-BuiltInEngines` as the first install: the built-in
      engines folder ends up holding exactly what it names, so without it
      the built-in engines are removed.
+   - It asks which built-in engines to turn on again, each answer starting
+     out as you have it now.
    - Apps that already loaded MacishType keep the earlier version until
      they are reopened. The install says when any still do, and offers to
      restart the desktop, which almost always holds it; the taskbar
@@ -216,7 +221,7 @@ the one you were typing in.
   for x64 and Arm64, `MacishType-v<version>-<date>-<commit>.msi` beside
   `make.ps1`; the WiX toolset comes from NuGet on the first build. It
   installs what `.\make.ps1 install` does, asks the same questions on its
-  options page, adds **MacishType Settings** to the Start menu, and is
+  pages, adds **MacishType Settings** to the Start menu, and is
   removed from **Settings → Apps**. `-BuiltInEngines` works here too and
   marks the file name with `.with-engines`.
 - `.\make.ps1 clean` — clean build artifacts.
