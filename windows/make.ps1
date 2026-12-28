@@ -843,6 +843,23 @@ function Install-UserEngine($engine, [string]$form, [bool]$ask) {
     else { Write-Host "  installed: $enginePath" }
 }
 
+# Whether this user has the engine `id` turned on: the host takes one from
+# either engine folder as off unless enabled is 1.
+function Test-EngineEnabled([string]$id) {
+    $enabled = (Get-ItemProperty -LiteralPath "HKCU:\Software\MacishType\Engines\$id" `
+        -Name enabled -ErrorAction SilentlyContinue).enabled
+    return $enabled -is [int] -and $enabled -eq 1
+}
+
+# Which of the engines `names`, whose ids start with `prefix`, are off.
+function Write-EnginesOff([string]$prefix, [string[]]$names) {
+    $off = @($names | Where-Object { -not (Test-EngineEnabled "$prefix$_") })
+    if ($off.Count -gt 0) {
+        Write-Host ""
+        Write-Host "Off until turned on in the settings app: $($off -join ', ')"
+    }
+}
+
 # With -Engines nothing is asked: a reinstall goes ahead, as naming the
 # engine asks for it, and only a copy's storage, which a junction would
 # discard, stops one.
@@ -892,7 +909,7 @@ function Invoke-InstallEngines {
         $form = if ($Junction) { "junction" } else { "copy" }
     }
     $failed = @()
-    $off = @()
+    $installed = @()
     foreach ($engine in $selected) {
         Write-Host ""
         Write-Host "$($engine.Id):"
@@ -901,19 +918,13 @@ function Invoke-InstallEngines {
         }
         try {
             Install-UserEngine $engine $form $ask
-            # The host takes a user engine as off unless enabled is 1.
-            $enabled = (Get-ItemProperty -LiteralPath "HKCU:\Software\MacishType\Engines\js:$($engine.Id)" `
-                -Name enabled -ErrorAction SilentlyContinue).enabled
-            if (-not ($enabled -is [int] -and $enabled -eq 1)) { $off += $engine.Id }
+            $installed += $engine.Id
         } catch {
             Write-Host "  $($_.Exception.Message)"
             $failed += $engine.Id
         }
     }
-    if ($off.Count -gt 0) {
-        Write-Host ""
-        Write-Host "Off until turned on in the settings app: $($off -join ', ')"
-    }
+    Write-EnginesOff "js:" $installed
     if ($failed.Count -gt 0) { throw "not installed: $($failed -join ', ')" }
 }
 
@@ -1473,6 +1484,7 @@ function Invoke-DebugCycle([bool]$forceRegister) {
     if ($updated | Where-Object { $_ -like "MacishTypeTip*.dll" }) {
         Write-Host "reopen test apps to pick up the new TIP DLL"
     }
+    Write-EnginesOff "js:builtin:" $BuiltInEngines
 }
 
 # A string of the package's, from the installer project's English

@@ -106,14 +106,12 @@ inline std::optional<JsEngineRef> ParseJsEngineId(std::wstring_view id) {
 }
 
 // Whether engine `id` is on while its settings say nothing. An engine from
-// the user's engine directory, in any format, starts off, so one that turns
-// up there is not switched to until the user turns it on; the native
-// engines, whose ids have no format prefix, and the built-in ones start on.
+// either engine directory, in any format, starts off, so nothing is switched
+// to that the user did not turn on; the native engines, whose ids have no
+// format prefix, start on. make.ps1 has the rule for the engine directories
+// too.
 inline bool EngineEnabledByDefault(std::wstring_view id) {
-    size_t prefixEnd = id.find(L':');
-    return prefixEnd == std::wstring_view::npos ||
-           SplitEngineLayer(id.substr(prefixEnd + 1)).first ==
-               EngineLayer::BuiltIn;
+    return id.find(L':') == std::wstring_view::npos;
 }
 
 // The order discovery lists JS engines in, after the native engine and

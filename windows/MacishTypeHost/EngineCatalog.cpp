@@ -370,8 +370,10 @@ void EngineCatalog::RebuildRotation(const SettingsSnapshot &settings) {
             break;
         }
     }
+    // Every engine that starts off is out of a rotation built before the
+    // user's settings.
     std::string_view emptyReason;
-    if (_rotation.empty()) {
+    if (_rotation.empty() && _settingsApplied) {
         emptyReason =
             _engines.empty() ? "no engine found" : "every engine is turned off";
     }

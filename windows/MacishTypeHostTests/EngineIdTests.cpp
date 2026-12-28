@@ -92,16 +92,12 @@ void TestDiscoveryOrder(Checks &checks) {
 void TestEnabledByDefault(Checks &checks) {
     checks.Expect(!EngineEnabledByDefault(L"js:array30"),
                   "a user engine starts off");
-    checks.Expect(!EngineEnabledByDefault(L"js:builtin"),
-                  "a user folder named builtin starts off");
-    checks.Expect(EngineEnabledByDefault(L"js:builtin:array30"),
-                  "a built-in engine starts on");
-    checks.Expect(EngineEnabledByDefault(L"JS:BuiltIn:array30"),
-                  "the built-in qualifier matches without regard to case");
+    checks.Expect(!EngineEnabledByDefault(L"js:builtin:array30"),
+                  "a built-in engine starts off");
     checks.Expect(!EngineEnabledByDefault(L"cin:array30"),
                   "a user engine of any format starts off");
-    checks.Expect(EngineEnabledByDefault(L"cin:builtin:array30"),
-                  "a built-in engine of any format starts on");
+    checks.Expect(!EngineEnabledByDefault(L"cin:builtin:array30"),
+                  "a built-in engine of any format starts off");
     checks.Expect(EngineEnabledByDefault(L"example"),
                   "a native engine starts on");
 }

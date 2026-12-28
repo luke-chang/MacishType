@@ -50,8 +50,8 @@ inline constexpr wchar_t c_LastUsedEngine[] = L"lastUsedEngine";
 // has surely gone.
 inline constexpr wchar_t c_EnginesPath[] = L"Engines";
 
-// REG_DWORD 0 or 1 under an engine's key. Absent means on for the native and
-// built-in engines and off for the user's own (EngineEnabledByDefault).
+// REG_DWORD 0 or 1 under an engine's key. Absent means on for the native
+// engine and off for every other (EngineEnabledByDefault).
 inline constexpr wchar_t c_Enabled[] = L"enabled";
 
 // REG_DWORD 0 or 1 under an engine's key. Absent means the engine's own
