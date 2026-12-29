@@ -13,14 +13,14 @@
 #   "[section]"    Which section of a multi-section source to extract; passed on
 #                  to the processor.
 
-tables/AssociatedDictionary.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/Source/Data/phrase.occ d7f8966959f1d6e0672915df3de2e07f7e4ef96502e24a999de73738f62d3882 GenerateAssociatedDictionary.py
-tables/WordFrequency.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/Source/Data/phrase.occ d7f8966959f1d6e0672915df3de2e07f7e4ef96502e24a999de73738f62d3882 GenerateWordFrequency.py
-tables/McBopomofo.LICENSE.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/745e8641a95d958532f0820c3ee679c2a585d8e3/LICENSE.txt 72ed32193b0c629def66df63791b2fb125946b593a3251380e6b949488f47b72 -
-tables/SymbolNames.zh-Hant.txt https://raw.githubusercontent.com/unicode-org/cldr-json/a79b499916d486dca4b0f74fe423ea457705fdd9/cldr-json/cldr-annotations-full/annotations/zh-Hant/annotations.json 59158786a4a0b0937a7f3a370cbe5bc79ae7f3a6155edd55914dceadf0f0a35f GenerateSymbolNames.py
-tables/CLDR.LICENSE.txt https://raw.githubusercontent.com/unicode-org/cldr-json/a79b499916d486dca4b0f74fe423ea457705fdd9/LICENSE 220ba0e1c43b99530d2d5bdb892a99dca0989414f51ab695ecd90163eaa1ec3b -
-tables/Array30.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py chardef
-tables/ArraySymbol.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py symboldef
-tables/ArrayShortCode.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py quick
-tables/ArrayPhrase.txt https://raw.githubusercontent.com/gontera/array30/2e447f26079ddfea638d472e8faadefa953b7d64/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py quickphrases
+tables/AssociatedDictionary.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/be42b296b2c1b1b88af8d5cc16592ea4b02a35c7/Source/Data/phrase.occ 00984578d38b756fa85a7129c545d88dbe5c7ab4f3ae6b1d86cc6722ae2c83cc GenerateAssociatedDictionary.py
+tables/WordFrequency.zh-Hant.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/be42b296b2c1b1b88af8d5cc16592ea4b02a35c7/Source/Data/phrase.occ 00984578d38b756fa85a7129c545d88dbe5c7ab4f3ae6b1d86cc6722ae2c83cc GenerateWordFrequency.py
+tables/McBopomofo.LICENSE.txt https://raw.githubusercontent.com/openvanilla/McBopomofo/be42b296b2c1b1b88af8d5cc16592ea4b02a35c7/LICENSE.txt 72ed32193b0c629def66df63791b2fb125946b593a3251380e6b949488f47b72 -
+tables/SymbolNames.zh-Hant.txt https://raw.githubusercontent.com/unicode-org/cldr-json/7d2b9cb11cec08f4d333ad73209deb3df0711c3b/cldr-json/cldr-annotations-full/annotations/zh-Hant/annotations.json 38d8fc6cf4589cb55d24b0aa8becea2023ab83f3836b4c7a94ec8cacc66123e5 GenerateSymbolNames.py
+tables/CLDR.LICENSE.txt https://raw.githubusercontent.com/unicode-org/cldr-json/7d2b9cb11cec08f4d333ad73209deb3df0711c3b/LICENSE 220ba0e1c43b99530d2d5bdb892a99dca0989414f51ab695ecd90163eaa1ec3b -
+tables/Array30.txt https://raw.githubusercontent.com/gontera/array30/b0b819a192b3835164e8661631ab32f18ea5152c/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py chardef
+tables/ArraySymbol.txt https://raw.githubusercontent.com/gontera/array30/b0b819a192b3835164e8661631ab32f18ea5152c/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py symboldef
+tables/ArrayShortCode.txt https://raw.githubusercontent.com/gontera/array30/b0b819a192b3835164e8661631ab32f18ea5152c/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py quick
+tables/ArrayPhrase.txt https://raw.githubusercontent.com/gontera/array30/b0b819a192b3835164e8661631ab32f18ea5152c/cin2/ar30-big.cin2 f7556800a83d2fb01dc0a4587e42ca29508c28a085a7713a6fb8fa93c4f86c84 ExtractCodeTable.py quickphrases
 tables/Dayi.cin https://raw.githubusercontent.com/chinese-opendesktop/cin-tables/e547575871bc5994dc558652f30db91f5150a833/dayi4.cin 0291a6ffdd211fd4142ec733ee72c53d2b6a0587b6c35ffdbb04df44fa3760d5 -
 tables/Dayi.LICENSE.txt https://raw.githubusercontent.com/chinese-opendesktop/cin-tables/e547575871bc5994dc558652f30db91f5150a833/dayi4.cin 0291a6ffdd211fd4142ec733ee72c53d2b6a0587b6c35ffdbb04df44fa3760d5 ExtractNotice.py
