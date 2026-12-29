@@ -57,6 +57,10 @@ if any, ships alongside its data):
 - **Array30 code tables** — derived from
   [gontera/array30](https://github.com/gontera/array30), under its license for
   use by third-party input methods.
+- **Dayi code table** — unmodified, from
+  [chinese-opendesktop/cin-tables](https://github.com/chinese-opendesktop/cin-tables),
+  licensed by 太易資訊 for use in other input methods as long as no code is
+  changed; its notice is in the file.
 
 ## License
 

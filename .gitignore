@@ -12,3 +12,7 @@ engines/array30/Array30.txt
 engines/array30/ArrayShortCode.txt
 engines/array30/ArrayPhrase.txt
 engines/array30/ArraySymbol.txt
+
+# Code table and its terms (copied by engines/dayi/setup.py).
+engines/dayi/Dayi.cin
+engines/dayi/Dayi.LICENSE.txt

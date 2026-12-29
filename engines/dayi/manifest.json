@@ -1,0 +1,98 @@
+{
+  "entry": "index.js",
+  "name": { "en": "Dayi", "zh-Hant": "大易" },
+  "label": "易",
+  "intendedLanguage": "zh-Hant",
+  "candidateWindow": {
+    "pageSize": 10,
+    "indexLabels": " '[]-\\\"{}_",
+    "associatedModeIndexLabels": "shiftNumbers",
+    "macish": {
+      "expandable": false
+    }
+  },
+  "modules": {
+    "fontCoverage": true,
+    "symbolNames": true,
+    "wordFrequency": true
+  },
+  "capabilities": {
+    "reverseLookup": true,
+    "fullwidthInput": true
+  },
+  "settings": [
+    {
+      "title": { "en": "Typing", "zh-Hant": "輸入行為" },
+      "fields": [
+        {
+          "key": "enableAssociatedMode",
+          "type": "system",
+          "default": false
+        },
+        {
+          "key": "previewCandidates",
+          "type": "toggle",
+          "label": {
+            "en": "Preview candidates while typing",
+            "zh-Hant": "即時預覽候選字"
+          },
+          "description": {
+            "en": "When on, Space commits the highlighted candidate. When off, Space lists the candidates first, for you to pick from.",
+            "zh-Hant": "開啟時，按空白鍵直接送出反白的候選字；關閉時，按空白鍵先列出候選字，再選字。"
+          },
+          "default": true
+        },
+        {
+          "key": "sortByFrequency",
+          "type": "toggle",
+          "label": {
+            "en": "Sort candidates by frequency",
+            "zh-Hant": "依字頻排列候選字"
+          },
+          "description": {
+            "en": "Turn off to keep the order of the table, such as one you arranged yourself. Wildcard lists are always sorted.",
+            "zh-Hant": "關閉後維持表格本身的順序，適合自己排過順序的表格。萬用字元查詢一律依字頻排列。"
+          },
+          "default": true
+        },
+        {
+          "key": "directKeys",
+          "type": "picker",
+          "label": {
+            "en": "Punctuation keys",
+            "zh-Hant": "標點鍵"
+          },
+          "description": {
+            "en": "What ' [ ] - \\ ` enter when you are not typing a code.",
+            "zh-Hant": "沒有在輸入字根時，' [ ] - \\ ` 送出的文字。"
+          },
+          "style": "menu",
+          "default": "punctuation",
+          "options": [
+            {
+              "text": { "en": "Punctuation ，。？、；：", "zh-Hant": "標點「，。？、；：」" },
+              "tag": "punctuation",
+              "value": "punctuation"
+            },
+            {
+              "text": { "en": "Address characters 號路街鄉鎮巷", "zh-Hant": "地址字「號路街鄉鎮巷」" },
+              "tag": "address",
+              "value": "address"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "credits": [
+    {
+      "name": { "en": "Dayi input method table", "zh-Hant": "大易輸入法鍵碼表" },
+      "description": {
+        "en": "Dayi three-key and four-key codes",
+        "zh-Hant": "大易三碼與四碼的鍵碼表"
+      },
+      "license": { "en": "Dayi table terms", "zh-Hant": "太易資訊授權條款" },
+      "url": "Dayi.LICENSE.txt"
+    }
+  ]
+}
