@@ -1,23 +1,14 @@
-// Array30 (行列) engine on the JavaScript engine path.
-//
-// Composing: markedText is the radical readout; the window previews short codes
-// for 1-2 keys or main-table candidates for 3+ keys. Space resolves the code
-// into candidate-selection; `'` resolves it against the phrase table instead.
-// Also: `?`/`*` wildcard query, `w`/`hg` symbol groups, Option+key full-width,
-// and a static reverse lookup (char → codes) for the host's lookup window.
+// Array30 (行列) engine.
 
 const SELECTION_KEYS = "1234567890";
 // Array codes are at most 5 keys; the 5th is always the "i" disambiguation key.
 const MAX_CODE_LENGTH = 5;
 const DISAMBIGUATION_KEY = "i";
-// Cap on wildcard results so a broad pattern (e.g. "a*") stays cheap.
 const WILDCARD_LIMIT = 200;
-// Stand-in for a short-code slot nothing fills, shown only when the user asks
-// for it. The payload tells it apart from the same glyph in the main table.
+// The payload tells it apart from the same glyph in the main table.
 const PLACEHOLDER = "□";
 const PLACEHOLDER_PAYLOAD = "placeholder";
 
-// Composition key -> radical-code label for the marked text.
 const KEYNAME = new Map(Object.entries({
   a: "1-", b: "5v", c: "3v", d: "3-", e: "3^", f: "4-", g: "5-", h: "6-",
   i: "8^", j: "7-", k: "8-", l: "9-", m: "7v", n: "6v", o: "9^", p: "0^",
@@ -25,8 +16,7 @@ const KEYNAME = new Map(Object.entries({
   y: "6^", z: "1v", ".": "9v", "/": "0v", ";": "0-", ",": "8v",
   "?": "？", "*": "＊",
 }));
-// `event.code` (US-QWERTY physical position) → Array key, so composition is
-// keyboard-layout-independent. Letters derive from the name ("KeyA" -> "a").
+// By physical position, so typing does not depend on the keyboard layout.
 function arrayKeyForCode(code) {
   switch (code) {
     case "Comma": return ",";
@@ -34,7 +24,6 @@ function arrayKeyForCode(code) {
     case "Slash": return "/";
     case "Semicolon": return ";";
     default:
-      // "KeyA".."KeyZ" → "a".."z"
       return code.length === 4 && code.startsWith("Key")
         && code[3] >= "A" && code[3] <= "Z"
         ? code[3].toLowerCase()
@@ -59,7 +48,6 @@ addEventListener("languagechange", () => {
   traditionalChinese = prefersTraditionalChinese();
 });
 
-// Symbol-group names, shown in the group menu at a symbol prefix.
 const GROUP_NAMES = {
   w0: "注音符號組", w1: "標點符號組", w2: "括號符號組", w3: "一般符號組",
   w4: "數學符號組", w5: "方向符號組", w6: "單位符號組", w7: "圖表符號組",
@@ -68,18 +56,14 @@ const GROUP_NAMES = {
   hg8: "表意描述符組", hg9: "筆畫組",
 };
 
-// Symbol groups: group code -> [symbol, ...].
 let symbolTable = new Map();
-// Short codes: code -> [{ label, value }, ...]; label is the fixed selection key.
+// code -> [{ label, value }, ...], `label` being the fixed selection key.
 let shortTable = new Map();
 
 const { fontCoverage, symbolNames, wordFrequency } = manifest.modules;
 
-// Iterate the data rows of a tab-separated table, skipping comment and blank
-// lines and rows without a non-empty code and value; fn receives the row's
-// start and the offsets of its tab and of its value's end. A manual cursor
-// walk instead of split(): on an interpreter the per-line allocations (the
-// line array, per-line field arrays) dominate table-load time.
+// A manual cursor walk instead of split(): on an interpreter the per-line
+// allocations dominate table-load time.
 function forEachRowRange(text, fn) {
   const length = text.length;
   let i = 0;
@@ -91,7 +75,6 @@ function forEachRowRange(text, fn) {
     if (end > i && text.charCodeAt(i) !== 0x23 /* '#' */) {
       const tab = text.indexOf("\t", i);
       if (tab > i && tab < end) {
-        // The value is the second field only, matching split("\t")[1].
         let valueEnd = text.indexOf("\t", tab + 1);
         if (valueEnd === -1 || valueEnd > end) valueEnd = end;
         if (valueEnd > tab + 1) fn(i, tab, valueEnd);
@@ -101,15 +84,13 @@ function forEachRowRange(text, fn) {
   }
 }
 
-// forEachRowRange with the code and value as strings.
 function forEachRow(text, fn) {
   forEachRowRange(text, (start, tab, valueEnd) => {
     fn(text.slice(start, tab), text.slice(tab + 1, valueEnd));
   });
 }
 
-// Compares the code of the row starting at `start` with `code`. The tab
-// ending a code sorts before every key, so a prefix sorts first.
+// The tab ending a code sorts before every key, so a prefix sorts first.
 function compareRowCode(text, start, code) {
   for (let i = 0; i < code.length; i++) {
     const difference = text.charCodeAt(start + i) - code.charCodeAt(i);
@@ -121,7 +102,7 @@ function compareRowCode(text, start, code) {
 // A code -> values table kept as its own text, with each data row's start in
 // `rows`: lookups bisect the text, so the table costs about its size rather
 // than one JS object per row. The rows must be in code order, as
-// scripts/ExtractCodeTable.py emits them; values keep file order per code.
+// scripts/ExtractCodeTable.py emits them.
 class CodeTable {
   constructor(text) {
     this.text = text;
@@ -144,7 +125,6 @@ class CodeTable {
     return this.rows.length;
   }
 
-  // The values for `code`, in file order.
   lookup(code) {
     const { text, rows } = this;
     let low = 0;
@@ -162,7 +142,6 @@ class CodeTable {
     return values;
   }
 
-  // fn(code, value) for every row, in code order.
   forEach(fn) {
     for (const start of this.rows) {
       const tab = this.text.indexOf("\t", start);
@@ -170,9 +149,8 @@ class CodeTable {
     }
   }
 
-  // fn(code, value) for every row whose whole code `codePattern` (a regex
-  // source; a code key is `\S`) matches: one regex pass over the distinct
-  // codes, padded to a fixed width so a match's offset gives its line.
+  // `codePattern` is a regex source, `\S` standing for any key. The codes are
+  // padded to a fixed width so that a match's offset gives its line.
   forEachCodeMatch(codePattern, fn) {
     if (this.codeLines === null) this.layOutCodeLines();
     const { rows, codeLines, codeFirstRows, codeLineWidth } = this;
@@ -204,7 +182,6 @@ class CodeTable {
     this.codeFirstRows = firstRows.slice(0, codes.length + 1);
   }
 
-  // The value starting at `start`: up to the next tab or the line's end.
   valueAt(start) {
     const { text } = this;
     let end = start;
@@ -218,13 +195,9 @@ class CodeTable {
   }
 }
 
-// Main table: code -> chars.
 let mainTable = new CodeTable("");
-// Phrases: code -> phrases, looked up by the "'" key.
 let phraseTable = new CodeTable("");
 
-// Fetch an engine-folder file and hand its text to `onText`. Returns the
-// chain so `tablesReady` can await it; a load failure is logged and rethrown.
 function loadFile(filename, onText) {
   return fetch(filename)
     .then((response) => response.text())
@@ -277,17 +250,15 @@ function radicalReadout(code) {
   return [...code].map((char) => KEYNAME.get(char) ?? char).join("");
 }
 
-// Reverse lookup: char -> [code] from the main table, char -> [{ code, label }]
-// from the short-code table. Built by prepareReverseLookup, dropped by
-// endReverseLookup. Inverts the unfiltered table, so lookup deliberately
-// reports codes even for characters the character-set scope hides from typing.
+// Built from the unfiltered table on purpose: lookup reports codes even for
+// characters the character-set scope hides from typing.
 let reverseIndex = null;
 let reverseShortIndex = null;
 
 let graphemeSegmenter = null;
 
-// Single user-perceived character. A lone code point always is one, and most
-// table values are non-BMP, so only longer values pay for counting graphemes.
+// Nearly every value is a lone code point, so only longer ones pay for the
+// segmenter.
 function isSingleCharacter(value) {
   if (value.length === 1) return true;
   if (value.length === 2 && value.codePointAt(0) > 0xffff) return true;
@@ -295,10 +266,6 @@ function isSingleCharacter(value) {
   return [...graphemeSegmenter.segment(value)].length === 1;
 }
 
-// Whether `value` fits the character-set scope:
-//   full        keep everything
-//   displayable keep what an installed font can render
-//   standard    additionally drop characters outside the BMP
 function coverageAllows(value, scope) {
   if (scope === "full") return true;
   if (!fontCoverage.query(value)) return false;
@@ -314,21 +281,19 @@ function coverageFilter(values) {
   return values.filter((value) => coverageAllows(value, scope));
 }
 
-// Main-table candidates for `code`, filtered to the active character set.
 // Short codes and phrases are intentionally left unfiltered.
 function mainCandidates(code) {
   return coverageFilter(mainTable.lookup(code));
 }
 
-// A digit from the number row or the keypad, matched by character the way the
-// host matches index labels — so a layout that needs Shift for digits agrees.
+// By character, the way the host matches index labels, so a layout that needs
+// Shift for digits agrees.
 function isSelectionDigit(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   return event.key.length === 1 && event.key >= "0" && event.key <= "9";
 }
 
-// Escape or keypad Clear, matched by key so that remapped keys count as the
-// keys they name.
+// By key, so that remapped keys count as the keys they name.
 function isEscapeKey(event) {
   return event.key === "Escape" || event.key === "Clear";
 }
@@ -341,7 +306,6 @@ function shortCodeView(code) {
       indexLabels: entries.map((entry) => entry.label).join(""),
     };
   }
-  // Fill every slot so the numbering reads straight down.
   const bySlot = new Map(entries.map((entry) => [entry.label, entry.value]));
   return {
     candidates: [...SELECTION_KEYS].map((digit) =>
@@ -355,7 +319,6 @@ function hasWildcard(code) {
   return code.includes("?") || code.includes("*");
 }
 
-// A symbol prefix is a code a digit extends into a group (only "w" / "hg").
 function isSymbolPrefix(code) {
   if (!code) return false;
   for (const digit of SELECTION_KEYS) {
@@ -366,9 +329,8 @@ function isSymbolPrefix(code) {
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// The regex source of the whole codes a wildcard pattern selects. A leading
-// "*" with no other wildcard selects codes containing all the given radicals
-// (any order, extras allowed); otherwise ? = one key and * = one or more, by
+// A leading "*" with no other wildcard selects the codes containing all the
+// given radicals, in any order; otherwise ? is one key and * one or more, by
 // position.
 function wildcardCodePattern(pattern) {
   const key = "\\S";
@@ -392,18 +354,12 @@ function wildcardCodePattern(pattern) {
   return source;
 }
 
-// Wildcard query against the main table, in one regex pass over its codes.
-// Deduped by char, ranked by frequency, filtered to the character-set scope,
-// capped, and annotated with the matched code's radical readout.
 function wildcardMatches(pattern) {
-  // A "*" with no radical matches the whole table — a meaningless flood and a
-  // full scan; require at least one radical alongside any "*". A "?"-only
-  // pattern (e.g. every single-key code) is bounded and allowed.
+  // A "*" with no radical would match the whole table; "?" alone is bounded.
   if (pattern.includes("*") && ![...pattern].some((c) => c !== "*" && c !== "?")) {
     return [];
   }
-  // Most chars have no frequency: only the others are sorted, and the sort is
-  // stable, so every tie keeps table order.
+  // Most chars have no frequency, so only the others are sorted.
   const ranked = [];
   const unranked = [];
   const seen = new Set();
@@ -437,30 +393,24 @@ export default class ArrayEngine {
     this.reset();
   }
 
-  // Host-facing notification: composition ended (in-app commit or deactivate).
   compositionEnded() {
     this.reset();
   }
 
-  // Internal helper, also called throughout handleKey / enterSelecting.
   reset() {
     this.code = "";
-    // false = composing, true = candidate-selection (entered by Space).
     this.selecting = false;
-    // In a symbol group: Backspace returns to the group menu.
+    // Picking a symbol from a group; groupMenu is picking the group.
     this.symbolGroup = false;
-    // How many candidates the selecting or wildcard list holds, for Space.
     this.listLength = 0;
-    // In the symbol-prefix group menu: picking a candidate opens a group.
     this.groupMenu = false;
   }
 
   /** @param {KeyEvent} event */
   handleKey(event) {
-    // Digits select candidates and the host consumed the ones that address
-    // one, so a digit reaching here mid-composition is a mistype — start over
-    // instead of swallowing it. A layout that puts a digit on a letter
-    // position still composes.
+    // The host consumed the digits that address a candidate, so one reaching
+    // here is a mistype. A layout that puts a digit on a letter position still
+    // composes.
     if (event.isComposing && isSelectionDigit(event) &&
         !this.compositionChar(event)) {
       event.beep();
@@ -468,9 +418,7 @@ export default class ArrayEngine {
       event.resetContext();
       return true;
     }
-    // Numeric-keypad rule: keypad character keys never compose (keypad `*`
-    // must not start a wildcard) — swallow while composing, pass through
-    // when idle. Modifier combos and the keypad's named keys (NumpadEnter,
+    // Keypad `*` must not start a wildcard. The keypad's named keys (NumpadEnter,
     // and the NumLock-off arrows and Clear) stay on their normal paths.
     if (event.code.startsWith("Numpad") && event.key.length === 1
         && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -499,8 +447,7 @@ export default class ArrayEngine {
     return false;
   }
 
-  // Paging: Shift+→ forward, Shift+← back (no wrap), while the window is
-  // visible. Arrows by key, so the keypad's count too with NumLock off.
+  // Arrows by key, so the keypad's count too with NumLock off.
   /** @param {KeyEvent} event */
   pageKey(event) {
     if (!event.candidateWindow.isVisible || !event.shiftKey) return false;
@@ -516,9 +463,7 @@ export default class ArrayEngine {
     return false;
   }
 
-  // Space pages a list the page on screen doesn't hold in full, wrapping at
-  // the end, commits from one it does, and beeps when there is nothing to
-  // pick. A page can hold fewer than pageSize, so it reads the page's range.
+  // A page can hold fewer than pageSize, so this reads the page's range.
   /** @param {KeyEvent} event */
   spaceKey(event) {
     const { pageStart, pageEnd } = event.candidateWindow;
@@ -533,7 +478,6 @@ export default class ArrayEngine {
     }
   }
 
-  // No Cmd/Ctrl/Option/Shift, so a control key may perform its action.
   /** @param {KeyEvent} event */
   isBareKey(event) {
     return !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
@@ -563,12 +507,10 @@ export default class ArrayEngine {
           return true;
       }
       if (event.code === "Quote") {
-        // The "'" key resolves against the phrase table instead.
         this.enterSelecting(event, phraseTable.lookup(this.code));
         return true;
       }
     }
-    // Wildcard key extends by symbol, composition key by position.
     const wild = this.wildcardChar(event);
     if (wild) {
       if (this.canExtendWildcard()) {
@@ -591,7 +533,6 @@ export default class ArrayEngine {
     return true;
   }
 
-  // Vertical menu of a symbol prefix's groups; picking one opens it.
   /** @param {KeyEvent} event */
   showGroupMenu(event) {
     this.groupMenu = true;
@@ -613,12 +554,10 @@ export default class ArrayEngine {
     });
   }
 
-  // Candidate-selection over a symbol group's symbols, annotated and vertical.
   /** @param {KeyEvent} event */
   enterSymbolGroup(event, symbols) {
     symbols = coverageFilter(symbols);
     if (symbols.length === 0) {
-      // Every symbol in this group is rare/unrenderable and hidden.
       event.beep();
       this.reset();
       event.resetContext();
@@ -656,7 +595,6 @@ export default class ArrayEngine {
           } else if (hasWildcard(this.code)) {
             this.renderWildcard(event);
           } else {
-            // No wildcard left — back to the normal preview.
             this.render(event);
           }
           return true;
@@ -665,8 +603,6 @@ export default class ArrayEngine {
           return true;
       }
     }
-    // Composition key appends its position-derived char, wildcard key the typed
-    // symbol — distinct sources, don't conflate to event.key.
     const key = this.compositionChar(event) ?? this.wildcardChar(event);
     if (key) {
       if (this.canExtendWildcard()) {
@@ -684,16 +620,13 @@ export default class ArrayEngine {
     event.updateMarkedText(radicalReadout(this.code));
     const matches = wildcardMatches(this.code);
     this.listLength = matches.length;
-    // Vertical layout shows each candidate's code annotation more legibly.
     event.updateCandidates(matches, { layoutDirection: "vertical" });
   }
 
-  // Resolve candidates (main or phrase) and enter candidate-selection.
   /** @param {KeyEvent} event */
   enterSelecting(event, candidates) {
     this.groupMenu = false;
     if (candidates.length === 0) {
-      // A code prefix with no character: nothing to select.
       event.beep();
       this.reset();
       event.resetContext();
@@ -720,8 +653,7 @@ export default class ArrayEngine {
       }
       switch (event.key) {
         case "Backspace":
-          // Step back one stage: a symbol group returns to its menu, a
-          // candidate list returns to the composing preview.
+          // Without its digit, a group's code brings the group menu back.
           if (this.symbolGroup) this.code = this.code.slice(0, -1);
           this.selecting = false;
           this.symbolGroup = false;
@@ -739,7 +671,6 @@ export default class ArrayEngine {
     }
     const composed = this.compositionChar(event);
     if (composed) {
-      // Flush the staged candidate, then start a fresh composition.
       event.flushStaged();
       this.reset();
       this.code = composed;
@@ -756,7 +687,7 @@ export default class ArrayEngine {
   /** @param {ConfirmEvent} event */
   candidateConfirmed(event) {
     if (this.groupMenu) {
-      // Group menu: open the picked group; no highlight yet is a no-op.
+      // No payload while nothing is highlighted yet.
       if (event.payload) {
         this.code = event.payload;
         this.enterSymbolGroup(event, symbolTable.get(event.payload) ?? []);
@@ -764,36 +695,30 @@ export default class ArrayEngine {
       return true;
     }
     if (event.payload === PLACEHOLDER_PAYLOAD) {
-      // An empty short-code slot selects nothing, same as a digit with no
-      // candidate behind it.
       event.beep();
       this.reset();
       event.resetContext();
       return true;
     }
-    // An empty confirm (commitSelectedCandidate with nothing highlighted):
-    // in associated mode the host commits the held char (fall through);
-    // otherwise it's a no-op.
+    // An empty confirm: in associated mode the host commits the held char
+    // (fall through); otherwise it's a no-op.
     if (!event.candidate) return !event.isAssociating;
     // Clear staged so the host commits exactly this candidate, keeping it as
     // the marked text: an empty value ends the composition, which associated
     // mode continues. In associated mode keep it for the follow-up.
     if (!event.isAssociating) event.updateMarkedText(event.candidate, { staged: 0 });
     this.reset();
-    // Host commits the candidate and may enter associated mode for a single char.
     return false;
   }
 
   /** @param {ConfirmEvent} event */
   candidateSelectionChanged(event) {
-    // The markedText preview follows the highlight during candidate-selection.
     if (this.selecting) {
       event.updateMarkedText(event.candidate, { staged: -1 });
     }
     return true;
   }
 
-  // Cap at MAX_CODE_LENGTH; the 5th key may only be the disambiguation key.
   canExtend(key) {
     if (this.code.length >= MAX_CODE_LENGTH) return false;
     if (this.code.length === MAX_CODE_LENGTH - 1 && key !== DISAMBIGUATION_KEY) {
@@ -802,20 +727,18 @@ export default class ArrayEngine {
     return true;
   }
 
-  // Same length cap; the 5th-key rule doesn't apply to ? / *.
+  // The rule for the 5th key doesn't apply to ? and *.
   canExtendWildcard() {
     return this.code.length < MAX_CODE_LENGTH;
   }
 
-  // The Array key at `event`'s physical position; layout-independent.
   /** @param {KeyEvent} event */
   compositionChar(event) {
     if (!this.isBareKey(event)) return null;
     return arrayKeyForCode(event.code);
   }
 
-  // The typed wildcard symbol ? / *. Char-based on purpose — a symbol, not a
-  // position.
+  // By character on purpose: a symbol, not a position.
   /** @param {KeyEvent} event */
   wildcardChar(event) {
     if (event.metaKey || event.ctrlKey || event.altKey) return null;
@@ -828,12 +751,10 @@ export default class ArrayEngine {
     event.updateMarkedText(radicalReadout(this.code));
     if (this.code.length <= 2) {
       if (isSymbolPrefix(this.code)) {
-        // A symbol prefix shows its group menu instead of short codes.
         this.showGroupMenu(event);
         return;
       }
-      // Short codes; highlight the Space target's slot (-1 suspends if absent —
-      // including when the scope filter drops the target).
+      // Highlights what Space would take; none (-1) if that has no slot.
       const { candidates, indexLabels } = shortCodeView(this.code);
       const spaceTarget = mainCandidates(this.code)[0];
       event.updateCandidates(candidates, {
@@ -841,18 +762,12 @@ export default class ArrayEngine {
         initialHighlight: candidates.indexOf(spaceTarget),
       });
     } else {
-      // Main candidates; an empty list (prefix en route) hides the window.
       event.updateCandidates(mainCandidates(this.code));
     }
   }
 
-  /**
-   * Host hook before reverse-lookup queries: waits for the table loads, then
-   * inverts the tables into the reverse indexes; only single-character values
-   * are indexed. A prior build survives (the null-check) until endReverseLookup
-   * drops it. Throws if the tables failed to load or loaded empty, so the host
-   * can latch the failure.
-   */
+  // Throws if the tables failed to load or loaded empty, so the host can latch
+  // the failure.
   static async prepareReverseLookup() {
     await tablesReady;
     if (mainTable.size === 0 || shortTable.size === 0) {
@@ -879,23 +794,16 @@ export default class ArrayEngine {
     reverseShortIndex = shortIndex;
   }
 
-  // Host hook after the lookup session ends: drop the lookup-only indexes;
-  // the next prepare rebuilds them.
   static endReverseLookup() {
     reverseIndex = null;
     reverseShortIndex = null;
   }
 
   /**
-   * All input codes producing `character`, rendered as radical readouts:
-   * main codes first, then short codes as "readout+selectionKey" (type the
-   * code, press the fixed selection key) annotated Short code.
-   * @param {string} character - one grapheme cluster; `.length` may exceed 1
+   * @param {string} character
    * @returns {(string | { code: string, annotation: string })[]}
    */
   static reverseLookup(character) {
-    // The host prepares before querying; an unprepared query still reports
-    // no codes instead of crashing.
     if (!reverseIndex) return [];
     const main = (reverseIndex.get(character) ?? [])
       .map((code) => radicalReadout(code));
