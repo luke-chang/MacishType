@@ -8,7 +8,7 @@
   "overrides": [
     {
       "name": "quickjs-ng",
-      "version": "0.18.0"
+      "version": "0.19.0"
     }
   ],
   "builtin-baseline": "771b0a2e7c473c3a6bee56553be4d5bb32bb653c"

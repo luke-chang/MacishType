@@ -6,7 +6,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO quickjs-ng/quickjs
     REF v${VERSION}
-    SHA512 8ed91ecca1a509dd67bdb57ca3fda237b1502710043dbbea1335a95e054e4bf1ef0c4c4eba7869d59e2b2bbf6faf2a1c1394a05f231ee78f6d981e9c5460cef0
+    SHA512 a2903cbdb484468f7784e8afa7e59d3d8af263735ca3c9c77f3cf593c0ec40e36ebbf87aa28cfba8839ed33cc3ef0ede5103e0255d920b5b6b7190c759127a33
     HEAD_REF master
 )
 
