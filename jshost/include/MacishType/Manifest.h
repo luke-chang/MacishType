@@ -83,6 +83,20 @@ struct MenuItemData {
     bool operator==(const MenuItemData &) const = default;
 };
 
+// One manifest `credits` entry, its texts already locale-resolved.
+struct CreditData {
+    std::string name;
+    // Empty when absent.
+    std::string description;
+    std::string license;
+    // What opens for the terms, safe to hand to the system: an https URL, or
+    // the full path of a .txt file in the engine folder. Empty when the
+    // manifest gives none, or one that is neither.
+    std::string target;
+
+    bool operator==(const CreditData &) const = default;
+};
+
 // The subset of manifest.json the C++ side needs. The JS host re-parses the
 // raw JSON in the engine's own context for everything bridge-visible.
 struct ManifestData {
@@ -123,6 +137,9 @@ struct ManifestData {
     // Manifest `menu` items in declaration order, broken ones already
     // dropped and duplicate keys collapsed to the first declaration.
     std::vector<MenuItemData> menuItems;
+    // Manifest `credits` entries in declaration order, broken ones already
+    // dropped. Host-only.
+    std::vector<CreditData> credits;
     // Whether manifest `capabilities.fullwidthInput` is declared. Host-only
     // (not exposed on the JS `manifest`); the host owns the full-width
     // behavior and its trigger.
@@ -147,7 +164,8 @@ std::string fcitxLanguageCode(const std::string &intendedLanguage);
 // cannot drift from discovery.
 bool isValidEngineId(std::string_view name);
 
-// Parses and validates manifest.json using a throwaway QuickJS context.
+// Parses and validates manifest.json using a throwaway QuickJS context. The
+// files `credits` names are looked up in its folder.
 // `languages` are BCP 47 preferences used to resolve localized names.
 // `error`, when given, receives why the manifest was rejected: the text of
 // the notice logged.

@@ -117,6 +117,7 @@
     <ClCompile Include="..\..\..\jshost\src\Condition.cpp" />
     <ClCompile Include="..\..\..\jshost\src\EngineActions.cpp" />
     <ClCompile Include="..\..\..\jshost\src\EngineHost.cpp" />
+    <ClCompile Include="..\..\..\jshost\src\EnginePath.cpp" />
     <ClCompile Include="..\..\..\jshost\src\EventData.cpp" />
     <ClCompile Include="..\..\..\jshost\src\FontCoverage.cpp" />
     <ClCompile Include="..\..\..\jshost\src\HostSeams.cpp" />
@@ -128,6 +129,7 @@
     <ClInclude Include="..\..\..\jshost\include\MacishType\Condition.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\EngineActions.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\EngineHost.h" />
+    <ClInclude Include="..\..\..\jshost\include\MacishType\EnginePath.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\EventData.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\FontCoverage.h" />
     <ClInclude Include="..\..\..\jshost\include\MacishType\HostEventLoop.h" />

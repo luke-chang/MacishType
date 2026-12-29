@@ -260,6 +260,12 @@ def run_cli(cli, fixture, extra_args=(), allow_failure=False):
     return log_text_of(cli_events(cli, fixture, extra_args, allow_failure))
 
 
+def links_refused(error):
+    """Whether `error` is ERROR_PRIVILEGE_NOT_HELD: Windows lets only some
+    accounts make symbolic links."""
+    return getattr(error, "winerror", None) == 1314
+
+
 ENGINE_STUB = "export default class {}\n"
 
 
@@ -593,9 +599,7 @@ def check_manifest_file(cli, failures):
             try:
                 make_manifest(manifest, content)
             except OSError as error:
-                # ERROR_PRIVILEGE_NOT_HELD: Windows lets only some accounts
-                # make symbolic links.
-                if getattr(error, "winerror", None) != 1314:
+                if not links_refused(error):
                     raise
                 print(f"SKIP: [ManifestFile] {desc}: {error}")
                 return
@@ -635,6 +639,103 @@ def check_manifest_file(cli, failures):
         check("a link to a device is refused",
               lambda manifest, _: manifest.symlink_to("/dev/zero"),
               not_regular)
+
+
+def check_credits(cli, failures):
+    """Which `credits` entries are dropped, and which lose their link, as the
+    notices say; an entry without a notice is taken as it is."""
+    def entry(url=None, **changes):
+        fields = {"name": {"en": "Table"}, "license": "Terms", **changes}
+        if url is not None:
+            fields["url"] = url
+        return fields
+
+    dropped = "dropped (requires name and license)"
+    outside = "path escapes the engine folder: "
+    form = "backslashes and colons are not allowed: "
+    not_https = "not a valid https URL: "
+    not_string = "url must be a string"
+    # Each entry with the notice it gets, less the "item N" ahead of it.
+    cases = [
+        (entry(), None),
+        (entry(description="For codes"), None),
+        (entry(description=None), None),
+        ({**entry(), "url": None}, None),
+        (entry("https://example.com/a%20b?c=d#e"), None),
+        (entry("TERMS.txt"), None),
+        (entry("./sub/../sub/Upper.TXT"), None),
+        ("Table", "dropped (not an object)"),
+        (None, "dropped (not an object)"),
+        ({"license": "Terms"}, dropped),
+        ({"name": "Table"}, dropped),
+        (entry(name=" \u3000"), dropped),
+        (entry(license={}), dropped),
+        (entry(name=1), dropped),
+        (entry(1), not_string),
+        (entry(""), outside),
+        (entry("https://"), not_https + "https://"),
+        (entry("https://example.com/a b"),
+         not_https + "https://example.com/a b"),
+        (entry('https://example.com/"'), not_https),
+        (entry("http://example.com/"), not_https + "http://example.com/"),
+        (entry("file:///C:/Windows/notepad.exe"), not_https),
+        (entry("C:/Windows/win.ini"), form),
+        (entry("../TERMS.txt"), outside + "../TERMS.txt"),
+        (entry("missing.txt"), "file not found: missing.txt"),
+        (entry("sub"), "not a regular file: sub"),
+        (entry("index.js"), "not a .txt file: index.js"),
+        # A name is cut at the NUL once it reaches the system.
+        (entry("index.js\0.txt"), "shown without a link ("),
+    ]
+    with tempfile.TemporaryDirectory() as scratch:
+        # The engine sees neither the entries nor that there are any.
+        engine = stage_engine(
+            Path(scratch) / "creditsfixture",
+            "export default class {}\n"
+            "console.info('credits', 'credits' in manifest);\n",
+            credits=[case for case, _ in cases])
+        (engine / "sub").mkdir()
+        for name in ("TERMS.txt", "sub/Upper.TXT"):
+            (engine / name).write_text("Terms\n", encoding="utf-8")
+        entries = log_entries_of(cli_events(cli, engine))
+    for index, (case, expected) in enumerate(cases):
+        found = [line for line in entries
+                 if f"manifest credits item {index} " in line]
+        if expected is None:
+            passed = not found
+        else:
+            passed = any(expected in line for line in found)
+        failures.check("Credits", f"{json.dumps(case)}: "
+                       f"{expected or 'taken as it is'}", passed,
+                       "\n".join(found))
+    failures.check("Credits", "an engine is not given its credits",
+                   any("credits false" in line for line in entries),
+                   "\n".join(entries))
+
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = stage_engine(Path(scratch) / "creditsfixture", ENGINE_STUB,
+                              credits={"name": "Table", "license": "Terms"})
+        log = run_cli(cli, engine)
+    failures.check("Credits", "credits that are not an array are ignored",
+                   "manifest credits ignored (not an array)" in log, log)
+
+    with tempfile.TemporaryDirectory() as scratch:
+        engine = stage_engine(Path(scratch) / "creditsfixture", ENGINE_STUB,
+                              credits=[entry("out.txt"), entry("code.txt")])
+        (Path(scratch) / "outside.txt").write_text("Terms\n", encoding="utf-8")
+        try:
+            (engine / "out.txt").symlink_to(Path("..") / "outside.txt")
+            (engine / "code.txt").symlink_to("index.js")
+        except OSError as error:
+            if not links_refused(error):
+                raise
+            print(f"SKIP: [Credits] links: {error}")
+            return
+        log = run_cli(cli, engine)
+    failures.check("Credits", "a link out of the engine folder is refused",
+                   outside + "out.txt" in log, log)
+    failures.check("Credits", "a link is judged by the file it leads to",
+                   "not a .txt file: code.txt" in log, log)
 
 
 def main():
@@ -970,6 +1071,8 @@ def main():
                                         ENGINE_STUB, entry=".\\index.js"))
 
     check_manifest_file(cli, failures)
+
+    check_credits(cli, failures)
 
     # NTFS takes names holding an unpaired surrogate, which no UTF-8 text can
     # spell: a path that leads to one fails.

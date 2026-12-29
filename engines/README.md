@@ -49,7 +49,8 @@ with `.` (such as `.git/`), so hot reload covers them on every host.
   "modules": { … },              // optional host-provided data tables
   "capabilities": { … },         // optional host-feature declarations
   "settings": [ … ],             // optional Settings UI sections
-  "menu": [ … ]                  // optional IME-menu items
+  "menu": [ … ],                 // optional IME-menu items
+  "credits": [ … ]               // optional third-party credits
 }
 ```
 
@@ -730,6 +731,48 @@ goes one way.
 How a disabled item renders is host-dependent (grayed out, or hidden on
 surfaces without a disabled state); its value stays readable and
 writable via [`manifest.menu`](#manifestmenu) either way.
+
+### `credits` (optional)
+
+The third-party data and software in the engine folder, with the terms each is
+under, for the host to show. A flat array, shown in declared order; absent and
+`[]` are equivalent. Host-only: it is **not** exposed on the JS global
+`manifest`.
+
+```jsonc
+"credits": [
+  {
+    "name": { "en": "Example code table", "zh-Hant": "範例鍵碼表" },
+    "description": { "en": "Codes and phrases", "zh-Hant": "鍵碼與詞庫" },
+    "license": "CC BY 4.0",
+    "url": "Example.LICENSE.txt"
+  }
+]
+```
+
+| Property | Type | Required | Notes |
+|---|---|---|---|
+| `name` | Localizable | yes | What is credited. |
+| `description` | Localizable | | What the engine uses it for. |
+| `license` | Localizable | yes | The license's name. For terms without one, a short name for them, or the upstream project's. |
+| `url` | string | | Where the terms are; `license` then links there. |
+
+`url` is either of:
+
+- an `https://` URL, percent-encoded where needed, which opens in the browser;
+- a `.txt` file in the engine folder, which opens in the user's text viewer.
+  The path takes the same form as [`entry`](#entry-required), and must resolve
+  inside the engine folder.
+
+An entry without a `name` or `license` is dropped + logged. An entry whose
+`url` is neither of these, or names a missing file, is logged and shown without
+a link.
+
+Recommended convention: credit only what the engine folder ships. The data
+behind [`modules`](#modules-optional) is the host's to credit.
+
+Currently shown only on Windows, on the About page, for the engines built into
+MacishType.
 
 ## The JS module
 

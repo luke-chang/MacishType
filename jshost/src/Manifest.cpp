@@ -9,6 +9,7 @@
 
 #include <quickjs.h>
 
+#include "MacishType/EnginePath.h"
 #include "MacishType/EventData.h"
 #include "MacishType/LanguageTag.h"
 #include "MacishType/Log.h"
@@ -769,6 +770,106 @@ parseSettingsSections(JSContext *ctx, JSValueConst settingsValue,
     return sections;
 }
 
+// Whether `url` is an https URL in RFC 3986's characters.
+bool isHttpsUrl(std::string_view url) {
+    constexpr std::string_view kScheme = "https://";
+    return url.size() > kScheme.size() && url.starts_with(kScheme) &&
+           std::all_of(url.begin(), url.end(), [](char ch) {
+               return ch > ' ' && ch <= '~' &&
+                      std::string_view("\"<>\\^`{|}").find(ch) ==
+                          std::string_view::npos;
+           });
+}
+
+// The CreditData::target a manifest `url` gives, or why it gives none.
+std::variant<std::string, EnginePathError>
+creditTarget(const std::string &url,
+             const std::filesystem::path &engineFolder) {
+    if (isHttpsUrl(url)) {
+        return url;
+    }
+    const std::string quoted = loggableValue(url);
+    if (url.find("://") != std::string::npos) {
+        return EnginePathError{"not a valid https URL: " + quoted};
+    }
+    auto checked = checkEnginePath(url, quoted);
+    if (std::holds_alternative<EnginePathError>(checked)) {
+        return checked;
+    }
+    std::error_code errorCode;
+    auto root = std::filesystem::canonical(engineFolder, errorCode);
+    if (errorCode) {
+        return EnginePathError{errorCode.message()};
+    }
+    auto resolved =
+        statEnginePath(root, root / std::get<std::string>(checked), quoted);
+    if (auto *error = std::get_if<EnginePathError>(&resolved)) {
+        return std::move(*error);
+    }
+    // The file the system opens, which a link can name differently.
+    const auto &file = std::get<std::filesystem::path>(resolved);
+    if (asciiLowered(file.extension().string()) != ".txt") {
+        return EnginePathError{"not a .txt file: " + quoted};
+    }
+    return file.string();
+}
+
+std::vector<CreditData>
+parseCredits(JSContext *ctx, JSValueConst creditsValue,
+             const std::vector<std::string> &languages,
+             const std::filesystem::path &manifestPath) {
+    std::vector<CreditData> credits;
+    if (!JS_IsArray(creditsValue)) {
+        if (!JS_IsUndefined(creditsValue)) {
+            MACISHTYPE_NOTICE() << "manifest credits ignored (not an array): "
+                                << manifestPath;
+        }
+        return credits;
+    }
+    uint32_t count = Qjs::arrayLength(ctx, creditsValue);
+    for (uint32_t i = 0; i < count; i++) {
+        auto notice = [&](const std::string &problem) {
+            MACISHTYPE_NOTICE() << "manifest credits item " << i << " "
+                                << problem << ": " << manifestPath;
+        };
+        Qjs::Value item(ctx, JS_GetPropertyUint32(ctx, creditsValue, i));
+        if (!JS_IsObject(item.get())) {
+            notice("dropped (not an object)");
+            continue;
+        }
+        auto text = [&](const char *name) -> std::string {
+            Qjs::Value value(ctx, JS_GetPropertyStr(ctx, item.get(), name));
+            if (!isLocalizable(ctx, value.get())) {
+                return {};
+            }
+            return std::string(trimmedWhitespace(
+                resolveLocalizedName(ctx, value.get(), languages)));
+        };
+        CreditData credit;
+        credit.name = text("name");
+        credit.description = text("description");
+        credit.license = text("license");
+        if (credit.name.empty() || credit.license.empty()) {
+            notice("dropped (requires name and license)");
+            continue;
+        }
+        Qjs::Value url(ctx, JS_GetPropertyStr(ctx, item.get(), "url"));
+        if (JS_IsString(url.get())) {
+            auto target = creditTarget(Qjs::toString(ctx, url.get()),
+                                       manifestPath.parent_path());
+            if (auto *error = std::get_if<EnginePathError>(&target)) {
+                notice("shown without a link (" + error->message + ")");
+            } else {
+                credit.target = std::move(std::get<std::string>(target));
+            }
+        } else if (!isAbsent(url.get())) {
+            notice("shown without a link (url must be a string)");
+        }
+        credits.push_back(std::move(credit));
+    }
+    return credits;
+}
+
 std::optional<std::vector<Condition>> parseConditionArray(JSContext *ctx,
                                                           JSValueConst array) {
     std::vector<Condition> children;
@@ -1139,6 +1240,11 @@ parseManifest(const std::filesystem::path &manifestPath,
                     << "manifest menu ignored (not an array): "
                     << manifestPath;
             }
+
+            Qjs::Value credits(
+                ctx, JS_GetPropertyStr(ctx, root.get(), "credits"));
+            data.credits =
+                parseCredits(ctx, credits.get(), languages, manifestPath);
 
             // capabilities: {fullwidthInput: true, ...} — host-only behavior
             // flags, not surfaced on the JS `manifest`. A declared non-

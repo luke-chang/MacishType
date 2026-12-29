@@ -343,21 +343,28 @@ std::wstring LicenseFile(const wchar_t *file) {
     return (ModuleDirectory() / L"licenses" / file).wstring();
 }
 
-// A link whose accessible name says what it is about as well: the card or
-// item around it is not in the UI Automation tree.
-std::unique_ptr<Link> SubjectLink(const std::wstring &subject,
-                                  std::wstring text, std::wstring target) {
-    auto link = std::make_unique<Link>(std::move(text), std::move(target));
-    link->name = subject + L", " + link->name;
-    return link;
+// The terms `subject` is under, a link when there is a `target` to open. The
+// accessible name says what they are about as well: the card or item around
+// them is not in the UI Automation tree.
+std::unique_ptr<Widget> TermsOf(const std::wstring &subject, std::wstring terms,
+                                std::wstring target) {
+    std::unique_ptr<Widget> widget;
+    if (target.empty()) {
+        widget = std::make_unique<Label>(std::move(terms));
+    } else {
+        widget = std::make_unique<Link>(std::move(terms), std::move(target));
+    }
+    widget->name = subject + L", " + widget->name;
+    return widget;
 }
 
 std::unique_ptr<SettingsCard> ThirdPartyCard(const std::wstring &name,
-                                             UINT purpose, std::wstring terms,
+                                             std::wstring purpose,
+                                             std::wstring terms,
                                              std::wstring target) {
     return std::make_unique<SettingsCard>(
-        L'\0', name, LoadResourceString(purpose),
-        SubjectLink(name, std::move(terms), std::move(target)));
+        L'\0', name, std::move(purpose),
+        TermsOf(name, std::move(terms), std::move(target)));
 }
 
 void AboutPage(Widget &page) {
@@ -378,26 +385,32 @@ void AboutPage(Widget &page) {
     std::wstring license = LoadResourceString(IDS_LICENSE);
     expander->AddItem(std::make_unique<ExpanderItem>(
         license, L"",
-        SubjectLink(license, L"MIT", LicenseFile(L"MacishType.LICENSE.txt")),
+        TermsOf(license, L"MIT", LicenseFile(L"MacishType.LICENSE.txt")),
         false));
     page.Add(std::move(expander));
 
     page.Add(
         std::make_unique<SectionHeader>(LoadResourceString(IDS_THIRD_PARTY)));
-    page.Add(ThirdPartyCard(L"quickjs-ng", IDS_QUICKJS_PURPOSE, L"MIT",
-                            LicenseFile(L"quickjs-ng.LICENSE.txt")));
+    page.Add(ThirdPartyCard(
+        L"quickjs-ng", LoadResourceString(IDS_QUICKJS_PURPOSE), L"MIT",
+        LicenseFile(L"quickjs-ng.LICENSE.txt")));
     page.Add(ThirdPartyCard(LoadResourceString(IDS_MCBOPOMOFO),
-                            IDS_MCBOPOMOFO_PURPOSE, L"MIT",
+                            LoadResourceString(IDS_MCBOPOMOFO_PURPOSE), L"MIT",
                             LicenseFile(L"McBopomofo.LICENSE.txt")));
-    page.Add(ThirdPartyCard(L"Unicode CLDR", IDS_CLDR_PURPOSE,
-                            L"Unicode License v3",
-                            LicenseFile(L"CLDR.LICENSE.txt")));
-    // These tables ship only inside the built-in engine of that id, and their
-    // upstream has no license file: its page states the terms.
-    if (EngineFolderPresent(EngineLayer::BuiltIn, L"array30")) {
-        page.Add(ThirdPartyCard(LoadResourceString(IDS_ARRAY_TABLES),
-                                IDS_ARRAY_TABLES_PURPOSE, L"gontera/array30",
-                                L"https://github.com/gontera/array30"));
+    page.Add(ThirdPartyCard(
+        L"Unicode CLDR", LoadResourceString(IDS_CLDR_PURPOSE),
+        L"Unicode License v3", LicenseFile(L"CLDR.LICENSE.txt")));
+    // The user's own engines are not part of MacishType, so they are not
+    // listed.
+    for (const Engine &engine : Engines()) {
+        if (!engine.js || engine.js->layer != EngineLayer::BuiltIn) {
+            continue;
+        }
+        for (const CreditData &credit : engine.js->manifest.credits) {
+            page.Add(ThirdPartyCard(
+                WidenLine(credit.name), WidenLine(credit.description),
+                WidenLine(credit.license), Widen(credit.target)));
+        }
     }
 }
 

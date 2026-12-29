@@ -6,7 +6,6 @@
 #include <cstring>
 #include <fstream>
 #include <random>
-#include <sstream>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -74,25 +73,6 @@ uint64_t reverseLookupIdleReleaseMicros() {
         }
     }
     return 30ULL * 1000 * 1000;
-}
-
-// Component-wise containment (path separators differ across platforms): the
-// root must be a proper prefix of the path.
-bool isInsideRoot(const std::filesystem::path &root,
-                  const std::filesystem::path &path) {
-    auto [rootMismatch, pathMismatch] =
-        std::mismatch(root.begin(), root.end(), path.begin(), path.end());
-    return rootMismatch == root.end() && pathMismatch != path.end();
-}
-
-// path::string(), or nothing for a name no UTF-8 text can spell: on Windows
-// one can hold an unpaired surrogate, and string() throws for it.
-std::optional<std::string> pathText(const std::filesystem::path &path) {
-    try {
-        return path.string();
-    } catch (const std::system_error &) {
-        return std::nullopt;
-    }
 }
 
 // Whether a read of `size` bytes may go ahead with `room` left of
@@ -292,35 +272,6 @@ void removeStaleStorageTemps(const std::filesystem::path &root) {
                               << file->path();
         }
     }
-}
-
-// Textual normalization of "/"-separated segments; rejects escapes above
-// the root. Empty result is allowed (caller decides).
-std::optional<std::string> normalizeRelativePath(const std::string &path) {
-    std::vector<std::string> segments;
-    std::stringstream stream(path);
-    std::string segment;
-    while (std::getline(stream, segment, '/')) {
-        if (segment.empty() || segment == ".") {
-            continue;
-        }
-        if (segment == "..") {
-            if (segments.empty()) {
-                return std::nullopt;
-            }
-            segments.pop_back();
-            continue;
-        }
-        segments.push_back(segment);
-    }
-    std::string result;
-    for (const auto &part : segments) {
-        if (!result.empty()) {
-            result += "/";
-        }
-        result += part;
-    }
-    return result;
 }
 
 } // namespace
@@ -1713,49 +1664,13 @@ JsEngineHost::parseEnginePath(const std::string &input) const {
         return PathError{
             "unsupported path (want ./relative or engine:///path): " + input};
     }
-    if (relative.find('?') != std::string::npos ||
-        relative.find('#') != std::string::npos) {
-        return PathError{"query strings and fragments are not allowed: " +
-                         input};
+    auto checked = checkEnginePath(relative, input);
+    if (auto *error = std::get_if<PathError>(&checked)) {
+        return std::move(*error);
     }
-    // On Windows either can take a path to another drive or a network host,
-    // which statEnginePath would reach before it could tell the target is
-    // outside; refused everywhere, so a path means the same on every host.
-    if (relative.find_first_of("\\:") != std::string::npos) {
-        return PathError{"backslashes and colons are not allowed: " + input};
-    }
-    auto normalized = normalizeRelativePath(relative);
-    if (!normalized || normalized->empty()) {
-        return PathError{"path escapes the engine folder: " + input};
-    }
-    return EnginePath{canonicalRoot_ / *normalized,
-                      std::string(kEngineUrlPrefix) + *normalized};
-}
-
-std::variant<std::filesystem::path, JsEngineHost::PathError>
-JsEngineHost::statEnginePath(const std::filesystem::path &root,
-                             const std::filesystem::path &target,
-                             const std::string &input) {
-    std::error_code errorCode;
-    auto fullPath = std::filesystem::canonical(target, errorCode);
-    if (errorCode) {
-        bool missing = errorCode == std::errc::no_such_file_or_directory ||
-                       errorCode == std::errc::not_a_directory;
-        return PathError{missing ? "file not found: " + input
-                                 : input + ": " + errorCode.message()};
-    }
-    if (!isInsideRoot(root, fullPath)) {
-        return PathError{"path escapes the engine folder: " + input};
-    }
-    if (!std::filesystem::is_regular_file(fullPath, errorCode)) {
-        return PathError{"not a regular file: " + input};
-    }
-    // A link or a short name can lead to a name with no UTF-8 form, and the
-    // callers take the path as text.
-    if (!pathText(fullPath)) {
-        return PathError{"the file's name is not valid Unicode: " + input};
-    }
-    return fullPath;
+    const auto &normalized = std::get<std::string>(checked);
+    return EnginePath{canonicalRoot_ / normalized,
+                      std::string(kEngineUrlPrefix) + normalized};
 }
 
 std::variant<JsEngineHost::ResolvedPath, JsEngineHost::PathError>

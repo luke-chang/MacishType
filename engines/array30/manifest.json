@@ -59,5 +59,16 @@
         }
       ]
     }
+  ],
+  "credits": [
+    {
+      "name": { "en": "Array input method tables", "zh-Hant": "行列輸入法鍵碼表" },
+      "description": {
+        "en": "Array 30 key tables and phrases",
+        "zh-Hant": "行列 30 的鍵碼表與詞庫"
+      },
+      "license": "gontera/array30",
+      "url": "https://github.com/gontera/array30"
+    }
   ]
 }

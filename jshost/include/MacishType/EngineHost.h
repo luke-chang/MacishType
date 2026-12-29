@@ -20,6 +20,7 @@
 #include <quickjs.h>
 
 #include "MacishType/AssociatedDictionary.h"
+#include "MacishType/EnginePath.h"
 #include "MacishType/EventData.h"
 #include "MacishType/HostEventLoop.h"
 #include "MacishType/Intl.h"
@@ -320,10 +321,7 @@ private:
 
     // engine:///-style paths. parseEnginePath checks the form alone and
     // returns the unresolved target with its normalized "engine:///…" URL;
-    // statEnginePath resolves a target on disk (realpath containment, a
-    // regular file) without reading host state, so the fetch worker can run
-    // it; resolveEnginePath does both. Errors carry a message suitable for a
-    // thrown Error.
+    // resolveEnginePath also resolves it on disk.
     struct EnginePath {
         std::filesystem::path target;
         std::string url;
@@ -332,15 +330,9 @@ private:
         std::filesystem::path fileSystemPath;
         std::string url;
     };
-    struct PathError {
-        std::string message;
-    };
+    using PathError = EnginePathError;
     std::variant<EnginePath, PathError>
     parseEnginePath(const std::string &input) const;
-    static std::variant<std::filesystem::path, PathError>
-    statEnginePath(const std::filesystem::path &root,
-                   const std::filesystem::path &target,
-                   const std::string &input);
     std::variant<ResolvedPath, PathError>
     resolveEnginePath(const std::string &input) const;
 

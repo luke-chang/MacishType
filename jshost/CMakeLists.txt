@@ -34,6 +34,7 @@ add_library(macishtype-jshost STATIC
     src/Condition.cpp
     src/EngineActions.cpp
     src/EngineHost.cpp
+    src/EnginePath.cpp
     src/EventData.cpp
     src/FontCoverage.cpp
     src/HostSeams.cpp
