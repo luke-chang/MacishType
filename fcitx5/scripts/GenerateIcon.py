@@ -17,6 +17,9 @@ fontTools), so the badge renders identically regardless of the fonts
 installed where it is displayed. The outline's ink box is centered exactly;
 text-based SVGs sit visibly low under librsvg's baseline handling.
 
+The font is always Noto Sans CJK TC Medium, so every badge has the same
+weight and the output does not depend on the system language.
+
 The whole badge is a single even-odd path — rectangle and glyph contours
 together — so the knockout is a real hole in the geometry. Symbolic
 recoloring (GTK/GNOME) works by overriding every fill in the document, which
@@ -28,7 +31,7 @@ class="ColorScheme-Text" and fill="currentColor"). GNOME's fill override
 outranks all of it, so one file serves both desktops; anything that
 recolors through neither sees the stylesheet's near-black default.
 
-Requires: fc-match (fontconfig), python3-fonttools.
+Requires: fc-list (fontconfig), python3-fonttools, Noto Sans CJK TC Medium.
 """
 
 import subprocess
@@ -46,16 +49,24 @@ except ImportError:
 
 CANVAS = 16
 CORNER_RADIUS = 3.5
+FONT_FAMILY = "Noto Sans CJK TC"
 
 
-def match_font(codepoints):
-    charset = " ".join(f"{cp:x}" for cp in codepoints)
-    pattern = f"sans-serif:weight=medium:charset={charset}"
+def find_font():
+    # fc-list, unlike fc-match, never substitutes another family or weight.
     result = subprocess.run(
-        ["fc-match", "-f", "%{file}\t%{index}", pattern],
+        ["fc-list", "-f", "%{file}\t%{index}\n", f"{FONT_FAMILY}:medium"],
         capture_output=True, text=True, check=True)
-    file, index = result.stdout.split("\t")
-    return file, int(index)
+    for line in sorted(result.stdout.splitlines()):
+        file, index = line.split("\t")
+        # The high bits mark an instance of a variable font, whose glyphs
+        # fontTools would read at the default weight.
+        if int(index) < 0x10000:
+            return file, int(index)
+    print(f"error: {FONT_FAMILY} Medium is required "
+          "(Debian/Ubuntu: fonts-noto-cjk-extra, "
+          "Fedora: google-noto-sans-cjk-fonts)", file=sys.stderr)
+    sys.exit(1)
 
 
 def main():
@@ -71,7 +82,7 @@ def main():
         sys.exit(1)
     font_size = CANVAS * (0.55 if len(codepoints) > 1 else 0.75)
 
-    font_file, font_index = match_font(codepoints)
+    font_file, font_index = find_font()
     font = TTFont(font_file, fontNumber=font_index, lazy=True)
     units_per_em = font["head"].unitsPerEm
     cmap = font.getBestCmap()
