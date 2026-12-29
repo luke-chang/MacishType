@@ -34,6 +34,19 @@ struct ByteArrayTests {
         #expect(throws: FileReadError.self) { try [UInt8](contentsOf: url, maxSize: 2) }
     }
 
+    /// The time limit catches an open that waits for the FIFO's writer.
+    @Test(.timeLimit(.minutes(1)))
+    func onlyRegularFilesAreRead() throws {
+        let fifo = temporaryURL()
+        try #require(mkfifo(fifo.path, 0o600) == 0)
+        defer { try? FileManager.default.removeItem(at: fifo) }
+        let device = URL(fileURLWithPath: "/dev/zero")
+        for url in [fifo, device, FileManager.default.temporaryDirectory] {
+            let error = #expect(throws: FileReadError.self) { _ = try [UInt8](contentsOf: url) }
+            #expect(error?.description == "not a regular file")
+        }
+    }
+
     @Test func lineCountIsOneMoreThanTheNewlines() {
         #expect([UInt8]().lineCount == 1)
         #expect(Array("a".utf8).lineCount == 1)

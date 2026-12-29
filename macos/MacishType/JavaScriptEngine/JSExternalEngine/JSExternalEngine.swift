@@ -170,8 +170,8 @@ class JSExternalEngine: JavaScriptEngine {
     /// Scope-per-call: pair acquire/release so settings-only invocations
     /// don't leak scope when user never enables the IME. acquire() failure
     /// (stale / revoked bookmark) short-circuits to nil so base
-    /// reloadManifest sets manifest = nil without a misleading
-    /// "manifest.json missing" log.
+    /// reloadManifest sets manifest = nil without logging a misleading
+    /// read failure.
     override func readManifestFromDisk() -> (manifest: Manifest?, failure: String?) {
         guard folderBookmark.acquire() != nil else { return (nil, nil) }
         defer { folderBookmark.release() }

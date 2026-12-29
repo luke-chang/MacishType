@@ -101,6 +101,27 @@ struct JavaScriptEnginePathTests {
         #expect(JavaScriptEngine.validateEntry("absent.js", in: engine) != nil)
     }
 
+    @Test func aManifestIsAFileOrALinkToOneOfUpToOneMebibyte() throws {
+        let base = newTemporaryBase()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let engine = try makeDirectory("engine", in: base)
+        let real = engine.appendingPathComponent("real.json")
+        try FileManager.default.createSymbolicLink(
+            at: engine.appendingPathComponent("manifest.json"), withDestinationURL: real)
+
+        let limit = 1024 * 1024
+        let content = Data(#"{"entry": "index.js"}"#.utf8)
+        let full = content + Data(repeating: UInt8(ascii: " "), count: limit - content.count)
+        try full.write(to: real)
+        #expect(JavaScriptEngine.parseManifest(in: engine).manifest?.entry == "index.js")
+        try (full + Data(" ".utf8)).write(to: real)
+        #expect(JavaScriptEngine.parseManifest(in: engine).failure
+            == "manifest.json unreadable: \(limit + 1) bytes is over the limit of \(limit)")
+        try Data().write(to: real)
+        let failure = try #require(JavaScriptEngine.parseManifest(in: engine).failure)
+        #expect(failure.hasPrefix("manifest.json malformed: "))
+    }
+
     /// macOS takes both characters in a file name, so the files are there to
     /// find: only the rule refuses them. `ModuleLoaderTests` covers imports.
     @MainActor

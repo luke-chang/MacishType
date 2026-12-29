@@ -90,6 +90,7 @@ class JavaScriptEngine: InputEngine {
     }
 
     nonisolated private static let manifestFileName = "manifest.json"
+    nonisolated private static let manifestMaxBytes = 1024 * 1024
 
     // MARK: Manifest state
 
@@ -209,30 +210,28 @@ class JavaScriptEngine: InputEngine {
     }
 
     /// `failure` is the author-facing reason (already logged).
-    nonisolated private static func parseManifest(
+    nonisolated static func parseManifest(
         in folder: URL
     ) -> (manifest: Manifest?, failure: String?) {
         let manifestURL = folder.appending(path: manifestFileName)
-        guard let data = try? Data(contentsOf: manifestURL) else {
-            Logger.javaScriptEngine.error(
-                "manifest.json missing at \(manifestURL.path, privacy: .public)"
-            )
-            return (nil, "manifest.json missing or unreadable")
-        }
-        #if DEBUG
-        Logger.javaScriptEngine.debug(
-            "loaded manifest: \(manifestURL.path, privacy: .public)"
-        )
-        #endif
+        let failure: String
         do {
-            return (try JSONDecoder().decode(Manifest.self, from: data), nil)
-        } catch {
-            let reason = describeDecodingError(error)
-            Logger.javaScriptEngine.error(
-                "manifest.json malformed at \(manifestURL.path, privacy: .public): \(reason, privacy: .public)"
+            let data = Data(try [UInt8](contentsOf: manifestURL, maxSize: manifestMaxBytes))
+            #if DEBUG
+            Logger.javaScriptEngine.debug(
+                "loaded manifest: \(manifestURL.path, privacy: .public)"
             )
-            return (nil, "manifest.json malformed: \(reason)")
+            #endif
+            return (try JSONDecoder().decode(Manifest.self, from: data), nil)
+        } catch let error as FileReadError {
+            failure = "manifest.json unreadable: \(error)"
+        } catch {
+            failure = "manifest.json malformed: \(describeDecodingError(error))"
         }
+        Logger.javaScriptEngine.error(
+            "\(failure, privacy: .public) (\(manifestURL.path, privacy: .public))"
+        )
+        return (nil, failure)
     }
 
     /// Short author-facing description; surfaces the line/column detail

@@ -6,14 +6,17 @@ nonisolated struct FileReadError: Error, CustomStringConvertible {
 }
 
 extension Array where Element == UInt8 {
-    /// A file's bytes, read straight into the array so they are held once. A
-    /// file larger than `maxSize` throws without being read.
+    /// A regular file's bytes, read straight into the array so they are held
+    /// once. Anything else, or a file larger than `maxSize`, throws without
+    /// being read.
     nonisolated init(contentsOf url: URL, maxSize: Int = .max) throws {
-        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
+        // Without O_NONBLOCK, opening a FIFO waits for a writer.
+        let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { throw FileReadError(description: String(cString: strerror(errno))) }
         defer { close(descriptor) }
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { throw FileReadError(description: String(cString: strerror(errno))) }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw FileReadError(description: "not a regular file") }
         let size = Int(info.st_size)
         guard size <= maxSize else {
             throw FileReadError(description: "\(size) bytes is over the limit of \(maxSize)")
