@@ -149,9 +149,10 @@ extension SettingsSidebarItem {
             let suffix = fullID.hasPrefix(prefix)
                 ? String(fullID.dropFirst(prefix.count))
                 : fullID
-            // Title via InfoPlist.strings (generated from InfoPlist.xcstrings),
-            // keyed by the full input source ID. IMK-standard localization
-            // channel reused by the system menu.
+            // Title via InfoPlist.strings (which the build writes from
+            // InfoPlist.xcstrings and the built-in engines' manifests), keyed
+            // by the full input source ID. IMK-standard localization channel
+            // reused by the system menu.
             let title = Bundle.main.localizedString(
                 forKey: fullID,
                 value: suffix,

@@ -14,6 +14,15 @@ ifneq ($(shell test "$(BUILD_NUMBER)" -le $(BUILD_NUMBER_CEILING) && echo ok),ok
 $(error BUILD_NUMBER $(BUILD_NUMBER) exceeds $(BUILD_NUMBER_CEILING), the value PackageKit clamps a CFBundleVersion component to)
 endif
 LOG_SHOW_LAST = 1h
+XCODE_SETTINGS := CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
+# JavaScript engines from ../engines/ to build into the app, by folder name:
+# separated by spaces or commas, or `all` for every folder with a manifest
+# (`make package BUILT_IN_ENGINES="array30 dayi"`). Left unset, the build
+# configuration decides: Debug builds in all of them, Release none. Set but
+# empty, none.
+ifneq ($(origin BUILT_IN_ENGINES),undefined)
+XCODE_SETTINGS += BUILT_IN_ENGINES="$(BUILT_IN_ENGINES)"
+endif
 # Component install destination; rebased under the user home by the installer's
 # currentUserHome domain, so this resolves to ~/Library/Input Methods.
 PKG_INSTALL_LOCATION = /Library/Input Methods
@@ -130,6 +139,9 @@ help:
 	@echo "  make log-history        - Show recent log history (default $(LOG_SHOW_LAST), use LOG_SHOW_LAST=24h to override)"
 	@echo "  make preview            - Build and run CandidateWindow preview app"
 	@echo ""
+	@echo "Builds take BUILT_IN_ENGINES=\"array30 dayi\" (or =all) to build engines from ../engines/ in;"
+	@echo "Debug builds in all of them by default, Release none."
+	@echo ""
 	@echo "Quick Start:"
 	@echo "  make debug"
 	@echo "  Then go to System Settings → Keyboard → Input Sources to add $(APP_NAME)"
@@ -143,7 +155,7 @@ update-resources:
 build: prepare
 	@$(XCODE_CHECK)
 	@echo "Building Debug version..."
-	xcodebuild -target $(APP_NAME) -configuration Debug ARCHS=$(shell uname -m) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
+	xcodebuild -target $(APP_NAME) -configuration Debug ARCHS=$(shell uname -m) $(XCODE_SETTINGS)
 	@$(call UNREGISTER_BUILD_APP,Debug)
 
 # No `prepare` dependency: the test bundle compiles sources only and
@@ -164,13 +176,13 @@ reload:
 release: prepare
 	@$(XCODE_CHECK)
 	@echo "Building Release version..."
-	xcodebuild -target $(APP_NAME) -configuration Release ARCHS=$(shell uname -m) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
+	xcodebuild -target $(APP_NAME) -configuration Release ARCHS=$(shell uname -m) $(XCODE_SETTINGS)
 	@$(call UNREGISTER_BUILD_APP,Release)
 
 release-universal: prepare
 	@$(XCODE_CHECK)
 	@echo "Building Release universal version..."
-	xcodebuild -target $(APP_NAME) -configuration Release ARCHS="arm64 x86_64" CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
+	xcodebuild -target $(APP_NAME) -configuration Release ARCHS="arm64 x86_64" $(XCODE_SETTINGS)
 	@$(call UNREGISTER_BUILD_APP,Release)
 
 # Interactive: asks which engine folder in ../engines/ to load, then leaves the
@@ -250,6 +262,9 @@ uninstall:
 # BundleIsVersionChecked is off: a version PackageKit does not read as an upgrade
 # makes it skip the payload while still running the scripts, writing the receipt
 # and reporting success.
+#
+# A package carrying built-in engines says so in its name, as the Windows and
+# fcitx5 packages do.
 package: release-universal
 	@set -e; \
 	APP_DIR="./build/Release/$(APP_NAME).app"; \
@@ -262,7 +277,8 @@ package: release-universal
 	rm -rf "$$WORK_DIR"; mkdir -p "$$WORK_DIR"; \
 	COMPONENT_PKG="$$WORK_DIR/component.pkg"; \
 	DIST_XML="$$WORK_DIR/distribution.xml"; \
-	OUTPUT_PKG="$(APP_NAME)-v$$VERSION-$$BUILD_DATE-$$GIT_HASH-Universal.pkg"; \
+	ENGINES=$$(ls "$$APP_DIR/Contents/Resources/Engines" 2>/dev/null | paste -sd ' ' -); \
+	OUTPUT_PKG="$(APP_NAME)-v$$VERSION-$$BUILD_DATE-$$GIT_HASH-Universal$${ENGINES:+.with-engines}.pkg"; \
 	SCRIPTS_DIR="$$WORK_DIR/scripts"; \
 	mkdir -p "$$SCRIPTS_DIR"; \
 	printf '%s\n' '#!/bin/sh' 'killall $(APP_NAME) 2>/dev/null || true' 'exit 0' > "$$SCRIPTS_DIR/postinstall"; \
@@ -316,7 +332,8 @@ package: release-universal
 		"$$OUTPUT_PKG"; \
 	rm -rf "$$WORK_DIR"; \
 	echo ""; \
-	echo "✓ Installer package created: $$OUTPUT_PKG"
+	echo "✓ Installer package created: $$OUTPUT_PKG"; \
+	echo "  Built-in engines: $${ENGINES:-none}"
 
 clean:
 	@echo "Cleaning build artifacts..."

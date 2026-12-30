@@ -2,12 +2,12 @@ import AppKit
 import Carbon.HIToolbox
 import Testing
 
-/// Array's typing is array30's, tested in `engines/array30/index.test.mjs`.
+/// A built-in engine's typing is tested by its `index.test.mjs` in `engines/`.
 @MainActor
-struct ArrayEngineTests {
+struct BuiltInJavaScriptEngineTests {
     /// The test bundle stages no engine, so this load always fails.
     @Test func aFailedLoadSaysSoOnAPrintingKey() {
-        let engine = ArrayEngine()
+        let engine = BuiltInJavaScriptEngine(engineID: "array30")
         engine.load()
         defer { engine.unload() }
         #expect(!engine.isModuleLoaded)

@@ -18,8 +18,9 @@
 			membershipExceptions = (
 				CINEngine/CINExternalEngine/Resources,
 				Info.plist,
-				JavaScriptEngine/ArrayEngine/Resources,
+				InfoPlist.xcstrings,
 				JavaScriptEngine/JSExternalEngine/Resources,
+				"Resources/MenuIcon-symbolic.svg",
 			);
 			target = 86A0E7EF2F77ED4F00722BF2 /* MacishType */;
 		};
@@ -58,9 +59,10 @@
 				AppDelegate.swift,
 				CINEngine/CINExternalEngine/Resources,
 				Info.plist,
+				InfoPlist.xcstrings,
 				InputController.swift,
-				JavaScriptEngine/ArrayEngine/Resources,
 				JavaScriptEngine/JSExternalEngine/Resources,
+				"Resources/MenuIcon-symbolic.svg",
 			);
 			target = A3FB82572FF8E3E200BFF3D8 /* MacishTypeTests */;
 		};
@@ -84,7 +86,6 @@
 			);
 			explicitFolders = (
 				CINEngine/CINExternalEngine/Resources,
-				JavaScriptEngine/ArrayEngine/Resources,
 				JavaScriptEngine/JSExternalEngine/Resources,
 			);
 			path = MacishType;
@@ -319,7 +320,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Stage <EngineID>Engine/Resources/ → bundle/Resources/<EngineID>/\n#\n# Naming convention: source folder name MUST end in exactly one \"Engine\"\n# suffix; bundle subdir = folder name with that suffix stripped.\n# (e.g. CINExternalEngine → CINExternal, JavaScriptEngine → JavaScript).\n#\n# Ownership: rsync only owns each engine's subdir (Resources/<EngineID>/);\n# it never touches root-level files like MenuIcon.tiff or AppIcon.icns.\n# If a sync exception is missing for some engine's Resources/, the default\n# Copy Resources phase will leave a stale flat-root copy that rsync\n# won't clean up — sync exceptions and rsync are coupled and must agree.\n\nset -eu\nDEST_ROOT=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n\nfind \"${SRCROOT}/MacishType\" -type d -name \"Resources\" -path \"*Engine/Resources\" -print0 | \\\n    while IFS= read -r -d '' resources_dir; do\n        engine_dir=$(dirname \"$resources_dir\")\n        engine_name=$(basename \"$engine_dir\")\n        bundle_subdir=\"${engine_name%Engine}\"\n        mkdir -p \"$DEST_ROOT/$bundle_subdir\"\n        rsync -a --delete \"$resources_dir/\" \"$DEST_ROOT/$bundle_subdir/\"\n    done\n\n# globals.js is the shared contract runtime (all platforms); stage it\n# into the JavaScript subdir the host loads it from.\nmkdir -p \"$DEST_ROOT/JavaScript\"\ncp \"${SRCROOT}/../shared/js/globals.js\" \"$DEST_ROOT/JavaScript/\"\n\n# Data tables and corpus licenses come from the shared external-resources\n# pipeline at the repo level; engine-agnostic ones go to the Resources root.\nTABLES=\"${SRCROOT}/../tables\"\ncp \"$TABLES/AssociatedDictionary.zh-Hant.txt\" \"$TABLES/WordFrequency.zh-Hant.txt\" \\\n   \"$TABLES/SymbolNames.zh-Hant.txt\" \"$TABLES/McBopomofo.LICENSE.txt\" \\\n   \"$TABLES/CLDR.LICENSE.txt\" \"$DEST_ROOT/\"\n\n# The Array input mode runs the repo's array30 JS engine: its folder minus the\n# development files, as fcitx5 and Windows install it, then the pipeline's\n# tables over any copies setup.py left there. No stale engine file survives:\n# the rsync --delete above reduced the subdir to the menu icon.\nrsync -a --exclude setup.py --exclude '*.test.mjs' --exclude README.md \\\n    --exclude _storage --exclude __pycache__ --exclude '.git*' \\\n    \"${SRCROOT}/../engines/array30/\" \"$DEST_ROOT/Array/\"\ncp \"$TABLES/Array30.txt\" \"$TABLES/ArraySymbol.txt\" \"$TABLES/ArrayShortCode.txt\" \\\n   \"$TABLES/ArrayPhrase.txt\" \"$DEST_ROOT/Array/\"\n";
+			shellScript = "\"${PROJECT_DIR}/Scripts/StageEngineResources.py\"\n";
 		};
 		8692748D2FDD085400F3F9D4 /* Generate Build Info Header */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -563,6 +564,7 @@
 		86A0E7FC2F77ED5000722BF2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				BUILT_IN_ENGINES = all;
 				CODE_SIGN_ENTITLEMENTS = MacishType/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
@@ -596,6 +598,7 @@
 		86A0E7FD2F77ED5000722BF2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				BUILT_IN_ENGINES = "";
 				CODE_SIGN_ENTITLEMENTS = MacishType/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;

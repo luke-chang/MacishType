@@ -11,7 +11,9 @@ external JavaScript engines.
   native Settings UI auto-generated from `manifest.json`
 - Drop-in `.cin` tables — load any external `.cin` file and type with it
   instantly
-- Built-in input methods — currently Array (行列)
+- Built-in input methods — the release package comes with Array (行列) and
+  Dayi (大易); a build from source takes any engine in
+  [`engines/`](../engines/)
 
 ## Environment
 
@@ -39,6 +41,12 @@ Requires Xcode (used by `make install` to build the Release binary). All
      [`scripts/ExternalResources.lock`](../scripts/ExternalResources.lock);
      this is incremental, so later builds re-download only when the lock
      changes.
+   - A Release build has no engine built in, so this installs only the CIN
+     and JS input sources, which load a table or an engine you pick. To build
+     engines from [`engines/`](../engines/) in as input sources of their own,
+     name them: `make install BUILT_IN_ENGINES="array30 dayi"` gives Array and
+     Dayi, as the release package has. See
+     [Built-in JavaScript engine](#built-in-javascript-engine).
 2. **Log out and back in.**
    - On first install, MacishType won't show up in the input source picker
      until you log back in.
@@ -48,10 +56,12 @@ Requires Xcode (used by `make install` to build the Release binary). All
 ### Upgrade
 
 1. `git pull` (or however you pull latest).
-2. `make install`
+2. `make install`, with the same `BUILT_IN_ENGINES` as when you installed
    - The Makefile removes the old version, kills the running process, and
      installs the new one. External resources are refreshed automatically as
      part of the build (only re-downloaded if the lock changed).
+   - An engine left out of `BUILT_IN_ENGINES` this time is removed, and its
+     input source with it.
 3. **Log out and back in** *(only if `make install` asks).*
    - It asks when the new version changes the set of input sources, which
      System Settings may not list until you log back in. If just one app stops
@@ -74,7 +84,13 @@ Requires Xcode (used by `make install` to build the Release binary). All
 ### First-time setup
 
 Same as the [Installation](#installation) flow above, but use `make debug`
-instead of `make install` to deploy a Debug build.
+instead of `make install` to deploy a Debug build. A Debug build has every
+engine in [`engines/`](../engines/) built in, so `make debug` takes
+`BUILT_IN_ENGINES` only to narrow that down.
+
+A built-in engine is a copy made at build time and does not hot-reload. To
+work on an engine, load its source folder into a JS input source instead (see
+[External JavaScript engine](#external-javascript-engine)).
 
 ### Iteration loop
 
@@ -97,7 +113,11 @@ After a code change:
   architecture or universal binary).
 - `make install-engine` — load one of the repo's JavaScript engines (see
   [External JavaScript engine](#external-javascript-engine)).
-- `make package` — build a distributable universal `.pkg` installer.
+- `make package` — build a distributable universal `.pkg` installer. Like
+  every Release build it has no built-in engine unless `BUILT_IN_ENGINES`
+  names some (the release package is built with
+  `BUILT_IN_ENGINES="array30 dayi"`); the file name then ends in
+  `.with-engines.pkg`.
 - `make prepare` — sync external resources to the lock state (incremental;
   auto-run by builds).
 - `make update-resources` — bump pinned upstream SHAs to their current
@@ -135,6 +155,41 @@ Start here:
 - [`engines/utils/MacishType.d.ts`](../engines/utils/MacishType.d.ts) —
   TypeScript definitions for IDE autocomplete, type checking, and bundler
   integration
+
+### Built-in JavaScript engine
+
+Any engine folder in [`engines/`](../engines/) can be built into the app as an
+input source of its own. `BUILT_IN_ENGINES` picks them, by folder name,
+separated by spaces or commas; `all` takes every folder with a
+`manifest.json`:
+
+```sh
+make debug                                  # Debug: all of them
+make debug BUILT_IN_ENGINES=example         # only this one
+make install BUILT_IN_ENGINES="array30 dayi"
+make install                                # Release: none
+```
+
+The defaults are the `BUILT_IN_ENGINES` build setting of the two
+configurations, so a build from Xcode follows them too.
+
+The build takes everything it declares to macOS from the engine's
+`manifest.json`:
+
+- The folder name is the engine's ID: letters, digits, `_` and `-` only, and
+  different from every other input source's. `general`, `CINExternal…` and
+  `JSExternal…` are taken. It is also the prefix of the engine's settings in
+  the app's preferences.
+- `name` is the input source's name, in each language the app is localized in.
+- `intendedLanguage` is the input source's language, `zh-Hant` when omitted.
+- `<icon>-symbolic.svg` becomes the menu bar icon and is required.
+  [`Scripts/GenerateIcon.swift`](Scripts/GenerateIcon.swift) draws one in the
+  style of the system's icons, e.g.
+  `./Scripts/GenerateIcon.swift 例 ../engines/example/icon-symbolic.svg`.
+
+The engine's `setup.py`, if it has one, runs as part of the build, and the
+folder is copied into the app without its development files (`setup.py`,
+tests, `README.md`).
 
 ### Bundled Swift engine
 
@@ -183,10 +238,12 @@ final class YourEngine: InputEngine {
 }
 ```
 
-Register the subclass in the static `InputEngine.engines` dictionary keyed by
-its `engineID`, then declare the matching input source in
+Register the subclass in the static `InputEngine.nativeEngines` dictionary
+keyed by its `engineID`, then declare the matching input source in
 [`MacishType/Info.plist`](MacishType/Info.plist) under
-`ComponentInputModeDict` (replace `YourEngineID` below):
+`ComponentInputModeDict` (replace `YourEngineID` below). Leave the two
+`BUILT_IN_…` comments there in place: the build puts the built-in JavaScript
+engines' input sources where they are, and fails without them.
 
 ```xml
 <!-- under tsVisibleInputModeOrderedArrayKey -->
@@ -217,14 +274,16 @@ entry keyed by the input mode ID
 (`net.lukechang.inputmethod.MacishType.YourEngineID`) with each locale's
 display name. Without it the raw mode ID shows instead. This is distinct from
 `TISIconLabels.Primary` above, which only labels the menu-bar / palette icon.
+The same build phase writes the catalog into the app, with the built-in
+JavaScript engines' names added; Xcode does not compile it.
 
 **Engine resources** (icons, dictionaries, etc.) live in
 `MacishType/<engineID>Engine/Resources/` and are staged into
 `<bundle>/Resources/<engineID>/` at build time by the **Stage Engine
 Resources** run-script phase (the `Engine` suffix is stripped — e.g.
-`CINEngine/CINExternalEngine/Resources/CINMenuIcon.tiff` →
-`CINExternal/CINMenuIcon.tiff`). Because each engine's resources land in their
-own subfolder, file names don't need to be unique across engines.
+`CINEngine/CINExternalEngine/Resources/` → `CINExternal/`). Because each
+engine's resources land in their own subfolder, file names don't need to be
+unique across engines.
 
 > [!IMPORTANT]
 > The source `Resources/` folder **must** be excluded from the default Copy
@@ -232,10 +291,14 @@ own subfolder, file names don't need to be unique across engines.
 > across engines. In Xcode, select the `Resources/` folder → File Inspector →
 > **Build Rules** → switch *Apply to Each File* to **Apply Once to Folder**.
 
-For menu and palette icons,
-[`Scripts/GenerateIcon.swift`](Scripts/GenerateIcon.swift) produces a
-system-style rounded-square TIFF with a character cut out — e.g.
-`./Scripts/GenerateIcon.swift C CINEngine/CINExternalEngine/Resources/CINMenuIcon`.
+Menu and palette icons are kept as SVG. The same phase turns every
+`*-symbolic.svg` in a `Resources/` folder into the TIFF macOS reads, named
+without `-symbolic` and in the same place, and leaves the SVG out of the app
+— e.g. `CINExternalEngine/Resources/CINMenuIcon-symbolic.svg` is what
+Info.plist refers to as `CINExternal/CINMenuIcon.tiff`.
+[`Scripts/GenerateIcon.swift`](Scripts/GenerateIcon.swift) draws such an SVG,
+a system-style rounded square with a character cut out — e.g.
+`./Scripts/GenerateIcon.swift C MacishType/CINEngine/CINExternalEngine/Resources/CINMenuIcon-symbolic.svg`.
 
 For a complete engine, see [`MacishType/CINEngine/`](MacishType/CINEngine/):
 it adds associated mode, a Settings form, reverse lookup, and the resources

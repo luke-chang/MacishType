@@ -1,8 +1,8 @@
 # MacishType
 
 MacishType is an input method for macOS, Windows, and Linux that feels
-native on each, with Array 行列 built in. Engines written in JavaScript
-follow one contract and run unmodified on all three platforms.
+native on each, with Array 行列 and Dayi 大易 built in. Engines written in
+JavaScript follow one contract and run unmodified on all three platforms.
 
 - **macOS** — built on InputMethodKit, with a candidate window in the
   system's own style and drop-in `.cin` tables

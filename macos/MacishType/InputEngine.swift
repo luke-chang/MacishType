@@ -201,21 +201,36 @@ class InputEngine: ObservableObject {
 
     // MARK: Engine Registry (static)
 
-    private static let engines: [String: () -> InputEngine] = [
-        "Array": { ArrayEngine.shared },
+    /// Engines with a fixed id; every other input mode Info.plist declares is
+    /// one of the JS engines the build copied into the bundle.
+    private static let nativeEngines: [String: () -> InputEngine] = [
         "CINExternal": { CINExternalEngine.shared },
         "JSExternal": { JSExternalEngine.shared },
     ]
 
+    /// Id suffix of every input mode Info.plist declares, in its order.
+    static let engineIDs: [String] = {
+        guard let prefix = Bundle.main.bundleIdentifier.map({ $0 + "." }),
+              let modes = Bundle.main.infoDictionary?["ComponentInputModeDict"] as? [String: Any],
+              let order = modes["tsVisibleInputModeOrderedArrayKey"] as? [String]
+        else { return [] }
+        return order.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil }
+    }()
+
+    private static var instances: [String: InputEngine] = [:]
+
     static func engine(for inputModeID: String) -> InputEngine? {
         guard let prefix = Bundle.main.bundleIdentifier,
               inputModeID.hasPrefix(prefix + ".") else { return nil }
-        let suffix = String(inputModeID.dropFirst(prefix.count + 1))
-        return engines[suffix]?()
+        return engine(forSuffix: String(inputModeID.dropFirst(prefix.count + 1)))
     }
 
     static func engine(forSuffix suffix: String) -> InputEngine? {
-        engines[suffix]?()
+        if let engine = instances[suffix] { return engine }
+        guard engineIDs.contains(suffix) else { return nil }
+        let engine = nativeEngines[suffix]?() ?? BuiltInJavaScriptEngine(engineID: suffix)
+        instances[suffix] = engine
+        return engine
     }
 
     /// Localized input-mode name for an engineID (IMK InfoPlist channel),
@@ -398,7 +413,7 @@ class InputEngine: ObservableObject {
         Logger.inputEngine.debug("Enabled engines: \(newEngines.sorted(), privacy: .public)")
         #endif
         for key in removed {
-            if let engine = engines[key]?(), engine.isLoaded {
+            if let engine = instances[key], engine.isLoaded {
                 #if DEBUG
                 Logger.inputEngine.debug("Unloading engine: \("\(type(of: engine))", privacy: .public)")
                 #endif

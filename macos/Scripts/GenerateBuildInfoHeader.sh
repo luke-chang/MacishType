@@ -1,13 +1,15 @@
 #!/bin/sh
 # Emits a preprocessor header consumed by INFOPLIST_PREPROCESS, so Info.plist can
-# embed the git commit hash at processing time. This replaces a post-build script
-# that edited the processed Info.plist: the build system re-runs ProcessInfoPlistFile
-# on incremental builds when it sees that output was modified, which clobbered the
-# edit. Injecting through the preprocessor keeps the value part of the generated
-# plist, so it survives re-processing.
+# embed the git commit hash and the built-in engines' input modes at processing
+# time. This replaces a post-build script that edited the processed Info.plist:
+# the build system re-runs ProcessInfoPlistFile on incremental builds when it
+# sees that output was modified, which clobbered the edit. Injecting through the
+# preprocessor keeps the values part of the generated plist, so they survive
+# re-processing.
 #
-# Runs on every build (the phase opts out of dependency analysis) so the value
-# tracks the current git state. Works identically for Xcode and xcodebuild/make.
+# Runs on every build (the phase opts out of dependency analysis) so the values
+# track the current git state and engine folders. Works identically for Xcode
+# and xcodebuild/make.
 #
 # CFBundleVersion is intentionally not handled here: GENERATE_INFOPLIST_FILE owns
 # it via CURRENT_PROJECT_VERSION, which the Makefile sets to a build date.
@@ -30,4 +32,9 @@ fi
 
 # Bare token (no quotes): the preprocessor substitutes it verbatim into the plist
 # string value, e.g. <string>GIT_COMMIT_HASH</string> -> <string>abc123</string>.
-printf '#define GIT_COMMIT_HASH %s\n' "${git_hash}" > "${header}"
+# The input modes of the built-in engines follow, as two more macros.
+{
+    printf '#define GIT_COMMIT_HASH %s\n' "${git_hash}"
+    "${PROJECT_DIR}/Scripts/BuiltInEngines.py"
+} > "${header}.new"
+mv "${header}.new" "${header}"
