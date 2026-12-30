@@ -138,9 +138,53 @@ Start here:
 
 ### Bundled Swift engine
 
-Subclass [`InputEngine`](MacishType/InputEngine.swift), override `engineID`
-and `handleKey`, and register the subclass in the static `InputEngine.engines`
-dictionary keyed by its `engineID`. Then declare the matching input source in
+Subclass [`InputEngine`](MacishType/InputEngine.swift) and override `engineID`
+and `handleKey`. This one composes the letters typed and offers them in two
+cases; Space commits the first:
+
+```swift
+final class YourEngine: InputEngine {
+    static let shared = YourEngine()
+
+    override var engineID: String { "YourEngineID" }
+
+    override func handleKey(
+        context: InputEngineContext,
+        keyEvent: KeyEventInput,
+        candidateWindow: CandidateWindowState
+    ) -> EngineHandleResult {
+        // Shared rules: the numeric keypad, Option full-width, shortcuts, Escape.
+        let base = super.handleKey(
+            context: context, keyEvent: keyEvent, candidateWindow: candidateWindow)
+        if base.isHandled { return base }
+
+        if context.isComposing {
+            switch keyEvent.keyCode {
+            case KeyCode.space:
+                return .handled([.commit(context.markedText.uppercased())])
+            case KeyCode.backspace:
+                let marked = String(context.markedText.dropLast())
+                return .handled(marked.isEmpty ? [.resetContext] : composingActions(for: marked))
+            default: break
+            }
+        }
+        // A bare key: a shortcut the app passed on also carries its letter.
+        if keyEvent.isBareKey, let text = keyEvent.characters, text.count == 1,
+           let character = text.first, ("a"..."z").contains(character) {
+            return .handled(composingActions(for: context.markedText + text))
+        }
+        // Composing eats stray input; idle lets it pass to the app.
+        return context.isComposing ? .handled() : .notHandled()
+    }
+
+    private func composingActions(for marked: String) -> [EngineAction] {
+        [.updateMarkedText(marked), .updateCandidates([marked.uppercased(), marked.capitalized])]
+    }
+}
+```
+
+Register the subclass in the static `InputEngine.engines` dictionary keyed by
+its `engineID`, then declare the matching input source in
 [`MacishType/Info.plist`](MacishType/Info.plist) under
 `ComponentInputModeDict` (replace `YourEngineID` below):
 
@@ -162,7 +206,7 @@ dictionary keyed by its `engineID`. Then declare the matching input source in
         <key>Primary</key>
         <string>YourLabel</string>
     </dict>
-    <!-- ... see the Example entry for additional keys -->
+    <!-- ... see the CIN entry for additional keys -->
 </dict>
 ```
 
@@ -178,8 +222,8 @@ display name. Without it the raw mode ID shows instead. This is distinct from
 `MacishType/<engineID>Engine/Resources/` and are staged into
 `<bundle>/Resources/<engineID>/` at build time by the **Stage Engine
 Resources** run-script phase (the `Engine` suffix is stripped — e.g.
-`ExampleEngine/Resources/ExampleMenuIcon.tiff` →
-`Example/ExampleMenuIcon.tiff`). Because each engine's resources land in their
+`CINEngine/CINExternalEngine/Resources/CINMenuIcon.tiff` →
+`CINExternal/CINMenuIcon.tiff`). Because each engine's resources land in their
 own subfolder, file names don't need to be unique across engines.
 
 > [!IMPORTANT]
@@ -191,11 +235,11 @@ own subfolder, file names don't need to be unique across engines.
 For menu and palette icons,
 [`Scripts/GenerateIcon.swift`](Scripts/GenerateIcon.swift) produces a
 system-style rounded-square TIFF with a character cut out — e.g.
-`./Scripts/GenerateIcon.swift 例 ExampleEngine/Resources/ExampleMenuIcon`.
+`./Scripts/GenerateIcon.swift C CINEngine/CINExternalEngine/Resources/CINMenuIcon`.
 
-Reference: [`MacishType/ExampleEngine/`](MacishType/ExampleEngine/) — the
-bundled Swift engine, including associated mode, a Settings form, and the
-resources layout.
+For a complete engine, see [`MacishType/CINEngine/`](MacishType/CINEngine/):
+it adds associated mode, a Settings form, reverse lookup, and the resources
+layout.
 
 ## Writing your own candidate window
 

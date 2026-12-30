@@ -27,7 +27,7 @@ guard let character = args.first else {
 
     Examples:
       swift \(script) 注
-      swift \(script) 例 ExampleEngine/Resources/ExampleMenuIcon
+      swift \(script) C CINEngine/CINExternalEngine/Resources/CINMenuIcon
       swift \(script) 例 engines/example/icon-symbolic.svg
     """)
     exit(1)

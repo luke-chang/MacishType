@@ -1,7 +1,7 @@
-// JS-port of Swift ExampleEngine — exercises the JavaScriptEngine bridge
-// surface end-to-end (handleKey rules, candidate window, the fullwidthInput
-// capability, associated mode). Standard nav keys, Enter, and indexLabels
-// keys are handled by the host while the candidate window is visible.
+// Reference engine: exercises the engine contract end-to-end (handleKey
+// rules, candidate window, the fullwidthInput capability, associated mode).
+// Standard nav keys, Enter, and indexLabels keys are handled by the host
+// while the candidate window is visible.
 
 const validCompositionCharacters = new Set("abcdefghijklmnopqrstuvwxyz");
 

@@ -202,7 +202,6 @@ class InputEngine: ObservableObject {
     // MARK: Engine Registry (static)
 
     private static let engines: [String: () -> InputEngine] = [
-        "Example": { ExampleEngine.shared },
         "Array": { ArrayEngine.shared },
         "CINExternal": { CINExternalEngine.shared },
         "JSExternal": { JSExternalEngine.shared },
