@@ -24,7 +24,7 @@ final class SettingsWindow: NSWindow {
         // Stops AppKit from auto-inserting the sidebar toggle button.
         sidebarItem.canCollapse = false
 
-        let detailHost = NSHostingController(rootView: SettingsDetailContent(selection: nil))
+        let detailHost = NSHostingController(rootView: SettingsDetailContent(item: sidebar.items[0]))
         let detailItem = NSSplitViewItem(viewController: detailHost)
 
         let split = NSSplitViewController()
@@ -36,6 +36,13 @@ final class SettingsWindow: NSWindow {
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
+
+        // Before the window lays the page out, which would build the stand-in.
+        sidebar.onSelect = { [weak self] item in
+            detailHost.rootView = SettingsDetailContent(item: item)
+            self?.bindTitle(to: item)
+        }
+        sidebar.select(id: initialEngineID)
 
         contentViewController = split
         // contentViewController collapses the window to the split's fittingSize;
@@ -60,12 +67,6 @@ final class SettingsWindow: NSWindow {
         bar.displayMode = .iconOnly
         bar.allowsUserCustomization = false
         toolbar = bar
-
-        sidebar.onSelect = { [weak self] item in
-            detailHost.rootView = SettingsDetailContent(selection: item.id)
-            self?.bindTitle(to: item)
-        }
-        sidebar.select(id: initialEngineID)
     }
 
     required init?(coder: NSCoder) { fatalError("Not supported") }
@@ -74,26 +75,8 @@ final class SettingsWindow: NSWindow {
         sidebar.select(id: id)
     }
 
-    /// Binds the window title to the selected item. For engines backed by an
-    /// external source the title appends the loaded source's name reactively —
-    /// the publisher emits synchronously on subscribe, seeding the initial
-    /// title and tracking every later reload.
-    private func bindTitle(to item: SettingsSidebarItem?) {
-        titleObserver = nil
-        guard let item else { title = ""; return }
-        guard let engine = InputEngine.engine(forSuffix: item.id) else {
-            title = item.title
-            return
-        }
-        let baseTitle = item.title
-        titleObserver = engine.externalDisplayNamePublisher.sink { [weak self] name in
-            self?.title = Self.composedTitle(base: baseTitle, name: name)
-        }
-    }
-
-    private static func composedTitle(base: String, name: String?) -> String {
-        guard let name else { return base }
-        return "\(base) (\(name))"
+    private func bindTitle(to item: SettingsSidebarItem) {
+        titleObserver = item.observe { [weak self] in self?.title = item.title }
     }
 }
 
@@ -121,49 +104,36 @@ private final class SettingsToolbarDelegate: NSObject, NSToolbarDelegate {
 // MARK: - Sidebar item
 
 struct SettingsSidebarItem: Identifiable {
-    let id: String
-    let title: String
     let icon: NSImage
+    /// nil for the General page.
+    var engine: InputEngine?
+
+    var id: String { engine?.engineID ?? "general" }
+
+    /// Follows an engine's external source, as in "JS (Array)" for "JS 1".
+    var title: String { engine?.windowTitle ?? String(localized: "General") }
+
+    /// Calls `update` now and after every change of the engine.
+    func observe(_ update: @escaping () -> Void) -> AnyCancellable? {
+        update()
+        // The publisher fires before the change is stored.
+        return engine?.objectWillChange.receive(on: DispatchQueue.main).sink { update() }
+    }
 }
 
 extension SettingsSidebarItem {
-    // Cached for app lifetime. Title is a locale snapshot at first access;
-    // runtime locale changes won't refresh. Acceptable for an LSUIElement IME
-    // that rarely re-launches. The initializer closure is @MainActor because
+    // Cached for app lifetime. The initializer closure is @MainActor because
     // NSImage(named:) and `.isTemplate` are main-actor isolated under strict
     // concurrency.
     @MainActor
     static let all: [SettingsSidebarItem] = { @MainActor in
-        var items: [SettingsSidebarItem] = [
-            .init(id: "general",
-                  title: String(localized: "General"),
-                  icon: symbolImage("gearshape"))
-        ]
-        guard let comp = Bundle.main.infoDictionary?["ComponentInputModeDict"] as? [String: Any],
-              let order = comp["tsVisibleInputModeOrderedArrayKey"] as? [String],
-              let list = comp["tsInputModeListKey"] as? [String: [String: Any]]
-        else { return items }
-        let prefix = (Bundle.main.bundleIdentifier ?? "") + "."
-        for fullID in order {
-            guard let entry = list[fullID] else { continue }
-            let suffix = fullID.hasPrefix(prefix)
-                ? String(fullID.dropFirst(prefix.count))
-                : fullID
-            // Title via InfoPlist.strings (which the build writes from
-            // InfoPlist.xcstrings and the built-in engines' manifests), keyed
-            // by the full input source ID. IMK-standard localization channel
-            // reused by the system menu.
-            let title = Bundle.main.localizedString(
-                forKey: fullID,
-                value: suffix,
-                table: "InfoPlist"
-            )
-            let iconPath = entry["tsInputModePaletteIconFileKey"] as? String
-            let icon = iconPath.flatMap(bundleTemplateImage(_:))
-                ?? symbolImage("character.cursor.ibeam")
-            items.append(.init(id: suffix, title: title, icon: icon))
+        let general = SettingsSidebarItem(icon: symbolImage("gearshape"))
+        return [general] + InputEngine.engineIDs.map { id in
+            let iconPath = InputEngine.inputModeEntry(forEngineID: id)?["tsInputModePaletteIconFileKey"] as? String
+            return SettingsSidebarItem(
+                icon: iconPath.flatMap(bundleTemplateImage(_:)) ?? symbolImage("character.cursor.ibeam"),
+                engine: InputEngine.engine(forSuffix: id))
         }
-        return items
     }()
 
     private static func symbolImage(_ name: String) -> NSImage {
@@ -184,48 +154,23 @@ extension SettingsSidebarItem {
 // MARK: - Detail content (SwiftUI)
 
 struct SettingsDetailContent: View {
-    let selection: String?
+    let item: SettingsSidebarItem
 
     var body: some View {
         Group {
-            if selection == "general" {
-                GeneralSettingsView()
-            } else if let id = selection,
-                      let engine = InputEngine.engine(forSuffix: id) {
+            if let engine = item.engine {
                 engine.settingsView
             } else {
-                EmptySettingsView()
+                GeneralSettingsView()
             }
         }
         // Force the SwiftUI content to fill its allotted space. Without this,
-        // EmptySettingsView's small intrinsic size propagates back through
-        // NSHostingController and shrinks the window when the user picks the
-        // "General" entry.
+        // a page's intrinsic size propagates back through NSHostingController
+        // and resizes the window.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Force a full subtree rebuild when selection changes, otherwise
         // SwiftUI diffs between two engines' toggles/pickers and animates
         // the swap (visible reuse + transition between tabs).
-        .id(selection)
-    }
-}
-
-private struct EmptySettingsView: View {
-    var body: some View {
-        // Wrap in the same Form chrome as engine pages so the grouped background
-        // extends under the toolbar and matches the engine pages' look — without
-        // it, the toolbar's material edge shows as a visible line against the
-        // bare SwiftUI background. ContentUnavailableView is layered as an
-        // overlay so it stays centered instead of becoming an empty Form row.
-        InputEngine.settingsForm { }
-            .allowsHitTesting(false)
-            .overlay {
-                ContentUnavailableView {
-                    Label("No customizable settings.", systemImage: "slider.horizontal.3")
-                        .font(.title3)  // default .title2 ~22pt; .title3 ~20pt
-                        // macOS 14 proposes a near-zero width to the title, so
-                        // CJK wraps one glyph per line; size to content instead.
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
+        .id(item.id)
     }
 }

@@ -263,14 +263,24 @@ class JavaScriptEngine: InputEngine {
     /// Subclass override point for pre-read setup (e.g. sandbox scope
     /// acquire). `(nil, nil)` reads as "not configured"; `reloadManifest`
     /// owns writing `manifest` and `lastLoadError` from the result.
-    func readManifestFromDisk() -> (manifest: Manifest?, failure: String?) {
+    func readManifestFromDisk() -> ManifestContents {
         guard let folder = engineFolderURL else { return (nil, nil) }
-        let (manifest, failure) = Self.parseManifest(in: folder)
+        let contents = Self.readManifest(in: folder)
+        if contents.manifest != nil {
+            recordLoadedFile(folder.appending(path: Self.manifestFileName))
+        }
+        return contents
+    }
+
+    /// `failure` is the author-facing reason, which a manifest that parsed can
+    /// have too: entry problems are checked statically so the settings page
+    /// can surface them without a full load.
+    typealias ManifestContents = (manifest: Manifest?, failure: String?)
+
+    nonisolated static func readManifest(in folder: URL) -> ManifestContents {
+        let (manifest, failure) = parseManifest(in: folder)
         guard let manifest else { return (nil, failure) }
-        recordLoadedFile(folder.appending(path: Self.manifestFileName))
-        // Entry problems are checked statically so the settings page can
-        // surface them without a full load.
-        return (manifest, Self.validateEntry(manifest.entry, in: folder))
+        return (manifest, validateEntry(manifest.entry, in: folder))
     }
 
     /// Author-facing failure reason, nil when the entry is valid. Same
@@ -300,7 +310,11 @@ class JavaScriptEngine: InputEngine {
     /// Reloads manifest from disk, then aligns the settings cache and blob
     /// against it.
     final func reloadManifest() {
-        let (manifest, failure) = readManifestFromDisk()
+        applyManifest(readManifestFromDisk())
+    }
+
+    final func applyManifest(_ contents: ManifestContents) {
+        let (manifest, failure) = contents
         self.manifest = manifest
         if lastLoadError != failure { lastLoadError = failure }
         // Re-seed the engine-side cache from the freshly parsed manifest.

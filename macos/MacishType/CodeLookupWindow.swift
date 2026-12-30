@@ -19,7 +19,7 @@ final class CodeLookupWindow: NSWindow {
     private var itemsFingerprint: [String]
 
     private var searchItem: NSSearchToolbarItem?
-    private var selected: (item: SettingsSidebarItem, engine: InputEngine)?
+    private var selected: InputEngine?
     /// Engines this window has queried. Their lookups end together when it
     /// closes or a source changes, so coming back to one needs no reload or
     /// index rebuild.
@@ -108,16 +108,14 @@ final class CodeLookupWindow: NSWindow {
     /// supportsReverseLookup implementations only read lightweight state
     /// (bookmark presence, cached or on-disk manifest) — no engine loads.
     private static func supportedItems() -> [SettingsSidebarItem] {
-        SettingsSidebarItem.all.dropFirst().filter {
-            InputEngine.engine(forSuffix: $0.id)?.supportsReverseLookup == true
-        }
+        SettingsSidebarItem.all.filter { $0.engine?.supportsReverseLookup == true }
     }
 
     /// Row ids plus the external engines' source paths: a swapped source file
     /// or folder changes the fingerprint even though the row id doesn't.
     private static func sourceFingerprint(for items: [SettingsSidebarItem]) -> [String] {
         items.map { item in
-            guard let source = InputEngine.engine(forSuffix: item.id)?.externalSourceURL else {
+            guard let source = item.engine?.externalSourceURL else {
                 return item.id
             }
             return item.id + "|" + InputEngine.canonicalPath(for: source)
@@ -179,12 +177,11 @@ final class CodeLookupWindow: NSWindow {
     /// failed lets it go first, so the lookup retries it: a source that
     /// failed to load is not watched, and nothing else would.
     private func select(_ item: SettingsSidebarItem) {
-        guard let engine = InputEngine.engine(forSuffix: item.id) else { return }
-        guard selected?.engine !== engine else { return }
+        guard let engine = item.engine, selected !== engine else { return }
         if engine.reverseLookupFailed {
             engine.endReverseLookup()
         }
-        selected = (item, engine)
+        selected = engine
         supersedeQueries()
         scheduleQuery()
     }
@@ -205,10 +202,13 @@ final class CodeLookupWindow: NSWindow {
     /// synchronously never flash it.
     private func runQuery() {
         supersedeQueries()
-        guard let selected else { return }
+        // No engine is left to look up with: its source was cleared.
+        guard let engine = selected else {
+            state.status = .ready
+            state.rows = []
+            return
+        }
         let generation = queryGeneration
-        let engine = selected.engine
-        let fallbackTitle = selected.item.title
         if !heldEngines.contains(where: { $0 === engine }) {
             heldEngines.append(engine)
         }
@@ -231,9 +231,9 @@ final class CodeLookupWindow: NSWindow {
             let ready = await engine.prepareReverseLookup()
             loadingFlip.cancel()
             guard let self, self.queryGeneration == generation else { return }
-            // Resolved after prepare: an external table's display name only
-            // exists once its table is parsed.
-            let name = engine.externalDisplayName ?? fallbackTitle
+            // Resolved after prepare, which may be what reads the source's name.
+            let name = engine.externalDisplayName
+                ?? InputEngine.inputModeName(forEngineID: engine.engineID)
             if self.state.engineName != name { self.state.engineName = name }
             guard ready else {
                 self.state.status = .loadFailed

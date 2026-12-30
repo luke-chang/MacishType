@@ -24,25 +24,38 @@ final class SecurityScopedBookmark: ObservableObject {
         url = resolveBookmark()
     }
 
-    /// On accept, `validate` (if supplied) gates the bookmark write —
+    @MainActor private static var lastQueuedPick: Task<Void, Never>?
+
+    /// Runs `body`, which may open a picker, after every one queued before it
+    /// is done. Until then a bookmark `body` goes by may be about to change.
+    @MainActor
+    static func queuePick(_ body: @escaping @MainActor () async -> Void) {
+        let previous = lastQueuedPick
+        lastQueuedPick = Task {
+            await previous?.value
+            await body()
+        }
+    }
+
+    /// On accept, `validate` gates the bookmark write —
     /// returning a non-nil `(title, message)` rejects the pick and
     /// surfaces it as a sheet alert on `parent`.
     @MainActor
     func pick(
-        parent: NSWindow? = nil,
+        parent: NSWindow?,
         configure: (NSOpenPanel) -> Void,
-        validate: ((URL) -> (title: String, message: String)?)? = nil
-    ) async -> Bool {
+        validate: @MainActor (URL) async -> (title: String, message: String)?
+    ) async {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         configure(panel)
 
         let response = await panel.beginSheetSafely(for: parent)
-        guard response == .OK, let picked = panel.url else { return false }
+        guard response == .OK, let picked = panel.url else { return }
 
-        if let validate, let failure = validate(picked) {
+        if let failure = await validate(picked) {
             await Self.presentValidationAlert(failure: failure, parent: parent)
-            return false
+            return
         }
 
         do {
@@ -56,7 +69,7 @@ final class SecurityScopedBookmark: ObservableObject {
             Logger.securityScopedBookmark.error(
                 "bookmark write failed for \(self.identifier, privacy: .public): \(String(describing: error), privacy: .public)"
             )
-            return false
+            return
         }
 
         // Skip republish if user re-picked the same folder — @Published fires
@@ -65,7 +78,7 @@ final class SecurityScopedBookmark: ObservableObject {
             forceResetScope()  // drop old folder's scope before url change
             url = picked
         }
-        return true
+        EngineModifiedNotifier.shared.promptToEnableIfFirstTime(parent: parent)
     }
 
     @MainActor
@@ -125,6 +138,52 @@ final class SecurityScopedBookmark: ObservableObject {
             activeScopedURL?.stopAccessingSecurityScopedResource()
             activeScopedURL = nil
         }
+    }
+
+    /// Runs `read` on the picked file or folder off the main thread. nil when
+    /// nothing is picked, access is refused, or another pick took its place
+    /// meanwhile. The scope is `read`'s own: `acquire`'s count starts over when
+    /// `url` changes, so a late `release` would take a scope from its new owner.
+    func readInBackground<Value: Sendable>(_ read: @escaping @Sendable (URL) -> Value) async -> Value? {
+        guard let target = url else { return nil }
+        let value: Value? = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                guard target.startAccessingSecurityScopedResource() else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                defer { target.stopAccessingSecurityScopedResource() }
+                continuation.resume(returning: read(target))
+            }
+        }
+        return url == target ? value : nil
+    }
+
+    /// Canonical path of what was picked, where it is now: `url` still has the
+    /// old one after a move. nil when nothing is picked, or its volume doesn't
+    /// answer in time.
+    func currentPath() async -> String? {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
+        return await Self.answer(within: 2) {
+            var isStale = false
+            let resolved = try? URL(
+                resolvingBookmarkData: data,
+                options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                bookmarkDataIsStale: &isStale)
+            return resolved.map(InputEngine.canonicalPath(for:))
+        }
+    }
+
+    /// What `read` returns, off the main thread, or nil after `seconds`: on a
+    /// volume that doesn't answer, `read` can block for minutes.
+    nonisolated static func answer<Value: Sendable>(
+        within seconds: TimeInterval, _ read: @escaping @Sendable () -> Value?
+    ) async -> Value? {
+        let (answers, continuation) = AsyncStream<Value?>.makeStream()
+        DispatchQueue.global(qos: .userInitiated).async { continuation.yield(read()) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { continuation.finish() }
+        for await answer in answers { return answer }
+        return nil
     }
 
     private func forceResetScope() {
@@ -204,11 +263,10 @@ struct BookmarkPickerSection<StatusRow: View>: View {
     let title: LocalizedStringKey
     let placeholder: LocalizedStringKey
     let buttonTitle: LocalizedStringKey
+    let engineID: String
     @ObservedObject var bookmark: SecurityScopedBookmark
-    let validatePick: ((URL) -> (title: String, message: String)?)?
+    let validatePick: @MainActor (URL) async -> (title: String, message: String)?
     let configurePanel: (NSOpenPanel) -> Void
-    /// Called after a successful pick, with the window that hosted the picker.
-    var onPicked: (@MainActor (NSWindow?) -> Void)? = nil
     /// Extra rows in the same section, below the picker (e.g. a status row).
     @ViewBuilder let statusRow: () -> StatusRow
 
@@ -238,19 +296,17 @@ struct BookmarkPickerSection<StatusRow: View>: View {
                     }
                     Button(buttonTitle) {
                         let parent = NSApp.keyWindow
-                        Task {
-                            if await bookmark.pick(
-                                parent: parent,
-                                configure: configurePanel,
-                                validate: validatePick
-                            ) {
-                                onPicked?(parent)
-                            }
+                        SecurityScopedBookmark.queuePick {
+                            await bookmark.pick(
+                                parent: parent, configure: configurePanel, validate: validatePick)
                         }
                     }
                 }
             }
             statusRow()
+            if bookmark.url != nil {
+                InputEngine.InputSourceNotice(engineID: engineID)
+            }
         }
     }
 }

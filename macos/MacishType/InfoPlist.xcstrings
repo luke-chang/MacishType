@@ -18,36 +18,104 @@
         }
       }
     },
-    "net.lukechang.inputmethod.MacishType.CINExternal" : {
+    "net.lukechang.inputmethod.MacishType.CINExternal1" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CIN"
+            "value" : "CIN 1"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CIN"
+            "value" : "CIN 1"
           }
         }
       }
     },
-    "net.lukechang.inputmethod.MacishType.JSExternal" : {
+    "net.lukechang.inputmethod.MacishType.CINExternal2" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "JS"
+            "value" : "CIN 2"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "JS"
+            "value" : "CIN 2"
+          }
+        }
+      }
+    },
+    "net.lukechang.inputmethod.MacishType.CINExternal3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CIN 3"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CIN 3"
+          }
+        }
+      }
+    },
+    "net.lukechang.inputmethod.MacishType.JSExternal1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JS 1"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JS 1"
+          }
+        }
+      }
+    },
+    "net.lukechang.inputmethod.MacishType.JSExternal2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JS 2"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JS 2"
+          }
+        }
+      }
+    },
+    "net.lukechang.inputmethod.MacishType.JSExternal3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JS 3"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JS 3"
           }
         }
       }

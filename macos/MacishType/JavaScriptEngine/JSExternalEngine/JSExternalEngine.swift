@@ -4,14 +4,26 @@ import CoreServices
 import OSLog
 import SwiftUI
 
+/// A slot that runs the JS engine in a folder the user picks
+/// (security-scoped) and reloads it on edit.
 class JSExternalEngine: JavaScriptEngine {
-    static let shared = JSExternalEngine()
+    /// A slot's engine id is this and its number, as in `JSExternal2`.
+    nonisolated static let idPrefix = "JSExternal"
+
+    /// The slots Info.plist declares, in its order.
+    static var slots: [JSExternalEngine] {
+        InputEngine.engineIDs.compactMap { InputEngine.engine(forSuffix: $0) as? JSExternalEngine }
+    }
 
     enum LoadStatus { case notConfigured, failed, loaded, stale }
 
-    override var engineID: String { "JSExternal" }
+    private let id: String
 
-    let folderBookmark = SecurityScopedBookmark(identifier: "JSExternal_engineFolder")
+    override var engineID: String { id }
+
+    override var slotKindName: String? { "JS" }
+
+    let folderBookmark: SecurityScopedBookmark
     @Published private(set) var loadStatus: LoadStatus = .notConfigured
 
     private var folderObserver: AnyCancellable?
@@ -23,10 +35,6 @@ class JSExternalEngine: JavaScriptEngine {
 
     override var externalDisplayName: String? {
         Self.normalizedDisplayName(manifest?.name?.resolved())
-    }
-
-    override var externalDisplayNamePublisher: AnyPublisher<String?, Never> {
-        $manifest.map { Self.normalizedDisplayName($0?.name?.resolved()) }.eraseToAnyPublisher()
     }
 
     /// Kept until the manifest is read again or something in the folder
@@ -70,7 +78,9 @@ class JSExternalEngine: JavaScriptEngine {
         return prefix
     }
 
-    override init() {
+    init(engineID: String) {
+        id = engineID
+        folderBookmark = SecurityScopedBookmark(identifier: "\(id)_engineFolder")
         super.init()
         folderObserver = folderBookmark.$url
             .dropFirst()
@@ -83,7 +93,7 @@ class JSExternalEngine: JavaScriptEngine {
                 guard let self else { return }
                 #if DEBUG
                 Logger.javaScriptEngine.debug(
-                    "JSExternal engine folder: \(self.folderBookmark.url?.path ?? "(cleared)", privacy: .public)"
+                    "\(self.engineID, privacy: .public) engine folder: \(self.folderBookmark.url?.path ?? "(cleared)", privacy: .public)"
                 )
                 #endif
                 self.clearStoredSettings()
@@ -124,6 +134,13 @@ class JSExternalEngine: JavaScriptEngine {
         Logger.javaScriptEngine.info(
             "engine marked stale (\(reason, privacy: .public))"
         )
+    }
+
+    override func refreshExternalDisplayName() async {
+        guard manifest == nil else { return }
+        let contents = await folderBookmark.readInBackground { Self.readManifest(in: $0) }
+        guard let contents, manifest == nil else { return }
+        applyManifest(contents)
     }
 
     /// The stale swap `activate()` makes, for an engine only a lookup loaded:
@@ -188,7 +205,7 @@ class JSExternalEngine: JavaScriptEngine {
     /// (stale / revoked bookmark) short-circuits to nil so base
     /// reloadManifest sets manifest = nil without logging a misleading
     /// read failure.
-    override func readManifestFromDisk() -> (manifest: Manifest?, failure: String?) {
+    override func readManifestFromDisk() -> ManifestContents {
         cachedIcon = nil
         guard folderBookmark.acquire() != nil else { return (nil, nil) }
         defer { folderBookmark.release() }
@@ -208,39 +225,64 @@ class JSExternalEngine: JavaScriptEngine {
         panel.canChooseFiles = false
     }
 
+    /// The slot a folder suggested from outside the app goes to, out of the
+    /// folders the slots hold: the one that already has it, else the first
+    /// without a folder, else the first, whose engine it would replace.
+    nonisolated static func slotIndex(forSuggestedFolder path: String, among folders: [String?]) -> Int? {
+        folders.firstIndex(of: path) ?? folders.firstIndex(of: nil) ?? folders.indices.first
+    }
+
+    static func slot(forSuggestedFolder folder: URL) -> JSExternalEngine? {
+        let slots = Self.slots
+        return slotIndex(
+            forSuggestedFolder: folder.path, among: slots.map { $0.folderBookmark.url?.path }
+        ).map { slots[$0] }
+    }
+
     /// Opens the folder picker inside `folder`, where Open with nothing
     /// selected picks the folder itself. A suggestion never sets the folder
     /// on its own: the user's pick is the consent to load code that sees
     /// every key typed.
-    func suggestFolder(_ folder: URL, parent: NSWindow?) {
+    func suggestFolder(_ folder: URL, parent: NSWindow?) async {
         if folderBookmark.url?.path == folder.path {
             return
         }
-        Task {
-            let picked = await folderBookmark.pick(
-                parent: parent,
-                configure: { panel in
-                    Self.configureFolderPanel(panel)
-                    panel.directoryURL = folder
-                    panel.message = String(localized: "Load the JS engine in this folder?")
-                },
-                validate: Self.manifestValidationError
-            )
-            if picked {
-                EngineModifiedNotifier.shared.promptToEnableIfFirstTime(parent: parent)
-            }
-        }
+        let message = folderBookmark.url == nil
+            ? String(localized: "Load the JS engine in this folder?")
+            : String(localized: "Load the JS engine in this folder? It replaces the engine in “\(InputEngine.inputModeName(forEngineID: engineID))”.")
+        await folderBookmark.pick(
+            parent: parent,
+            configure: { panel in
+                Self.configureFolderPanel(panel)
+                panel.directoryURL = folder
+                panel.message = message
+            },
+            validate: pickValidationError
+        )
     }
 
     /// Manifest content errors (malformed JSON, invalid entry) are
     /// intentionally NOT checked here — they surface as `.failed` after
     /// load, where the status string explains the failure in context.
-    nonisolated private static func manifestValidationError(_ folder: URL) -> (title: String, message: String)? {
-        if Self.hasValidManifest(in: folder) { return nil }
-        return (
-            title: String(localized: "Invalid engine folder"),
-            message: String(localized: "Selected folder must contain manifest.json")
-        )
+    private func pickValidationError(_ folder: URL) async -> (title: String, message: String)? {
+        guard Self.hasValidManifest(in: folder) else {
+            return (
+                title: String(localized: "Invalid engine folder"),
+                message: String(localized: "Selected folder must contain manifest.json")
+            )
+        }
+        // Two engines on one folder would share its `_storage/`, each taking
+        // the other's writes for changes made outside the app. A slot that
+        // doesn't answer isn't on this folder, whose manifest was just read.
+        let path = Self.canonicalPath(for: folder)
+        for slot in Self.slots where slot !== self {
+            guard await slot.folderBookmark.currentPath() == path else { continue }
+            return (
+                title: String(localized: "Engine folder already in use"),
+                message: String(localized: "“\(InputEngine.inputModeName(forEngineID: slot.engineID))” has this folder loaded. A folder can be loaded in one input source at a time.")
+            )
+        }
+        return nil
     }
 
     override func handleKey(
@@ -292,12 +334,10 @@ class JSExternalEngine: JavaScriptEngine {
                     title: "Engine folder",
                     placeholder: "Not selected",
                     buttonTitle: "Choose Folder…",
+                    engineID: engine.engineID,
                     bookmark: engine.folderBookmark,
-                    validatePick: JSExternalEngine.manifestValidationError,
-                    configurePanel: { JSExternalEngine.configureFolderPanel($0) },
-                    onPicked: { parent in
-                        EngineModifiedNotifier.shared.promptToEnableIfFirstTime(parent: parent)
-                    }
+                    validatePick: engine.pickValidationError,
+                    configurePanel: { JSExternalEngine.configureFolderPanel($0) }
                 ) {
                     if let error = engine.lastLoadError {
                         LoadFailureRow(message: error)

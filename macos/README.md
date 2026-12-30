@@ -11,6 +11,8 @@ external JavaScript engines.
   native Settings UI auto-generated from `manifest.json`
 - Drop-in `.cin` tables — load any external `.cin` file and type with it
   instantly
+- Three input sources for each — up to three JavaScript engines and three
+  `.cin` tables side by side
 - Built-in input methods — the release package comes with Array (行列) and
   Dayi (大易); a build from source takes any engine in
   [`engines/`](../engines/)
@@ -42,10 +44,10 @@ Requires Xcode (used by `make install` to build the Release binary). All
      this is incremental, so later builds re-download only when the lock
      changes.
    - A Release build has no engine built in, so this installs only the CIN
-     and JS input sources, which load a table or an engine you pick. To build
-     engines from [`engines/`](../engines/) in as input sources of their own,
-     name them: `make install BUILT_IN_ENGINES="array30 dayi"` gives Array and
-     Dayi, as the release package has. See
+     and JS input sources, each of which loads a table or an engine you pick.
+     To build engines from [`engines/`](../engines/) in as input sources of
+     their own, name them: `make install BUILT_IN_ENGINES="array30 dayi"`
+     gives Array and Dayi, as the release package has. See
      [Built-in JavaScript engine](#built-in-javascript-engine).
 2. **Log out and back in.**
    - On first install, MacishType won't show up in the input source picker
@@ -132,19 +134,23 @@ After a code change:
 ### External JavaScript engine
 
 A MacishType JavaScript engine is a folder with `manifest.json` and an entry
-module (e.g. `index.js`). Load it from MacishType's own **Settings → JS →
-Engine folder → Choose Folder…**; the host watches the folder with FSEvents
-and reloads on edit, so iterating doesn't require restarting the input method.
+module (e.g. `index.js`). MacishType has three input sources for such
+folders, **JS 1** to **JS 3**, each holding one engine with settings of its
+own. Load a folder from MacishType's own **Settings → JS 1 → Engine folder →
+Choose Folder…**; the host watches the folder with FSEvents and reloads on
+edit, so iterating doesn't require restarting the input method.
 
 For the engines in [`engines/`](../engines/), `make install-engine` asks which
 one, runs its `setup.py` if it has one, and opens that picker already inside
-its folder; click **Open** to load it. MacishType loads one JavaScript engine
-at a time, so this replaces the current one and resets its settings. To type
-with it, add **JS** from the MacishType section in **System Settings →
-Keyboard → Input Sources → +** if it is not in your list yet.
+its folder; click **Open** to load it. The folder goes to the first JS input
+source with no engine; once all three have one, it replaces the engine in
+**JS 1** and resets its settings. To type with it, add that input source from
+the MacishType section in **System Settings → Keyboard → Input Sources → +**
+if it is not in your list yet; its Settings page says so while it is not.
 
 An install script can open that picker already inside the engine folder with
-`open "macishtype://settings/JSExternal?folder=<percent-encoded absolute path>"`.
+`open "macishtype://settings/JSExternal?folder=<percent-encoded absolute path>"`;
+`JSExternal2` in place of `JSExternal` names the input source.
 
 Start here:
 
@@ -199,8 +205,6 @@ cases; Space commits the first:
 
 ```swift
 final class YourEngine: InputEngine {
-    static let shared = YourEngine()
-
     override var engineID: String { "YourEngineID" }
 
     override func handleKey(
@@ -238,8 +242,8 @@ final class YourEngine: InputEngine {
 }
 ```
 
-Register the subclass in the static `InputEngine.nativeEngines` dictionary
-keyed by its `engineID`, then declare the matching input source in
+Return an instance from `InputEngine.makeEngine(id:)` for its `engineID`,
+then declare the matching input source in
 [`MacishType/Info.plist`](MacishType/Info.plist) under
 `ComponentInputModeDict` (replace `YourEngineID` below). Leave the two
 `BUILT_IN_…` comments there in place: the build puts the built-in JavaScript
@@ -263,7 +267,7 @@ engines' input sources where they are, and fails without them.
         <key>Primary</key>
         <string>YourLabel</string>
     </dict>
-    <!-- ... see the CIN entry for additional keys -->
+    <!-- ... see the CIN 1 entry for additional keys -->
 </dict>
 ```
 
@@ -294,11 +298,11 @@ unique across engines.
 Menu and palette icons are kept as SVG. The same phase turns every
 `*-symbolic.svg` in a `Resources/` folder into the TIFF macOS reads, named
 without `-symbolic` and in the same place, and leaves the SVG out of the app
-— e.g. `CINExternalEngine/Resources/CINMenuIcon-symbolic.svg` is what
-Info.plist refers to as `CINExternal/CINMenuIcon.tiff`.
+— e.g. `CINExternalEngine/Resources/CINMenuIcon1-symbolic.svg` is what
+Info.plist refers to as `CINExternal/CINMenuIcon1.tiff`.
 [`Scripts/GenerateIcon.swift`](Scripts/GenerateIcon.swift) draws such an SVG,
 a system-style rounded square with a character cut out — e.g.
-`./Scripts/GenerateIcon.swift C MacishType/CINEngine/CINExternalEngine/Resources/CINMenuIcon-symbolic.svg`.
+`./Scripts/GenerateIcon.swift C1 MacishType/CINEngine/CINExternalEngine/Resources/CINMenuIcon1-symbolic.svg`.
 
 For a complete engine, see [`MacishType/CINEngine/`](MacishType/CINEngine/):
 it adds associated mode, a Settings form, reverse lookup, and the resources

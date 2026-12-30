@@ -5,14 +5,19 @@ import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// CIN engine that loads a user-picked `.cin` file (security-scoped) and
+/// A slot that loads a user-picked `.cin` file (security-scoped) and
 /// hot-reloads it on edit.
 final class CINExternalEngine: CINEngine {
-    static let shared = CINExternalEngine()
+    /// A slot's engine id is this and its number, as in `CINExternal2`.
+    nonisolated static let idPrefix = "CINExternal"
 
-    override var engineID: String { "CINExternal" }
+    private let id: String
 
-    let fileBookmark = SecurityScopedBookmark(identifier: "CINExternal_tableFile")
+    override var engineID: String { id }
+
+    override var slotKindName: String? { "CIN" }
+
+    let fileBookmark: SecurityScopedBookmark
 
     private var fileObserver: AnyCancellable?
     private var coverageObserver: (any NSObjectProtocol)?
@@ -30,19 +35,24 @@ final class CINExternalEngine: CINEngine {
 
     override var externalSourceKind: ExternalSourceKind { .table }
 
-    override var externalDisplayName: String? {
-        Self.displayName(of: table)
+    /// The table's name as last read. It outlives the table, so the slot is
+    /// still called by it while nothing is loaded.
+    @Published private var tableName: String?
+
+    override var externalDisplayName: String? { tableName }
+
+    override func replaceTable(_ newTable: CINTable?) {
+        super.replaceTable(newTable)
+        if let newTable { tableName = Self.displayName(of: newTable) }
     }
 
-    override var externalDisplayNamePublisher: AnyPublisher<String?, Never> {
-        $table.map(Self.displayName).eraseToAnyPublisher()
+    nonisolated private static func displayName(of table: CINTable) -> String? {
+        normalizedDisplayName(table.cname ?? table.ename)
     }
 
-    nonisolated private static func displayName(of table: CINTable?) -> String? {
-        normalizedDisplayName(table?.cname ?? table?.ename)
-    }
-
-    override init() {
+    init(engineID: String) {
+        id = engineID
+        fileBookmark = SecurityScopedBookmark(identifier: "\(id)_tableFile")
         super.init()
         fileObserver = fileBookmark.$url
             .dropFirst()
@@ -53,6 +63,7 @@ final class CINExternalEngine: CINEngine {
                 // never shows the new file with the old table's options; the new
                 // URL is stored only after this returns, so defer the parse.
                 self.replaceTable(nil)
+                self.tableName = nil
                 self.clearTableSettings()
                 self.reloadConfig()
                 DispatchQueue.main.async { [weak self] in
@@ -113,6 +124,16 @@ final class CINExternalEngine: CINEngine {
         loadTableIfNeeded()
     }
 
+    /// Parses the file once for its name and lets the table go: one kept
+    /// outside a load is not watched, and a later load would go on using it
+    /// after the file changed.
+    override func refreshExternalDisplayName() async {
+        guard tableName == nil else { return }
+        let name = await fileBookmark.readInBackground { CINTable(contentsOf: $0).flatMap(Self.displayName) }
+        guard let name, tableName == nil else { return }
+        tableName = name
+    }
+
     override func load() {
         guard fileBookmark.acquire() != nil else { return }
         loadTableIfNeeded()
@@ -138,7 +159,7 @@ final class CINExternalEngine: CINEngine {
     private func markStale(reason: String) {
         guard isLoaded, !isStale else { return }
         isStale = true
-        Logger.inputEngine.info("CINExternal table marked stale (\(reason, privacy: .public))")
+        Logger.inputEngine.info("\(self.engineID, privacy: .public) table marked stale (\(reason, privacy: .public))")
     }
 
     // MARK: - Key handling (status prompt when no table)
@@ -183,7 +204,7 @@ final class CINExternalEngine: CINEngine {
             self?.handleFSEvents(paths: paths)
         }
         if watchStream == nil {
-            Logger.inputEngine.error("CINExternal FSEvents creation failed for \(directory.path, privacy: .public)")
+            Logger.inputEngine.error("\(self.engineID, privacy: .public) FSEvents creation failed for \(directory.path, privacy: .public)")
         }
     }
 
@@ -233,6 +254,7 @@ private struct CINExternalSettingsView: View {
                 title: "CIN table",
                 placeholder: "Not selected",
                 buttonTitle: "Choose File…",
+                engineID: engine.engineID,
                 bookmark: bookmark,
                 validatePick: CINExternalEngine.validatePick,
                 configurePanel: { panel in
@@ -241,9 +263,6 @@ private struct CINExternalSettingsView: View {
                     if let cinType = UTType(filenameExtension: "cin") {
                         panel.allowedContentTypes = [cinType]
                     }
-                },
-                onPicked: { parent in
-                    EngineModifiedNotifier.shared.promptToEnableIfFirstTime(parent: parent)
                 }
             ) {
                 if engine.isStale, !InputEngine.autoReloadOnModified {

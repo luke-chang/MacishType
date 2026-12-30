@@ -481,6 +481,22 @@
         }
       }
     },
+    "Engine folder already in use" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engine folder already in use"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引擎資料夾已在使用中"
+          }
+        }
+      }
+    },
     "Engine load failed" : {
       "localizations" : {
         "en" : {
@@ -865,6 +881,22 @@
         }
       }
     },
+    "Load the JS engine in this folder? It replaces the engine in “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load the JS engine in this folder? It replaces the engine in “%@”."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要載入這個資料夾中的 JS 引擎嗎？它會取代「%@」目前的引擎。"
+          }
+        }
+      }
+    },
     "Loading…" : {
       "localizations" : {
         "en" : {
@@ -877,22 +909,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "載入中…"
-          }
-        }
-      }
-    },
-    "No customizable settings." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No customizable settings."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有可調整的選項"
           }
         }
       }
@@ -925,6 +941,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "先不要"
+          }
+        }
+      }
+    },
+    "Not in the system's input sources yet. Add “%@” in Keyboard settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in the system's input sources yet. Add “%@” in Keyboard settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未加入系統輸入方式，請到鍵盤設定加入「%@」。"
           }
         }
       }
@@ -1037,6 +1069,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只對支援全形的引擎有效，也可以從輸入法選單切換。"
+          }
+        }
+      }
+    },
+    "Open Keyboard Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Keyboard Settings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟鍵盤設定"
           }
         }
       }
@@ -1549,6 +1597,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「%@」引擎更新"
+          }
+        }
+      }
+    },
+    "“%@” has this folder loaded. A folder can be loaded in one input source at a time." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” has this folder loaded. A folder can be loaded in one input source at a time."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已經載入這個資料夾。同一個資料夾一次只能載入到一個輸入方式。"
           }
         }
       }

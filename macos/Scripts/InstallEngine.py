@@ -3,13 +3,14 @@
 
 Lists the engines under <repo>/engines/, runs the picked one's setup.py, if it
 ships one, so its generated data tables are in place, and opens MacishType's
-Settings on the JS page with the folder picker already inside the engine's
+Settings on a JS page with the folder picker already inside the engine's
 folder. The sandbox only grants access to a folder the user picks, so clicking
 Open there is what loads the engine.
 
-Nothing is copied: MacishType loads one JS engine, straight from its source
-folder. Picking the engine already loaded only reruns its setup.py and opens
-the page.
+Nothing is copied: MacishType loads a JS engine straight from its source
+folder, into the first of its JS input sources that has none, or into JS 1
+once they all have one. Picking an engine already loaded only reruns its
+setup.py and opens its page.
 """
 
 import json
@@ -102,10 +103,11 @@ def main():
                  " macishtype:// links.")
     print(f"✓ Opened MacishType's Settings. Click Open in the folder picker to"
           f" load\n  {engine['source']}\n"
-          "  With no picker, that folder is already the engine folder.\n\n"
-          "To type with it, add JS from the MacishType section in System"
-          " Settings →\nKeyboard → Input Sources → + if it is not in your list"
-          " yet.")
+          "  With no picker, the page shown already has that folder"
+          " loaded.\n\n"
+          "To type with it, add the JS input source that page is for (JS 1,"
+          " JS 2 or JS 3)\nfrom the MacishType section in System Settings →"
+          " Keyboard → Input Sources → +\nif it is not in your list yet.")
 
 
 if __name__ == "__main__":

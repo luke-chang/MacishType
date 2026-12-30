@@ -3,8 +3,10 @@
 A MacishType JavaScript engine is a folder the host loads and watches;
 while automatic reloading is on (the default), edits show up without a
 relaunch. How the folder reaches the host is per platform: on macOS the
-user picks it through **Settings → JS → Engine folder → Choose Folder…**
-(loaded via a security-scoped bookmark, watched with FSEvents); on Windows
+user picks it through **Settings → JS 1 → Engine folder → Choose Folder…**,
+or likewise in **JS 2** or **JS 3**, each of the three JS input sources
+holding one engine (loaded via a security-scoped bookmark, watched with
+FSEvents); on Windows
 it sits in — or is linked into with a junction —
 `%LOCALAPPDATA%\MacishType\engines\<name>\` (watched with
 `ReadDirectoryChangesW`); on fcitx5 it sits in — or is symlinked into —
@@ -16,9 +18,14 @@ An install script on macOS can take the user straight to that picker:
 open "macishtype://settings/JSExternal?folder=$HOME/Library/Application%20Support/MyEngine"
 ```
 
-Settings opens on the JS page with the folder picker already inside
-`folder` (an absolute path, percent-encoded), and clicking Open loads it.
-When that folder is already the engine folder, or without `?folder=`, only
+Settings opens on a JS page with the folder picker already inside `folder`
+(an absolute path with symbolic links resolved, as `realpath` prints it,
+percent-encoded), and clicking Open loads it. The page is that of the JS input
+source that already has the folder, where only the page opens; else of the
+first one with no engine; else of **JS 1**, whose engine the folder would
+replace. `JSExternal2` in place of `JSExternal` names the input source
+instead. A folder is loaded in one JS input source at a time. While another
+picker is open, the link waits for it to be answered. Without `?folder=`, only
 the page opens.
 
 ## Required layout
@@ -62,11 +69,13 @@ folders with `/`; a backslash or a colon is rejected. The module's
 
 ### `name` (optional)
 
-Display name for the engine. On macOS it is shown in the Settings window
-title appended to the host's slot label — e.g. with a `name` of `"行列"` the
-title reads `"JS (行列)"`; omitting it (or a value that resolves empty)
-leaves just the slot label. On Windows it is the engine's row in the engine
-switcher and its line in the taskbar badge's tooltip.
+Display name for the engine. On macOS it stands for the engine in the
+Settings and Find Input Code windows — e.g. with a `name` of `"行列"` the JS
+input source holding it is listed as `"JS (行列)"`; omitting it (or a value
+that resolves empty) leaves the input source's own name, such as `"JS 1"`. An
+engine built into MacishType takes it as its input source's name. On Windows
+it is the engine's row in the engine switcher and its line in the taskbar
+badge's tooltip.
 
 Accepts a literal string or a [Localizable](#localizable) locale map:
 

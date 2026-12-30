@@ -201,44 +201,57 @@ class InputEngine: ObservableObject {
 
     // MARK: Engine Registry (static)
 
-    /// Engines with a fixed id; every other input mode Info.plist declares is
-    /// one of the JS engines the build copied into the bundle.
-    private static let nativeEngines: [String: () -> InputEngine] = [
-        "CINExternal": { CINExternalEngine.shared },
-        "JSExternal": { JSExternalEngine.shared },
-    ]
+    /// The engine an input mode's id suffix names: a slot for an external
+    /// source, else one of the JS engines the build copied into the bundle.
+    private static func makeEngine(id: String) -> InputEngine {
+        if id.hasPrefix(CINExternalEngine.idPrefix) { return CINExternalEngine(engineID: id) }
+        if id.hasPrefix(JSExternalEngine.idPrefix) { return JSExternalEngine(engineID: id) }
+        return BuiltInJavaScriptEngine(engineID: id)
+    }
+
+    private static let inputModes = Bundle.main.infoDictionary?["ComponentInputModeDict"] as? [String: Any]
 
     /// Id suffix of every input mode Info.plist declares, in its order.
-    static let engineIDs: [String] = {
-        guard let prefix = Bundle.main.bundleIdentifier.map({ $0 + "." }),
-              let modes = Bundle.main.infoDictionary?["ComponentInputModeDict"] as? [String: Any],
-              let order = modes["tsVisibleInputModeOrderedArrayKey"] as? [String]
-        else { return [] }
-        return order.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil }
-    }()
+    static let engineIDs = (inputModes?["tsVisibleInputModeOrderedArrayKey"] as? [String] ?? [])
+        .compactMap(engineID(ofInputModeID:))
+
+    /// Info.plist's entry for an engine's input mode.
+    static func inputModeEntry(forEngineID engineID: String) -> [String: Any]? {
+        let entries = inputModes?["tsInputModeListKey"] as? [String: [String: Any]]
+        return entries?[inputModeID(forEngineID: engineID)]
+    }
+
+    nonisolated private static let inputModeIDPrefix = (Bundle.main.bundleIdentifier ?? "") + "."
+
+    private static func inputModeID(forEngineID engineID: String) -> String {
+        inputModeIDPrefix + engineID
+    }
+
+    /// nil for an input source that is not one of our modes.
+    nonisolated private static func engineID(ofInputModeID id: String) -> String? {
+        id.hasPrefix(inputModeIDPrefix) ? String(id.dropFirst(inputModeIDPrefix.count)) : nil
+    }
 
     private static var instances: [String: InputEngine] = [:]
 
     static func engine(for inputModeID: String) -> InputEngine? {
-        guard let prefix = Bundle.main.bundleIdentifier,
-              inputModeID.hasPrefix(prefix + ".") else { return nil }
-        return engine(forSuffix: String(inputModeID.dropFirst(prefix.count + 1)))
+        guard let id = engineID(ofInputModeID: inputModeID) else { return nil }
+        return engine(forSuffix: id)
     }
 
     static func engine(forSuffix suffix: String) -> InputEngine? {
         if let engine = instances[suffix] { return engine }
         guard engineIDs.contains(suffix) else { return nil }
-        let engine = nativeEngines[suffix]?() ?? BuiltInJavaScriptEngine(engineID: suffix)
+        let engine = makeEngine(id: suffix)
         instances[suffix] = engine
         return engine
     }
 
     /// Localized input-mode name for an engineID (IMK InfoPlist channel),
-    /// falling back to the raw id. Used where a nil externalDisplayName still
-    /// needs a human-readable label.
+    /// falling back to the raw id.
     static func inputModeName(forEngineID engineID: String) -> String {
-        let fullID = (Bundle.main.bundleIdentifier ?? "") + "." + engineID
-        return Bundle.main.localizedString(forKey: fullID, value: engineID, table: "InfoPlist")
+        Bundle.main.localizedString(
+            forKey: inputModeID(forEngineID: engineID), value: engineID, table: "InfoPlist")
     }
 
     /// UserDefaults key: `{engineID}_{subKey}`.
@@ -286,12 +299,7 @@ class InputEngine: ObservableObject {
     /// for this engine. nil if the entry or `TISIntendedLanguage` key is
     /// missing (a misconfiguration; logged as .fault). Cached.
     private lazy var plistIntendedLanguage: String? = {
-        guard let bundleID = Bundle.main.bundleIdentifier,
-              let comp = Bundle.main.infoDictionary?["ComponentInputModeDict"] as? [String: Any],
-              let list = comp["tsInputModeListKey"] as? [String: [String: Any]],
-              let entry = list["\(bundleID).\(engineID)"],
-              let lang = entry["TISIntendedLanguage"] as? String
-        else {
+        guard let lang = Self.inputModeEntry(forEngineID: engineID)?["TISIntendedLanguage"] as? String else {
             Logger.inputEngine.fault("No TISIntendedLanguage for engine \"\(self.engineID, privacy: .public)\" — check Info.plist ComponentInputModeDict")
             return nil
         }
@@ -369,25 +377,36 @@ class InputEngine: ObservableObject {
 
     // MARK: Input Source Monitoring
 
-    private(set) static var enabledEngines: Set<String> = []
+    /// Publishes `enabledEngines` to the views that follow it.
+    final class EnabledEnginesModel: NSObject, ObservableObject {
+        @Published fileprivate(set) var engines: Set<String> = []
+
+        @objc fileprivate func enabledSourcesChanged(_ notification: Notification) {
+            InputEngine.pendingWorkItem?.cancel()
+            let item = DispatchWorkItem { InputEngine.updateEnabledEngines() }
+            InputEngine.pendingWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+        }
+    }
+
+    static let enabledEnginesModel = EnabledEnginesModel()
+
+    /// The engines whose input source is enabled in macOS.
+    static var enabledEngines: Set<String> { enabledEnginesModel.engines }
     private static var pendingWorkItem: DispatchWorkItem?
 
     static func observeEnabledEngines() {
-        enabledEngines = queryEnabledEngines()
+        enabledEnginesModel.engines = queryEnabledEngines()
         #if DEBUG
         Logger.inputEngine.debug("Initial enabled engines: \(enabledEngines.sorted(), privacy: .public)")
         #endif
 
+        // The default behavior holds notifications back while the app is
+        // inactive, as it is while the user edits the list in System Settings.
         DistributedNotificationCenter.default().addObserver(
-            forName: .init(kTISNotifyEnabledKeyboardInputSourcesChanged as String),
-            object: nil,
-            queue: .main
-        ) { _ in
-            Self.pendingWorkItem?.cancel()
-            let item = DispatchWorkItem { Self.updateEnabledEngines() }
-            Self.pendingWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
-        }
+            enabledEnginesModel, selector: #selector(EnabledEnginesModel.enabledSourcesChanged(_:)),
+            name: .init(kTISNotifyEnabledKeyboardInputSourcesChanged as String),
+            object: nil, suspensionBehavior: .deliverImmediately)
     }
 
     private static func queryEnabledEngines() -> Set<String> {
@@ -399,16 +418,15 @@ class InputEngine: ObservableObject {
         guard let sources = TISCreateInputSourceList(conditions, false)?
             .takeRetainedValue() as? [TISInputSource] else { return [] }
         let ids = sources.compactMap { $0.string(kTISPropertyInputSourceID) }
-        let prefix = bundleID + "."
         guard ids.contains(bundleID) else { return [] }
-        return Set(ids.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil })
+        return Set(ids.compactMap(engineID(ofInputModeID:)))
     }
 
     private static func updateEnabledEngines() {
         let newEngines = queryEnabledEngines()
         guard newEngines != enabledEngines else { return }
         let removed = enabledEngines.subtracting(newEngines)
-        enabledEngines = newEngines
+        enabledEnginesModel.engines = newEngines
         #if DEBUG
         Logger.inputEngine.debug("Enabled engines: \(newEngines.sorted(), privacy: .public)")
         #endif
@@ -898,16 +916,39 @@ class InputEngine: ObservableObject {
     /// source swap without enumerating engine families.
     var externalSourceURL: URL? { nil }
 
-    /// User-facing name of the externally loaded source, normalized (blank →
-    /// nil); nil for bundled engines or when nothing is loaded.
+    /// User-facing name of the external source, normalized (blank → nil); nil
+    /// for bundled engines or when the source's name is not known.
     var externalDisplayName: String? { nil }
 
-    /// Emits the current name on subscribe. The base derives a one-shot
-    /// publisher from the value; subclasses whose name changes across reloads
-    /// must override this with a live publisher.
-    var externalDisplayNamePublisher: AnyPublisher<String?, Never> {
-        Just(externalDisplayName).eraseToAnyPublisher()
+    /// Reads the external source's name when nothing has read the source yet,
+    /// for a window that lists the engine. Off the main thread, which every
+    /// key waits for: the source may sit on a volume that is slow to answer.
+    /// Base has no source.
+    func refreshExternalDisplayName() async {}
+
+    /// What the engine's slots are called apart from their number, as "JS"
+    /// is for "JS 1"; nil for an engine that is not a slot.
+    var slotKindName: String? { nil }
+
+    /// The name our own windows list the engine under.
+    var windowTitle: String {
+        Self.windowTitle(
+            modeName: Self.inputModeName(forEngineID: engineID),
+            slotKindName: slotKindName, sourceName: externalDisplayName)
     }
+
+    /// The input mode's own name, as in "JS 1", until the slot's source has a
+    /// name to show instead of the number, as in "JS (Array)": the icon beside
+    /// the title carries the number.
+    nonisolated static func windowTitle(
+        modeName: String, slotKindName: String?, sourceName: String?
+    ) -> String {
+        guard let slotKindName, let sourceName else { return modeName }
+        return "\(slotKindName) (\(sourceName))"
+    }
+
+    /// False for a slot with no source picked.
+    var isConfigured: Bool { slotKindName == nil || externalSourceURL != nil }
 
     /// Stands for the externally loaded source; nil for bundled engines, or when
     /// the source has neither an icon nor a name to draw one from.
@@ -1256,6 +1297,27 @@ extension InputEngine {
                 Button(actionTitle, action: action)
             }
             .font(.callout)
+        }
+    }
+
+    /// Asks the user to add the engine's input source in Keyboard settings,
+    /// while macOS does not list it.
+    struct InputSourceNotice: View {
+        let engineID: String
+        @ObservedObject private var enabled = InputEngine.enabledEnginesModel
+
+        var body: some View {
+            if !enabled.engines.contains(engineID) {
+                InlineNoticeRow(
+                    systemImage: "keyboard",
+                    message: "Not in the system's input sources yet. Add “\(InputEngine.inputModeName(forEngineID: engineID))” in Keyboard settings.",
+                    actionTitle: "Open Keyboard Settings"
+                ) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
         }
     }
 

@@ -44,16 +44,20 @@
 		<key>tsVisibleInputModeOrderedArrayKey</key>
 		<array>
 			<!-- BUILT_IN_MODE_ORDER -->
-			<string>net.lukechang.inputmethod.MacishType.CINExternal</string>
-			<string>net.lukechang.inputmethod.MacishType.JSExternal</string>
+			<string>net.lukechang.inputmethod.MacishType.CINExternal1</string>
+			<string>net.lukechang.inputmethod.MacishType.CINExternal2</string>
+			<string>net.lukechang.inputmethod.MacishType.CINExternal3</string>
+			<string>net.lukechang.inputmethod.MacishType.JSExternal1</string>
+			<string>net.lukechang.inputmethod.MacishType.JSExternal2</string>
+			<string>net.lukechang.inputmethod.MacishType.JSExternal3</string>
 		</array>
 		<key>tsInputModeListKey</key>
 		<dict>
 			<!-- BUILT_IN_MODES -->
-			<key>net.lukechang.inputmethod.MacishType.CINExternal</key>
+			<key>net.lukechang.inputmethod.MacishType.CINExternal1</key>
 			<dict>
 				<key>TISInputSourceID</key>
-				<string>net.lukechang.inputmethod.MacishType.CINExternal</string>
+				<string>net.lukechang.inputmethod.MacishType.CINExternal1</string>
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hant</string>
 				<key>tsInputModeScriptKey</key>
@@ -65,19 +69,19 @@
 				<key>tsInputModeIsVisibleKey</key>
 				<true/>
 				<key>tsInputModeMenuIconFileKey</key>
-				<string>CINExternal/CINMenuIcon.tiff</string>
+				<string>CINExternal/CINMenuIcon1.tiff</string>
 				<key>tsInputModePaletteIconFileKey</key>
-				<string>CINExternal/CINMenuIcon.tiff</string>
+				<string>CINExternal/CINMenuIcon1.tiff</string>
 				<key>TISIconLabels</key>
 				<dict>
 					<key>Primary</key>
-					<string>CIN</string>
+					<string>CIN 1</string>
 				</dict>
 			</dict>
-			<key>net.lukechang.inputmethod.MacishType.JSExternal</key>
+			<key>net.lukechang.inputmethod.MacishType.CINExternal2</key>
 			<dict>
 				<key>TISInputSourceID</key>
-				<string>net.lukechang.inputmethod.MacishType.JSExternal</string>
+				<string>net.lukechang.inputmethod.MacishType.CINExternal2</string>
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hant</string>
 				<key>tsInputModeScriptKey</key>
@@ -89,13 +93,109 @@
 				<key>tsInputModeIsVisibleKey</key>
 				<true/>
 				<key>tsInputModeMenuIconFileKey</key>
-				<string>JSExternal/JSExternalMenuIcon.tiff</string>
+				<string>CINExternal/CINMenuIcon2.tiff</string>
 				<key>tsInputModePaletteIconFileKey</key>
-				<string>JSExternal/JSExternalMenuIcon.tiff</string>
+				<string>CINExternal/CINMenuIcon2.tiff</string>
 				<key>TISIconLabels</key>
 				<dict>
 					<key>Primary</key>
-					<string>JS</string>
+					<string>CIN 2</string>
+				</dict>
+			</dict>
+			<key>net.lukechang.inputmethod.MacishType.CINExternal3</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>net.lukechang.inputmethod.MacishType.CINExternal3</string>
+				<key>TISIntendedLanguage</key>
+				<string>zh-Hant</string>
+				<key>tsInputModeScriptKey</key>
+				<string>smUnicodeScript</string>
+				<key>tsInputModeCharacterRepertoireKey</key>
+				<array>
+					<string>Hant</string>
+				</array>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>CINExternal/CINMenuIcon3.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>CINExternal/CINMenuIcon3.tiff</string>
+				<key>TISIconLabels</key>
+				<dict>
+					<key>Primary</key>
+					<string>CIN 3</string>
+				</dict>
+			</dict>
+			<key>net.lukechang.inputmethod.MacishType.JSExternal1</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>net.lukechang.inputmethod.MacishType.JSExternal1</string>
+				<key>TISIntendedLanguage</key>
+				<string>zh-Hant</string>
+				<key>tsInputModeScriptKey</key>
+				<string>smUnicodeScript</string>
+				<key>tsInputModeCharacterRepertoireKey</key>
+				<array>
+					<string>Hant</string>
+				</array>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>JSExternal/JSExternalMenuIcon1.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>JSExternal/JSExternalMenuIcon1.tiff</string>
+				<key>TISIconLabels</key>
+				<dict>
+					<key>Primary</key>
+					<string>JS 1</string>
+				</dict>
+			</dict>
+			<key>net.lukechang.inputmethod.MacishType.JSExternal2</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>net.lukechang.inputmethod.MacishType.JSExternal2</string>
+				<key>TISIntendedLanguage</key>
+				<string>zh-Hant</string>
+				<key>tsInputModeScriptKey</key>
+				<string>smUnicodeScript</string>
+				<key>tsInputModeCharacterRepertoireKey</key>
+				<array>
+					<string>Hant</string>
+				</array>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>JSExternal/JSExternalMenuIcon2.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>JSExternal/JSExternalMenuIcon2.tiff</string>
+				<key>TISIconLabels</key>
+				<dict>
+					<key>Primary</key>
+					<string>JS 2</string>
+				</dict>
+			</dict>
+			<key>net.lukechang.inputmethod.MacishType.JSExternal3</key>
+			<dict>
+				<key>TISInputSourceID</key>
+				<string>net.lukechang.inputmethod.MacishType.JSExternal3</string>
+				<key>TISIntendedLanguage</key>
+				<string>zh-Hant</string>
+				<key>tsInputModeScriptKey</key>
+				<string>smUnicodeScript</string>
+				<key>tsInputModeCharacterRepertoireKey</key>
+				<array>
+					<string>Hant</string>
+				</array>
+				<key>tsInputModeIsVisibleKey</key>
+				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>JSExternal/JSExternalMenuIcon3.tiff</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>JSExternal/JSExternalMenuIcon3.tiff</string>
+				<key>TISIconLabels</key>
+				<dict>
+					<key>Primary</key>
+					<string>JS 3</string>
 				</dict>
 			</dict>
 		</dict>

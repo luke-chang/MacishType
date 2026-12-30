@@ -130,6 +130,12 @@ extension WindowManager {
         }
     }
 
+    /// Leaves the page as it is, and a closed window closed.
+    func bringSettingsForward() {
+        guard let window = windows[.settings] else { return }
+        showWindow(.settings) { window }
+    }
+
     @discardableResult
     func openSettings(initialEngineID: String? = nil) -> NSWindow {
         if let existing = windows[.settings] as? SettingsWindow {

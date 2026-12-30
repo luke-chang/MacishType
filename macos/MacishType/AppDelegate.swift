@@ -93,18 +93,42 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         Logger.app.info("Opening Settings for URL \(url.absoluteString, privacy: .public)")
-        if let pageID = request.pageID, !SettingsSidebarItem.all.contains(where: { $0.id == pageID }) {
-            Logger.app.notice("No Settings page \(pageID, privacy: .public)")
-        }
-        let window = WindowManager.shared.openSettings(initialEngineID: request.pageID)
-
-        guard let folder = request.folder else { return }
-        let engine = JSExternalEngine.shared
-        guard request.pageID == engine.engineID else {
-            Logger.app.notice("Ignored the URL's folder: it applies to the \(engine.engineID, privacy: .public) page only")
+        guard let folder = request.folder else {
+            openSettings(pageID: request.pageID)
             return
         }
-        engine.suggestFolder(folder, parent: window)
+        // The slot is chosen by the folders the slots hold, which a picker
+        // still open is about to change; the user has to see that one first.
+        WindowManager.shared.bringSettingsForward()
+        SecurityScopedBookmark.queuePick { [self] in
+            await suggestFolder(folder, pageID: request.pageID)
+        }
+    }
+
+    /// Opens Settings on a page. The JS slots' common prefix stands for the
+    /// first of them.
+    @discardableResult
+    private func openSettings(pageID: String?) -> NSWindow {
+        let pageID = pageID == JSExternalEngine.idPrefix
+            ? JSExternalEngine.slots.first?.engineID : pageID
+        if let pageID, !SettingsSidebarItem.all.contains(where: { $0.id == pageID }) {
+            Logger.app.notice("No Settings page \(pageID, privacy: .public)")
+        }
+        return WindowManager.shared.openSettings(initialEngineID: pageID)
+    }
+
+    /// Suggests a folder on a JS slot's page. The slots' common prefix stands
+    /// for the one that suits the folder.
+    private func suggestFolder(_ folder: URL, pageID: String?) async {
+        let slot = pageID == JSExternalEngine.idPrefix
+            ? JSExternalEngine.slot(forSuggestedFolder: folder)
+            : pageID.flatMap { InputEngine.engine(forSuffix: $0) } as? JSExternalEngine
+        let window = openSettings(pageID: slot?.engineID ?? pageID)
+        guard let slot else {
+            Logger.app.notice("Ignored the URL's folder: it applies to the JS pages only")
+            return
+        }
+        await slot.suggestFolder(folder, parent: window)
     }
 
     /// An input method is only ever meant to run from an Input Methods directory.

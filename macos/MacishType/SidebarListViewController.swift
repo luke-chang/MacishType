@@ -1,8 +1,9 @@
 import AppKit
+import Combine
 
 /// Flat source-list sidebar shared by the shell windows (Settings, code
-/// lookup): fixed items rendered as icon + title rows, selection reported
-/// through `onSelect` for both user clicks and programmatic `select(id:)`.
+/// lookup): items rendered as icon + title rows, selection reported through
+/// `onSelect` for both user clicks and programmatic `select(id:)`.
 @MainActor
 final class SidebarListViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     var onSelect: ((SettingsSidebarItem) -> Void)?
@@ -13,6 +14,9 @@ final class SidebarListViewController: NSViewController, NSTableViewDataSource, 
     init(items: [SettingsSidebarItem]) {
         self.items = items
         super.init(nibName: nil, bundle: nil)
+        for engine in items.compactMap(\.engine) {
+            Task { await engine.refreshExternalDisplayName() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("Not supported") }
@@ -68,6 +72,10 @@ final class SidebarListViewController: NSViewController, NSTableViewDataSource, 
         onSelect?(items[row])
     }
 
+    private final class ItemCell: NSTableCellView {
+        var observer: AnyCancellable?
+    }
+
     // MARK: data source
 
     func numberOfRows(in tableView: NSTableView) -> Int { items.count }
@@ -76,10 +84,22 @@ final class SidebarListViewController: NSViewController, NSTableViewDataSource, 
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let item = items[row]
-        let cell = NSTableCellView()
+        let cell = ItemCell()
         let icon = NSImageView(image: item.icon)
         icon.symbolConfiguration = .init(pointSize: 14, weight: .regular)
-        let label = NSTextField(labelWithString: item.title)
+        let label = NSTextField(labelWithString: "")
+        cell.observer = item.observe {
+            label.stringValue = item.title
+            // Gray: a slot with nothing picked for it.
+            let isGray = item.engine?.isConfigured == false
+            label.textColor = isGray ? .secondaryLabelColor : .labelColor
+            icon.contentTintColor = isGray ? .secondaryLabelColor : nil
+        }
+        // The sidebar's width is fixed, and an external source's name can be
+        // any length: cut it short, and show it whole under the pointer.
+        label.lineBreakMode = .byTruncatingTail
+        label.allowsExpansionToolTips = true
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         cell.imageView = icon
         cell.textField = label
         cell.addSubview(icon)
