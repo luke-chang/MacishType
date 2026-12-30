@@ -895,6 +895,12 @@ class InputEngine: ObservableObject {
         Just(externalDisplayName).eraseToAnyPublisher()
     }
 
+    /// Stands for the externally loaded source; nil for bundled engines, or when
+    /// the source has neither an icon nor a name to draw one from.
+    var externalIcon: NSImage? {
+        externalDisplayName.flatMap(EngineBadge.shortened).map { EngineBadge.image(for: $0) }
+    }
+
     /// Blank-insensitive normalization for externally sourced display names.
     nonisolated static func normalizedDisplayName(_ name: String?) -> String? {
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)

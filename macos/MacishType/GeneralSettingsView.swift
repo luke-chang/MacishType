@@ -6,8 +6,9 @@ import UserNotifications
 /// The "General" settings page: the keyboard-layout override (which Roman
 /// layout keystrokes are read as), whether engines may play the alert sound,
 /// whether Shift+Space toggles full-width characters, the
-/// predictive-completions selection-key policy, and how external engines
-/// respond to their files changing (automatic reload, notification).
+/// predictive-completions selection-key policy, whether switching to an
+/// external engine shows its icon, and how external engines respond to their
+/// files changing (automatic reload, notification).
 struct GeneralSettingsView: View {
     @AppStorage(KeyboardLayouts.overrideDefaultsKey) private var layoutID = ""
     @AppStorage(AlertSound.enabledKey) private var engineAlertSounds = AlertSound.defaultEnabled
@@ -15,6 +16,8 @@ struct GeneralSettingsView: View {
     private var shiftSpaceTogglesFullwidth = InputEngine.defaultShiftSpaceTogglesFullwidth
     @AppStorage(InputEngine.associatedModeSelectionKeysKey)
     private var associatedSelectionKeys = InputEngine.AssociatedModeSelectionKeys.followEngine
+    @AppStorage(EngineSwitchNotice.enabledKey)
+    private var showsEngineIconOnSwitch = EngineSwitchNotice.defaultEnabled
     @AppStorage(InputEngine.autoReloadEnabledKey)
     private var autoReloadOnModified = InputEngine.defaultAutoReloadOnModified
     @AppStorage(EngineModifiedNotifier.enabledKey) private var notifyOnEngineModified = false
@@ -61,6 +64,12 @@ struct GeneralSettingsView: View {
                 }
             }
             Section("External engines") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Show engine icon when switching", isOn: $showsEngineIconOnSwitch)
+                    Text("Appears briefly next to the insertion point. Engines without an icon show the start of their name instead.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Toggle("Reload automatically when files change", isOn: $autoReloadOnModified)
                     Text("When off, reload it manually from the engine's settings.")

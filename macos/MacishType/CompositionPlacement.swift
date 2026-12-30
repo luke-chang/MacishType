@@ -384,21 +384,7 @@ final class ClientWindows: ClientWindowSource {
             }
         }
         let pids = processes.ids
-        var frames: [NSRect] = []
-        if !pids.isEmpty,
-           let windows = CGWindowListCopyWindowInfo(
-               [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary],
-           let primaryHeight = NSScreen.screens.first?.frame.height {
-            frames = windows.compactMap { info -> NSRect? in
-                guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
-                      let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
-                      let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary)
-                else { return nil }
-                // Window-server bounds have a top-left origin on the primary screen.
-                return NSRect(x: bounds.minX, y: primaryHeight - bounds.maxY,
-                              width: bounds.width, height: bounds.height)
-            }
-        }
+        let frames = pids.isEmpty ? [] : OnScreenWindows.frames(of: pids)
         reading = (frames, now)
         return frames
     }

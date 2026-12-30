@@ -85,9 +85,8 @@ areas, panels). A plain string, not a `Localizable` map. Hosts that need a
 label and find none fall back to the resolved `name` and shorten it to fit
 the surface — e.g. the Windows taskbar badge and fcitx5's status area show
 one CJK glyph or two Latin letters, while fcitx5's input-method switch popup
-shows the full text.
-
-Not supported on macOS.
+shows the full text. On macOS it is drawn, in full, in place of a missing
+`icon`.
 
 ### `icon` (optional)
 
@@ -97,12 +96,15 @@ suffixes and use the first match, so one engine can ship several variants
 side by side. Files must resolve inside the engine folder; hosts reject
 escaping paths.
 
-fcitx5-macishtype probes `<icon>-symbolic.svg`, `<icon>.svg`, then
-`<icon>.png`. A monochrome `-symbolic.svg` is recolored to the panel
-foreground, so one file works on light and dark panels alike; other files
-render as-is.
+macOS and fcitx5-macishtype probe `<icon>-symbolic.svg`, `<icon>.svg`, then
+`<icon>.png`. A monochrome `-symbolic.svg` is recolored to suit what it is
+drawn on, so one file works on light and dark alike; other files render as-is.
 
-Currently only supported by fcitx5-macishtype.
+On macOS the icon appears at the caret for a moment when the user switches to
+the engine. Without one, the `label` or the shortened `name` is drawn in its
+place.
+
+Not supported on Windows.
 
 ### `intendedLanguage` (optional)
 

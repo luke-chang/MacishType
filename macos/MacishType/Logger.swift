@@ -9,6 +9,7 @@ extension Logger {
     nonisolated static let windowManager = Logger(subsystem: subsystem, category: "WindowManager")
     nonisolated static let themeManager = Logger(subsystem: subsystem, category: "ThemeManager")
     nonisolated static let inputController = Logger(subsystem: subsystem, category: "InputController")
+    nonisolated static let engineSwitchNotice = Logger(subsystem: subsystem, category: "EngineSwitchNotice")
     nonisolated static let inputEngine = Logger(subsystem: subsystem, category: "InputEngine")
     nonisolated static let associatedDictionary = Logger(subsystem: subsystem, category: "AssociatedDictionary")
     nonisolated static let wordFrequency = Logger(subsystem: subsystem, category: "WordFrequency")

@@ -29,6 +29,22 @@ class JSExternalEngine: JavaScriptEngine {
         $manifest.map { Self.normalizedDisplayName($0?.name?.resolved()) }.eraseToAnyPublisher()
     }
 
+    /// Kept until the manifest is read again or something in the folder
+    /// changes: the folder may sit on a volume too slow to read at a switch.
+    /// The outer nil is not read yet, the inner one nothing to show.
+    private var cachedIcon: NSImage??
+
+    override var externalIcon: NSImage? {
+        if let cachedIcon { return cachedIcon }
+        guard let manifest, let folder = folderBookmark.acquire() else { return nil }
+        defer { folderBookmark.release() }
+        let icon = Self.loadIcon(named: manifest.icon, in: folder)
+            ?? manifest.label.map { EngineBadge.image(for: $0) }
+            ?? super.externalIcon
+        cachedIcon = .some(icon)
+        return icon
+    }
+
     /// `<engineFolder>/_storage/` — sandbox scope is held for the
     /// loaded lifetime (acquire in load, release in unload), so I/O
     /// here doesn't need bridge-side scope handling.
@@ -173,6 +189,7 @@ class JSExternalEngine: JavaScriptEngine {
     /// reloadManifest sets manifest = nil without logging a misleading
     /// read failure.
     override func readManifestFromDisk() -> (manifest: Manifest?, failure: String?) {
+        cachedIcon = nil
         guard folderBookmark.acquire() != nil else { return (nil, nil) }
         defer { folderBookmark.release() }
         return super.readManifestFromDisk()
@@ -347,6 +364,7 @@ class JSExternalEngine: JavaScriptEngine {
         // Storage writes, the most frequent batches, can't make a failed fetch
         // target fetchable.
         if sawNonStorage {
+            cachedIcon = nil
             recheckFailedFetchTargets()
         }
         if let trackedHit {

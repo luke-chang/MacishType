@@ -189,6 +189,9 @@ class InputController: IMKInputController {
         #endif
         if let modeID = value as? String {
             switchEngine(to: modeID)
+            EngineSwitchNotice.shared.sessionModeSet(modeID, owner: self) { [weak self] in
+                self?.switchNoticeTarget()
+            }
         }
         super.setValue(value, forTag: tag, client: sender)
     }
@@ -210,6 +213,18 @@ class InputController: IMKInputController {
         engine = newEngine
         engineContext = newEngine.createContext()
         activateEngine()
+    }
+
+    /// Asks the client for its caret directly: with no composition the answer
+    /// is the live insertion point, and nothing is kept for the next one.
+    private func switchNoticeTarget() -> EngineSwitchNotice.Target? {
+        guard let engine, let engineContext, !engineContext.isComposing,
+              let client = client(), let icon = engine.externalIcon else { return nil }
+        var caret = NSRect.zero
+        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &caret)
+        guard caret.origin != .zero, !placement.answersOffscreen(caret) else { return nil }
+        return .init(icon: icon, caret: caret, windowLevel: client.windowLevel(),
+                     bundleIdentifier: Self.resolvedBundleIdentifier(client))
     }
 
     private func activateEngine() {
@@ -303,6 +318,7 @@ class InputController: IMKInputController {
         let clientID = (sender as? IMKTextInput)?.bundleIdentifier() ?? "unknown"
         Logger.inputController.debug("deactivateServer ctrl=\("\(ObjectIdentifier(self))", privacy: .public) engine=\(self.engine == nil ? "nil" : "set", privacy: .public) client=\(clientID, privacy: .public)")
         #endif
+        EngineSwitchNotice.shared.sessionEnded(owner: self)
         deactivateEngine()
         shiftHold = ShiftHold()
         super.deactivateServer(sender)
@@ -366,6 +382,7 @@ class InputController: IMKInputController {
         }
         // The same keys can come as a keyDown; they still stay off the engine.
         if KeyboardEventMapping.isStateOnlyKey(event.keyCode) { return false }
+        EngineSwitchNotice.shared.dismiss()
         let shiftTypedOtherKey = shiftHold.hasTypedOtherKey
         shiftHold.keyDown(keyCode: event.keyCode, shiftDown: event.modifierFlags.contains(.shift))
         guard let client = sender as? IMKTextInput,

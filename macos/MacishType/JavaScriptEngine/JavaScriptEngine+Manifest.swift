@@ -13,6 +13,8 @@ extension JavaScriptEngine {
     nonisolated struct Manifest: Decodable {
         let entry: String
         let name: Localizable?
+        let label: String?
+        let icon: String?
         // Overrides the plist `TISIntendedLanguage` as the engine's resolved
         // language. Apple/in-bundle localization style (e.g. "zh-Hant"),
         // matching Localizable map keys and dictionary filenames — NOT the
@@ -28,7 +30,7 @@ extension JavaScriptEngine {
         let menu: [MenuItem]?
 
         private enum CodingKeys: String, CodingKey {
-            case entry, name, intendedLanguage, candidateWindow, modules, capabilities, settings, menu
+            case entry, name, label, icon, intendedLanguage, candidateWindow, modules, capabilities, settings, menu
         }
 
         init(from decoder: Decoder) throws {
@@ -37,12 +39,11 @@ extension JavaScriptEngine {
             entry = try c.decode(String.self, forKey: .entry)
             // name type-mismatch (e.g. a number) drops to nil but keeps entry.
             name = try? c.decodeIfPresent(Localizable.self, forKey: .name)
-            // Empty / whitespace-only normalizes to nil — treated as undeclared
-            // so the engine falls back to the plist value rather than ending up
-            // with an empty tag that silently disables locale-gated features.
-            let rawLanguage = try? c.decodeIfPresent(String.self, forKey: .intendedLanguage)
-            let trimmedLanguage = rawLanguage?.trimmingCharacters(in: .whitespacesAndNewlines)
-            intendedLanguage = (trimmedLanguage?.isEmpty == false) ? trimmedLanguage : nil
+            label = Self.nonBlankString(c, .label)
+            icon = Self.nonBlankString(c, .icon)
+            // An empty tag would silently disable the locale-gated features
+            // instead of falling back to the plist value.
+            intendedLanguage = Self.nonBlankString(c, .intendedLanguage)
             // candidateWindow wrapper type-mismatch (e.g. user wrote a
             // string) drops the sub-tree but lets entry still load.
             do {
@@ -74,6 +75,13 @@ extension JavaScriptEngine {
             }
             settings = Self.decodeTolerantSettings(from: c)
             menu = Self.decodeTolerantMenu(from: c)
+        }
+
+        /// Trimmed; nil when blank or not a string, as if undeclared.
+        private static func nonBlankString(
+            _ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys
+        ) -> String? {
+            InputEngine.normalizedDisplayName(try? container.decodeIfPresent(String.self, forKey: key))
         }
 
         /// Per-element tolerant decode for `settings`. Wrapper type-mismatch

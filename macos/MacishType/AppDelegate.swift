@@ -64,6 +64,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         InputEngine.observeEnabledEngines()
+        EngineSwitchNotice.shared.startObserving()
 
         // Warm the font-coverage union off-main so the first query doesn't stall.
         FontCoverage.shared.preheat()

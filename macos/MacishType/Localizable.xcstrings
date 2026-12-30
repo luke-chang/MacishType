@@ -65,6 +65,22 @@
         }
       }
     },
+    "Appears briefly next to the insertion point. Engines without an icon show the start of their name instead." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appears briefly next to the insertion point. Engines without an icon show the start of their name instead."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換到外部引擎時，在游標旁短暫顯示其圖示。沒有圖示的引擎以名稱的首字代替。"
+          }
+        }
+      }
+    },
     "Author" : {
       "localizations" : {
         "en" : {
@@ -1293,6 +1309,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示全部"
+          }
+        }
+      }
+    },
+    "Show engine icon when switching" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show engine icon when switching"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換時顯示引擎圖示"
           }
         }
       }

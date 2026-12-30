@@ -36,6 +36,14 @@ struct ManifestTests {
         #expect(manifest.settings == nil)
     }
 
+    @Test func blankLabelAndIconReadAsUndeclared() throws {
+        let blank = try decode(#"{"entry": "e", "label": " ", "icon": ""}"#)
+        #expect(blank.label == nil && blank.icon == nil)
+        let declared = try decode(#"{"entry": "e", "label": " 行 ", "icon": "logo"}"#)
+        #expect(declared.label == "行" && declared.icon == "logo")
+        #expect(try decode(#"{"entry": "e", "label": 5}"#).label == nil)
+    }
+
     @Test func intendedLanguageNormalizesWhitespaceToNil() throws {
         #expect(try decode(#"{"entry": "e", "intendedLanguage": "  "}"#).intendedLanguage == nil)
         #expect(try decode(#"{"entry": "e", "intendedLanguage": " zh-Hant "}"#).intendedLanguage == "zh-Hant")

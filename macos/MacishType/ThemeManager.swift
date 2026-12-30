@@ -36,6 +36,12 @@ class ThemeManager {
         }
     }
 
+    /// The accent color the app itself draws with, or the system's.
+    func accentColor(bundleIdentifier bundleID: String?) -> NSColor {
+        guard isMulticolor, let bundleID else { return .controlAccentColor }
+        return bundleAccentColor(bundleIdentifier: bundleID) ?? .controlAccentColor
+    }
+
     func bundleAccentColor(bundleIdentifier bundleID: String) -> NSColor? {
         if let cached = bundleAccentColorCache[bundleID] {
             return cached
