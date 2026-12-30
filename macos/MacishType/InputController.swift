@@ -352,8 +352,37 @@ class InputController: IMKInputController {
         let clientID = (sender as? IMKTextInput)?.bundleIdentifier() ?? "unknown"
         Logger.inputController.debug("commitComposition ctrl=\("\(ObjectIdentifier(self))", privacy: .public) client=\(clientID, privacy: .public)")
         #endif
-        endCompositionFromOutside(client: sender as? IMKTextInput)
+        let client = sender as? IMKTextInput
+        if let client, engineContext?.isComposing == true, isNotesRecalculating(client) { return }
+        endCompositionFromOutside(client: client)
     }
+
+    /// Notes ends the composition each time it recalculates its math results,
+    /// yet keeps the marked text for it to go on. It answers nothing meanwhile,
+    /// as for a real end, but that comes from a shortcut or a click.
+    private func isNotesRecalculating(_ client: IMKTextInput) -> Bool {
+        Self.lastCommandAt < Self.lastKeyAt
+            && NSEvent.modifierFlags.isDisjoint(with: Self.shortcutModifiers)
+            && client.bundleIdentifier() == Self.notesBundleID
+            && client.selectedRange().location == NSNotFound
+    }
+
+    private static let notesBundleID = "com.apple.Notes"
+    private static let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+
+    /// When a plain key was last pressed, and a shortcut's modifier or a mouse
+    /// button. The events' own times: a busy client hands keys over late, so a
+    /// modifier can also arrive after a newer click. Some tools send a shortcut
+    /// without its modifier's own event.
+    private static var lastKeyAt: TimeInterval = 0
+    private static var lastCommandAt: TimeInterval = 0
+
+    /// Notes the clicks from its first use on. `CGEventSource` counts a click
+    /// too late: it still has the one before when Notes ends the composition.
+    private static let clickMonitor = NSEvent.addGlobalMonitorForEvents(
+        matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+            lastCommandAt = max(lastCommandAt, $0.timestamp)
+        }
 
     /// Ends the composition and anything the engine has up from outside the
     /// engine's calls: the staged prefix commits, the rest is dropped, and
@@ -372,6 +401,11 @@ class InputController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        if !event.modifierFlags.isDisjoint(with: Self.shortcutModifiers) {
+            Self.lastCommandAt = max(Self.lastCommandAt, event.timestamp)
+        } else if event.type == .keyDown {
+            Self.lastKeyAt = event.timestamp
+        }
         // Before anything touches `characters` — NSEvent raises on non-key
         // events.
         if event.type == .flagsChanged {
@@ -528,6 +562,7 @@ class InputController: IMKInputController {
             CandidateWindow.shared.dropConcealedShow()
             CandidateWindow.shared.candidateDelegate = self
             CandidateWindow.shared.bundleIdentifier = Self.resolvedBundleIdentifier(client)
+            if CandidateWindow.shared.bundleIdentifier == Self.notesBundleID { _ = Self.clickMonitor }
             CandidateWindow.shared.clientWindowLevel = client.windowLevel()
             themeStale = true
         }
