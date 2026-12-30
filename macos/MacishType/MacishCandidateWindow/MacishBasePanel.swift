@@ -581,7 +581,7 @@ class MacishBasePanel: NSPanel, CandidateItemClickable {
             recycled.prepareForReuse()
             item = recycled
         } else {
-            item = MacishCandidateItemView(style: style)
+            item = MacishCandidateItemView(style: style, isHorizontal: self is MacishHorizontalBasePanel)
             candidateContainer.addSubview(item, positioned: .above, relativeTo: rowHighlightView)
         }
         syncPanelState(item)

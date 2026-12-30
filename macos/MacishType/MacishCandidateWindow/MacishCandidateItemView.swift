@@ -9,7 +9,9 @@ class MacishCandidateItemView: NSView {
         static let leadingPadding: CGFloat = 4
         static let indexCandidateGap: CGFloat = 2
         static let candidateAnnotationGap: CGFloat = 11
+        static let horizontalAnnotationGap: CGFloat = 9
         static let defaultTrailingPadding: CGFloat = 9
+        static let horizontalAnnotationTrailingPadding: CGFloat = 8
         static let verticalPadding: CGFloat = 12
     }
 
@@ -26,6 +28,8 @@ class MacishCandidateItemView: NSView {
     private static var indexCandidateGap: CGFloat = Base16Metrics.indexCandidateGap
     static private(set) var candidateAnnotationGap: CGFloat = Base16Metrics.candidateAnnotationGap
     static private(set) var defaultTrailingPadding: CGFloat = Base16Metrics.defaultTrailingPadding
+    private static var horizontalAnnotationGap: CGFloat = Base16Metrics.horizontalAnnotationGap
+    private static var horizontalAnnotationTrailingPadding: CGFloat = Base16Metrics.horizontalAnnotationTrailingPadding
     private static var verticalPadding: CGFloat = Base16Metrics.verticalPadding
 
     static func updateFontSize(_ size: CGFloat) {
@@ -38,6 +42,8 @@ class MacishCandidateItemView: NSView {
         indexCandidateGap = round(Base16Metrics.indexCandidateGap * scale)
         candidateAnnotationGap = round(Base16Metrics.candidateAnnotationGap * scale)
         defaultTrailingPadding = round(Base16Metrics.defaultTrailingPadding * scale)
+        horizontalAnnotationGap = round(Base16Metrics.horizontalAnnotationGap * scale)
+        horizontalAnnotationTrailingPadding = round(Base16Metrics.horizontalAnnotationTrailingPadding * scale)
         verticalPadding = round(Base16Metrics.verticalPadding * scale)
         templateView = nil
         cachedBaseCandidateColumnWidth = nil
@@ -52,6 +58,7 @@ class MacishCandidateItemView: NSView {
     }
 
     let style: CandidateWindow.Style
+    private let isHorizontal: Bool
     private var contentInset: CGFloat { style == .tahoe ? 2 : 0 }
     private var highlightView: NSView?
 
@@ -123,8 +130,9 @@ class MacishCandidateItemView: NSView {
         indexColumnEnabled ? indexCandidateGap : max(0, defaultTrailingPadding - leadingPadding)
     }
 
-    init(style: CandidateWindow.Style = .sequoia) {
+    init(style: CandidateWindow.Style = .sequoia, isHorizontal: Bool) {
         self.style = style
+        self.isHorizontal = isHorizontal
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = true
         wantsLayer = true
@@ -236,10 +244,9 @@ class MacishCandidateItemView: NSView {
             candidateMinWidthConstraint.constant
         )
         let hasAnnotation = !annotationLabel.stringValue.isEmpty
-        let annotationGap = hasAnnotation ? Self.candidateAnnotationGap : 0
         let annotationWidth = hasAnnotation ? ceil(annotationLabel.intrinsicContentSize.width) : 0
         let w = Self.leadingPadding + Self.indexWidth + Self.effectiveGap + candidateWidth
-            + annotationGap + annotationWidth + Self.defaultTrailingPadding
+            + candidateAnnotationGapConstraint.constant + annotationWidth + trailingInset
         let h = Self.itemHeight
         return NSSize(width: ceil(w), height: h)
     }
@@ -251,7 +258,13 @@ class MacishCandidateItemView: NSView {
         // annotation already normalized by Candidate.init: "" → nil
         let willHaveAnnotation = candidate.annotation != nil
         annotationLabel.stringValue = candidate.annotation ?? ""
-        candidateAnnotationGapConstraint.constant = willHaveAnnotation ? Self.candidateAnnotationGap : 0
+        let annotationGap = isHorizontal ? Self.horizontalAnnotationGap : Self.candidateAnnotationGap
+        candidateAnnotationGapConstraint.constant = willHaveAnnotation ? annotationGap : 0
+        // Vertical rows take theirs from the panel, which knows the scroller.
+        if isHorizontal {
+            trailingInset = willHaveAnnotation
+                ? Self.horizontalAnnotationTrailingPadding : Self.defaultTrailingPadding
+        }
         let shouldZeroAnnotation = !willHaveAnnotation
         if annotationZeroWidthConstraint.isActive != shouldZeroAnnotation {
             annotationZeroWidthConstraint.isActive = shouldZeroAnnotation
@@ -283,11 +296,12 @@ class MacishCandidateItemView: NSView {
 
     private static var sharedTemplateView: MacishCandidateItemView {
         if let view = templateView { return view }
-        let view = MacishCandidateItemView()
+        let view = MacishCandidateItemView(isHorizontal: true)
         templateView = view
         return view
     }
 
+    /// Width of a horizontal cell.
     /// Label is irrelevant to width: `Self.indexWidth` is a hard-equality
     /// constraint that fixes the index slot regardless of label content.
     static func measureWidth(_ candidate: Candidate) -> CGFloat {
