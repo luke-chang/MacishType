@@ -57,50 +57,50 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tables")
         DESTINATION "${FCITX_INSTALL_PKGDATADIR}/macishtype/tables")
 endif()
 
-# Engines installed alongside the addon (the Makefile's PRELOAD_ENGINES).
+# Engines installed alongside the addon (the Makefile's BUILT_IN_ENGINES).
 # They land in the system XDG layer, where a user-layer folder of the same
 # name still shadows them.
-set(MACISHTYPE_PRELOAD_ENGINES "" CACHE STRING
+set(MACISHTYPE_BUILT_IN_ENGINES "" CACHE STRING
     "Engine ids under ../engines to install with the addon, or `all`")
-string(TOLOWER "${MACISHTYPE_PRELOAD_ENGINES}" macishtype_preload_keyword)
-if(macishtype_preload_keyword STREQUAL "all")
+string(TOLOWER "${MACISHTYPE_BUILT_IN_ENGINES}" macishtype_built_in_keyword)
+if(macishtype_built_in_keyword STREQUAL "all")
     # Every folder carrying a manifest, the rule scripts/InstallEngines.py
     # discovers by. Re-evaluated on each configure, which install and package
     # always run.
     file(GLOB macishtype_manifests
          "${CMAKE_CURRENT_SOURCE_DIR}/../engines/*/manifest.json")
-    set(macishtype_preload "")
+    set(macishtype_built_in "")
     foreach(manifest IN LISTS macishtype_manifests)
         get_filename_component(macishtype_found "${manifest}" DIRECTORY)
         get_filename_component(macishtype_found "${macishtype_found}" NAME)
         # A swept-up folder discovery would skip is simply not ours to
         # install; a named one is a typo worth failing on (below).
         if(macishtype_found MATCHES "^[A-Za-z0-9_-]+$")
-            list(APPEND macishtype_preload "${macishtype_found}")
+            list(APPEND macishtype_built_in "${macishtype_found}")
         endif()
     endforeach()
     # What `all` came to depends on the directory, so say it rather than
     # leaving it to be read off the payload.
-    list(JOIN macishtype_preload ", " macishtype_all_text)
-    message(STATUS "PRELOAD_ENGINES=all: ${macishtype_all_text}")
+    list(JOIN macishtype_built_in ", " macishtype_all_text)
+    message(STATUS "BUILT_IN_ENGINES=all: ${macishtype_all_text}")
 else()
-    string(REPLACE "," " " macishtype_preload "${MACISHTYPE_PRELOAD_ENGINES}")
-    separate_arguments(macishtype_preload UNIX_COMMAND "${macishtype_preload}")
+    string(REPLACE "," " " macishtype_built_in "${MACISHTYPE_BUILT_IN_ENGINES}")
+    separate_arguments(macishtype_built_in UNIX_COMMAND "${macishtype_built_in}")
 endif()
-if(macishtype_preload)
+if(macishtype_built_in)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
 endif()
-foreach(engine IN LISTS macishtype_preload)
+foreach(engine IN LISTS macishtype_built_in)
     # Engine discovery accepts only these characters, so anything else would
     # ship a folder the addon cannot load.
     if(NOT engine MATCHES "^[A-Za-z0-9_-]+$")
-        message(FATAL_ERROR "PRELOAD_ENGINES: \"${engine}\" is not a valid"
+        message(FATAL_ERROR "BUILT_IN_ENGINES: \"${engine}\" is not a valid"
                             " engine id (want [A-Za-z0-9_-])")
     endif()
     set(engine_dir "${CMAKE_CURRENT_SOURCE_DIR}/../engines/${engine}")
     if(NOT EXISTS "${engine_dir}/manifest.json")
         message(FATAL_ERROR
-                "PRELOAD_ENGINES: engines/${engine}/manifest.json not found")
+                "BUILT_IN_ENGINES: engines/${engine}/manifest.json not found")
     endif()
     # An engine's generated data tables are gitignored; its setup.py copies
     # them out of ../tables, running the resource pipeline itself when they
@@ -112,7 +112,7 @@ foreach(engine IN LISTS macishtype_preload)
                         RESULT_VARIABLE macishtype_setup_result)
         if(NOT macishtype_setup_result EQUAL 0)
             message(FATAL_ERROR
-                    "PRELOAD_ENGINES: engines/${engine}/setup.py failed")
+                    "BUILT_IN_ENGINES: engines/${engine}/setup.py failed")
         endif()
     endif()
     # Only what the engine needs at runtime. setup.py in particular cannot
@@ -246,10 +246,10 @@ set(CPACK_PACKAGE_DESCRIPTION
     "Runs input method engines written in JavaScript against the MacishType \
 contract on an embedded quickjs-ng runtime. Every engine folder becomes its \
 own fcitx5 input method, with hot reload and native settings.")
-if(macishtype_preload)
-    list(JOIN macishtype_preload ", " macishtype_preload_text)
+if(macishtype_built_in)
+    list(JOIN macishtype_built_in ", " macishtype_built_in_text)
     string(APPEND CPACK_PACKAGE_DESCRIPTION
-           " Preloaded engines: ${macishtype_preload_text}.")
+           " Built-in engines: ${macishtype_built_in_text}.")
 endif()
 set(CPACK_PACKAGE_VENDOR "Luke Chang")
 set(CPACK_PACKAGE_CONTACT "Luke Chang <luke1209@gmail.com>")

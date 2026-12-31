@@ -184,12 +184,12 @@ $builtInDir = Join-Path $binDir "engines"
 # Mirrors EnginesDirectory(EngineLayer::User), the same for every install.
 $userEnginesDir = Join-Path $dataDir "engines"
 $engineSources = Join-Path $windowsRoot "..\engines"
-# The names -BuiltInEngines takes: the engine ids fcitx5's PRELOAD_ENGINES
-# takes, since an engine in engines\ is for every platform.
+# The names -BuiltInEngines takes: the engine ids BUILT_IN_ENGINES takes on
+# macOS and fcitx5, since an engine in engines\ is for every platform.
 $c_EngineIdPattern = '^[A-Za-z0-9_-]+$'
 # What an engine folder in the repo holds for its development only, at any
-# depth; the same patterns the fcitx5 install rule in fcitx5/CMakeLists.txt
-# leaves out.
+# depth; the same patterns macos/Scripts/StageEngineResources.py and
+# fcitx5/CMakeLists.txt leave out.
 $c_EngineDevFiles = @("setup.py", "*.test.mjs", "README.md", "_storage",
                       "__pycache__", ".git*")
 # Mirrors c_TipClsid in Common\TipClsid.h.
@@ -463,9 +463,9 @@ function Get-RepoEngineFolders {
                        (Test-Path -LiteralPath (Join-Path $_.FullName "manifest.json")) })
 }
 
-# Turns 'all' into every engine in engines\, as fcitx5's PRELOAD_ENGINES=all
-# does, then fails before anything is built when a name is no engine id or
-# has no engine in the repo. Names match as fcitx5 matches them, case
+# Turns 'all' into every engine in engines\, as BUILT_IN_ENGINES=all does on
+# macOS and fcitx5, then fails before anything is built when a name is no
+# engine id or has no engine in the repo. Names match as they do there, case
 # included: the folder name becomes the engine's id, and only listing the
 # folder gives it in its own case. `parameter` is what the names came in.
 function Resolve-RepoEngines([string[]]$names, [string]$parameter) {
@@ -542,7 +542,7 @@ function Copy-EngineFolder([string]$source, [string]$target) {
 
 # Runs each chosen engine's setup.py, which brings in what the engine needs
 # that the repo does not hold, such as data tables, in the engine's folder
-# as the fcitx5 install runs it. It runs before anything is deployed, so a
+# as macOS and fcitx5 run it. It runs before anything is deployed, so a
 # failure leaves the installed engines as they were.
 function Invoke-EngineSetup([string[]]$names) {
     foreach ($name in $names) {

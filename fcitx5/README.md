@@ -92,7 +92,7 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
 1. `make install`
    - Syncs the pinned data tables (`make prepare`), builds, installs into
      `/usr` (asks for sudo), and restarts fcitx5.
-   - `PRELOAD_ENGINES="array30 example"` (space- or comma-separated, or
+   - `BUILT_IN_ENGINES="array30 example"` (space- or comma-separated, or
      `all` for every folder with a manifest) also installs those folders
      from [`engines/`](../engines/) into the system layer, which covers
      step 2 for them. That layer ends up holding exactly
@@ -100,7 +100,7 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
      are removed when they are not listed again. Same variable as
      [`make package`](#other-targets).
 2. `make install-engines`
-   - Not needed for the engines step 1 preloaded.
+   - Not needed for the engines step 1 installed.
    - Installs engine folders from [`engines/`](../engines/) as copies, or as
      symlinks — the dev workflow, where source edits reach fcitx5 live.
    - By hand: put the folder in
@@ -127,7 +127,7 @@ quickjs-ng runtime is a git submodule at `jshost/external/quickjs-ng`
 ### Uninstall
 
 `make uninstall` — removes the production install (every path `make install`
-writes, preloaded engines and files from older versions included) and
+writes, built-in engines and files from older versions included) and
 restarts fcitx5. An install from a native package is left to the package
 manager.
 
@@ -226,7 +226,7 @@ the one you were typing in.
   tree so successive local builds stay distinguishable) so an installed
   package points back at the commit it came from; the addon logs the same
   version when it loads. Override `VERSION_STAMP` to change or omit it.
-  `PRELOAD_ENGINES` (including `all`) works here too — see
+  `BUILT_IN_ENGINES` (including `all`) works here too — see
   [First install](#first-install) — and marks the file name with
   `.with-engines`. The package name and version stay
   the same either way, so two packages built from one commit are

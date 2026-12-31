@@ -11,10 +11,10 @@ JOBS ?=
 BUILD_TYPE ?= RelWithDebInfo
 # Engine folders from ../engines to install alongside the addon, space- or
 # comma-separated, or `all` for every folder with a manifest
-# (`make install PRELOAD_ENGINES="array30 example"`, and the same for
+# (`make install BUILT_IN_ENGINES="array30 example"`, and the same for
 # `make package`). Empty ships the addon alone. Passed on every configure for the reason above: a build dir
 # that once carried engines would keep installing them.
-PRELOAD_ENGINES ?=
+BUILT_IN_ENGINES ?=
 USER_LIB := $(HOME)/.local/lib/fcitx5
 USER_SHARE := $(HOME)/.local/share/fcitx5
 # The user's hicolor theme (XDG data home, not fcitx's own data directory):
@@ -98,7 +98,7 @@ help:
 	@echo "  make uninstall-engines - Remove engines from ~/.local (symlinks leave their source)"
 	@echo "  make install           - Production install into /usr (sudo) + restart"
 	@echo "  make uninstall         - Remove the production install + restart"
-	@echo "  make package           - Build a native package (deb/rpm); PRELOAD_ENGINES=\"array30\" or =all to preload engines"
+	@echo "  make package           - Build a native package (deb/rpm); BUILT_IN_ENGINES=\"array30\" or =all to build engines in"
 	@echo "  make clean             - Clean build artifacts"
 	@echo "  make clean-resources   - Remove downloaded external resources and cache/stamp"
 	@echo "  make log               - Follow the addon's log (user journal)"
@@ -120,7 +120,7 @@ update-resources:
 
 build: prepare
 	cmake -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
-	    -DMACISHTYPE_PRELOAD_ENGINES="$(PRELOAD_ENGINES)"
+	    -DMACISHTYPE_BUILT_IN_ENGINES="$(BUILT_IN_ENGINES)"
 	cmake --build $(BUILD_DIR) -j $(JOBS)
 
 # Acceptance suite against an isolated fcitx5; safe to run any time. The
@@ -294,7 +294,7 @@ uninstall-engines:
 # install prefix must be /usr — /usr/local would be ignored.
 #
 # The system engines directory is cleared first, so it ends up holding
-# exactly what PRELOAD_ENGINES asked for: cmake's install only ever adds,
+# exactly what BUILT_IN_ENGINES asked for: cmake's install only ever adds,
 # while dpkg already drops files a new version no longer carries.
 install:
 	@if [ -f $(USER_LIB)/libmacishtype.so ] || \
@@ -307,7 +307,7 @@ install:
 	$(MAKE) prepare
 	cmake -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
 	    -DCMAKE_INSTALL_PREFIX=/usr \
-	    -DMACISHTYPE_PRELOAD_ENGINES="$(PRELOAD_ENGINES)"
+	    -DMACISHTYPE_BUILT_IN_ENGINES="$(BUILT_IN_ENGINES)"
 	cmake --build $(BUILD_DIR) -j $(JOBS)
 	sudo rm -rf /usr/share/fcitx5/macishtype/engines
 	sudo cmake --install $(BUILD_DIR)
@@ -333,7 +333,7 @@ SYSTEM_PATHS = $(SYSTEM_LIB)/libmacishtype.so \
 # addon never disappears and the profile keeps its entries.
 #
 # Removal goes by the fixed paths in SYSTEM_PATHS, so it works without a
-# build directory and also takes what an older version (preloaded engines
+# build directory and also takes what an older version (built-in engines
 # included) left behind. A package's files are left to its package manager.
 # The user-layer engines directory in ~/.local/share is never touched.
 uninstall:
@@ -387,7 +387,7 @@ package:
 	$(MAKE) prepare
 	cmake -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
 	    -DCMAKE_INSTALL_PREFIX=/usr \
-	    -DMACISHTYPE_PRELOAD_ENGINES="$(PRELOAD_ENGINES)"
+	    -DMACISHTYPE_BUILT_IN_ENGINES="$(BUILT_IN_ENGINES)"
 	VERSION_STAMP="$(VERSION_STAMP)" cmake --build $(BUILD_DIR) -j $(JOBS)
 	@gen=$$(. /etc/os-release 2> /dev/null; \
 	    case "$$ID $$ID_LIKE" in \
@@ -405,7 +405,7 @@ package:
 	    *) glob='*.tar.gz' ;; \
 	esac; \
 	pkg=$$(ls -t $(BUILD_DIR)/$$glob 2> /dev/null | head -1); \
-	if [ -n "$(PRELOAD_ENGINES)" ] && [ -n "$$pkg" ]; then \
+	if [ -n "$(BUILT_IN_ENGINES)" ] && [ -n "$$pkg" ]; then \
 	    case "$$pkg" in \
 	        *.tar.gz) marked="$${pkg%.tar.gz}.with-engines.tar.gz" ;; \
 	        *) marked="$${pkg%.*}.with-engines.$${pkg##*.}" ;; \
@@ -414,7 +414,7 @@ package:
 	fi; \
 	echo; \
 	echo "Package: $$pkg"; \
-	echo "Engines: $(if $(PRELOAD_ENGINES),$(PRELOAD_ENGINES),none)"
+	echo "Engines: $(if $(BUILT_IN_ENGINES),$(BUILT_IN_ENGINES),none)"
 
 clean:
 	rm -rf $(BUILD_DIR)
