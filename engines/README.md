@@ -52,8 +52,9 @@ module's `export default` must be a class — see [The JS module](#the-js-module
 Display name for the engine. On macOS it is shown in the Settings window
 title appended to the host's slot label — e.g. with a `name` of `"行列"` the
 title reads `"JS (行列)"`; omitting it (or a value that resolves empty)
-leaves just the slot label. On Windows it is the engine's row in the engine
-switcher and its line in the taskbar badge's tooltip.
+leaves just the slot label. An engine added as an input method of its own
+carries it in the input menu too. On Windows it is the engine's row in the
+engine switcher and its line in the taskbar badge's tooltip.
 
 Accepts a literal string or a [Localizable](#localizable) locale map:
 
@@ -74,7 +75,8 @@ the surface — e.g. the Windows taskbar badge and fcitx5's status area show
 one CJK glyph or two Latin letters, while fcitx5's input-method switch popup
 shows the full text.
 
-Not supported on macOS.
+On macOS only an engine added as an input method of its own shows it, as its
+menu icon.
 
 ### `icon` (optional)
 

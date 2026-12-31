@@ -13,6 +13,7 @@ extension JavaScriptEngine {
     nonisolated struct Manifest: Decodable {
         let entry: String
         let name: Localizable?
+        let label: String?
         // Overrides the plist `TISIntendedLanguage` as the engine's resolved
         // language. Apple/in-bundle localization style (e.g. "zh-Hant"),
         // matching Localizable map keys and dictionary filenames — NOT the
@@ -28,7 +29,7 @@ extension JavaScriptEngine {
         let menu: [MenuItem]?
 
         private enum CodingKeys: String, CodingKey {
-            case entry, name, intendedLanguage, candidateWindow, modules, capabilities, settings, menu
+            case entry, name, label, intendedLanguage, candidateWindow, modules, capabilities, settings, menu
         }
 
         init(from decoder: Decoder) throws {
@@ -37,6 +38,7 @@ extension JavaScriptEngine {
             entry = try c.decode(String.self, forKey: .entry)
             // name type-mismatch (e.g. a number) drops to nil but keeps entry.
             name = try? c.decodeIfPresent(Localizable.self, forKey: .name)
+            label = try? c.decodeIfPresent(String.self, forKey: .label)
             // Empty / whitespace-only normalizes to nil — treated as undeclared
             // so the engine falls back to the plist value rather than ending up
             // with an empty tag that silently disables locale-gated features.

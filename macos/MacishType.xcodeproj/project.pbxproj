@@ -6,10 +6,39 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B51C0A042FF9A00000C0DE01 /* CompanionHelper.xpc in Embed XPC Services */ = {isa = PBXBuildFile; fileRef = B51C0A012FF9A00000C0DE01 /* CompanionHelper.xpc */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B51C0A022FF9A00000C0DE01 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 86A0E7E82F77ED4F00722BF2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B51C0A0A2FF9A00000C0DE01;
+			remoteInfo = CompanionHelper;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B51C0A032FF9A00000C0DE01 /* Embed XPC Services */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/XPCServices";
+			dstSubfolderSpec = 16;
+			files = (
+				B51C0A042FF9A00000C0DE01 /* CompanionHelper.xpc in Embed XPC Services */,
+			);
+			name = "Embed XPC Services";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		866258A92F8A53F6003DEC1C /* CandidateWindowPreview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CandidateWindowPreview.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		86A0E7F02F77ED4F00722BF2 /* MacishType.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacishType.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A3FB82582FF8E3E200BFF3D8 /* MacishTypeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacishTypeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B51C0A012FF9A00000C0DE01 /* CompanionHelper.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = CompanionHelper.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -66,6 +95,27 @@
 			);
 			target = A3FB82572FF8E3E200BFF3D8 /* MacishTypeTests */;
 		};
+		B51C0A052FF9A00000C0DE01 /* Exceptions for "CompanionHelper" folder in "CompanionHelper" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B51C0A0A2FF9A00000C0DE01 /* CompanionHelper */;
+		};
+		B51C0A062FF9A00000C0DE01 /* Exceptions for "CompanionHelper" folder in "MacishType" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				CompanionBundle.swift,
+			);
+			target = 86A0E7EF2F77ED4F00722BF2 /* MacishType */;
+		};
+		B51C0A072FF9A00000C0DE01 /* Exceptions for "CompanionHelper" folder in "MacishTypeTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				CompanionBundle.swift,
+			);
+			target = A3FB82572FF8E3E200BFF3D8 /* MacishTypeTests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -98,6 +148,16 @@
 			path = MacishTypeTests;
 			sourceTree = "<group>";
 		};
+		B51C0A082FF9A00000C0DE01 /* CompanionHelper */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B51C0A052FF9A00000C0DE01 /* Exceptions for "CompanionHelper" folder in "CompanionHelper" target */,
+				B51C0A062FF9A00000C0DE01 /* Exceptions for "CompanionHelper" folder in "MacishType" target */,
+				B51C0A072FF9A00000C0DE01 /* Exceptions for "CompanionHelper" folder in "MacishTypeTests" target */,
+			);
+			path = CompanionHelper;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -122,6 +182,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B51C0A092FF9A00000C0DE01 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -129,6 +196,7 @@
 			isa = PBXGroup;
 			children = (
 				86A0E7F22F77ED4F00722BF2 /* MacishType */,
+				B51C0A082FF9A00000C0DE01 /* CompanionHelper */,
 				866258AA2F8A53F7003DEC1C /* CandidateWindowPreview */,
 				A3FB82592FF8E3E200BFF3D8 /* MacishTypeTests */,
 				86A0E7F12F77ED4F00722BF2 /* Products */,
@@ -141,6 +209,7 @@
 				86A0E7F02F77ED4F00722BF2 /* MacishType.app */,
 				866258A92F8A53F6003DEC1C /* CandidateWindowPreview.app */,
 				A3FB82582FF8E3E200BFF3D8 /* MacishTypeTests.xctest */,
+				B51C0A012FF9A00000C0DE01 /* CompanionHelper.xpc */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -180,10 +249,12 @@
 				86A0E7ED2F77ED4F00722BF2 /* Frameworks */,
 				86A0E7EE2F77ED4F00722BF2 /* Resources */,
 				8648E1062FACEBD100465485 /* Stage Engine Resources */,
+				B51C0A032FF9A00000C0DE01 /* Embed XPC Services */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B51C0A0C2FF9A00000C0DE01 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				86A0E7F22F77ED4F00722BF2 /* MacishType */,
@@ -218,6 +289,27 @@
 			productReference = A3FB82582FF8E3E200BFF3D8 /* MacishTypeTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		B51C0A0A2FF9A00000C0DE01 /* CompanionHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B51C0A0F2FF9A00000C0DE01 /* Build configuration list for PBXNativeTarget "CompanionHelper" */;
+			buildPhases = (
+				B51C0A0B2FF9A00000C0DE01 /* Sources */,
+				B51C0A092FF9A00000C0DE01 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B51C0A082FF9A00000C0DE01 /* CompanionHelper */,
+			);
+			name = CompanionHelper;
+			packageProductDependencies = (
+			);
+			productName = CompanionHelper;
+			productReference = B51C0A012FF9A00000C0DE01 /* CompanionHelper.xpc */;
+			productType = "com.apple.product-type.xpc-service";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -236,6 +328,9 @@
 					};
 					A3FB82572FF8E3E200BFF3D8 = {
 						CreatedOnToolsVersion = 26.3;
+					};
+					B51C0A0A2FF9A00000C0DE01 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -257,6 +352,7 @@
 				86A0E7EF2F77ED4F00722BF2 /* MacishType */,
 				866258A82F8A53F6003DEC1C /* CandidateWindowPreview */,
 				A3FB82572FF8E3E200BFF3D8 /* MacishTypeTests */,
+				B51C0A0A2FF9A00000C0DE01 /* CompanionHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -368,7 +464,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B51C0A0B2FF9A00000C0DE01 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B51C0A0C2FF9A00000C0DE01 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B51C0A0A2FF9A00000C0DE01 /* CompanionHelper */;
+			targetProxy = B51C0A022FF9A00000C0DE01 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		866258B12F8A53F8003DEC1C /* Debug */ = {
@@ -668,6 +779,43 @@
 			};
 			name = Release;
 		};
+		B51C0A0D2FF9A00000C0DE01 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CompanionHelper/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.lukechang.inputmethod.MacishType.CompanionHelper;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B51C0A0E2FF9A00000C0DE01 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEPLOYMENT_POSTPROCESSING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CompanionHelper/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.lukechang.inputmethod.MacishType.CompanionHelper;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -703,6 +851,15 @@
 			buildConfigurations = (
 				A3FB825C2FF8E3E200BFF3D8 /* Debug */,
 				A3FB825D2FF8E3E200BFF3D8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B51C0A0F2FF9A00000C0DE01 /* Build configuration list for PBXNativeTarget "CompanionHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B51C0A0D2FF9A00000C0DE01 /* Debug */,
+				B51C0A0E2FF9A00000C0DE01 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
