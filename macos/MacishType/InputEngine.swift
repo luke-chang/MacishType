@@ -202,18 +202,23 @@ class InputEngine: ObservableObject {
         "Example": { ExampleEngine.shared },
         "Array": { ArrayEngine.shared },
         "CINExternal": { CINExternalEngine.shared },
-        "JSExternal": { JSExternalEngine.shared },
     ]
+
+    /// Resolves an input mode's ID suffix to its engine. External JavaScript
+    /// modes each own one long-lived instance; every other mode is a singleton.
+    private static func resolveEngine(_ suffix: String) -> InputEngine? {
+        engines[suffix]?() ?? JSExternalEngine.instance(forSuffix: suffix)
+    }
 
     static func engine(for inputModeID: String) -> InputEngine? {
         guard let prefix = Bundle.main.bundleIdentifier,
               inputModeID.hasPrefix(prefix + ".") else { return nil }
         let suffix = String(inputModeID.dropFirst(prefix.count + 1))
-        return engines[suffix]?()
+        return resolveEngine(suffix)
     }
 
     static func engine(forSuffix suffix: String) -> InputEngine? {
-        engines[suffix]?()
+        resolveEngine(suffix)
     }
 
     /// Localized input-mode name for an engineID (IMK InfoPlist channel),
@@ -385,7 +390,7 @@ class InputEngine: ObservableObject {
         Logger.inputEngine.debug("Enabled engines: \(newEngines.sorted(), privacy: .public)")
         #endif
         for key in removed {
-            if let engine = engines[key]?(), engine.isLoaded {
+            if let engine = resolveEngine(key), engine.isLoaded {
                 #if DEBUG
                 Logger.inputEngine.debug("Unloading engine: \("\(type(of: engine))", privacy: .public)")
                 #endif

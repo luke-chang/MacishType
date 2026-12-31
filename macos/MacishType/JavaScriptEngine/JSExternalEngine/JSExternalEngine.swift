@@ -5,13 +5,34 @@ import OSLog
 import SwiftUI
 
 class JSExternalEngine: JavaScriptEngine {
-    static let shared = JSExternalEngine()
+    /// The mode that predates multiple engines; its stored settings and folder
+    /// bookmark are keyed by this ID, so it must never change.
+    nonisolated static let baseSuffix = "JSExternal"
+
+    /// One instance per input mode, created on first use and kept: a mode's
+    /// JSContext, folder scope and watcher belong to it for the process lifetime.
+    private static var instances: [String: JSExternalEngine] = [:]
+
+    static func instance(forSuffix suffix: String) -> JSExternalEngine? {
+        guard isExternalSuffix(suffix) else { return nil }
+        if let existing = instances[suffix] { return existing }
+        let created = JSExternalEngine(engineID: suffix)
+        instances[suffix] = created
+        return created
+    }
+
+    /// `JSExternal` itself, or followed by the ID of a companion app's engine.
+    nonisolated static func isExternalSuffix(_ suffix: String) -> Bool {
+        guard suffix.hasPrefix(baseSuffix) else { return false }
+        return suffix.dropFirst(baseSuffix.count).allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
 
     enum LoadStatus { case notConfigured, failed, loaded, stale }
 
-    override var engineID: String { "JSExternal" }
+    private let modeSuffix: String
+    override var engineID: String { modeSuffix }
 
-    let folderBookmark = SecurityScopedBookmark(identifier: "JSExternal_engineFolder")
+    let folderBookmark: SecurityScopedBookmark
     @Published private(set) var loadStatus: LoadStatus = .notConfigured
 
     private var folderObserver: AnyCancellable?
@@ -52,7 +73,9 @@ class JSExternalEngine: JavaScriptEngine {
         return prefix
     }
 
-    override init() {
+    init(engineID: String) {
+        modeSuffix = engineID
+        folderBookmark = SecurityScopedBookmark(identifier: "\(engineID)_engineFolder")
         super.init()
         folderObserver = folderBookmark.$url
             .dropFirst()
@@ -65,7 +88,7 @@ class JSExternalEngine: JavaScriptEngine {
                 guard let self else { return }
                 #if DEBUG
                 Logger.javaScriptEngine.debug(
-                    "JSExternal engine folder: \(self.folderBookmark.url?.path ?? "(cleared)", privacy: .public)"
+                    "\(self.engineID, privacy: .public) engine folder: \(self.folderBookmark.url?.path ?? "(cleared)", privacy: .public)"
                 )
                 #endif
                 self.clearStoredSettings()
