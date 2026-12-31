@@ -102,8 +102,8 @@ shows the full text. On macOS it is drawn, in full, in place of a missing
 Extensionless base name (relative to the manifest) of the images
 identifying the engine. Defaults to `icon`. Hosts append their platform's
 suffixes and use the first match, so one engine can ship several variants
-side by side. Files must resolve inside the engine folder; hosts reject
-escaping paths.
+side by side. Separate folders with `/`; a backslash or a colon is rejected.
+Files must resolve inside the engine folder; hosts reject escaping paths.
 
 macOS and fcitx5-macishtype probe `<icon>-symbolic.svg`, `<icon>.svg`, then
 `<icon>.png`. A monochrome `-symbolic.svg` is recolored to suit what it is

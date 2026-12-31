@@ -66,6 +66,14 @@ iconCandidatePaths(const std::filesystem::path &root,
 
 ResolvedIcon resolveIcon(const std::filesystem::path &root,
                          const std::string &icon) {
+    // On Windows these are a separator and a drive or stream; the contract
+    // refuses them on every platform.
+    if (icon.find_first_of("\\:") != std::string::npos) {
+        MACISHTYPE_NOTICE()
+            << "Manifest icon may not hold a backslash or a colon: "
+            << loggableValue(icon);
+        return {};
+    }
     std::error_code errorCode;
     auto canonicalRoot = std::filesystem::canonical(root, errorCode);
     if (errorCode) {

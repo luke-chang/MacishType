@@ -14,6 +14,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$MACISHTYPE_TEST_INSTALLED" ] || make -s -C "$root" dev-install > /dev/null
 
 log=/tmp/fcitx5-macishtype-icontheme.log
+refused_log=/tmp/fcitx5-macishtype-icontheme-refused.log
 client_out=/tmp/fcitx5-macishtype-icontheme-client.log
 data_home="$(mktemp -d)"
 engines="$data_home/fcitx5/macishtype/engines"
@@ -53,11 +54,14 @@ check_shell() {
 }
 
 # A minimal engine in the writable user layer. $1 = id, $2 = icon file name
-# ("" installs no icon at all).
+# ("" installs no icon at all), $3 = the manifest's icon, as JSON string text
+# (omitted, the manifest declares none).
 write_engine() {
     mkdir -p "$engines/$1"
+    icon_field=
+    [ -z "$3" ] || icon_field=", \"icon\": \"$3\""
     cat > "$engines/$1/manifest.json" <<EOF
-{ "entry": "index.js", "name": { "en": "$1" } }
+{ "entry": "index.js", "name": { "en": "$1" }$icon_field }
 EOF
     printf 'export default class { handleKey() { return false; } }\n' \
         > "$engines/$1/index.js"
@@ -124,6 +128,27 @@ out="$(ISOLATED_DATA_HOME="$data_home" "$root/test/Isolated.sh" cinfixture \
     iminfo)"
 check "a CIN engine without an icon is listed with the C badge" \
     "$out" '"icon": "macishtype.cin-symbolic"'
+
+# --- A declared icon may sit in a folder, but only "/" separates them --------
+mkdir -p "$engines/foldericon/art"
+write_engine foldericon art/badge.svg art/badge
+out="$(ISOLATED_DATA_HOME="$data_home" "$root/test/Isolated.sh" foldericon \
+    iminfo)"
+check "a declared icon in a folder is served" \
+    "$out" '"icon": "macishtype-foldericon"'
+# The files exist under exactly these names, so only the refusal hides them.
+write_engine backslashicon 'art\badge.svg' 'art\\badge'
+write_engine colonicon 'art:badge.svg' 'art:badge'
+for id in backslashicon colonicon; do
+    out="$(ISOLATED_DATA_HOME="$data_home" ISOLATED_LOG="$refused_log" \
+        "$root/test/Isolated.sh" "$id" iminfo)"
+    check "$id: the declared icon is refused" \
+        "$out" '"icon": "macishtype.js-symbolic"'
+    check_shell "$id: and installs nothing" \
+        "[ ! -e '$apps/macishtype-$id.svg' ]"
+done
+check "the refusal is logged" \
+    "$(cat "$refused_log")" 'Manifest icon may not hold a backslash or a colon: art:badge'
 
 # --- Switching variants replaces the entry rather than leaving both ---------
 # plainicon shipped icon.svg above; giving it icon-symbolic.svg makes the
