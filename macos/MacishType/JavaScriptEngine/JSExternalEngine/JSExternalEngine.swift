@@ -27,6 +27,10 @@ class JSExternalEngine: JavaScriptEngine {
         return suffix.dropFirst(baseSuffix.count).allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
+    /// Folders the companion app was signed for; nil in MacishType itself.
+    private static let companionFolders =
+        Bundle.main.object(forInfoDictionaryKey: CompanionBundle.foldersKey) as? [String: String]
+
     enum LoadStatus { case notConfigured, failed, loaded, stale }
 
     private let modeSuffix: String
@@ -75,7 +79,9 @@ class JSExternalEngine: JavaScriptEngine {
 
     init(engineID: String) {
         modeSuffix = engineID
-        folderBookmark = SecurityScopedBookmark(identifier: "\(engineID)_engineFolder")
+        folderBookmark = SecurityScopedBookmark(
+            identifier: "\(engineID)_engineFolder",
+            fixedURL: Self.companionFolders?[engineID].map { URL(filePath: $0) })
         super.init()
         folderObserver = folderBookmark.$url
             .dropFirst()
@@ -91,7 +97,8 @@ class JSExternalEngine: JavaScriptEngine {
                     "\(self.engineID, privacy: .public) engine folder: \(self.folderBookmark.url?.path ?? "(cleared)", privacy: .public)"
                 )
                 #endif
-                self.clearStoredSettings()
+                // A fixed folder has no successor whose settings could clash.
+                if !self.folderBookmark.isFixed { self.clearStoredSettings() }
                 if self.isLoaded {
                     // load() does its own reloadManifest — don't duplicate.
                     self.reloadExternalSource()
@@ -201,7 +208,7 @@ class JSExternalEngine: JavaScriptEngine {
     /// Manifest content errors (malformed JSON, invalid entry) are
     /// intentionally NOT checked here — they surface as `.failed` after
     /// load, where the status string explains the failure in context.
-    nonisolated private static func manifestValidationError(_ folder: URL) -> (title: String, message: String)? {
+    nonisolated static func manifestValidationError(_ folder: URL) -> (title: String, message: String)? {
         if Self.hasValidManifest(in: folder) { return nil }
         return (
             title: String(localized: "Invalid engine folder"),
@@ -302,6 +309,9 @@ class JSExternalEngine: JavaScriptEngine {
                         sections: engine.manifest?.settings
                     )
                 }
+                if !engine.folderBookmark.isFixed {
+                    CompanionAppSection()
+                }
             }
             .onAppear {
                 // Inactive engine: re-read disk on every tab entry (FSEvents
@@ -319,7 +329,9 @@ class JSExternalEngine: JavaScriptEngine {
     private var statusMessage: String {
         switch loadStatus {
         case .notConfigured:
-            return String(localized: "Choose engine folder")
+            // A fixed folder is only ever dropped by a load that timed out.
+            return folderBookmark.isFixed
+                ? Self.loadFailedMessage : String(localized: "Choose engine folder")
         case .failed:
             return Self.loadFailedMessage
         case .loaded, .stale:

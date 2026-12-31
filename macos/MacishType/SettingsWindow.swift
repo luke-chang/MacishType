@@ -92,7 +92,8 @@ final class SettingsWindow: NSWindow {
     }
 
     private static func composedTitle(base: String, name: String?) -> String {
-        guard let name else { return base }
+        // In the companion app the slot is already named after its engine.
+        guard let name, name != base else { return base }
         return "\(base) (\(name))"
     }
 }

@@ -82,6 +82,13 @@ After a code change:
 
 A MacishType JavaScript engine is a folder with `manifest.json` and an entry module (e.g. `index.js`). Load it from MacishType's own **Settings → JS → Engine folder → Choose Folder…**; the host watches the folder with FSEvents and reloads on edit, so iterating doesn't require restarting the input method.
 
+That slot holds one engine and is always named JS. To use several, each under its own name in the input menu, turn on **Settings → JS → Separate input methods** and add their folders there. It is off by default, because of what macOS requires for it:
+
+- Input modes can only come from an app's signed `Info.plist`, so MacishType generates and locally signs a companion app, `~/Library/Input Methods/MacishTypeJS.app`, a copy of itself that declares one mode per engine. Its sandbox reaches only the folders you added. Turning the feature off removes it; your folders are never touched.
+- macOS asks you to allow each new input method once. For an engine kept in Documents, Desktop or Downloads it also asks for access to that folder, again each time the companion app is regenerated: when the list or a name changes, or MacishType is updated. Engines kept elsewhere avoid that.
+- System Settings keeps its own list of input methods until the next login. MacishType drops that cache, closing System Settings if it is open; when it can't, log out and back in to see the new ones.
+- A changed `name` shows up after **Update Names**. The companion app keeps its own settings, General included.
+
 Start here:
 
 - [`engines/README.md`](../engines/README.md) — full engine-writing guide (manifest, lifecycle, event mutators, Settings schema, runtime globals)

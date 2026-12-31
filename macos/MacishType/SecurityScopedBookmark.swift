@@ -13,15 +13,19 @@ import SwiftUI
 /// `@Published` state (`pick`, `clear`) are individually `@MainActor`.
 final class SecurityScopedBookmark: ObservableObject {
     let identifier: String
+    /// Granted by an entitlement instead of a pick, so there is no scope to
+    /// acquire and nothing for the user to change.
+    let isFixed: Bool
     private var bookmarkKey: String { "\(identifier)_bookmarkData" }
 
     @Published private(set) var url: URL?
     private var activeScopedURL: URL?
     private var refCount: Int = 0
 
-    init(identifier: String) {
+    init(identifier: String, fixedURL: URL? = nil) {
         self.identifier = identifier
-        url = resolveBookmark()
+        isFixed = fixedURL != nil
+        url = fixedURL ?? resolveBookmark()
     }
 
     /// On accept, `validate` (if supplied) gates the bookmark write —
@@ -106,7 +110,7 @@ final class SecurityScopedBookmark: ObservableObject {
     func acquire() -> URL? {
         guard let target = url else { return nil }
         if activeScopedURL == nil {
-            guard target.startAccessingSecurityScopedResource() else {
+            guard isFixed || target.startAccessingSecurityScopedResource() else {
                 return nil
             }
             activeScopedURL = target
@@ -231,20 +235,22 @@ struct BookmarkPickerSection<StatusRow: View>: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack {
-                    Spacer()
-                    if bookmark.url != nil {
-                        Button("Clear") { bookmark.clear() }
-                    }
-                    Button(buttonTitle) {
-                        let parent = NSApp.keyWindow
-                        Task {
-                            if await bookmark.pick(
-                                parent: parent,
-                                configure: configurePanel,
-                                validate: validatePick
-                            ) {
-                                onPicked?(parent)
+                if !bookmark.isFixed {
+                    HStack {
+                        Spacer()
+                        if bookmark.url != nil {
+                            Button("Clear") { bookmark.clear() }
+                        }
+                        Button(buttonTitle) {
+                            let parent = NSApp.keyWindow
+                            Task {
+                                if await bookmark.pick(
+                                    parent: parent,
+                                    configure: configurePanel,
+                                    validate: validatePick
+                                ) {
+                                    onPicked?(parent)
+                                }
                             }
                         }
                     }

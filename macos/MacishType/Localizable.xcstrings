@@ -33,6 +33,38 @@
         }
       }
     },
+    "Add engines as input methods of their own" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add engines as input methods of their own"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將引擎加入為獨立輸入法"
+          }
+        }
+      }
+    },
+    "Add Engine…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Engine…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入引擎…"
+          }
+        }
+      }
+    },
     "All displayable" : {
       "localizations" : {
         "en" : {
@@ -353,6 +385,38 @@
         }
       }
     },
+    "Each engine appears in the input menu under its own name. MacishType generates a companion app for them, and macOS asks you to allow each new one; System Settings may close and reopen meanwhile." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each engine appears in the input menu under its own name. MacishType generates a companion app for them, and macOS asks you to allow each new one; System Settings may close and reopen meanwhile."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個引擎都會以自己的名稱出現在輸入法選單。MacishType 會為此產生一個附屬 App，macOS 會請你逐一允許新的輸入法；過程中系統設定可能會關閉再重新開啟。"
+          }
+        }
+      }
+    },
+    "Each folder can only be added once." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each folder can only be added once."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個資料夾只能加入一次。"
+          }
+        }
+      }
+    },
     "Enable Notifications" : {
       "localizations" : {
         "en" : {
@@ -365,6 +429,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟用通知"
+          }
+        }
+      }
+    },
+    "Engine already added" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engine already added"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引擎已加入"
           }
         }
       }
@@ -705,6 +785,22 @@
         }
       }
     },
+    "Log out and back in, then add the new input methods in System Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log out and back in, then add the new input methods in System Settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先登出再登入，然後在系統設定中加入新的輸入法。"
+          }
+        }
+      }
+    },
     "No customizable settings." : {
       "localizations" : {
         "en" : {
@@ -977,6 +1073,22 @@
         }
       }
     },
+    "Remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
+          }
+        }
+      }
+    },
     "Select a CIN table" : {
       "localizations" : {
         "en" : {
@@ -1021,6 +1133,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選字鍵"
+          }
+        }
+      }
+    },
+    "Separate input methods" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separate input methods"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "獨立輸入法"
           }
         }
       }
@@ -1121,6 +1249,22 @@
         }
       }
     },
+    "The input methods couldn't be updated." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The input methods couldn't be updated."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法更新輸入法。"
+          }
+        }
+      }
+    },
     "The selected file is not a valid .cin table." : {
       "localizations" : {
         "en" : {
@@ -1137,6 +1281,22 @@
         }
       }
     },
+    "Try Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試一次"
+          }
+        }
+      }
+    },
     "Typing" : {
       "localizations" : {
         "en" : {
@@ -1149,6 +1309,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "輸入行為"
+          }
+        }
+      }
+    },
+    "Update Names" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Names"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新名稱"
           }
         }
       }

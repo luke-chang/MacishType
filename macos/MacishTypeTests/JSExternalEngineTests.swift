@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 struct JSExternalEngineTests {
@@ -23,5 +24,23 @@ struct JSExternalEngineTests {
         let engine = try #require(JSExternalEngine.instance(forSuffix: JSExternalEngine.baseSuffix))
         #expect(engine.engineID == "JSExternal")
         #expect(engine.folderBookmark.identifier == "JSExternal_engineFolder")
+        #expect(!engine.folderBookmark.isFixed)
+    }
+
+    @Test func theLabelFitsAMenuIcon() {
+        #expect(JSExternalEngine.shortLabel("行", name: "Array") == "行")
+        #expect(JSExternalEngine.shortLabel("行列", name: "Array") == "行")
+        #expect(JSExternalEngine.shortLabel("CIN", name: "Array") == "CI")
+        #expect(JSExternalEngine.shortLabel(" ", name: "Array") == "Ar")
+        #expect(JSExternalEngine.shortLabel(nil, name: "注音") == "注")
+    }
+
+    @MainActor @Test func aFixedFolderNeedsNoStoredBookmark() {
+        let folder = URL(filePath: "/tmp/engine")
+        let bookmark = SecurityScopedBookmark(identifier: "CompanionBundleTests", fixedURL: folder)
+        #expect(bookmark.isFixed)
+        #expect(bookmark.acquire() == folder)
+        bookmark.release()
+        #expect(!SecurityScopedBookmark(identifier: "CompanionBundleTests").isFixed)
     }
 }

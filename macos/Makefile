@@ -175,6 +175,8 @@ release-universal: prepare
 install: release
 	@$(call INSTALL_APP,Release)
 
+# The JS paths belong to the companion app MacishType may have generated. It
+# shares the executable name, so the killall covers it too.
 # Container metadata is owned by containermanagerd via a kernel sandbox profile
 # and cannot be removed from user space — Data/ is wiped, shell is left in place.
 uninstall:
@@ -182,7 +184,9 @@ uninstall:
 	@removed=0; failed=0; removed_app=false; \
 	for path in \
 		"$$HOME/Library/Input Methods/$(APP_NAME).app" \
-		"$$HOME/Library/Application Scripts/$(BUNDLE_ID)"; \
+		"$$HOME/Library/Input Methods/$(APP_NAME)JS.app" \
+		"$$HOME/Library/Application Scripts/$(BUNDLE_ID)" \
+		"$$HOME/Library/Application Scripts/$(BUNDLE_ID)JS"; \
 	do \
 		if [ -e "$$path" ]; then \
 			if rm -rf "$$path" 2>/dev/null && [ ! -e "$$path" ]; then \
@@ -195,17 +199,21 @@ uninstall:
 			fi; \
 		fi; \
 	done; \
-	container="$$HOME/Library/Containers/$(BUNDLE_ID)"; \
-	if [ -d "$$container/Data" ]; then \
-		rm -rf "$$container/Data" 2>/dev/null; \
-		if [ ! -e "$$container/Data" ]; then \
-			echo "  ✓ Wiped user data in $$container (containermanagerd metadata kept — will be reused on reinstall)"; \
-			removed=$$((removed+1)); \
-		else \
-			echo "  ✗ Could not remove $$container/Data"; \
-			failed=$$((failed+1)); \
+	for container in \
+		"$$HOME/Library/Containers/$(BUNDLE_ID)" \
+		"$$HOME/Library/Containers/$(BUNDLE_ID)JS"; \
+	do \
+		if [ -d "$$container/Data" ]; then \
+			rm -rf "$$container/Data" 2>/dev/null; \
+			if [ ! -e "$$container/Data" ]; then \
+				echo "  ✓ Wiped user data in $$container (containermanagerd metadata kept — will be reused on reinstall)"; \
+				removed=$$((removed+1)); \
+			else \
+				echo "  ✗ Could not remove $$container/Data"; \
+				failed=$$((failed+1)); \
+			fi; \
 		fi; \
-	fi; \
+	done; \
 	killall -9 $(APP_NAME) 2>/dev/null || true; \
 	if [ $$removed -eq 0 ] && [ $$failed -eq 0 ]; then \
 		echo "Nothing found, $(APP_NAME) appears to be already uninstalled."; \
@@ -320,21 +328,22 @@ clean:
 clean-resources:
 	@../scripts/ExternalResources.py --clean
 
+# The prefix match takes in the companion app and its helper.
 log:
 	@echo "Streaming OSLog for $(APP_NAME) ($(BUNDLE_ID))..."
 	@echo "Press Ctrl+C to stop"
 	@echo ""
-	log stream --predicate 'subsystem == "$(BUNDLE_ID)"' --level debug --style compact
+	log stream --predicate 'subsystem BEGINSWITH "$(BUNDLE_ID)"' --level debug --style compact
 
 log-js:
 	@echo "Streaming JS-originated logs for $(APP_NAME) ($(BUNDLE_ID))..."
 	@echo "Press Ctrl+C to stop"
 	@echo ""
-	log stream --predicate 'subsystem == "$(BUNDLE_ID)" AND category == "JavaScript"' --level debug --style compact
+	log stream --predicate 'subsystem BEGINSWITH "$(BUNDLE_ID)" AND category == "JavaScript"' --level debug --style compact
 
 log-history:
 	@echo "Showing log history for $(APP_NAME) ($(BUNDLE_ID)) for the last $(LOG_SHOW_LAST)..."
-	log show --predicate 'subsystem == "$(BUNDLE_ID)"' --debug --style compact --last $(LOG_SHOW_LAST)
+	log show --predicate 'subsystem BEGINSWITH "$(BUNDLE_ID)"' --debug --style compact --last $(LOG_SHOW_LAST)
 
 preview: prepare
 	@$(XCODE_CHECK)
