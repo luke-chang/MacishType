@@ -215,6 +215,13 @@ class InputEngine: ObservableObject {
     static let engineIDs = (inputModes?["tsVisibleInputModeOrderedArrayKey"] as? [String] ?? [])
         .compactMap(engineID(ofInputModeID:))
 
+    /// The ones `makeEngine` takes for JS engines in the bundle, told apart
+    /// without creating any: an external slot's engine resolves its bookmark,
+    /// which drops one whose target is unavailable.
+    static let builtInEngineIDs = engineIDs.filter {
+        !$0.hasPrefix(CINExternalEngine.idPrefix) && !$0.hasPrefix(JSExternalEngine.idPrefix)
+    }
+
     /// Info.plist's entry for an engine's input mode.
     static func inputModeEntry(forEngineID engineID: String) -> [String: Any]? {
         let entries = inputModes?["tsInputModeListKey"] as? [String: [String: Any]]

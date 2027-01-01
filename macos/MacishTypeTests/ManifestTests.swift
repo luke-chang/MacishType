@@ -44,6 +44,25 @@ struct ManifestTests {
         #expect(try decode(#"{"entry": "e", "label": 5}"#).label == nil)
     }
 
+    @Test func brokenCreditsDropAndKeepTheirNeighbors() throws {
+        let manifest = try decode(#"""
+            {"entry": "e", "credits": [
+                {"name": {"en": "Table"}, "license": "Terms", "description": " Codes ", "url": "TERMS.txt"},
+                "Table", null, {"license": "Terms"}, {"name": "Table"},
+                {"name": " \u3000", "license": "Terms"}, {"name": 1, "license": "Terms"},
+                {"name": "Table", "license": {}},
+                {"name": "Bare", "license": "Terms", "description": null, "url": 1}]}
+            """#)
+        #expect(manifest.credits.map(\.name) == ["Table", "Bare"])
+        #expect(manifest.credits.map(\.description) == ["Codes", nil])
+        #expect(manifest.credits.map(\.url) == ["TERMS.txt", nil])
+    }
+
+    @Test func creditsThatAreNotAnArrayAreIgnored() throws {
+        #expect(try decode(#"{"entry": "e", "credits": {"name": "a", "license": "b"}}"#).credits.isEmpty)
+        #expect(try decode(#"{"entry": "e"}"#).credits.isEmpty)
+    }
+
     @Test func intendedLanguageNormalizesWhitespaceToNil() throws {
         #expect(try decode(#"{"entry": "e", "intendedLanguage": "  "}"#).intendedLanguage == nil)
         #expect(try decode(#"{"entry": "e", "intendedLanguage": " zh-Hant "}"#).intendedLanguage == "zh-Hant")

@@ -8,6 +8,7 @@ class WindowManager {
 
     enum Identifier: String {
         case about
+        case licenses
         case settings
         case codeLookup
     }
@@ -21,7 +22,8 @@ class WindowManager {
     var hasOpenWindows: Bool { !windows.isEmpty }
 
     /// Generic window-lifecycle path. Caller supplies a factory that builds
-    /// the NSWindow however it likes; we handle activation policy,
+    /// the NSWindow however it likes, but already at its size: it is centered
+    /// before its first layout. We handle activation policy,
     /// activation, de-duplication (bring existing to front instead of
     /// opening a duplicate), close observers, and bookkeeping.
     @discardableResult
@@ -127,6 +129,17 @@ extension WindowManager {
             panel.hidesOnDeactivate = false
             panel.setContentSize(controller.view.fittingSize)
             return panel
+        }
+    }
+
+    func openLicenses() {
+        showWindow(.licenses) {
+            let controller = NSHostingController(rootView: LicensesView())
+            let window = NSWindow(contentViewController: controller)
+            window.title = String(localized: "Licenses")
+            window.styleMask = [.titled, .closable]
+            window.setContentSize(controller.view.fittingSize)
+            return window
         }
     }
 

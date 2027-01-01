@@ -865,6 +865,22 @@
         }
       }
     },
+    "Licenses" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenses"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授權條款"
+          }
+        }
+      }
+    },
     "Load the JS engine in this folder?" : {
       "localizations" : {
         "en" : {
@@ -909,6 +925,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "載入中…"
+          }
+        }
+      }
+    },
+    "McBopomofo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "McBopomofo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小麥注音輸入法"
           }
         }
       }
@@ -1165,6 +1197,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關聯字"
+          }
+        }
+      }
+    },
+    "Predictive completions and word frequencies" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predictive completions and word frequencies"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關聯字與字頻"
           }
         }
       }
@@ -1441,6 +1489,22 @@
         }
       }
     },
+    "Symbol names" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symbol names"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "符號名稱"
+          }
+        }
+      }
+    },
     "The selected file is not a valid .cin table." : {
       "localizations" : {
         "en" : {
@@ -1453,6 +1517,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所選檔案不是有效的 .cin 表格。"
+          }
+        }
+      }
+    },
+    "Third-party data and software" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Third-party data and software"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第三方資料與軟體"
           }
         }
       }

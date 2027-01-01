@@ -28,9 +28,11 @@ extension JavaScriptEngine {
         // Capability-derived entries are composed by the host and are not
         // controlled here; nil and [] are equivalent (no custom items).
         let menu: [MenuItem]?
+        let credits: [Credit]
 
         private enum CodingKeys: String, CodingKey {
             case entry, name, label, icon, intendedLanguage, candidateWindow, modules, capabilities, settings, menu
+            case credits
         }
 
         init(from decoder: Decoder) throws {
@@ -75,6 +77,7 @@ extension JavaScriptEngine {
             }
             settings = Self.decodeTolerantSettings(from: c)
             menu = Self.decodeTolerantMenu(from: c)
+            credits = Self.tolerantArray(c, .credits, of: Credit.self) ?? []
         }
 
         /// Trimmed; nil when blank or not a string, as if undeclared.
@@ -84,36 +87,43 @@ extension JavaScriptEngine {
             InputEngine.normalizedDisplayName(try? container.decodeIfPresent(String.self, forKey: key))
         }
 
-        /// Per-element tolerant decode for `settings`. Wrapper type-mismatch
-        /// → nil + log. Per-section element fail → drop that section + log,
-        /// keep other sections. Section internals (per-field tolerance)
-        /// live in `SettingsSection.init`.
-        private static func decodeTolerantSettings(
-            from c: KeyedDecodingContainer<CodingKeys>
-        ) -> [SettingsSection]? {
-            guard c.contains(.settings) else { return nil }
-            var arr: UnkeyedDecodingContainer
+        /// Per-element tolerant decode: wrapper mismatch → nil + log, broken
+        /// element → drop + log.
+        private static func tolerantArray<T: Decodable>(
+            _ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys, of type: T.Type
+        ) -> [T]? {
+            guard container.contains(key) else { return nil }
+            var elements: UnkeyedDecodingContainer
             do {
-                arr = try c.nestedUnkeyedContainer(forKey: .settings)
+                elements = try container.nestedUnkeyedContainer(forKey: key)
             } catch {
                 Logger.javaScriptEngine.error(
-                    "manifest settings ignored: \(String(describing: error), privacy: .public)"
+                    "manifest \(key.stringValue, privacy: .public) ignored: \(String(describing: error), privacy: .public)"
                 )
                 return nil
             }
-            var collected: [SettingsSection] = []
-            while !arr.isAtEnd {
+            var collected: [T] = []
+            while !elements.isAtEnd {
                 do {
-                    collected.append(try arr.decode(SettingsSection.self))
+                    collected.append(try elements.decode(T.self))
                 } catch {
                     // Consume the bad slot so the decoder's currentIndex
                     // advances; AnyDecodable's empty init always succeeds.
-                    _ = try? arr.decode(AnyDecodable.self)
+                    _ = try? elements.decode(AnyDecodable.self)
                     Logger.javaScriptEngine.error(
-                        "manifest settings section dropped: \(String(describing: error), privacy: .public)"
+                        "manifest \(key.stringValue, privacy: .public) item dropped: \(String(describing: error), privacy: .public)"
                     )
                 }
             }
+            return collected
+        }
+
+        /// Section internals (per-field tolerance) live in
+        /// `SettingsSection.init`.
+        private static func decodeTolerantSettings(
+            from c: KeyedDecodingContainer<CodingKeys>
+        ) -> [SettingsSection]? {
+            guard let collected = tolerantArray(c, .settings, of: SettingsSection.self) else { return nil }
             // Cross-section key dedupe: keep the first declaration so the
             // UI, the settings store, and JS all see one field per key.
             var seenKeys = Set<String>()
@@ -130,58 +140,65 @@ extension JavaScriptEngine {
             }
         }
 
-        /// Per-element tolerant decode for `menu`: wrapper mismatch → nil +
-        /// log, broken item → drop + log, duplicate keys keep the first.
-        /// Menu and settings keys are separate namespaces — conditions
-        /// reach settings via the `settings.` prefix, hence the reserved-
-        /// prefix rejection.
+        /// Duplicate keys keep the first. Menu and settings keys are separate
+        /// namespaces — conditions reach settings via the `settings.` prefix,
+        /// hence the reserved-prefix rejection.
         private static func decodeTolerantMenu(
             from c: KeyedDecodingContainer<CodingKeys>
         ) -> [MenuItem]? {
-            guard c.contains(.menu) else { return nil }
-            var arr: UnkeyedDecodingContainer
-            do {
-                arr = try c.nestedUnkeyedContainer(forKey: .menu)
-            } catch {
-                Logger.javaScriptEngine.error(
-                    "manifest menu ignored: \(String(describing: error), privacy: .public)"
-                )
-                return nil
-            }
-            var collected: [MenuItem] = []
             var seenKeys = Set<String>()
-            while !arr.isAtEnd {
-                do {
-                    let item = try arr.decode(MenuItem.self)
-                    if let key = item.key {
-                        guard !key.isEmpty else {
-                            Logger.javaScriptEngine.error(
-                                "manifest menu item dropped — key must not be empty"
-                            )
-                            continue
-                        }
-                        guard !key.hasPrefix("settings.") else {
-                            Logger.javaScriptEngine.error(
-                                "manifest menu item '\(key, privacy: .public)' dropped — 'settings.' prefix is reserved for condition references"
-                            )
-                            continue
-                        }
-                        guard seenKeys.insert(key).inserted else {
-                            Logger.javaScriptEngine.error(
-                                "manifest menu item '\(key, privacy: .public)' duplicated — keeping the first declaration"
-                            )
-                            continue
-                        }
-                    }
-                    collected.append(item)
-                } catch {
-                    _ = try? arr.decode(AnyDecodable.self)
+            return tolerantArray(c, .menu, of: MenuItem.self)?.filter { item in
+                guard let key = item.key else { return true }
+                guard !key.isEmpty else {
                     Logger.javaScriptEngine.error(
-                        "manifest menu item dropped: \(String(describing: error), privacy: .public)"
+                        "manifest menu item dropped — key must not be empty"
                     )
+                    return false
                 }
+                guard !key.hasPrefix("settings.") else {
+                    Logger.javaScriptEngine.error(
+                        "manifest menu item '\(key, privacy: .public)' dropped — 'settings.' prefix is reserved for condition references"
+                    )
+                    return false
+                }
+                guard seenKeys.insert(key).inserted else {
+                    Logger.javaScriptEngine.error(
+                        "manifest menu item '\(key, privacy: .public)' duplicated — keeping the first declaration"
+                    )
+                    return false
+                }
+                return true
             }
-            return collected
+        }
+
+        /// Third-party data or software in the engine folder, its texts
+        /// already locale-resolved.
+        struct Credit: Decodable {
+            let name: String
+            let description: String?
+            let license: String
+            /// As declared; `target(in:)` checks it.
+            let url: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case name, description, license, url
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                func text(_ key: CodingKeys) -> String? {
+                    let localizable = try? c.decodeIfPresent(Localizable.self, forKey: key)
+                    return InputEngine.normalizedDisplayName(localizable?.resolved())
+                }
+                guard let name = text(.name), let license = text(.license) else {
+                    throw DecodingError.dataCorrupted(.init(
+                        codingPath: c.codingPath, debugDescription: "requires name and license"))
+                }
+                self.name = name
+                self.license = license
+                description = text(.description)
+                url = Manifest.tolerant(c, .url, as: String.self)
+            }
         }
 
         /// Per-field defensive decode: type mismatches AND value-level

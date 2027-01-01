@@ -12,7 +12,9 @@ final class BuiltInJavaScriptEngine: JavaScriptEngine {
 
     override var engineID: String { id }
 
-    override var engineFolderURL: URL? {
-        Bundle.main.resourceURL?.appending(path: "Engines/\(id)", directoryHint: .isDirectory)
+    override var engineFolderURL: URL? { Self.folderURL(forEngineID: id) }
+
+    static func folderURL(forEngineID engineID: String) -> URL? {
+        Bundle.main.resourceURL?.appending(path: "Engines/\(engineID)", directoryHint: .isDirectory)
     }
 }

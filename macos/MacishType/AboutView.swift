@@ -46,6 +46,8 @@ struct AboutView: View {
                 }
             }
 
+            Button("Licenses") { WindowManager.shared.openLicenses() }
+
             Text(copyright)
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -766,14 +766,14 @@ under, for the host to show. A flat array, shown in declared order; absent and
 | `name` | Localizable | yes | What is credited. |
 | `description` | Localizable | | What the engine uses it for. |
 | `license` | Localizable | yes | The license's name. For terms without one, a short name for them, or the upstream project's. |
-| `url` | string | | Where the terms are; `license` then links there. |
+| `url` | string | | Where the terms are, for the user to open from the entry. |
 
 `url` is either of:
 
 - an `https://` URL, percent-encoded where needed, which opens in the browser;
-- a `.txt` file in the engine folder, which opens in the user's text viewer.
-  The path takes the same form as [`entry`](#entry-required), and must resolve
-  inside the engine folder.
+- a `.txt` file in the engine folder, in UTF-8, which the host shows itself or
+  opens in the user's text viewer. The path takes the same form as
+  [`entry`](#entry-required), and must resolve inside the engine folder.
 
 An entry without a `name` or `license` is dropped + logged. An entry whose
 `url` is neither of these, or names a missing file, is logged and shown without
@@ -782,8 +782,9 @@ a link.
 Recommended convention: credit only what the engine folder ships. The data
 behind [`modules`](#modules-optional) is the host's to credit.
 
-Currently shown only on Windows, on the About page, for the engines built into
-MacishType.
+Shown for the engines built into MacishType, on Windows on the About page and
+on macOS in the Licenses window, which the About window opens. Not shown by
+fcitx5-macishtype.
 
 ## The JS module
 

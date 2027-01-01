@@ -4,6 +4,7 @@ own Copy Resources phase does not.
 
   <Name>Engine/Resources/      -> <Name>/          a native engine's files
   shared/js/globals.js         -> JavaScript/
+  LICENSE                      -> the root         as MacishType.LICENSE.txt
   tables/                      -> the root         engine-agnostic tables
   engines/<id>/                -> Engines/<id>/    the BUILT_IN_ENGINES
   InfoPlist.xcstrings + names  -> <language>.lproj/InfoPlist.strings
@@ -137,6 +138,8 @@ def main():
     os.makedirs(os.path.join(resources, "JavaScript"), exist_ok=True)
     shutil.copy2(os.path.join(repo, "shared", "js", "globals.js"),
                  os.path.join(resources, "JavaScript"))
+    shutil.copy2(os.path.join(repo, "LICENSE"),
+                 os.path.join(resources, "MacishType.LICENSE.txt"))
     for table in SHARED_TABLES:
         shutil.copy2(os.path.join(repo, "tables", table), resources)
 
