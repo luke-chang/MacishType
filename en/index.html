@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MacishType — Open-Source Input Method for macOS, Windows &amp; Linux</title>
-<meta name="description" content="An open-source input method (IME) platform for macOS, Windows, and Linux, with the Array input method for Traditional Chinese built in. Write your own engine in JavaScript and run it unmodified on all three.">
+<meta name="description" content="An open-source input method (IME) platform for macOS, Windows, and Linux, with the Array and Dayi input methods for Traditional Chinese built in. Write your own engine in JavaScript and run it unmodified on all three.">
 <link rel="canonical" href="https://luke-chang.github.io/MacishType/en/">
 <link rel="alternate" hreflang="zh-Hant" href="https://luke-chang.github.io/MacishType/">
 <link rel="alternate" hreflang="en" href="https://luke-chang.github.io/MacishType/en/">
@@ -643,6 +643,7 @@ table.hosts { min-width: 760px; }
 .features div { display: grid; gap: 4px; align-content: start; padding: 16px 0 20px; border-top: 1px solid var(--line); }
 .features dt { font-weight: 700; font-size: 15.5px; }
 .features dd { margin: 0; font-size: 15px; color: var(--fg-2); }
+.features + .built-in-head { margin-top: 40px; }
 
 /* ---------- download ---------- */
 .dl { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 40px; align-items: start; }
@@ -653,6 +654,7 @@ table.hosts { min-width: 760px; }
   border-radius: var(--radius); padding: 14px 16px; font-size: 14px; line-height: 1.7;
 }
 .callout b { font-weight: 700; }
+.callout a { color: inherit; }
 .dl-os { display: grid; gap: 12px; }
 .os-title { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--fg-3); }
 .dl-file {
@@ -954,7 +956,7 @@ table.hosts { min-width: 760px; }
               <tr class="runtime"><th scope="row">JavaScript runtime</th><td data-col="mac">JavaScriptCore</td><td data-col="win">quickjs-ng (embedded)</td><td data-col="linux">quickjs-ng (embedded)</td></tr>
               <tr><th scope="row">Input method framework</th><td data-col="mac">InputMethodKit, written in Swift</td><td data-col="win">TSF text service with a separate background process</td><td data-col="linux">fcitx5 addon</td></tr>
               <tr><th scope="row">Look and feel</th><td data-col="mac">Modeled on the system candidate window, following the app’s accent color and light or dark appearance</td><td data-col="win">Fluent Design, in light, dark, and high contrast</td><td data-col="linux">The fcitx5 panel, following the desktop theme</td></tr>
-              <tr><th scope="row">Where engines appear</th><td data-col="mac">As the “JS” input source, which runs the engine folder you choose in Settings</td><td data-col="win">Windows lists a single MacishType, and you switch engines in its own switcher</td><td data-col="linux">Each engine is its own fcitx5 input method, with its label and icon in the panel and switcher</td></tr>
+              <tr><th scope="row">Where engines appear</th><td data-col="mac">As the input sources “JS 1” to “JS 3”, each running the engine folder you choose for it in Settings</td><td data-col="win">Windows lists a single MacishType, and you switch engines in its own switcher</td><td data-col="linux">Each engine is its own fcitx5 input method, with its label and icon in the panel and switcher</td></tr>
               <tr><th scope="row">settings in the manifest</th><td class="pair" data-col="mac win" colspan="2">Become native pages in the MacishType settings window</td><td data-col="linux">Become a page in <code>fcitx5-configtool</code></td></tr>
             </tbody>
           </table>
@@ -1134,7 +1136,7 @@ table.hosts { min-width: 760px; }
           <div class="panel">
             <div class="panel-head"><span>Where engines go</span></div>
             <dl class="paths">
-              <div data-col="mac"><dt>macOS</dt><dd>Add “JS” to your input sources, then go to Settings → JS → Engine folder and click “Choose Folder…”</dd></div>
+              <div data-col="mac"><dt>macOS</dt><dd>Add “JS 1” to your input sources, then go to Settings → JS 1 → Engine folder and click “Choose Folder…”</dd></div>
               <div data-col="win"><dt>Windows</dt><dd><code>%LOCALAPPDATA%\MacishType\engines\</code></dd></div>
               <div data-col="linux"><dt>Linux</dt><dd><code>~/.local/share/fcitx5/macishtype/engines/</code></dd></div>
             </dl>
@@ -1194,7 +1196,7 @@ table.hosts { min-width: 760px; }
       <div class="section-head">
         <span class="kicker">No code needed</span>
         <h2>Built-in input methods, ready to use.</h2>
-        <p>The macOS, Windows, and Linux versions all come with the same input methods, currently Array.</p>
+        <p>The macOS, Windows, and Linux versions all come with the same input methods, currently Array and Dayi.</p>
       </div>
       <div class="built-in-head">
         <h3>Array (<span lang="zh-Hant">行列</span>)</h3>
@@ -1208,6 +1210,18 @@ table.hosts { min-width: 760px; }
         <div><dt>Predictive completions</dt><dd>Lists characters that often follow the one you typed.</dd></div>
         <div><dt>Character set</dt><dd>List standard characters only, everything your fonts can display, or the full table.</dd></div>
       </dl>
+      <div class="built-in-head">
+        <h3>Dayi (<span lang="zh-Hant">大易</span>)</h3>
+        <p>A shape-based input method with codes of up to four keys, three for common characters.</p>
+      </div>
+      <dl class="features">
+        <div><dt>Live preview</dt><dd>Lists candidates as you type. Press Space to enter one.</dd></div>
+        <div><dt>Wildcards</dt><dd>When you forget a radical, <kbd>?</kbd> stands for one and <kbd>*</kbd> for any number.</dd></div>
+        <div><dt>Symbols</dt><dd>Type <kbd>=</kbd> plus another key to pick symbols from a group.</dd></div>
+        <div><dt>Punctuation</dt><dd>When you are not typing a code, <kbd>'</kbd> <kbd>[</kbd> <kbd>]</kbd> enter <span lang="zh-Hant">，。？</span> directly.</dd></div>
+        <div><dt>Frequency order</dt><dd>Common characters come first, or keep the order of the table.</dd></div>
+        <div><dt>Predictive completions</dt><dd>Turn it on in Settings to list characters that often follow the one you typed.</dd></div>
+      </dl>
     </div>
   </section>
 
@@ -1217,7 +1231,7 @@ table.hosts { min-width: 760px; }
       <div class="section-head">
         <span class="kicker">GitHub Releases</span>
         <h2>Download the latest version</h2>
-        <p>Installers for all three platforms are on GitHub Releases, each with the Array input method built in.</p>
+        <p>Installers for all three platforms are on GitHub Releases, each with the Array and Dayi input methods built in.</p>
       </div>
 
       <div class="dl">
@@ -1232,18 +1246,18 @@ table.hosts { min-width: 760px; }
             <a class="btn btn-primary" data-os="win" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download from Releases <small>.msi</small></a>
             <a class="btn btn-primary" data-os="linux" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>Download from Releases <small>.deb/.rpm</small></a>
           </div>
-          <div class="callout" role="note"><b>Alpha release.</b> This version is still in development. The macOS installer is not signed or notarized by Apple, the Windows installer is not code-signed, and the Linux packages are not in any distribution’s repositories. Your system will warn you the first time you open one, and Windows blocks it outright while Smart App Control is on. The Releases page has the steps to allow it on each platform.</div>
+          <div class="callout" role="note"><b>Test release.</b> This version is still in development. The macOS installer is not signed or notarized by Apple, the Windows installer is not code-signed, and the Linux packages are not in any distribution’s repositories. Your system will warn you the first time you open one, and Windows blocks it outright while Smart App Control is on. The <a href="https://github.com/luke-chang/MacishType/wiki" target="_blank" rel="noopener">install guide</a> (in Chinese) has the steps to allow it on each platform.</div>
         </div>
 
         <div>
           <div class="dl-os" data-os="mac">
             <p class="os-title">macOS</p>
-            <p class="dl-file">MacishType-*-Universal.pkg</p>
+            <p class="dl-file">MacishType-*-Universal.with-engines.pkg</p>
             <p class="req">macOS 14 or later, Apple silicon and Intel</p>
             <ol class="steps">
               <li><div><p>Download and open the pkg. It is not notarized by Apple, so macOS blocks it at first. Just close the warning.</p></div></li>
-              <li><div><p>Go to System Settings → Privacy &amp; Security and click “Open Anyway” at the bottom to start the installer. See the Releases page for details.</p></div></li>
-              <li><div><p>On a first install, log out and back in when prompted.</p></div></li>
+              <li><div><p>Go to System Settings → Privacy &amp; Security and click “Open Anyway” at the bottom to start the installer. See the <a href="https://github.com/luke-chang/MacishType/wiki/macOS" target="_blank" rel="noopener">install guide</a> (in Chinese) for details.</p></div></li>
+              <li><div><p>If the installer asks you to, log out and back in.</p></div></li>
               <li><div><p>Go to System Settings → Keyboard → Input Sources and add MacishType’s input methods.</p></div></li>
             </ol>
           </div>
@@ -1252,8 +1266,8 @@ table.hosts { min-width: 760px; }
             <p class="dl-file">MacishType-*.with-engines.msi</p>
             <p class="req">Windows 11, one installer for x64 and Arm64</p>
             <ol class="steps">
-              <li><div><p>If Smart App Control is on, it blocks the installer outright. Turn it off first in Windows Security → App &amp; browser control. See the Releases page for details.</p></div></li>
-              <li><div><p>Run the msi. Its Options page can add MacishType to your keyboard list and make it your default input method.</p></div></li>
+              <li><div><p>If Smart App Control is on, it blocks the installer outright. Turn it off first in Windows Security → App &amp; browser control. See the <a href="https://github.com/luke-chang/MacishType/wiki/Windows" target="_blank" rel="noopener">install guide</a> (in Chinese) for details.</p></div></li>
+              <li><div><p>Run the msi. Its Options page can add MacishType to your keyboard list and make it your default input method, and its Input Methods page is where you choose the ones to enable.</p></div></li>
               <li><div><p>Press <kbd>Win</kbd> + <kbd>Space</kbd> and choose MacishType.</p></div></li>
               <li><div><p>The settings app is “MacishType Settings” in the Start menu.</p></div></li>
             </ol>
@@ -1286,7 +1300,7 @@ cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart</pre></d
       <p>© 2026–2027 Luke Chang</p>
     </div>
     <div class="foot-right">
-      <p class="credits">MacishType is released under the <a href="https://github.com/luke-chang/MacishType/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a>. Associated-phrase and character-frequency data come from the <a href="https://github.com/openvanilla/McBopomofo" target="_blank" rel="noopener">McBopomofo</a> phrase corpus (MIT License), symbol names from <a href="https://github.com/unicode-org/cldr-json" target="_blank" rel="noopener">Unicode CLDR</a> (Unicode License), and the Array code tables from <a href="https://github.com/gontera/array30" target="_blank" rel="noopener">gontera/array30</a>.</p>
+      <p class="credits">MacishType is released under the <a href="https://github.com/luke-chang/MacishType/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a>. Associated-phrase and character-frequency data come from the <a href="https://github.com/openvanilla/McBopomofo" target="_blank" rel="noopener">McBopomofo</a> phrase corpus (MIT License), symbol names from <a href="https://github.com/unicode-org/cldr-json" target="_blank" rel="noopener">Unicode CLDR</a> (Unicode License), the Array code tables from <a href="https://github.com/gontera/array30" target="_blank" rel="noopener">gontera/array30</a>, and the Dayi code table from <a href="https://github.com/chinese-opendesktop/cin-tables" target="_blank" rel="noopener">chinese-opendesktop/cin-tables</a>.</p>
     </div>
   </div>
 </footer>

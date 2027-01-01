@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MacishType — macOS、Windows、Linux 的開源輸入法平台</title>
-<meta name="description" content="MacishType 是 macOS、Windows 與 Linux 的開源輸入法平台，內建行列輸入法。也可以用 JavaScript 寫自己的輸入法引擎，同一份在三個平台上直接執行，外觀照各平台的原生風格呈現。">
+<meta name="description" content="MacishType 是 macOS、Windows 與 Linux 的開源輸入法平台，內建行列與大易輸入法。也可以用 JavaScript 寫自己的輸入法引擎，同一份在三個平台上直接執行，外觀照各平台的原生風格呈現。">
 <link rel="canonical" href="https://luke-chang.github.io/MacishType/">
 <link rel="alternate" hreflang="zh-Hant" href="https://luke-chang.github.io/MacishType/">
 <link rel="alternate" hreflang="en" href="https://luke-chang.github.io/MacishType/en/">
@@ -661,6 +661,7 @@ table.hosts { min-width: 760px; }
 .features div { display: grid; gap: 4px; align-content: start; padding: 16px 0 20px; border-top: 1px solid var(--line); }
 .features dt { font-weight: 700; font-size: 15.5px; }
 .features dd { margin: 0; font-size: 15px; color: var(--fg-2); }
+.features + .built-in-head { margin-top: 40px; }
 
 /* ---------- download ---------- */
 .dl { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 40px; align-items: start; }
@@ -671,6 +672,7 @@ table.hosts { min-width: 760px; }
   border-radius: var(--radius); padding: 14px 16px; font-size: 14px; line-height: 1.7;
 }
 .callout b { font-weight: 700; }
+.callout a { color: inherit; }
 .dl-os { display: grid; gap: 12px; }
 .os-title { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--fg-3); }
 .dl-file {
@@ -972,7 +974,7 @@ table.hosts { min-width: 760px; }
               <tr class="runtime"><th scope="row">JavaScript 執行環境</th><td data-col="mac">JavaScriptCore</td><td data-col="win">quickjs-ng（內嵌）</td><td data-col="linux">quickjs-ng（內嵌）</td></tr>
               <tr><th scope="row">輸入法框架</th><td data-col="mac">InputMethodKit，以 Swift 寫成</td><td data-col="win">TSF 文字服務，搭配獨立的背景程序</td><td data-col="linux">fcitx5 addon</td></tr>
               <tr><th scope="row">介面風格</th><td data-col="mac">仿系統候選窗，跟著 App 的強調色與深淺外觀</td><td data-col="win">Fluent Design，支援淺色、深色與高對比</td><td data-col="linux">fcitx5 的面板，跟著桌面主題</td></tr>
-              <tr><th scope="row">引擎出現在哪裡</th><td data-col="mac">輸入來源清單裡的「JS」輸入法，執行你在設定中選定的引擎資料夾</td><td data-col="win">系統輸入法清單裡只有一個 MacishType，引擎在它自己的切換面板裡切換</td><td data-col="linux">每個引擎都是一個獨立的 fcitx5 輸入法，標籤和圖示顯示在面板與切換器裡</td></tr>
+              <tr><th scope="row">引擎出現在哪裡</th><td data-col="mac">輸入來源清單裡的「JS 1」到「JS 3」，各自執行你在設定中選定的引擎資料夾</td><td data-col="win">系統輸入法清單裡只有一個 MacishType，引擎在它自己的切換面板裡切換</td><td data-col="linux">每個引擎都是一個獨立的 fcitx5 輸入法，標籤和圖示顯示在面板與切換器裡</td></tr>
               <tr><th scope="row">manifest 的 settings</th><td class="pair" data-col="mac win" colspan="2">MacishType 的設定視窗自動長出原生設定頁</td><td data-col="linux"><code>fcitx5-configtool</code> 自動長出對應的設定頁</td></tr>
             </tbody>
           </table>
@@ -1152,7 +1154,7 @@ table.hosts { min-width: 760px; }
           <div class="panel">
             <div class="panel-head"><span>引擎放在哪裡</span></div>
             <dl class="paths">
-              <div data-col="mac"><dt>macOS</dt><dd>輸入來源加入「JS」，再到 設定 → JS → 引擎資料夾，按「選擇資料夾…」</dd></div>
+              <div data-col="mac"><dt>macOS</dt><dd>輸入來源加入「JS 1」，再到 設定 → JS 1 → 引擎資料夾，按「選擇資料夾…」</dd></div>
               <div data-col="win"><dt>Windows</dt><dd><code>%LOCALAPPDATA%\MacishType\engines\</code></dd></div>
               <div data-col="linux"><dt>Linux</dt><dd><code>~/.local/share/fcitx5/macishtype/engines/</code></dd></div>
             </dl>
@@ -1212,7 +1214,7 @@ table.hosts { min-width: 760px; }
       <div class="section-head">
         <span class="kicker">不寫程式也能用</span>
         <h2>內建輸入法，裝好就能打。</h2>
-        <p>macOS、Windows 與 Linux 版都附上同樣的輸入法，目前有行列。</p>
+        <p>macOS、Windows 與 Linux 版都附上同樣的輸入法，目前有行列與大易。</p>
       </div>
       <div class="built-in-head">
         <h3>行列輸入法</h3>
@@ -1226,6 +1228,18 @@ table.hosts { min-width: 760px; }
         <div><dt>關聯字</dt><dd>送出一個字後，接著列出常接在後面的字。</dd></div>
         <div><dt>候選字集</dt><dd>只列標準字、所有能顯示的字，或完整字表。</dd></div>
       </dl>
+      <div class="built-in-head">
+        <h3>大易輸入法</h3>
+        <p>最多四碼的字根輸入法，常用字三碼就能打。</p>
+      </div>
+      <dl class="features">
+        <div><dt>即時預覽</dt><dd>邊打邊列出候選字，按空白鍵送出。</dd></div>
+        <div><dt>萬用字元</dt><dd>忘記字根時，<kbd>?</kbd> 代替一個，<kbd>*</kbd> 代替任意個。</dd></div>
+        <div><dt>符號</dt><dd>輸入 <kbd>=</kbd> 再加一個鍵，從分組裡挑符號。</dd></div>
+        <div><dt>標點</dt><dd>沒在輸入字根時，<kbd>'</kbd> <kbd>[</kbd> <kbd>]</kbd> 直接打出「，。？」。</dd></div>
+        <div><dt>字頻排序</dt><dd>常用的字排在前面，也可以照字表原本的順序。</dd></div>
+        <div><dt>關聯字</dt><dd>在設定開啟後，送出一個字就接著列出常接在後面的字。</dd></div>
+      </dl>
     </div>
   </section>
 
@@ -1235,7 +1249,7 @@ table.hosts { min-width: 760px; }
       <div class="section-head">
         <span class="kicker">GitHub Releases</span>
         <h2>下載最新版</h2>
-        <p>三個平台的安裝檔都附在 GitHub Releases，也都內建行列輸入法。</p>
+        <p>三個平台的安裝檔都附在 GitHub Releases，也都內建行列與大易輸入法。</p>
       </div>
 
       <div class="dl">
@@ -1250,18 +1264,18 @@ table.hosts { min-width: 760px; }
             <a class="btn btn-primary" data-os="win" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>到 Releases 下載 <small>.msi</small></a>
             <a class="btn btn-primary" data-os="linux" href="https://github.com/luke-chang/MacishType/releases" target="_blank" rel="noopener"><svg class="gh" aria-hidden="true" focusable="false"><use href="#gh-mark"/></svg>到 Releases 下載 <small>.deb／.rpm</small></a>
           </div>
-          <div class="callout" role="note"><b>alpha 測試版。</b>這是開發中的版本。macOS 安裝檔還沒經過 Apple 簽章與公證，Windows 安裝檔沒有程式碼簽章，Linux 套件也不在任何發行版的套件庫裡。第一次打開時系統會警告，Windows 開著「智慧型應用程式控制」時更會直接封鎖；Releases 頁面有每個平台允許安裝的步驟。</div>
+          <div class="callout" role="note"><b>開發中測試版。</b>macOS 安裝檔還沒經過 Apple 簽章與公證，Windows 安裝檔沒有程式碼簽章，Linux 套件也不在任何發行版的套件庫裡。第一次打開時系統會警告，Windows 開著「智慧型應用程式控制」時更會直接封鎖；<a href="https://github.com/luke-chang/MacishType/wiki" target="_blank" rel="noopener">安裝說明</a>有每個平台允許安裝的步驟。</div>
         </div>
 
         <div>
           <div class="dl-os" data-os="mac">
             <p class="os-title">macOS</p>
-            <p class="dl-file">MacishType-*-Universal.pkg</p>
+            <p class="dl-file">MacishType-*-Universal.with-engines.pkg</p>
             <p class="req">macOS 14 以上，Apple Silicon 與 Intel</p>
             <ol class="steps">
               <li><div><p>下載並打開 pkg。安裝檔沒有經過 Apple 公證，會先被系統擋下，關掉警告即可。</p></div></li>
-              <li><div><p>到「系統設定 → 隱私權與安全性」，在最下方按「強制打開」進入安裝程式，細節見 Releases 頁面。</p></div></li>
-              <li><div><p>第一次安裝時，依提示登出再登入。</p></div></li>
+              <li><div><p>到「系統設定 → 隱私權與安全性」，在最下方按「強制打開」進入安裝程式，細節見<a href="https://github.com/luke-chang/MacishType/wiki/macOS" target="_blank" rel="noopener">安裝說明</a>。</p></div></li>
+              <li><div><p>安裝程式要求重新登入時，登出再登入。</p></div></li>
               <li><div><p>到「系統設定 → 鍵盤 → 輸入來源」加入 MacishType 的輸入法。</p></div></li>
             </ol>
           </div>
@@ -1270,8 +1284,8 @@ table.hosts { min-width: 760px; }
             <p class="dl-file">MacishType-*.with-engines.msi</p>
             <p class="req">Windows 11，x64 與 Arm64 共用同一個安裝檔</p>
             <ol class="steps">
-              <li><div><p>「智慧型應用程式控制」設為「開啟」時，安裝會被直接封鎖：先到「Windows 安全性 → 應用程式與瀏覽器控制」把它關掉，細節見 Releases 頁面。</p></div></li>
-              <li><div><p>執行 msi；「選項」頁可以把 MacishType 加入鍵盤清單、設為預設輸入法。</p></div></li>
+              <li><div><p>「智慧型應用程式控制」設為「開啟」時，安裝會被直接封鎖：先到「Windows 安全性 → 應用程式與瀏覽器控制」把它關掉，細節見<a href="https://github.com/luke-chang/MacishType/wiki/Windows" target="_blank" rel="noopener">安裝說明</a>。</p></div></li>
+              <li><div><p>執行 msi；「選項」頁可以把 MacishType 加入鍵盤清單、設為預設輸入法，「輸入法」頁勾選要用的輸入法。</p></div></li>
               <li><div><p>按 <kbd>Win</kbd>＋<kbd>空白鍵</kbd> 選擇 MacishType。</p></div></li>
               <li><div><p>設定 app 在開始功能表的「MacishType 設定」。</p></div></li>
             </ol>
@@ -1304,7 +1318,7 @@ cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart</pre></d
       <p>© 2026–2027 Luke Chang</p>
     </div>
     <div class="foot-right">
-      <p class="credits">MacishType 以 <a href="https://github.com/luke-chang/MacishType/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a> 授權。關聯字與字頻資料取自 <a href="https://github.com/openvanilla/McBopomofo" target="_blank" rel="noopener">McBopomofo</a> 詞庫（MIT License）；符號名稱取自 <a href="https://github.com/unicode-org/cldr-json" target="_blank" rel="noopener">Unicode CLDR</a>（Unicode License）；行列字表取自 <a href="https://github.com/gontera/array30" target="_blank" rel="noopener">gontera/array30</a>。</p>
+      <p class="credits">MacishType 以 <a href="https://github.com/luke-chang/MacishType/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a> 授權。關聯字與字頻資料取自 <a href="https://github.com/openvanilla/McBopomofo" target="_blank" rel="noopener">McBopomofo</a> 詞庫（MIT License）；符號名稱取自 <a href="https://github.com/unicode-org/cldr-json" target="_blank" rel="noopener">Unicode CLDR</a>（Unicode License）；行列字表取自 <a href="https://github.com/gontera/array30" target="_blank" rel="noopener">gontera/array30</a>；大易字表取自 <a href="https://github.com/chinese-opendesktop/cin-tables" target="_blank" rel="noopener">chinese-opendesktop/cin-tables</a>。</p>
     </div>
   </div>
 </footer>
