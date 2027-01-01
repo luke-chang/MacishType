@@ -575,7 +575,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacishType/Info.plist;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Luke Chang";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026–2027 Luke Chang";
 				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/BuildInfo.h";
 				INFOPLIST_PREPROCESS = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -610,7 +610,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = MacishType/Info.plist;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Luke Chang";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026–2027 Luke Chang";
 				INFOPLIST_PREFIX_HEADER = "$(DERIVED_FILE_DIR)/BuildInfo.h";
 				INFOPLIST_PREPROCESS = YES;
 				LD_RUNPATH_SEARCH_PATHS = (

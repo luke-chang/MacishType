@@ -28,7 +28,7 @@ BEGIN
             VALUE "FileDescription", MACISHTYPE_FILE_DESCRIPTION
             VALUE "FileVersion", MACISHTYPE_VERSION_FULL
             VALUE "InternalName", MACISHTYPE_BUILD_INTERNAL_NAME
-            VALUE "LegalCopyright", "Copyright © 2026 Luke Chang"
+            VALUE "LegalCopyright", "Copyright © 2026–2027 Luke Chang"
             VALUE "OriginalFilename", MACISHTYPE_BUILD_TARGET_FILENAME
             VALUE "ProductName", "MacishType"
             // Explorer's "File version" shows the fixed FILEVERSION, so the

@@ -374,7 +374,7 @@ void AboutPage(Widget &page) {
     std::wstring stamp =
         plus == std::wstring::npos ? std::wstring() : full.substr(plus + 1);
     auto expander = std::make_unique<SettingsExpander>(
-        L'\0', &AppIcon, L"MacishType", L"© 2026 Luke Chang",
+        L'\0', &AppIcon, L"MacishType", L"© 2026–2027 Luke Chang",
         std::make_unique<Label>(VersionText()), true);
     expander->AddItem(
         std::make_unique<ExpanderItem>(LoadResourceString(IDS_BUILD), L"",
