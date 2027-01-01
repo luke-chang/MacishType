@@ -109,6 +109,29 @@ macOS and fcitx5-macishtype probe `<icon>-symbolic.svg`, `<icon>.svg`, then
 `<icon>.png`. A monochrome `-symbolic.svg` is recolored to suit what it is
 drawn on, so one file works on light and dark alike; other files render as-is.
 
+[`utils/GenerateIcon.py`](utils/GenerateIcon.py) draws a `-symbolic.svg` from
+one CJK character or up to two Latin letters or digits:
+
+```sh
+python3 utils/GenerateIcon.py 例 my-engine/icon-symbolic.svg
+```
+
+It needs [fontTools](https://github.com/fonttools/fonttools)
+(`python3-fonttools` on Debian/Ubuntu and Fedora, `pip install fonttools`
+elsewhere) and the font for the glyph:
+
+| Glyph | Font | Debian/Ubuntu | Fedora |
+|---|---|---|---|
+| One CJK character | [Noto Sans CJK TC](https://github.com/notofonts/noto-cjk) Medium | `fonts-noto-cjk-extra` | `google-noto-sans-cjk-fonts` |
+| One letter or digit | [Inter](https://github.com/rsms/inter) Medium | `fonts-inter` | `rsms-inter-fonts` |
+| Two | Inter SemiBold | `fonts-inter` | `rsms-inter-fonts` |
+
+On Windows, download the font and pass its static (not variable) file:
+
+```sh
+python utils/GenerateIcon.py --font Inter-SemiBold.otf MT icon-symbolic.svg
+```
+
 On macOS the icon appears at the caret for a moment when the user switches to
 the engine. Without one, the `label` or the shortened `name` is drawn in its
 place.

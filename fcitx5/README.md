@@ -52,21 +52,17 @@ this host and on the macOS and Windows ones ([`macos/`](../macos/),
 - Fcitx5, fontconfig, ICU, gettext, and Qt 6 (Widgets, DBus) development
   files
 - `python3` for the data-table pipeline (`make prepare`)
-- `python3-fonttools` for the icon generator (`scripts/GenerateIcon.py`),
-  which also needs Noto Sans CJK TC Medium (`fonts-noto-cjk-extra` on
-  Debian/Ubuntu, `google-noto-sans-cjk-fonts` on Fedora; a large download,
-  left out of the commands below)
 - Tests additionally need `python3-gi`, `dbus-run-session`, an installed
   fcitx5 to run against, and an available `zh_TW` locale (the suite asserts
   translated labels)
 
-On Debian/Ubuntu, everything else above is:
+On Debian/Ubuntu, everything above is:
 
 ```sh
 sudo apt install build-essential cmake ninja-build pkgconf git \
     fcitx5 \
     fcitx5-modules-dev libfcitx5core-dev libfontconfig-dev libicu-dev \
-    qt6-base-dev gettext python3 python3-gi python3-fonttools dbus locales
+    qt6-base-dev gettext python3 python3-gi dbus locales
 sudo sed -i 's/^# *zh_TW.UTF-8 UTF-8/zh_TW.UTF-8 UTF-8/' /etc/locale.gen
 sudo locale-gen
 ```
@@ -77,7 +73,7 @@ On Fedora:
 sudo dnf install gcc-c++ cmake ninja-build pkgconf git gettext \
     fcitx5 fcitx5-devel \
     fontconfig-devel libicu-devel qt6-qtbase-devel rpm-build \
-    python3 python3-gobject python3-fonttools dbus-daemon glibc-langpack-zh
+    python3 python3-gobject dbus-daemon glibc-langpack-zh
 ```
 
 ## Installation
